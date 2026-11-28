@@ -510,20 +510,6 @@ fn plane_spokes(
         .collect())
 }
 
-/// Where a face leaves a ruling, about the axis `m` — counter-clockwise from the outward radial
-/// `r`: a tangent plane's half on the `+τ` side (`τ = m × r`), the lateral's half there (it bends
-/// inward, past the plane), the secant planes' chords into the cylinder, the lateral's `−τ` half,
-/// the tangent plane's, and the chords' outer halves.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-enum RulingSlot {
-    TangentPlus,
-    LateralPlus,
-    Inward,
-    LateralMinus,
-    TangentMinus,
-    Outward,
-}
-
 /// **The spokes round a ruling of cylinder class `k`, in order** — each face with whether its
 /// material lies counter-clockwise after it about the axis `m`. `up` is `+1` where the first use
 /// walks the edge up the axis.
@@ -541,8 +527,8 @@ enum RulingSlot {
 ///   square to the axis and the line lies on it, so `n_a·r = −(n_a·o + d_a)` for any point `o` of
 ///   the axis: the half is read off which side of the plane the axis lies on
 ///   ([`crate::planes::axis_above`]), and needs no point of the line.
-/// - The chords are ordered by [`crate::planes::chord_before`], the chart's order at a station,
-///   and their outer halves the same way. It reads the line's radial `r`
+/// - The order is [`combinatorics::ruling_order`]'s, the chart's at a station too, the chords'
+///   by [`crate::planes::chord_before`]. It reads the line's radial `r`
 ///   ([`crate::planes::SharedRuling::radial`]) off the gate's record of the two chords' classes:
 ///   two plane classes cutting the cylinder in one ruling of a lateral face are recorded as a pair.
 ///
@@ -561,6 +547,7 @@ fn ruling_spokes(
     k: usize,
     up: i8,
 ) -> Result<Vec<(usize, bool)>, BoolError> {
+    use combinatorics::RulingSlot;
     let stages = || reject(RejectReason::CylinderStagesDisagree);
     let def = &cyls[k].def;
     // Each plane face's class and ruling side; `None` for a lateral.
@@ -584,7 +571,7 @@ fn ruling_spokes(
             (ClassIx::Plane(_), _) => return Err(stages()),
         });
     }
-    let mut placed: Vec<(RulingSlot, usize, usize, bool)> = Vec::with_capacity(us.len());
+    let mut placed: Vec<(RulingSlot, usize, (usize, bool))> = Vec::with_capacity(us.len());
     for (j, u) in us.iter().enumerate() {
         let sigma = up * u.along(&us[0]);
         let flip = faces[u.face].flip;
@@ -621,35 +608,19 @@ fn ruling_spokes(
                 (slot, a, material)
             }
         };
-        placed.push((slot, class, u.face, material));
+        placed.push((slot, class, (u.face, material)));
     }
-    // In slot order, the chords within a slot by the chart's order — an insertion sort, so a
-    // comparison that cannot answer is a refusal rather than a comparator that fails.
-    let mut out: Vec<(RulingSlot, usize, usize, bool)> = Vec::with_capacity(placed.len());
-    for x in placed {
-        let mut at = out.len();
-        for (i, y) in out.iter().enumerate() {
-            let before = match x.0.cmp(&y.0) {
-                std::cmp::Ordering::Less => true,
-                std::cmp::Ordering::Greater => false,
-                std::cmp::Ordering::Equal => {
-                    if x.1 == y.1 || !matches!(x.0, RulingSlot::Inward | RulingSlot::Outward) {
-                        return Err(reject(RejectReason::UnorderedEdges));
-                    }
-                    let r = cyls[k]
-                        .shared_of(x.1, y.1)
-                        .ok_or_else(stages)?
-                        .radial(def)
-                        .ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
-                    crate::planes::chord_before(jd, def, &r, x.1, y.1).map_err(reject)?
-                }
-            };
-            if before {
-                at = i;
-                break;
-            }
-        }
-        out.insert(at, x);
+    let order = combinatorics::ruling_order(&mut placed, |x, y| {
+        let r = cyls[k]
+            .shared_of(x, y)
+            .ok_or(RejectReason::CylinderStagesDisagree)?
+            .radial(def)
+            .ok_or(RejectReason::WitnessNotRational)?;
+        crate::planes::chord_before(jd, def, &r, x, y)
+    });
+    // Raised by name here: handed to `map_err` as a value, `reject` records the library's line.
+    if let Err(why) = order {
+        return Err(reject(why));
     }
-    Ok(out.into_iter().map(|(_, _, f, m)| (f, m)).collect())
+    Ok(placed.into_iter().map(|(_, _, spoke)| spoke).collect())
 }

@@ -756,17 +756,14 @@ fn stations_of_lines(
             }
         }
         let mut members = vec![i];
-        let mut chords = vec![(
-            i,
-            Chord {
-                wall,
-                side,
-                says: ChordSays::Piece {
-                    label: theta[i].label,
-                    outer: theta[i].outer,
-                },
+        let mut chords = vec![Chord {
+            wall,
+            side,
+            says: ChordSays::Piece {
+                label: theta[i].label,
+                outer: theta[i].outer,
             },
-        )];
+        }];
         // Two pieces on one line overlap where each starts below the other's top, on that generator
         // — asked only where no piece matches end for end.
         let overlapping = |on_line: &dyn Fn(usize) -> bool| -> Result<bool, BoolError> {
@@ -790,17 +787,14 @@ fn stations_of_lines(
             {
                 Some(j) => {
                     members.push(j);
-                    chords.push((
-                        j,
-                        Chord {
-                            wall: q,
-                            side: qs,
-                            says: ChordSays::Piece {
-                                label: theta[j].label,
-                                outer: theta[j].outer,
-                            },
+                    chords.push(Chord {
+                        wall: q,
+                        side: qs,
+                        says: ChordSays::Piece {
+                            label: theta[j].label,
+                            outer: theta[j].outer,
                         },
-                    ));
+                    });
                     continue;
                 }
                 None if overlapping(&on_line)? => {
@@ -808,34 +802,23 @@ fn stations_of_lines(
                 }
                 None => ChordSays::NoPiece,
             };
-            chords.push((
-                usize::MAX,
-                Chord {
-                    wall: q,
-                    side: qs,
-                    says,
-                },
-            ));
+            chords.push(Chord {
+                wall: q,
+                side: qs,
+                says,
+            });
         }
-        // Chord order, by insertion: the comparison can fail, and a failing comparison handed to a
-        // library sort is not a total order. One chord has none to take.
-        let mut ordered: Vec<(usize, Chord)> = Vec::with_capacity(chords.len());
+        // One chord has no order to take, and no partner's record to read the line's direction off.
+        let mut ordered: Vec<(combinatorics::RulingSlot, usize, Chord)> = chords
+            .into_iter()
+            .map(|c| (combinatorics::RulingSlot::Inward, c.wall, c))
+            .collect();
         if let Some(&(_, _, line)) = partners.first() {
             let r = line.radial(&cyl.def).ok_or_else(undecided)?;
-            for c in chords {
-                let mut at = ordered.len();
-                for (p, o) in ordered.iter().enumerate() {
-                    if crate::planes::chord_before(jd, &cyl.def, &r, c.1.wall, o.1.wall)
-                        .map_err(reject)?
-                    {
-                        at = p;
-                        break;
-                    }
-                }
-                ordered.insert(at, c);
-            }
-        } else {
-            ordered = chords;
+            combinatorics::ruling_order(&mut ordered, |a, b| {
+                crate::planes::chord_before(jd, &cyl.def, &r, a, b)
+            })
+            .map_err(reject)?;
         }
         // The tangent rulings on this line fold in the same way, by name over the same stretch,
         // but they are no chords and no members: a station is a secant piece's.
@@ -872,7 +855,7 @@ fn stations_of_lines(
             gone[j] = j != keep;
         }
         stations[keep] = Some(Station {
-            chords: ordered.into_iter().map(|(_, c)| c).collect(),
+            chords: ordered.into_iter().map(|(_, _, c)| c).collect(),
             tangent,
             tangent_rulings,
         });

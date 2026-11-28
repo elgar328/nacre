@@ -709,6 +709,79 @@ fn a_comparison_failing_mid_merge_keeps_every_element() {
         "a merge that stops must leave the slice holding its input"
     );
 }
+
+/// The order round a ruling, written out: from the outward radial counter-clockwise about the axis.
+const ROUND_A_RULING: [RulingSlot; 6] = [
+    RulingSlot::TangentPlus,
+    RulingSlot::LateralPlus,
+    RulingSlot::Inward,
+    RulingSlot::LateralMinus,
+    RulingSlot::TangentMinus,
+    RulingSlot::Outward,
+];
+
+/// Every slot comes out in its place and the chords of a slot by the caller's comparison — the
+/// outer halves in the chords' own order — however the spokes went in.
+#[test]
+fn the_spokes_round_a_ruling_come_out_counter_clockwise() {
+    // Three chords whose order is `7, 2, 5`, so neither the key's own order nor the way in gives it.
+    let chords = [7usize, 2, 5];
+    let place = |key: usize| chords.iter().position(|&c| c == key).unwrap();
+    let want: Vec<(RulingSlot, usize, ())> = ROUND_A_RULING
+        .into_iter()
+        .flat_map(|slot| match slot {
+            RulingSlot::Inward | RulingSlot::Outward => chords.map(|c| (slot, c, ())).to_vec(),
+            _ => vec![(slot, usize::MAX, ())],
+        })
+        .collect();
+    for stride in [1, 3, 7, 9] {
+        let n = want.len();
+        let mut got: Vec<_> = (0..n).map(|i| want[(i * stride + 4) % n]).collect();
+        ruling_order(&mut got, |a, b| Ok(place(a) < place(b))).unwrap();
+        assert_eq!(got, want, "fed in by strides of {stride}");
+    }
+}
+
+/// Two spokes on one half-face have no order, wherever they stand among the others: one slot that
+/// is no chord's twice, or one chord twice in one slot. A chord's two halves are two slots. Past the
+/// insertion length the sort merges, and the comparison that says «before» to everything would
+/// order the twins silently — the check stands before the sort.
+#[test]
+fn two_spokes_on_one_half_face_have_no_order() {
+    let unordered = Err(RejectReason::UnorderedEdges);
+    for slot in ROUND_A_RULING {
+        let mut twins = [(slot, 3, ()), (RulingSlot::Inward, 8, ()), (slot, 3, ())];
+        assert_eq!(
+            ruling_order(&mut twins, |a, b| Ok(a < b)),
+            unordered,
+            "{slot:?}"
+        );
+    }
+    let mut halves = [(RulingSlot::Outward, 3, ()), (RulingSlot::Inward, 3, ())];
+    assert_eq!(ruling_order(&mut halves, |a, b| Ok(a < b)), Ok(()));
+    let mut many: Vec<_> = (0..40).map(|c| (RulingSlot::Inward, c % 39, ())).collect();
+    assert_eq!(ruling_order(&mut many, |_, _| Ok(true)), unordered);
+}
+
+/// A chord comparison that cannot answer is the order's refusal, by its own name, and is asked only
+/// of two chords of one slot.
+#[test]
+fn a_chord_comparison_that_cannot_answer_stops_the_order() {
+    let width = Err(RejectReason::WitnessNotRational);
+    let mut two = [(RulingSlot::Inward, 1, ()), (RulingSlot::Inward, 2, ())];
+    assert_eq!(
+        ruling_order(&mut two, |_, _| Err(RejectReason::WitnessNotRational)),
+        width
+    );
+    let mut apart = ROUND_A_RULING.map(|slot| (slot, 1, ()));
+    apart.reverse();
+    let asked = ruling_order(&mut apart, |_, _| Err(RejectReason::WitnessNotRational));
+    assert_eq!(
+        asked,
+        Ok(()),
+        "one chord in each slot is compared with nothing"
+    );
+}
 /// **A swap renames the root, because it renames the line.**
 ///
 /// The expected values are written out from the rule's own sentence rather than produced by

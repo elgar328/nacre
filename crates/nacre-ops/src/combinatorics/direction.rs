@@ -857,3 +857,51 @@ pub(crate) fn cyclic_order(
     out.extend(neg);
     Ok(out)
 }
+
+/// Where a half-face leaves a ruling, about the axis `m` — counter-clockwise from the outward radial
+/// `r`: a tangent plane's half on the `+τ` side (`τ = m × r`), the lateral's half there (it bends
+/// inward, past the plane), the secant planes' chords into the cylinder, the lateral's `−τ` half,
+/// the tangent plane's, and the chords' outer halves.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum RulingSlot {
+    TangentPlus,
+    LateralPlus,
+    Inward,
+    LateralMinus,
+    TangentMinus,
+    Outward,
+}
+
+/// **The spokes round a ruling, put in their counter-clockwise order about the axis** — by slot,
+/// and the chords of one slot by `before` of their keys, the chord order
+/// ([`crate::planes::chord_before`], or the index a station's chords already have): the outer
+/// halves are the chords turned half round, so they come in the chords' own order. The key of a
+/// spoke in another slot is not read.
+///
+/// Directions alone do not give this order ([`cyclic_order`] reads turns): a tangent plane's half
+/// and the lateral's leave along one `τ`, and only the lateral's bending parts them — which the
+/// slots state.
+///
+/// Two spokes in one slot that is no chord's, or two chords of one key in one slot, use one
+/// half-face twice and have no order: `UnorderedEdges`, checked before sorting for
+/// [`cyclic_order`]'s reason. `before` can fail rather than answer, and the sort stops at it
+/// ([`try_sort_by`]).
+pub(crate) fn ruling_order<T: Copy>(
+    spokes: &mut [(RulingSlot, usize, T)],
+    mut before: impl FnMut(usize, usize) -> Result<bool, RejectReason>,
+) -> Result<(), RejectReason> {
+    let chord = |s: RulingSlot| matches!(s, RulingSlot::Inward | RulingSlot::Outward);
+    for (i, x) in spokes.iter().enumerate() {
+        if spokes[..i]
+            .iter()
+            .any(|y| x.0 == y.0 && (!chord(x.0) || x.1 == y.1))
+        {
+            return Err(RejectReason::UnorderedEdges);
+        }
+    }
+    try_sort_by(spokes, |x, y| match x.0.cmp(&y.0) {
+        core::cmp::Ordering::Equal if before(x.1, y.1)? => Ok(core::cmp::Ordering::Less),
+        core::cmp::Ordering::Equal => Ok(core::cmp::Ordering::Greater),
+        by_slot => Ok(by_slot),
+    })
+}
