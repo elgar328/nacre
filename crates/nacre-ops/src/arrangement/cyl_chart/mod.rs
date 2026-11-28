@@ -159,8 +159,8 @@ pub(crate) struct Station {
     /// from it as a chord, and all those chords enter the disk: turning from the lateral's `+θ`
     /// tangent `τ = m × r` inward (counter-clockwise about `m`, towards `−r`), they come one after
     /// another within a half turn, so the order is total ([`crate::planes::chord_before`]). The
-    /// first chord closes the chamber beside the `+θ` sector, the last the one beside `−θ`, and each
-    /// two neighbours the chamber between them — OCCT's `GetFaceOff` picks the next face about an
+    /// chord next to the lateral's half on a side round the ruling closes the chamber beside that
+    /// half (`chord_beside_lateral`), and each two neighbours the chamber between them — OCCT's `GetFaceOff` picks the next face about an
     /// edge by the same angle, asked here as an exact sign. The station's own wall is one of them.
     ///
     /// Outside, the line cuts the cross-section into as many chambers again: the one between two

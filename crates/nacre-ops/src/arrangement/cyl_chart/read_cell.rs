@@ -151,7 +151,8 @@ impl Chart {
     /// side facing it ([`chord_side`]): inside their inside cells, outside their outside cells,
     /// of the vertically opposite chamber between their outer halves. Two witnesses that disagree
     /// are labels the arrangement wrote disagreeing (`LabelConflict`). The material side
-    /// is the one the first chord's inside cell answers beside `+θ`: kept, the lateral bounds
+    /// is the one the chord next to the lateral's `+τ` half round the ruling states beside it
+    /// ([`chord_beside_lateral`]): kept, the lateral bounds
     /// material inside; not, outside. That reading only has to be true where the answer is used —
     /// the walk cuts a lateral at a slit only between two cells it emits, and an emitted `+θ` cell
     /// keeps one side of the lateral and not the other. The two cells the answer is read between
@@ -222,7 +223,10 @@ impl Chart {
             let near = crate::planes::plus_theta_is_above(jd, c.wall, c.side).ok_or(stages)?;
             walls.push((label.ok_or(stages)?, outer, near));
         }
-        let inside = keeps(read_bits(&walls[0].0, walls[0].2));
+        let (first, ccw) =
+            chord_beside_lateral(walls.len(), true).expect("a station holds its own wall's chord");
+        let (label, _, near) = walls[first];
+        let inside = keeps(read_bits(&label, chord_side(near, false, ccw)));
         // Chord `k`'s cell on the side of the sector counter-clockwise of its half (`ccw`) or
         // clockwise of it: its inside label inside the cylinder, its outside label outside.
         let cell = |k: usize, ccw: bool| -> Result<(bool, bool), RejectReason> {
@@ -357,27 +361,25 @@ impl Chart {
             if seg.side == 0 {
                 return None;
             }
-            // A ruling's station answers each side from the wall that closes the
-            // chamber there — the first chord beside `+θ`, the last beside `−θ`
-            // (`Station::chords`); `starts_here` is the `+θ` side. Held here as well as in
-            // `slit_at`, which reads the same order (and the walls' outside cells too): swapping
-            // the ends turns the corner and inward-wedge families of `edge_on_a_ruling` red, where
-            // the rims speak too and the swapped wall contradicts them. A closing wall with no
-            // piece there has no label to read, and the station's own wall would answer for a
-            // chamber between chords — so that side is silent.
+            // A ruling's station answers each side from the wall that closes the chamber there —
+            // the chord next to the lateral's half on that side round the ruling
+            // (`chord_beside_lateral`, which `slit_at` reads its material side off too);
+            // `starts_here` is the `+θ` side. Reading the chord beside the other half turns the
+            // corner and inward-wedge families of `edge_on_a_ruling` red, where the rims speak too
+            // and the wall read contradicts them. A closing wall with no piece there has no label
+            // to read, and the station's own wall would answer for a chamber between chords — so
+            // that side is silent.
             let st = seg.station.as_ref()?;
-            let c = if starts_here {
-                st.chords.first()?
-            } else {
-                st.chords.last()?
-            };
+            let (k, ccw) = chord_beside_lateral(st.chords.len(), starts_here)?;
+            let c = &st.chords[k];
             let (l, (wall, sd)) = match c.says {
                 ChordSays::Piece { label, .. } => (label?, (c.wall, c.side)),
                 ChordSays::NoPiece => return None,
             };
             // The slab leaves its first event counter-clockwise and arrives at its second, so the
             // two walls are read from opposite sides of their own rulings.
-            let above = crate::planes::plus_theta_is_above(jd, wall, sd)? == starts_here;
+            let near = crate::planes::plus_theta_is_above(jd, wall, sd)?;
+            let above = chord_side(near, false, ccw);
             Some(read_bits(&l, above))
         };
         // A cell whose two walls are **one** ruling (a circle opened at a single point) lies
@@ -535,7 +537,7 @@ pub(crate) fn face_spans(
 /// ccw)` is chord `k`'s cell on the side of the sector counter-clockwise of its half (`ccw`) or
 /// clockwise of it, as `(in_a, in_b)`.
 ///
-/// The spokes come round in [`combinatorics::ruling_order`], and each sector is read off the two
+/// The spokes come round as [`star_spokes`] puts them, and each sector is read off the two
 /// spokes it lies between: between the lateral's two halves with nothing between, the side itself;
 /// beside one of them the lateral's own sector, kept and not read (the premise of
 /// [`Chart::slit_at`]); otherwise off every chord of the two, each from its side facing the
@@ -552,23 +554,7 @@ fn lateral_ends(
     mut cell: impl FnMut(usize, bool) -> Result<(bool, bool), RejectReason>,
 ) -> Result<(bool, [Option<bool>; 2]), RejectReason> {
     use combinatorics::RulingSlot as Slot;
-    let lateral = 0;
-    let chord = if inside { Slot::Inward } else { Slot::Outward };
-    // Each spoke's slot, its place in chord order, and the face it is a half of.
-    let mut spokes = vec![
-        (Slot::LateralPlus, 0, lateral),
-        (Slot::LateralMinus, 0, lateral),
-    ];
-    spokes.extend((0..chords).map(|k| (chord, k, k + 1)));
-    for (half, slot) in [Slot::TangentPlus, Slot::TangentMinus]
-        .into_iter()
-        .enumerate()
-    {
-        if halves[half] {
-            spokes.push((slot, 0, chords + 1 + half));
-        }
-    }
-    combinatorics::ruling_order(&mut spokes, |a, b| Ok(a < b))?;
+    let spokes = star_spokes(inside, chords, halves)?;
     let of_lateral = |s: Slot| matches!(s, Slot::LateralPlus | Slot::LateralMinus);
     let of_chord = |s: Slot| matches!(s, Slot::Inward | Slot::Outward);
     let mut beyond = [None, None];
@@ -604,8 +590,64 @@ fn lateral_ends(
         };
         star.push((face, kept));
     }
-    let ends = crate::draft::LineStar::new(star).continues(lateral) == Some(false);
+    let ends = crate::draft::LineStar::new(star).continues(LATERAL) == Some(false);
     Ok((ends, beyond))
+}
+
+/// The face the lateral's two halves are in a star of [`star_spokes`].
+const LATERAL: usize = 0;
+
+/// **The spokes of one side of the lateral round a ruling, in their order** — the lateral's two
+/// halves, `chords` secant walls' halves in chord order (inner halves `inside` the cylinder, outer
+/// halves outside), and a tangent half (`+τ`, `−τ`) where `halves` says one has an edge on the line,
+/// put round by [`combinatorics::ruling_order`]. Each spoke as its slot, its place in chord order,
+/// and the face it is a half of: [`LATERAL`], chord `k` as `k + 1`, a tangent half as
+/// `chords + 1 + half`.
+fn star_spokes(
+    inside: bool,
+    chords: usize,
+    halves: [bool; 2],
+) -> Result<Vec<(combinatorics::RulingSlot, usize, usize)>, RejectReason> {
+    use combinatorics::RulingSlot as Slot;
+    let chord = if inside { Slot::Inward } else { Slot::Outward };
+    let mut spokes = vec![
+        (Slot::LateralPlus, 0, LATERAL),
+        (Slot::LateralMinus, 0, LATERAL),
+    ];
+    spokes.extend((0..chords).map(|k| (chord, k, k + 1)));
+    for (half, slot) in [Slot::TangentPlus, Slot::TangentMinus]
+        .into_iter()
+        .enumerate()
+    {
+        if halves[half] {
+            spokes.push((slot, 0, chords + 1 + half));
+        }
+    }
+    combinatorics::ruling_order(&mut spokes, |a, b| Ok(a < b))?;
+    Ok(spokes)
+}
+
+/// **The chord beside one of the lateral's halves inside the cylinder** — round the ruling in
+/// [`combinatorics::ruling_order`], the inner half next to the lateral's `+τ` half
+/// counter-clockwise (`plus`) or to its `−τ` half clockwise, among `chords` in chord order: that
+/// chord's place, and whether the sector between lies counter-clockwise of it (the `ccw` of
+/// [`chord_side`]). `None` without a chord.
+fn chord_beside_lateral(chords: usize, plus: bool) -> Option<(usize, bool)> {
+    use combinatorics::RulingSlot as Slot;
+    let spokes = star_spokes(true, chords, [false, false]).ok()?;
+    let n = spokes.len();
+    let half = if plus {
+        Slot::LateralPlus
+    } else {
+        Slot::LateralMinus
+    };
+    let at = spokes.iter().position(|s| s.0 == half)?;
+    let (slot, k, _) = if plus {
+        spokes[(at + 1) % n]
+    } else {
+        spokes[(at + n - 1) % n]
+    };
+    (slot == Slot::Inward).then_some((k, !plus))
 }
 
 /// **Which side of a chord's plane a sector beside its half lies on** — the `band_is_above` that
