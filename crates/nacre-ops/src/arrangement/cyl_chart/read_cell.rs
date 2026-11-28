@@ -187,27 +187,20 @@ impl Chart {
     ) -> Result<bool, RejectReason> {
         let stages = RejectReason::CylinderStagesDisagree;
         let keeps = |b: (bool, bool)| crate::draft::keep(kind, b.0, b.1);
-        let lateral = 0;
         // A tangent ruling (see the doc). The room is the lateral's outside, so the lateral keeps
         // its inside exactly where the room is not kept — read off one cell, by the premise below.
         if self.theta[i].side == 0 {
             let seg = &self.theta[i];
             let (cells, axis_above) = wall_beside(jd, def, seg.wall, seg.beside)?;
             let keeps_outside = keeps(read_bits(&cells[0], axis_above));
-            let star = if keeps_outside {
-                let (one_half, unseen, other_half) = (1, 2, 3);
-                let [far_even, far_odd] = far_beside(cells, axis_above, kind);
-                vec![
-                    (lateral, true),
-                    (one_half, far_even),
-                    (unseen, far_odd),
-                    (other_half, true),
-                    (lateral, false),
-                ]
+            // Outside, the one spoke standing for every other plane through the line is the far
+            // side's only chord. Which cell is the `+τ` half's is not stated and not asked.
+            let (chords, beyond) = if keeps_outside {
+                (1, far_beside(cells, axis_above, kind).map(Some))
             } else {
-                vec![(lateral, true), (lateral, false)]
+                (0, [None, None])
             };
-            return Ok(crate::draft::LineStar::new(star).continues(lateral) == Some(false));
+            return lateral_ends(!keeps_outside, chords, &[], beyond);
         }
         let st = self.theta[i].station.as_ref().ok_or(stages)?;
         if st
@@ -243,25 +236,13 @@ impl Chart {
             }
             between.push(keeps(a));
         }
-        // The lateral's two halves and the chords between them on its material side, in chord
-        // order. The chambers next to the lateral are kept and the far side is not — the premise
-        // above: the answer is read only between two cells the walk emits, each keeping one side
-        // of the lateral.
+        // Outside, a tangent wall's half on the line closes the lateral's own sector on its side.
+        // Beyond it lies the sector next to the nearest outer half — the last chord's on its `τ`
+        // side, the first chord's on the other — which that chord's outside cell states. Inside
+        // there is nothing but chords: the tangent plane lies outside the cylinder.
         let n = walls.len();
-        // Each spoke with the sector counter-clockwise after it.
-        let mut star: Vec<(usize, bool)> = vec![(lateral, true)];
-        if inside {
-            // Inside, nothing but chords: the tangent plane lies outside the cylinder. The sector
-            // after the last chord is the lateral's own.
-            star.extend((1..=n).zip(between.into_iter().chain([true])));
-        } else {
-            // Outside, counter-clockwise from the lateral's `+τ` half: the tangent wall's `+τ` half
-            // where it has an edge on the line, then the chords' outer halves from the last to the
-            // first, then the `−τ` half. Beyond a tangent half lies the sector next to the nearest
-            // outer half — the last chord's on its `τ` side, the first chord's on the other — which
-            // that chord's outside cell states; the sector between the lateral and the tangent half
-            // is the lateral's own, kept by the premise above.
-            let tangent = |at: usize| n + 1 + at;
+        let mut beyond = [None, None];
+        if !inside {
             let outside = |w: usize, toward_tau: bool| -> Result<bool, RejectReason> {
                 let (_, o, near) = walls[w];
                 Ok(keeps(read_bits(&o.ok_or(stages)?, near == toward_tau)))
@@ -283,21 +264,13 @@ impl Chart {
                 halves = [true, true];
             }
             if halves[0] {
-                star.push((tangent(0), outside(n - 1, true)?));
+                beyond[0] = Some(outside(n - 1, true)?);
             }
-            let beyond_first = if halves[1] { outside(0, false)? } else { true };
-            star.extend(
-                (1..=n)
-                    .rev()
-                    .zip(between.into_iter().rev().chain([beyond_first])),
-            );
             if halves[1] {
-                star.push((tangent(1), true));
+                beyond[1] = Some(outside(0, false)?);
             }
         }
-        star.push((lateral, false));
-        let star = crate::draft::LineStar::new(star);
-        Ok(star.continues(lateral) == Some(false))
+        lateral_ends(inside, n, &between, beyond)
     }
 
     /// **The arc of class `c`'s cut rim over slab `u`** — the arc from the rim's last node at or
@@ -571,6 +544,62 @@ pub(crate) fn face_spans(
     Ok(answer.unwrap_or(false))
 }
 
+/// **Whether the lateral ends at a ruling, from what the line's star holds on the lateral's material
+/// side** — `inside` the cylinder or outside it: `chords` secant walls' halves, the sectors
+/// `between` each two neighbours in chord order, and outside, per tangent half with an edge on the
+/// line (`+τ`, `−τ`), the sector `beyond` it.
+///
+/// The spokes come round in [`combinatorics::ruling_order`], and each sector is read off the two
+/// spokes it lies between: between the lateral's two halves with nothing between, the side itself;
+/// beside one of them the lateral's own sector, kept (the premise of [`Chart::slit_at`]); beside a
+/// tangent half, the sector beyond it; and between two chords, theirs. The spokes of the other side
+/// are left out, so that whole side is one sector, not kept.
+fn lateral_ends(
+    inside: bool,
+    chords: usize,
+    between: &[bool],
+    beyond: [Option<bool>; 2],
+) -> Result<bool, RejectReason> {
+    use combinatorics::RulingSlot as Slot;
+    let lateral = 0;
+    let chord = if inside { Slot::Inward } else { Slot::Outward };
+    // Each spoke's slot, its place in chord order, and the face it is a half of.
+    let mut spokes = vec![
+        (Slot::LateralPlus, 0, lateral),
+        (Slot::LateralMinus, 0, lateral),
+    ];
+    spokes.extend((0..chords).map(|k| (chord, k, k + 1)));
+    for (half, slot) in [Slot::TangentPlus, Slot::TangentMinus]
+        .into_iter()
+        .enumerate()
+    {
+        if beyond[half].is_some() {
+            spokes.push((slot, 0, chords + 1 + half));
+        }
+    }
+    combinatorics::ruling_order(&mut spokes, |a, b| Ok(a < b))?;
+    let far =
+        |half: usize| beyond[half].expect("a tangent half is a spoke where its far sector is");
+    let star = (0..spokes.len()).map(|i| {
+        let ((s, k, face), (t, next, _)) = (spokes[i], spokes[(i + 1) % spokes.len()]);
+        let kept = match (s, t) {
+            // Counter-clockwise from the lateral's `+τ` half lies the inside.
+            (Slot::LateralPlus, Slot::LateralMinus) => inside,
+            (Slot::LateralMinus, Slot::LateralPlus) => !inside,
+            (Slot::LateralPlus | Slot::LateralMinus, _)
+            | (_, Slot::LateralPlus | Slot::LateralMinus) => true,
+            (Slot::TangentMinus, Slot::Outward) => far(1),
+            (Slot::Outward, Slot::TangentPlus) => far(0),
+            (Slot::Inward, Slot::Inward) | (Slot::Outward, Slot::Outward) if next == k + 1 => {
+                between[k]
+            }
+            pair => unreachable!("no two neighbours of one side's spokes: {pair:?}"),
+        };
+        (face, kept)
+    });
+    Ok(crate::draft::LineStar::new(star).continues(lateral) == Some(false))
+}
+
 /// **A tangent ruling's wall beside the line** — the wall's two cells there (`ThetaSeg::beside`)
 /// and whether the cylinder's axis lies above the wall's plane, the side the cells' near bits are
 /// read on. `CylinderStagesDisagree` where either is missing.
@@ -619,3 +648,7 @@ pub(crate) fn read_bits(l: &Label, band_is_above: bool) -> (bool, bool) {
     let i = usize::from(!band_is_above);
     (l[i], l[2 + i])
 }
+
+#[cfg(test)]
+#[path = "../../tests/read_cell.rs"]
+mod tests;
