@@ -1533,8 +1533,8 @@ fn a_body_touching_itself_along_a_laterals_own_edge_is_refused() {
 /// so its class leaves a ruling piece there and is a chord of the station, with no face on the line
 /// (`B`'s face on it stands at `x ≥ 3`). That plane lies outside `B`'s corner, beyond its side
 /// `y = 0`: the sector beside `B`'s tangent half is `B`'s, the one beyond `y = 0`'s outer half is
-/// not, and only the chord next to the tangent half states the first (`Chart::slit_at` — the last
-/// chord beside `+τ`, the first beside `−τ`). Such a plane inside `B`'s corner would part two
+/// not, and only the chord next to the tangent half round the ruling states the first
+/// (`Chart::slit_at`). Such a plane inside `B`'s corner would part two
 /// sectors of one material, where either chord answers alike.
 #[test]
 fn a_tangent_wall_ending_on_a_line_the_lateral_runs_through() {

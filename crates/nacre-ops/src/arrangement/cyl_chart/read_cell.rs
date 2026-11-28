@@ -100,9 +100,9 @@ impl Chart {
     /// **A tangent wall ending on the line** lies outside the cylinder, along `±τ`: between the
     /// lateral's half on that side, which bends to the axis, and every chord's outer half. Where
     /// the lateral keeps the outside, it splits the sector beside the lateral into the lateral's
-    /// own (kept, as below) and the one next to the nearest outer half, which that chord's outside
-    /// cell states — the last chord's on its `τ` side beside `+τ`, the first chord's on the other
-    /// side beside `−τ`. The two sides are read apart, so both can carry a half — two solids'
+    /// own (kept, as below) and the one between it and the outer half next to it round the ruling,
+    /// which that chord's outside cell on that side states ([`lateral_ends`]). The two sides are
+    /// read apart, so both can carry a half — two solids'
     /// tangent walls each ending on the line from its own side ([`Station::tangent`]). A notched
     /// block less a box whose corner stands on the notch's lateral, one side tangent there and one
     /// across it, is two bodies meeting on that line only where this sector is read; and where the
@@ -147,10 +147,10 @@ impl Chart {
     /// (`rulings::tangent_knife`) — is read the same way: its two halves are the line's two spokes
     /// on that side, ending there in the result.
     ///
-    /// **Each chamber between is read off both its walls**: chord `k`'s inside cell on its far side
-    /// from `τ` and chord `k + 1`'s on its near side, and outside, the vertically opposite chamber
-    /// between their outer halves, off their outside cells the other way round. Two witnesses that
-    /// disagree are labels the arrangement wrote disagreeing (`LabelConflict`). The material side
+    /// **Each chamber between two neighbouring chords is read off both**, each chord's cell on the
+    /// side facing it ([`chord_side`]): inside their inside cells, outside their outside cells,
+    /// of the vertically opposite chamber between their outer halves. Two witnesses that disagree
+    /// are labels the arrangement wrote disagreeing (`LabelConflict`). The material side
     /// is the one the first chord's inside cell answers beside `+θ`: kept, the lateral bounds
     /// material inside; not, outside. That reading only has to be true where the answer is used —
     /// the walk cuts a lateral at a slit only between two cells it emits, and an emitted `+θ` cell
@@ -194,13 +194,16 @@ impl Chart {
             let (cells, axis_above) = wall_beside(jd, def, seg.wall, seg.beside)?;
             let keeps_outside = keeps(read_bits(&cells[0], axis_above));
             // Outside, the one spoke standing for every other plane through the line is the far
-            // side's only chord. Which cell is the `+τ` half's is not stated and not asked.
-            let (chords, beyond) = if keeps_outside {
-                (1, far_beside(cells, axis_above, kind).map(Some))
+            // side's only chord, and the wall's two cells state its two sides (`far_beside`) — no
+            // chord's own cells, so no `chord_side`. Which cell is the `+τ` half's is not stated and
+            // not asked.
+            let (chords, halves) = if keeps_outside {
+                (1, [true, true])
             } else {
-                (0, [None, None])
+                (0, [false, false])
             };
-            return lateral_ends(!keeps_outside, chords, &[], beyond);
+            let far = |_: usize, ccw: bool| Ok(far_beside(cells, axis_above)[usize::from(!ccw)]);
+            return lateral_ends(!keeps_outside, chords, halves, kind, far).map(|(ends, _)| ends);
         }
         let st = self.theta[i].station.as_ref().ok_or(stages)?;
         if st
@@ -220,57 +223,39 @@ impl Chart {
             walls.push((label.ok_or(stages)?, outer, near));
         }
         let inside = keeps(read_bits(&walls[0].0, walls[0].2));
-        let mut between: Vec<bool> = Vec::with_capacity(walls.len());
-        for pair in walls.windows(2) {
-            let ((l0, o0, n0), (l1, o1, n1)) = (pair[0], pair[1]);
-            let (a, b) = if inside {
-                (read_bits(&l0, !n0), read_bits(&l1, n1))
-            } else {
-                (
-                    read_bits(&o0.ok_or(stages)?, n0),
-                    read_bits(&o1.ok_or(stages)?, !n1),
-                )
-            };
-            if a != b {
-                return Err(RejectReason::LabelConflict);
-            }
-            between.push(keeps(a));
-        }
-        // Outside, a tangent wall's half on the line closes the lateral's own sector on its side.
-        // Beyond it lies the sector next to the nearest outer half — the last chord's on its `τ`
-        // side, the first chord's on the other — which that chord's outside cell states. Inside
-        // there is nothing but chords: the tangent plane lies outside the cylinder.
-        let n = walls.len();
-        let mut beyond = [None, None];
+        // Chord `k`'s cell on the side of the sector counter-clockwise of its half (`ccw`) or
+        // clockwise of it: its inside label inside the cylinder, its outside label outside.
+        let cell = |k: usize, ccw: bool| -> Result<(bool, bool), RejectReason> {
+            let (label, outer, near) = walls[k];
+            let label = if inside { label } else { outer.ok_or(stages)? };
+            Ok(read_bits(&label, chord_side(near, !inside, ccw)))
+        };
+        // Outside, a tangent wall's half on the line closes the lateral's own sector on its side,
+        // and a tangent ruling folded in is both halves of its wall. Inside there is nothing but
+        // chords: the tangent plane lies outside the cylinder.
+        let halves = match (inside, st.tangent_rulings.is_empty()) {
+            (true, _) => [false, false],
+            (false, true) => st.tangent,
+            (false, false) => [true, true],
+        };
+        let (ends, beyond) = lateral_ends(inside, walls.len(), halves, kind, cell)?;
         if !inside {
-            let outside = |w: usize, toward_tau: bool| -> Result<bool, RejectReason> {
-                let (_, o, near) = walls[w];
-                Ok(keeps(read_bits(&o.ok_or(stages)?, near == toward_tau)))
-            };
-            // A tangent ruling folded in is both halves of its wall. Each sector beyond a half is
-            // read off the wall's cell beside the line and off the nearest chord's outside cell;
-            // the wall's cells do not say which lies on `+τ`, so the two pairs are compared as
-            // sets.
-            let mut halves = st.tangent;
+            // Each sector beyond a folded wall's half is read off the wall's cell beside the line
+            // as well as off the chord next to it; the wall's cells do not say which lies on `+τ`,
+            // so the two pairs are compared as sets.
             for tr in &st.tangent_rulings {
                 let (cells, axis_above) = wall_beside(jd, def, tr.wall, tr.beside)?;
-                let mut by_wall = far_beside(cells, axis_above, kind);
-                let mut by_chords = [outside(n - 1, true)?, outside(0, false)?];
+                let mut by_wall = far_beside(cells, axis_above).map(keeps);
+                let mut by_chords = beyond
+                    .map(|b| b.expect("a folded tangent ruling puts both halves in the star"));
                 by_wall.sort_unstable();
                 by_chords.sort_unstable();
                 if by_wall != by_chords {
                     return Err(RejectReason::LabelConflict);
                 }
-                halves = [true, true];
-            }
-            if halves[0] {
-                beyond[0] = Some(outside(n - 1, true)?);
-            }
-            if halves[1] {
-                beyond[1] = Some(outside(0, false)?);
             }
         }
-        lateral_ends(inside, n, &between, beyond)
+        Ok(ends)
     }
 
     /// **The arc of class `c`'s cut rim over slab `u`** — the arc from the rim's last node at or
@@ -545,21 +530,27 @@ pub(crate) fn face_spans(
 }
 
 /// **Whether the lateral ends at a ruling, from what the line's star holds on the lateral's material
-/// side** — `inside` the cylinder or outside it: `chords` secant walls' halves, the sectors
-/// `between` each two neighbours in chord order, and outside, per tangent half with an edge on the
-/// line (`+τ`, `−τ`), the sector `beyond` it.
+/// side** — `inside` the cylinder or outside it: `chords` secant walls' halves in chord order, and
+/// outside, a tangent half (`+τ`, `−τ`) where `halves` says one has an edge on the line. `cell(k,
+/// ccw)` is chord `k`'s cell on the side of the sector counter-clockwise of its half (`ccw`) or
+/// clockwise of it, as `(in_a, in_b)`.
 ///
 /// The spokes come round in [`combinatorics::ruling_order`], and each sector is read off the two
 /// spokes it lies between: between the lateral's two halves with nothing between, the side itself;
-/// beside one of them the lateral's own sector, kept (the premise of [`Chart::slit_at`]); beside a
-/// tangent half, the sector beyond it; and between two chords, theirs. The spokes of the other side
-/// are left out, so that whole side is one sector, not kept.
+/// beside one of them the lateral's own sector, kept and not read (the premise of
+/// [`Chart::slit_at`]); otherwise off every chord of the two, each from its side facing the
+/// sector — two that disagree are labels written disagreeing (`LabelConflict`). The spokes of the
+/// other side are left out, so that whole side is one sector, not kept. Cells are read in the
+/// order's turn and the first refusal stops it; a cell no sector needs is not read.
+///
+/// Returns whether the lateral ends, and the sector beyond each tangent half as read (`+τ`, `−τ`).
 fn lateral_ends(
     inside: bool,
     chords: usize,
-    between: &[bool],
-    beyond: [Option<bool>; 2],
-) -> Result<bool, RejectReason> {
+    halves: [bool; 2],
+    kind: BoolKind,
+    mut cell: impl FnMut(usize, bool) -> Result<(bool, bool), RejectReason>,
+) -> Result<(bool, [Option<bool>; 2]), RejectReason> {
     use combinatorics::RulingSlot as Slot;
     let lateral = 0;
     let chord = if inside { Slot::Inward } else { Slot::Outward };
@@ -573,31 +564,58 @@ fn lateral_ends(
         .into_iter()
         .enumerate()
     {
-        if beyond[half].is_some() {
+        if halves[half] {
             spokes.push((slot, 0, chords + 1 + half));
         }
     }
     combinatorics::ruling_order(&mut spokes, |a, b| Ok(a < b))?;
-    let far =
-        |half: usize| beyond[half].expect("a tangent half is a spoke where its far sector is");
-    let star = (0..spokes.len()).map(|i| {
-        let ((s, k, face), (t, next, _)) = (spokes[i], spokes[(i + 1) % spokes.len()]);
+    let of_lateral = |s: Slot| matches!(s, Slot::LateralPlus | Slot::LateralMinus);
+    let of_chord = |s: Slot| matches!(s, Slot::Inward | Slot::Outward);
+    let mut beyond = [None, None];
+    let mut star = Vec::with_capacity(spokes.len());
+    for i in 0..spokes.len() {
+        let ((s, k, face), (t, j, _)) = (spokes[i], spokes[(i + 1) % spokes.len()]);
         let kept = match (s, t) {
             // Counter-clockwise from the lateral's `+τ` half lies the inside.
             (Slot::LateralPlus, Slot::LateralMinus) => inside,
             (Slot::LateralMinus, Slot::LateralPlus) => !inside,
-            (Slot::LateralPlus | Slot::LateralMinus, _)
-            | (_, Slot::LateralPlus | Slot::LateralMinus) => true,
-            (Slot::TangentMinus, Slot::Outward) => far(1),
-            (Slot::Outward, Slot::TangentPlus) => far(0),
-            (Slot::Inward, Slot::Inward) | (Slot::Outward, Slot::Outward) if next == k + 1 => {
-                between[k]
+            _ if of_lateral(s) || of_lateral(t) => true,
+            _ => {
+                let mut said = None;
+                for (spoke, c, ccw) in [(s, k, true), (t, j, false)] {
+                    if of_chord(spoke) {
+                        let bits = cell(c, ccw)?;
+                        if said.replace(bits).is_some_and(|other| other != bits) {
+                            return Err(RejectReason::LabelConflict);
+                        }
+                    }
+                }
+                // Outside there is always a chord: a station's own wall, or the tangent ruling's
+                // one plane standing for every other.
+                let (a, b) = said.unwrap_or_else(|| unreachable!("no chord beside {s:?}, {t:?}"));
+                let kept = crate::draft::keep(kind, a, b);
+                match (s, t) {
+                    (_, Slot::TangentPlus) => beyond[0] = Some(kept),
+                    (Slot::TangentMinus, _) => beyond[1] = Some(kept),
+                    _ => {}
+                }
+                kept
             }
-            pair => unreachable!("no two neighbours of one side's spokes: {pair:?}"),
         };
-        (face, kept)
-    });
-    Ok(crate::draft::LineStar::new(star).continues(lateral) == Some(false))
+        star.push((face, kept));
+    }
+    let ends = crate::draft::LineStar::new(star).continues(lateral) == Some(false);
+    Ok((ends, beyond))
+}
+
+/// **Which side of a chord's plane a sector beside its half lies on** — the `band_is_above` that
+/// [`read_bits`] takes for the cell of the sector counter-clockwise of the half about the axis
+/// (`ccw`) or clockwise of it, where `near` is whether the line's `+θ` side lies above the wall's
+/// plane ([`crate::planes::plus_theta_is_above`]). Round an inner half the counter-clockwise
+/// sector lies on the plane's far side from `τ` ([`Station::chords`]); an outer half is the
+/// vertically opposite ray, so the plane's sides lie the other way round it.
+fn chord_side(near: bool, outward: bool, ccw: bool) -> bool {
+    near ^ outward ^ ccw
 }
 
 /// **A tangent ruling's wall beside the line** — the wall's two cells there (`ThetaSeg::beside`)
@@ -615,15 +633,12 @@ fn wall_beside(
     Ok((cells, axis_above))
 }
 
-/// **The sectors beyond a tangent ruling's two halves** — whether `kind` keeps the far side of the
-/// wall's plane in each of the wall's two cells beside the line ([`wall_beside`]), in the cells'
-/// order. Beside the line on each side the plane's far side holds one sector, between that half
-/// and whatever leaves the line beyond it. The cells do not say which side is `+τ`.
-fn far_beside(cells: [Label; 2], axis_above: bool, kind: BoolKind) -> [bool; 2] {
-    cells.map(|l| {
-        let (a, b) = read_bits(&l, !axis_above);
-        crate::draft::keep(kind, a, b)
-    })
+/// **The sectors beyond a tangent ruling's two halves** — both solids' bits `(in_a, in_b)` on the
+/// far side of the wall's plane in each of the wall's two cells beside the line ([`wall_beside`]),
+/// in the cells' order. Beside the line on each side the plane's far side holds one sector, between
+/// that half and whatever leaves the line beyond it. The cells do not say which side is `+τ`.
+fn far_beside(cells: [Label; 2], axis_above: bool) -> [(bool, bool); 2] {
+    cells.map(|l| read_bits(&l, !axis_above))
 }
 
 /// The one spelling of "which two bits of a label are this cell's chamber": both solids' bits,
