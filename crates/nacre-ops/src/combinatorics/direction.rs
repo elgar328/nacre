@@ -124,7 +124,8 @@ pub(crate) fn dir_at(
 /// Everything here is a *cache of the node's name*: [`pierce_meet`] re-solves the point from the
 /// name rather than taking a producer's coordinate, and the circle's centre is the axis point at
 /// this plane's parameter. The direction itself is never materialized — [`turn`] reads it through
-/// one `a + b√c` sign, and the three booleans below are what orient that sign.
+/// one `a + b√c` sign, and the arc's travel in the walk's frame ([`ArcDir::ccw_in_frame`]) is
+/// what orients that sign.
 fn arc_at(
     jd: &Judge<'_, WorkingPlane>,
     p: usize,
@@ -157,10 +158,8 @@ fn arc_at(
         at,
         centre,
         axis: a.def.dir(),
-        axis_up: crate::planes::plus_t_is_above(
-            jd.planes[p].world.as_ref().ok().ok_or_else(undecided)?,
-            &a.def,
-        ),
+        faces_up: crate::planes::frame_faces_up_the_axis(&jd.planes[p], &a.def)
+            .ok_or_else(undecided)?,
         ccw: a.ccw,
     })))
 }
@@ -369,9 +368,11 @@ pub(crate) fn turn(
         //
         //   (d × (n_P × g)) · n_P = (n_P (d·g) − g (d·n_P)) · n_P = (d·g)|n_P|²
         //
-        // so the whole turn is `sign(d · g)` times `sign(n_P·m)` (the arc's `axis_up`) — **one**
-        // `a + b√c` question, and [`nacre_exact::quad::axial_side`] is exactly it: the plane
-        // through the axis with normal `d⊥`, measured at the pierce point.
+        // so the turn about `n_P` is `sign(d · g)` times `sign(n_P·m)`; about the face's outward
+        // `frame_sign · n_P`, for the arc's own travel, `sign(n_P·m)` meets `frame_sign` and `ccw`,
+        // and those are [`ArcDir::ccw_in_frame`]. What remains is **one** `a + b√c` question, and
+        // [`nacre_exact::quad::axial_side`] is exactly it: the plane through the axis with normal
+        // `d⊥`, measured at the pierce point.
         (EdgeDir::Line { carrier, sense }, EdgeDir::Arc(arc)) => {
             sense * arc_side(jd, p, *carrier, arc)?
         }
@@ -454,8 +455,8 @@ fn ruling_line_turn(
     })
 }
 
-/// `turn(line, arc)` with the line's sense factored out — the `sign(d·(x−c))` above, times the two
-/// frame factors.
+/// `turn(line, arc)` with the line's sense factored out — the `sign(d·(x−c))` above, times the
+/// arc's travel in the walk's frame ([`ArcDir::ccw_in_frame`]).
 ///
 /// **It is a `Result`, and that is deliberate.** A `0` for both "collinear" and "the arithmetic ran
 /// out" reads to a caller as collinear, so a width failure comes back as a *shape* answer. The two
@@ -467,12 +468,12 @@ fn ruling_line_turn(
 /// | factor | probe | verdict |
 /// |---|---|---|
 /// | the whole sign | negate the result | **invisible** — this same atom feeds both the cyclic order and the winding, and the walk tries both handednesses, so a *global* flip is absorbed by trying the other one |
-/// | `ccw` | drop it | **locked** — the two arcs at a crossing collapse into one bucket, `UnorderedEdges` |
+/// | `ccw` | read `faces_up` alone | **locked** — the two arcs at a crossing collapse into one bucket, `UnorderedEdges` |
 /// | the canonical→stored turn | use [`Judge::world_rat`] | **locked** — one class in the corpus
 /// disagrees, and that class's walk merges four cells into one 8-half-edge orbit. The contour
 /// count passes it; `arrangement::walk_cells`' Euler condition is what refuses it |
-/// | `axis_up` | drop it | **locked** — the unmoved corpus already: 138 lib tests turn red, on the walk's own refusals (`UnorderedEdges`, `RingOrientation`) or at the disk-side watcher (`disk_side_probe::record`, *"the disk-side rule and the figure beside the arc disagree"*) |
-/// | `frame_sign` | drop it | **locked** — the commuting oracle's always-on subset turns red on 126 of 432 cells (`t(−4,−4,−2)` puts the plate's caps on a seed plane, `frame_sign = −1`), 48 at the same watcher and 78 as `RingOrientation` |
+/// | `faces_up`'s axis half (`plus_t_is_above`) | read the frame half alone, `ccw · frame_sign` | **locked** — the unmoved corpus already: 163 lib tests turn red, on the walk's own refusals (`UnorderedEdges`, `RingOrientation`, `LabelConflict`, `StraightAngle`) or at the disk-side watcher (`disk_side_probe::record`, *"the disk-side rule and the figure beside the arc disagree"*) |
+/// | `faces_up`'s frame half (`frame_sign`) | read the axis half alone, `ccw_in_frame · frame_sign` | **locked** — the commuting oracle's always-on subset turns red on 126 of 432 cells (`t(−4,−4,−2)` puts the plate's caps on a seed plane, `frame_sign = −1`), 48 at the same watcher and 78 as `RingOrientation`; 79 lib tests in all |
 ///
 /// The last two are derived, not guessed (the algebra is above). Both rows read
 /// «unexercised — `+1`/`true` on every class reached» without a fixture made for them: a face
@@ -601,7 +602,7 @@ pub(crate) fn departure_turn(
 /// that their curvature makes: the line runs straight on and the arc bends towards its centre, so
 /// the arc lies counter-clockwise of the line (about the face's outward normal) exactly when its
 /// centre is on the line's left. That is the sign [`arc_side`] multiplies a radial side by —
-/// `axis_up · ccw · frame_sign`, the arc's travel about the axis read in the face's frame — with
+/// [`ArcDir::ccw_in_frame`], the arc's travel about the axis read in the face's frame — with
 /// the radial factor gone, because at a tangency the line runs along the circle, not across it.
 /// A keyhole's cap: the box's wall tangent to the bore's rim at the corner where the box's
 /// other wall stands on the rim. `Ok(None)` for any other pair — a turn that is not `0`, or two
@@ -625,9 +626,7 @@ pub(crate) fn tangent_codirected_turn(
         Some(false) => return Ok(None),
         None => return Err(reject(RejectReason::WitnessNotRational)),
     }
-    let up = if arc.axis_up { 1i8 } else { -1 };
-    let way = if arc.ccw { 1i8 } else { -1 };
-    let arc_left = up * way * jd.planes[p].frame_sign;
+    let arc_left = arc.ccw_in_frame();
     Ok(Some(if arc_second { arc_left } else { -arc_left }))
 }
 
@@ -690,16 +689,12 @@ fn arc_side(
 ) -> Result<i8, BoolError> {
     let wide = || reject(RejectReason::WitnessNotRational);
     let ArcDir {
-        at,
-        centre,
-        axis,
-        axis_up,
-        ccw,
-        ..
+        at, centre, axis, ..
     } = arc;
-    // **Stored-frame normals, not the canonical ones.** `d` is compared against `frame_sign`
-    // below, which speaks the stored frame; `Judge::world_rat` speaks the canonical one and points
-    // the other way on half the classes. See [`Judge::stored_world_rat`].
+    // **Stored-frame normals, not the canonical ones.** `d` is read in the stored frame, the one
+    // [`ArcDir::ccw_in_frame`] turns into the walk's by `frame_sign`; `Judge::world_rat` speaks the
+    // canonical one and points the other way on half the classes. See
+    // [`Judge::stored_world_rat`].
     let d = stored_line_dir(jd, p, carrier).ok_or_else(wide)?;
     // The radial at the node against `d` — the plane through the axis with normal `d⊥`. Across the
     // axis `d ⊥ m` and that is the plane through the circle's centre with normal `d`; on an oblique
@@ -710,9 +705,7 @@ fn arc_side(
     // crossings, so this is a shape the producer should not have made — but it is still a *shape*
     // answer, and `0` is what the callers read as "collinear".
     let side = nacre_exact::quad::axial_side(&d, centre, axis, (&at.0, &at.1)).ok_or_else(wide)?;
-    let up = if *axis_up { 1i8 } else { -1 };
-    let way = if *ccw { 1i8 } else { -1 };
-    Ok(side * up * way * jd.planes[p].frame_sign)
+    Ok(side * arc.ccw_in_frame())
 }
 
 /// **The way out a face's walk takes from an arrival** — of the departures `ways` leaving one

@@ -1299,7 +1299,7 @@ fn measure_census() {
     // ── **The boss corpus under rigid motion** (`mot`): the production-side rows of the commuting
     // oracle (`tests.rs::the_boolean_commutes_with_rigid_motion`), one per sign class the oracle
     // names — ∥ wall classes with `frame_sign = −1` (a max-side wall put on a seed plane by a
-    // translation; a wall turned onto one by rz90), ⊥ classes with `(axis_up, frame)`
+    // translation; a wall turned onto one by rz90), ⊥ classes with `(plus_t_is_above, frame_sign)`
     // `= (true, −1)` (corner-lo with the axis turned to −y) and `(false, −1)` (the top cap put on
     // z = 0), and the offset boss under a rigid motion and a non-dyadic translation, whose `f64`
     // images round while the statements move exactly. Rows stand only where **both** profiles dump

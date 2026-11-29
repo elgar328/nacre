@@ -158,7 +158,7 @@ impl WitnessTally {
 /// **`carrier`, not `wall`.** A straight edge's direction is a plane carrier and a sign; an arc's
 /// is a **tangent at one end**, and the two ends differ. So the type is a sum, and the arc arm
 /// carries *everything the comparison needs* — the end as `(line, s)`, the circle's centre, and
-/// which way the axis points against the class's stored normal — rather than an index a reader
+/// whether the class's frame faces up the axis — rather than an index a reader
 /// would have to resolve against a table. That is what keeps [`turn`] from needing one.
 #[derive(Clone, Debug)]
 pub(crate) enum EdgeDir {
@@ -196,6 +196,17 @@ impl EdgeDir {
     }
 }
 
+impl ArcDir {
+    /// `+1` when the arc travels counter-clockwise in the walk's frame — about the class root
+    /// face's outward `frame_sign · n_P`, before a result face's `flip`
+    /// ([`crate::planes::WorkingPlane::frame_sign`]). Travel turns about `s·m` (`s = +1` when
+    /// `ccw`), and `(s·m) · frame_sign·n_P = s · frame_sign · (n_P · m)`, whose last two factors
+    /// are [`ArcDir::faces_up`].
+    fn ccw_in_frame(&self) -> i8 {
+        if self.ccw == self.faces_up { 1 } else { -1 }
+    }
+}
+
 /// The payload of [`EdgeDir::Ruling`] — private fields like [`ArcDir`]'s, for the same reason.
 #[derive(Clone, Debug)]
 pub(crate) struct RulingDir {
@@ -223,13 +234,15 @@ pub(crate) struct ArcDir {
     /// off ([`nacre_exact::quad::axial_side`]; the travel tangent is
     /// [`nacre_exact::quad::ccw_tangent_side`]'s, [`tangent_travel_agrees`]).
     axis: [nacre_exact::Rat; 3],
-    /// `n_P · m > 0`: the class's **stored** normal against the cylinder's axis.
+    /// The class's frame faces up the cylinder's axis — [`crate::planes::frame_faces_up_the_axis`]
+    /// for this class and cylinder, the fact [`ArcDir::ccw_in_frame`] turns `ccw` into the walk's
+    /// frame with.
     ///
-    /// Measured: `winding::smooth_extremum_winding` reads it `false` on half its firings, and
-    /// dropping it there moves the chained fixtures' wall. No *fixture* forced the factor into
-    /// being — the algebra did — and `direction::arc_side` records which factors its own population
-    /// locks.
-    axis_up: bool,
+    /// Measured: its axis half (`plus_t_is_above`, the stored normal against the axis) is `false`
+    /// on half of `winding::smooth_extremum_winding`'s firings, and a winding that drops that half
+    /// moves the chained fixtures' wall. No *fixture* forced the factor into being — the algebra
+    /// did — and `direction::arc_side` records which halves its own population locks.
+    faces_up: bool,
     /// Travel runs counter-clockwise about the circle's own normal (the axis).
     ///
     /// This one **is** locked: dropping it makes the two arcs at a crossing share a bucket in

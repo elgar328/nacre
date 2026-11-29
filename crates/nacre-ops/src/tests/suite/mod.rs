@@ -771,12 +771,12 @@ fn boss_family(base: [f64; 3], h: f64) -> (Model, Handle<Solid>, Handle<Solid>) 
 // *outside* the cylinder there — and a fused through-boss parted by a slab, a two-solid result.
 //
 // **The motion group is chosen by algebra, not by story.** Every label the arrangement
-// writes reads some product of `(frame_sign, axis_up, κ, exactness)`, and the unmoved corpus
+// writes reads some product of `(frame_sign, plus_t_is_above, κ, exactness)`, and the unmoved corpus
 // never produces `frame_sign = −1` on a wall class: a face sits with `frame_sign = −1` exactly
 // when it lies on a **seed plane** (`Model::new` plants x = 0, y = 0, z = 0 with cache direction
 // −axis) with its outward along +axis. So one dyadic translation that puts the plate's max faces
 // onto the seeds reaches that class without any rotation; the quadrantal rotations turn the axis
-// to ±x/±y (the ⊥ road's `axis_up` and the arc extremum's axis); a rigid motion of a non-dyadic
+// to ±x/±y (the ⊥ road's `plus_t_is_above` and the arc extremum's axis); a rigid motion of a non-dyadic
 // origin, and a non-dyadic translation, move statements whose `f64` images round — carried
 // exactly all the same. The same translation takes the min-side families *off* the seeds
 // (frame +1), so the two classes are complementary. The recorded road is the `recorded block`

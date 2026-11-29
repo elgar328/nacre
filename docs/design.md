@@ -1946,7 +1946,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
 
 - 규칙은 `WorkingCyl::realized` 의 doc 이 든다. `cache` 를 읽어도 되는 것은 측정뿐이다(공차·rim 의 중심).
 - **축 부호는 «어디서»가 아니라 «어느 쪽»을 묻는다** — `world_rat` 은 이름이라 방향을 안 나르고, 향
-  (`WorldName`·`Model::world_plane_name_sense`)이 나른다. 잰 수는 `assembly::reconstruct` 의 `axis_up` 주석.
+  (`WorldName`·`Model::world_plane_name_sense`)이 나른다. 잰 수는 `assembly::reconstruct` 의 `faces_up` 주석.
 - **f64 경로를 정확 경로로 바꿀 때의 규율**: census 비트 동일은 「출력이 안 변했다」이지 「두 경로가 매번 같은 답을
   냈다」가 아니다 ⇒ **차등 탐침을 먼저**(둘 다 계산·어긋나면 패닉), 코퍼스 전량, **탐침 자체를 부정 대조**, 그다음
   f64 제거.
@@ -2022,7 +2022,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
   (`Chart::read_cell`). 사건은 `Chart::events`(`combinatorics::theta_groups`), 닫힌 간선 `[v, v]` 는 한 바퀴로
   읽는다(`ring_floor`·`arc_span`·`Model::derive_edge_curve`). 원을 극점에서 단조 조각으로 자르지 않는다(「가지 말
   것」의 seam 엣지 행).
-- **호의 원판 쪽 반간선은 `axis_up · frame_sign` 으로 유도하고, 호 바로 옆의 두 점이 감시한다**(`disk_side_probe`) —
+- **호의 원판 쪽 반간선은 `frame_faces_up_the_axis` 로 유도하고, 호 바로 옆의 두 점이 감시한다**(`disk_side_probe`) —
   `arrangement::emit` 의 호 라벨 주석.
 - 옆면의 패리티는 모든 루프에 대한 `loop_parity` 이고, 광선과 옆면의 교차는 근마다 면에게 묻는다
   (`lateral_face_crossings`; 면의 각을 읽지 않는 갈래는 todo 「광선이 원통 위 선으로 옆면을 스치면 면의 각을 읽지

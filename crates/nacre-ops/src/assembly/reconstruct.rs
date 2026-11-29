@@ -376,7 +376,7 @@ pub(crate) fn reconstruct(
         // would have inverted the winding on 203 of them. The name **with its sense**
         // ([`crate::planes::plus_t_is_above`]) is the frame, exactly — read off the truth, where
         // the `f64` plane and axis caches are two rounded images of it.
-        let axis_up = |k: usize| -> Result<bool, BoolError> {
+        let faces_up = |k: usize| -> Result<bool, BoolError> {
             let plane = &planes[lf.surf.plane()];
             crate::planes::frame_faces_up_the_axis(plane, &cyls[k].def)
                 .ok_or_else(|| reject(plane.world_absent()))
@@ -387,7 +387,7 @@ pub(crate) fn reconstruct(
                     .get(&(g, cyl, cls))
                     .ok_or_else(|| reject(RejectReason::MissingSeam))?;
                 let _ = model;
-                let mut forward = axis_up(cyl)?;
+                let mut forward = faces_up(cyl)?;
                 if hole {
                     forward = !forward;
                 }

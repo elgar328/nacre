@@ -425,7 +425,7 @@ fn arc_extremum_winding(
             continue;
         }
         // The winding read **there**: the ring is smooth at an arc's interior point.
-        let w = smooth_extremum_winding(jd, p, &ad);
+        let w = smooth_extremum_winding(&ad);
         // **The minimum, not the first.** Two arcs of one ring can each dip below `lo` only if
         // they ride different circles; the ring is supported at the lower of the two, and reading
         // the other would ask about a point the region is not extreme at.
@@ -656,7 +656,7 @@ pub(crate) fn loop_winding(
             // Two straight departures exactly opposite would be a straight run through `P`,
             // which an extreme node cannot have.
             return match arc {
-                Some(a) => Ok(smooth_extremum_winding(jd, p, &a)),
+                Some(a) => Ok(smooth_extremum_winding(&a)),
                 None => Err(reject(RejectReason::StraightAngle)),
             };
         }
@@ -689,32 +689,33 @@ pub(crate) fn loop_winding(
 /// concentrated at a vertex, but its **sign** is the arc's own rotation, which is exactly the
 /// winding.
 ///
-/// **The sign, in three factors.** Travel rotates about `s·m`, `s = +1` when `ccw`. The turn's
-/// reference is the face's **outward** normal, `n_out = frame_sign · n_P`, and `n_P · m > 0` is
-/// `axis_up`. So
+/// **The sign.** Travel rotates about `s·m`, `s = +1` when `ccw`. The turn's reference is the
+/// face's **outward** normal, `n_out = frame_sign · n_P`, so
 ///
 /// ```text
 ///   (s·m) · n_out = s · frame_sign · (n_P · m)
-///     ⇒  winding = ccw · axis_up · frame_sign
+///     ⇒  winding = ccw · faces_up
 /// ```
 ///
-/// — no coordinate, no predicate, three signs the directions already carry.
+/// where `faces_up` is the last two factors, the class's frame against the axis
+/// ([`crate::planes::frame_faces_up_the_axis`]) — the arc's travel in the walk's frame,
+/// [`ArcDir::ccw_in_frame`]: no coordinate, no predicate, two signs the direction already carries.
 ///
 /// Its arc is the one the ring travels at its smooth extreme point: inside an arc
 /// ([`arc_extremum_winding`]), or at a node where the two departures are exactly opposite — one
 /// circle travelled one way through the node ([`antiparallel`] of the departure and the reversed
 /// arrival), or a line running on into an arc tangent ([`tangent_pole`]).
 ///
-/// **Which factors the population locks.** Negating the product, dropping `ccw`, and dropping
-/// `axis_up` are each refused across the crate as [`RejectReason::RingOrientation`] and
+/// **Which factors the population locks.** Negating the product, dropping `ccw`, and reading only
+/// the frame half of `faces_up` (`frame_sign`, without the stored normal against the axis,
+/// `plus_t_is_above`) are each refused across the crate as [`RejectReason::RingOrientation`] and
 /// [`RejectReason::LabelConflict`] (the plane cells and the chart's labels no longer agreeing), so
-/// the lock names them. Dropping `frame_sign` is caught by the commuting oracle, the disk-side
-/// census and the self-touch probes; dropped only where the minimum is a node (the arc extremum
-/// rung, [`arc_extremum_winding`], keeping it), by the user's folds and fully rounded plates
-/// (`sketch_models`, `user_models`) and the self-touch chord scoreboard.
-fn smooth_extremum_winding(jd: &Judge<'_, WorkingPlane>, p: usize, arc: &ArcDir) -> i8 {
-    let sign = |b: bool| if b { 1i8 } else { -1 };
-    sign(arc.ccw) * sign(arc.axis_up) * jd.planes[p].frame_sign
+/// the lock names them. Reading only the axis half is caught by the commuting oracle, the disk-side
+/// census and the self-touch probes; read so only where the minimum is a node (the arc extremum
+/// rung, [`arc_extremum_winding`], keeping both halves), by the user's folds and fully rounded
+/// plates (`sketch_models`, `user_models`) and the self-touch chord scoreboard.
+fn smooth_extremum_winding(arc: &ArcDir) -> i8 {
+    arc.ccw_in_frame()
 }
 
 /// `sign((n_P × n_Q) · N_R)`, where `N_R` is the right-hand normal of `R`'s witness triangle.

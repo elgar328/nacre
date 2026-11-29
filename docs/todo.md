@@ -363,7 +363,6 @@ doc). 그래서 스크립트의 모든 중간값이 끝까지 살아 있고, 살
   도로(`rulings::cycle_on_wall`)는 룰링마다 `crossing_on_ruling` + `theta_place` 표(끝의 근은 같은 점으로 기록)로 묻는다 — 밑
   술어는 같고 출력의 꼴이 다르다. 한 함수로 합칠지는 재지 않았다. 합쳐도 열리는 칸은 없다(이름 없는 클래스의 남은 `Ruling` 3 은
   두 쪽 모두 같은 술어에서 멈춘다).
-- `planes::frame_faces_up_the_axis` 를 `direction::arc_side` 가 `axis_up · frame_sign` 으로 손 철자한다.
 - **옆면 경계가 접선 선을 만나는 점**을 칼날의 끝은 게이트가(`WorkingCyl::through`), 선의 꼭짓점은 배열이(`rulings::cycle_on_wall`·림) 따로
   읽는다(이름은 둘 다 `crossing_on_ruling`; 어긋나도 선은 양쪽 점에서 잘린다). 합칠지는 재지 않았다.
 

@@ -170,8 +170,10 @@ pub(crate) struct RulingExtent {
 ///                                      ⟺  plus_theta_is_above ≠ (frame_sign > 0)
 /// ```
 ///
-/// — letter for letter the ⊥ road's rule for a cut circle's disk side (`axis_up ≠ (frame_sign >
-/// 0)`, `emit_faces`), which is the other half-edge rule the chart frame enters.
+/// — the shape of the ⊥ road's rule for a cut circle's disk side, with the opposite polarity: there
+/// the even half-edge borders the disk exactly when `plus_t_is_above == (frame_sign > 0)`
+/// ([`crate::planes::frame_faces_up_the_axis`], `emit_faces`), the other half-edge rule the chart
+/// frame enters.
 ///
 /// **`frame_sign` is a factor, not an ornament.** `side · κ` alone is frame-free —
 /// true of *which ruling* it names,

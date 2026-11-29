@@ -124,15 +124,16 @@ pub(super) fn emit_faces(
     // sentence's one home; the ∥ road's `ruling_interior_is_even` cites it too), so
     //
     // ```text
-    //   left = n_out × θ̂ = frame_sign·sign(n_P·m̂)·(m̂ × θ̂) = −frame_sign·axis_up·r̂
-    //   ⇒ the even half-edge borders the disk  ⟺  axis_up · frame_sign = +1
+    //   left = n_out × θ̂ = frame_sign·sign(n_P·m̂)·(m̂ × θ̂) = −frame_sign·sign(n_P·m̂)·r̂
+    //   ⇒ the even half-edge borders the disk  ⟺  frame_sign · sign(n_P·m̂) = +1
     // ```
     //
-    // The same product is already written one module over — `combinatorics`'s
-    // `smooth_extremum_winding` computes `winding = ccw · axis_up · frame_sign`, and a circle
-    // cell's boundary winds `+1` on the disk side, which is this statement rearranged.
+    // — `frame_faces_up_the_axis`, whose `plus_t_is_above` is `sign(n_P·m̂)`. The same fact is
+    // read one module over — `combinatorics`'s `smooth_extremum_winding` takes
+    // `winding = ccw · faces_up`, and a circle cell's boundary winds `+1` on the disk side, which
+    // is this statement rearranged.
     //
-    // **The same rule missing `frame_sign` is refuted.** Reading `axis_up` alone is
+    // **The same rule missing `frame_sign` is refuted.** Reading `plus_t_is_above` alone is
     // wrong. Measured: a boss cutting a plate and
     // the **notch it leaves** put the same plane (z = 1), the same stored normal and the same two
     // arcs on **opposite** half-edges — the boss's top cap is `Forward` there and the notch's
