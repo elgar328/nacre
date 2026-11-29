@@ -202,7 +202,7 @@ pub(super) fn split_circles(
                 if i != keep && !aliases.one_point(nodes[keep], nodes[i]) {
                     aliases
                         .record_same_point(jd, cyls, nodes[keep], nodes[i])
-                        .map_err(reject)?;
+                        .or_reject()?;
                 }
             }
             kept.push(nodes[keep]);
@@ -857,7 +857,7 @@ pub(super) fn split_rulings(
             let knife = is_knife(&sg.merged)?;
             let shared = knife
                 || combinatorics::line_along(&shared_here, sg.wall)
-                    .map_err(reject)?
+                    .or_reject()?
                     .is_some_and(|l| l.cyl == cyl);
             let pieces = || crate::planes::lateral_pieces(faces, plane_ix, cyl);
             let Some(xs) = lateral_crossings(jd, wc, cyl, &cyls[cyl].def, sg, shared, pieces)?
@@ -925,7 +925,7 @@ pub(super) fn split_rulings(
     let mut folds = false;
     for sg in segs {
         folds |= combinatorics::line_along(&shared_here, sg.wall)
-            .map_err(reject)?
+            .or_reject()?
             .is_some();
     }
     if on_ruling.iter().all(|v| v.is_empty()) && on_seg.iter().all(|v| v.is_empty()) && !folds {
@@ -1015,7 +1015,7 @@ pub(super) fn cut_lines_at_their_vertices(
             .iter()
             .map(|sg| {
                 Ok(combinatorics::line_along(lines, sg.wall)
-                    .map_err(reject)?
+                    .or_reject()?
                     .map(|l| (l.cyl, l.side)))
             })
             .collect::<Result<_, BoolError>>()?,
@@ -1109,7 +1109,7 @@ pub(super) fn cut_lines_at_their_vertices(
             Some(OnPiece::End(e)) if !aliases.one_point(node, end[e]) => {
                 aliases
                     .record_same_point(jd, cyls, node, end[e])
-                    .map_err(reject)?;
+                    .or_reject()?;
             }
             _ => {}
         }
@@ -1335,7 +1335,7 @@ fn fold_onto_rulings(
     let mut kept = Vec::with_capacity(segs.len());
     for sg in segs {
         let Some(&combinatorics::SharedLine { cyl, side, .. }) =
-            combinatorics::line_along(shared_here, sg.wall).map_err(reject)?
+            combinatorics::line_along(shared_here, sg.wall).or_reject()?
         else {
             kept.push(sg);
             continue;
@@ -1479,7 +1479,7 @@ fn collect(
                     Landing::On { cut, node, ties } => {
                         for (x, y) in ties {
                             if !aliases.one_point(x, y) {
-                                aliases.record_same_point(jd, cyls, x, y).map_err(reject)?;
+                                aliases.record_same_point(jd, cyls, x, y).or_reject()?;
                             }
                         }
                         on_seg[si].push(node);
@@ -1553,7 +1553,7 @@ fn order_recording_ties(
         if !aliases.one_point(names[k], names[i]) {
             aliases
                 .record_same_point(jd, cyls, names[k], names[i])
-                .map_err(reject)?;
+                .or_reject()?;
         }
         if ends.contains(&i) {
             *kept.last_mut().expect("a point was kept") = i;

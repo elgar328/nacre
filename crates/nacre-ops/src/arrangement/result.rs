@@ -504,7 +504,7 @@ pub(super) fn settle_rounds(
 ) -> Result<(Aliases, Vec<Result<ClassSplit, BoolError>>), BoolError> {
     let mut aliases = Aliases::default();
     seed_from_operands(&mut aliases, jd, cyls, trace_in);
-    let absorb = |table: &mut Aliases, local: &Aliases| table.absorb(jd, local).map_err(reject);
+    let absorb = |table: &mut Aliases, local: &Aliases| table.absorb(jd, local).or_reject();
     fixed_point(aliases, absorb, |snapshot| {
         // Every class, refusals included, in class order — the lowest-numbered refusal is the one
         // a settled round reports, in both builds.
@@ -534,7 +534,7 @@ pub(super) fn settle_rounds(
             let mut local = snapshot.clone();
             local
                 .absorb(jd, &std::mem::take(&mut tr.aliases))
-                .map_err(reject)?;
+                .or_reject()?;
             let skeleton = class_split(jd, cyls, faces, plane_ix, wc, &tr, &mut local)?;
             Ok((skeleton, local))
         })

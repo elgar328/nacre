@@ -1,8 +1,9 @@
 //! **Which guard rang, where — and which of those the caller actually saw.**
 //!
-//! Every [`crate::BoolError::Rejected`] in this crate is built by [`crate::reject`], so one
-//! `#[track_caller]` there records the whole population: the reason, the source line of the guard
-//! that raised it, and separately the reasons that actually left a public entry point.
+//! Every [`crate::BoolError::Rejected`] in this crate is built by [`crate::reject`] or
+//! [`crate::reject_at`], whose `#[track_caller]` — passed on through
+//! [`crate::OrReject::or_reject`] — records the whole population: the reason, the source line of
+//! the guard that raised it, and separately the reasons that actually left a public entry point.
 //!
 //! **The two columns are not the same population, and reading one for the other is how this
 //! measurement goes wrong.** A raise its caller swallows counts in the first column only: measured
@@ -23,7 +24,7 @@
 //!
 //! **A test build's instrument** (`test-util`), like `nacre_judge::climb_census` and
 //! `nacre_topo`'s push counters: its only reader is an integration test, so a product build
-//! carries none of it — the tables, the recording calls, nor `reject`'s `#[track_caller]`. That
+//! carries none of it — the tables, the recording calls, nor the funnel's `#[track_caller]`. That
 //! the path is cheap (it has already decided to fail) is not the question; nothing in a product
 //! reads what it would record.
 //!
@@ -110,8 +111,8 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// Record a guard ringing. Called only from [`crate::reject`], which is `#[track_caller]`, so
-/// `loc` is the guard's own line rather than `reject`'s.
+/// Record a guard ringing. Called only from [`crate::reject`] and [`crate::reject_at`], which are
+/// `#[track_caller]`, so `loc` is the guard's own line rather than the funnel's.
 pub(crate) fn raised(reason: RejectReason, loc: &'static Location<'static>) {
     let site = RaiseSite {
         id: ReasonId::of(reason),

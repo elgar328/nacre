@@ -1601,7 +1601,7 @@ fn tangency_rows(
                     return Err(reject(RejectReason::WitnessNotRational));
                 }
                 let lens = lens_side.ok_or_else(|| reject(RejectReason::CylinderGateUndecided))?;
-                let mat = mat_side.map_err(reject)?;
+                let mat = mat_side.or_reject()?;
                 let witness = witness.map_err(|fail| fail.raise(None))?;
                 let ([plus_w, minus_w], through) =
                     sides.map_err(|fail| fail.raise(Some(witness)))?;

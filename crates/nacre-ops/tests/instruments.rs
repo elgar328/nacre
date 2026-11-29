@@ -29,6 +29,8 @@ mod module_graph;
 mod plane_anchor;
 #[path = "instruments/point_width.rs"]
 mod point_width;
+#[path = "instruments/reject_calls.rs"]
+mod reject_calls;
 #[path = "instruments/silencers.rs"]
 mod silencers;
 #[path = "instruments/walk.rs"]

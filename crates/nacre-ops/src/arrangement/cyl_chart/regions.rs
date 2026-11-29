@@ -32,7 +32,7 @@ use crate::combinatorics::Wall;
 use crate::draft::{Bound, LocalFace, Ring};
 use crate::planes::{ClassIx, WorkingPlane};
 use crate::tolerant::Judge;
-use crate::{BoolError, RejectReason, reject};
+use crate::{BoolError, OrReject, RejectReason, reject};
 
 /// A corner of the chart: `(event, height)` — a line's height on the event's generator
 /// ([`super::Event::height`]), so lines that meet there share it.
@@ -176,7 +176,7 @@ pub(crate) fn walk(
     // assembly sees the touch: four uses of one edge in one solid, or two solids apart. Run
     // through as one face, the lateral hides it under a shell every count calls closed.
     let slits: Vec<bool> = (0..chart.theta.len())
-        .map(|j| chart.slit_at(jd, def, j, kind).map_err(reject))
+        .map(|j| chart.slit_at(jd, def, j, kind).or_reject())
         .collect::<Result<_, BoolError>>()?;
     let slit = |j: usize| slits.get(j).copied().unwrap_or(false);
 
@@ -566,7 +566,7 @@ pub(crate) fn walk(
                         };
                         for j in ordered {
                             let [e0, e1] = chart.theta[j].end;
-                            let (wall, sd) = chart.ruling_name(jd, k, def, j).map_err(reject)?;
+                            let (wall, sd) = chart.ruling_name(jd, k, def, j).or_reject()?;
                             pieces.push(Piece {
                                 wall: Wall::Ruling {
                                     cyl: k,

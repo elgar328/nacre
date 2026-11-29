@@ -610,17 +610,14 @@ fn ruling_spokes(
         };
         placed.push((slot, class, (u.face, material)));
     }
-    let order = combinatorics::ruling_order(&mut placed, |x, y| {
+    combinatorics::ruling_order(&mut placed, |x, y| {
         let r = cyls[k]
             .shared_of(x, y)
             .ok_or(RejectReason::CylinderStagesDisagree)?
             .radial(def)
             .ok_or(RejectReason::WitnessNotRational)?;
         crate::planes::chord_before(jd, def, &r, x, y)
-    });
-    // Raised by name here: handed to `map_err` as a value, `reject` records the library's line.
-    if let Err(why) = order {
-        return Err(reject(why));
-    }
+    })
+    .or_reject()?;
     Ok(placed.into_iter().map(|(_, _, spoke)| spoke).collect())
 }

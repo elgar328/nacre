@@ -315,13 +315,13 @@ fn rotated_result_reuse_stress() {
     };
     let vclose =
         |x: f64, y: f64| (x - y).abs() <= 1e-6 || (x - y).abs() <= 1e-4 * x.abs().max(y.abs());
-    let (mut success, mut reject, mut silent) = (0, 0, 0);
+    let (mut success, mut rejected, mut silent) = (0, 0, 0);
     for (fname, k1, k2, build) in &fixtures {
         let base = run(*k1, *k2, build, &[]);
         for (rname, isos) in &isos_list {
             let r = run(*k1, *k2, build, isos);
             match (&base, &r) {
-                (_, Out::Rej) => reject += 1,
+                (_, Out::Rej) => rejected += 1,
                 (Out::Ok(v1, s1, c1), Out::Ok(v2, s2, c2))
                     if vclose(*v1, *v2) && s1 == s2 && c1 == c2 =>
                 {
@@ -334,7 +334,7 @@ fn rotated_result_reuse_stress() {
             }
         }
     }
-    eprintln!("REUSE STRESS: success={success} honest_reject={reject} SILENT_WRONG={silent}");
+    eprintln!("REUSE STRESS: success={success} honest_reject={rejected} SILENT_WRONG={silent}");
     assert_eq!(
         silent, 0,
         "a rotated result-reuse boolean was silently wrong"
@@ -441,7 +441,7 @@ fn rotation_invariance_stress() {
             ],
         ),
     ];
-    let (mut success, mut reject, mut silent, mut skipped) = (0, 0, 0, 0);
+    let (mut success, mut rejected, mut silent, mut skipped) = (0, 0, 0, 0);
     for (fname, build) in &fixtures {
         for kind in [BoolKind::Cut, BoolKind::Fuse, BoolKind::Common] {
             let base = run(build.as_ref(), kind, &[]);
@@ -452,7 +452,7 @@ fn rotation_invariance_stress() {
                 }
                 let r = run(build.as_ref(), kind, isos);
                 if matches!(r, Out::Rej) {
-                    reject += 1; // an honest reject is acceptable, not a counterexample
+                    rejected += 1; // an honest reject is acceptable, not a counterexample
                 } else if matches(&base, &r) {
                     success += 1;
                 } else {
@@ -463,7 +463,7 @@ fn rotation_invariance_stress() {
         }
     }
     eprintln!(
-        "ROTATION STRESS: success={success} honest_reject={reject} SILENT_WRONG={silent} skipped(base_rej)={skipped}"
+        "ROTATION STRESS: success={success} honest_reject={rejected} SILENT_WRONG={silent} skipped(base_rej)={skipped}"
     );
     assert_eq!(
         silent, 0,

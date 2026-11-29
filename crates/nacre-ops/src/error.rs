@@ -1253,8 +1253,11 @@ impl std::fmt::Display for Xyz {
 /// note above [`BoolError::Rejected`].
 ///
 /// The pair being the only funnel is also what makes a test build's `reject_census` possible:
-/// `#[track_caller]` here records *which* guard rang, at its own line, for every call site
-/// at once. A product build carries neither the census nor the attribute.
+/// `#[track_caller]` here records *which* guard rang, at its own line, for every site that calls
+/// it. A function handed on as a value is called by `core`, which the census would record in the
+/// guard's place, so a reason carried in a `Result` is raised with [`OrReject::or_reject`], and
+/// none of the funnel's names is handed on (`tests/instruments/reject_calls.rs`). A product build
+/// carries neither the census nor the attribute.
 #[inline]
 #[cfg_attr(any(test, feature = "test-util"), track_caller)]
 pub(crate) fn reject(reason: RejectReason) -> BoolError {
@@ -1277,6 +1280,27 @@ pub(crate) fn reject_at(reason: RejectReason, at: RejectWhere) -> BoolError {
     BoolError::Rejected {
         reason,
         at: Some(at),
+    }
+}
+
+/// A reason carried in a `Result`, raised through [`reject`] at the line that calls this — the
+/// spelling for `.map_err(reject)`, which would record `core`'s line instead.
+///
+/// The attribute's condition must be `reject`'s: a narrower one records this function's line,
+/// and the crate's unit tests, built with both `test` and `test-util`, would not see it. Never
+/// handed on as a value either (`tests/instruments/reject_calls.rs`).
+pub(crate) trait OrReject<T> {
+    fn or_reject(self) -> Result<T, BoolError>;
+}
+
+impl<T> OrReject<T> for Result<T, RejectReason> {
+    #[inline]
+    #[cfg_attr(any(test, feature = "test-util"), track_caller)]
+    fn or_reject(self) -> Result<T, BoolError> {
+        match self {
+            Ok(v) => Ok(v),
+            Err(reason) => Err(reject(reason)),
+        }
     }
 }
 

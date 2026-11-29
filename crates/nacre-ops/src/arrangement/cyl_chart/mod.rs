@@ -86,7 +86,7 @@ use crate::arrangement::{ArcLabel, Curved, DiskLabel, Label, SegKind};
 use crate::draft::LocalFace;
 use crate::planes::{SolidSide, WorkingCyl, WorkingPlane};
 use crate::tolerant::Judge;
-use crate::{BoolError, BoolKind, RejectReason, combinatorics, reject};
+use crate::{BoolError, BoolKind, OrReject, RejectReason, combinatorics, reject};
 use core::cmp::Ordering;
 use nacre_exact::quad::Toward;
 
@@ -454,7 +454,7 @@ pub(crate) fn chart_of(
     }
     let line_of = |c: usize| lines.iter().position(|&x| x == c);
     let height = |a: usize, b: usize, at: &combinatorics::ExactPoint| {
-        combinatorics::line_order(jd, def, lines[a], lines[b], Some(at), Toward::At).map_err(reject)
+        combinatorics::line_order(jd, def, lines[a], lines[b], Some(at), Toward::At).or_reject()
     };
 
     // **A ruling's ends are on lines, read off their names**: the plane of an end's name that is a
@@ -466,7 +466,7 @@ pub(crate) fn chart_of(
             line_at(jd, &line_of, r.end[0])?,
             line_at(jd, &line_of, r.end[1])?,
         ];
-        let at = combinatorics::exact_point(jd, k, def, r.end[0]).map_err(reject)?;
+        let at = combinatorics::exact_point(jd, k, def, r.end[0]).or_reject()?;
         if height(on[0], on[1], &at)? != Ordering::Less {
             return Err(reject(RejectReason::CylinderStagesDisagree));
         }
@@ -495,7 +495,7 @@ pub(crate) fn chart_of(
                 o => Ok(o),
             }
         })
-        .map_err(reject)?;
+        .or_reject()?;
         Ok(v)
     };
     let slabs = if events.is_empty() {
@@ -607,7 +607,7 @@ fn events_of(
         .iter()
         .map(|g| {
             Ok(Event {
-                at: combinatorics::exact_point(jd, k, def, nodes[g[0]]).map_err(reject)?,
+                at: combinatorics::exact_point(jd, k, def, nodes[g[0]]).or_reject()?,
                 rulings: Vec::new(),
                 height: Vec::new(),
             })
@@ -639,7 +639,7 @@ fn events_of(
                         let t = &theta[j];
                         Ok((
                             t.wall,
-                            ruling_side_of(jd, k, def, t.wall, t.end[0]).map_err(reject)?,
+                            ruling_side_of(jd, k, def, t.wall, t.end[0]).or_reject()?,
                         ))
                     };
                     return Err(reject(if name(i)? == name(j)? {
@@ -767,8 +767,7 @@ fn stations_of_lines(
         // Two pieces on one line overlap where each starts below the other's top, on that generator
         // — asked only where no piece matches end for end.
         let overlapping = |on_line: &dyn Fn(usize) -> bool| -> Result<bool, BoolError> {
-            let at =
-                combinatorics::exact_point(jd, k, &cyl.def, theta[i].end[0]).map_err(reject)?;
+            let at = combinatorics::exact_point(jd, k, &cyl.def, theta[i].end[0]).or_reject()?;
             let below = |a: usize, b: usize| -> Result<bool, BoolError> {
                 Ok(height(a, b, &at)? == Ordering::Less)
             };
@@ -818,7 +817,7 @@ fn stations_of_lines(
             combinatorics::ruling_order(&mut ordered, |a, b| {
                 crate::planes::chord_before(jd, &cyl.def, &r, a, b)
             })
-            .map_err(reject)?;
+            .or_reject()?;
         }
         // The tangent rulings on this line fold in the same way, by name over the same stretch,
         // but they are no chords and no members: a station is a secant piece's.

@@ -1445,6 +1445,9 @@ fn fillet_against_block(
 ///    its facing is the judge's `Degenerate`: `DegenerateWitness`;
 /// 4. and the class with no world statement — no lens' side: `CylinderGateUndecided`.
 ///
+/// Each is raised in the gate's own file, as `raise_probe` reads it — the third arrives as a
+/// `Result`'s reason, raised by `or_reject` at the gate's line.
+///
 /// Alone: the axis direction scaled by `2⁴⁰` stops the lateral's reading for its width, which the
 /// stretches through the line carry to the witness; by `2⁶⁴ + 1` it stops the reading of whether
 /// the line lies on the lateral at all. And the D rod's bitten slab face, which the footprint
@@ -1549,13 +1552,29 @@ fn a_tangency_row_refuses_by_its_first_cause() {
         CylinderGateUndecided as Undecided, DegenerateWitness, WitnessNotRational as Width,
     };
     assert_eq!(rows(0, &def), vec![Ok(witness)], "as built");
-    for (steps, want) in [
-        (1, refused(Undecided, Some(witness))),
-        (2, refused(Width, None)),
-        (3, refused(DegenerateWitness, None)),
-        (4, refused(Undecided, None)),
+    use crate::error::raise_probe::RAISED;
+    for (steps, reason, place) in [
+        (1, Undecided, Some(witness)),
+        (2, Width, None),
+        (3, DegenerateWitness, None),
+        (4, Undecided, None),
     ] {
-        assert_eq!(rows(steps, &def), want, "the first {steps} edits");
+        let r0 = RAISED.len();
+        assert_eq!(
+            rows(steps, &def),
+            refused(reason, place),
+            "the first {steps} edits"
+        );
+        let files: Vec<&str> = RAISED
+            .mine_since(r0)
+            .into_iter()
+            .filter(|&(r, _)| r == reason)
+            .map(|(_, f)| f)
+            .collect();
+        assert!(
+            !files.is_empty() && files.iter().all(|f| f.ends_with("planes/cyl_gate.rs")),
+            "the first {steps} edits: {reason:?} raised at {files:?}"
+        );
     }
     assert_eq!(
         rows(0, &scaled(1 << 40)),

@@ -1,7 +1,7 @@
 //! The plane/face substrate: per-face (`FaceInfo`) and per-plane-class (`WorkingPlane`) tables and
 //! their construction. Everything the boolean engine and its combinatorial queries build on.
 
-use crate::{BoolError, RejectReason, he_start, reject};
+use crate::{BoolError, OrReject, RejectReason, he_start, reject};
 use nacre_exact::Mag;
 use nacre_geom::Plane;
 use nacre_judge::predicate::Judge;
