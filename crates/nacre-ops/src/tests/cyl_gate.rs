@@ -365,6 +365,7 @@ fn the_tangent_wall_states_itself_exactly() {
     let holders = classes_holding_the_line(&jd, c, &at, &def.dir());
     assert!(holders.is_empty(), "{holders:?}");
     let rows = tangency_rows(
+        &PaidVertices::default(),
         &m,
         &setup.planes,
         &setup.plane_ix,
@@ -704,6 +705,7 @@ fn a_face_meeting_the_line_at_a_corner_does_not_touch_it() {
             "the corner (0, {y}, {zz})"
         );
         let c = line_runs_through_face(
+            &PaidVertices::default(),
             &m,
             m.face(face),
             &coeffs,
@@ -756,7 +758,7 @@ fn a_line_through_a_boxed_corner_does_not_read_the_face() {
         }
         for he in &face.outer.half_edges {
             let Ok(super::super::corners::Corner::Bounded { .. }) =
-                corner_of(&m, face, &face.outer, he)
+                corner_of(&PaidVertices::default(), &m, face, &face.outer, he)
             else {
                 continue;
             };
@@ -766,8 +768,15 @@ fn a_line_through_a_boxed_corner_does_not_read_the_face() {
                 Rat::try_from_f64(y).expect("a cached coordinate"),
                 z(0),
             ];
-            let read =
-                line_runs_through_face(&m, face, &wall, &foot, &[z(0), z(0), z(1)], [z(0), z(20)]);
+            let read = line_runs_through_face(
+                &PaidVertices::default(),
+                &m,
+                face,
+                &wall,
+                &foot,
+                &[z(0), z(0), z(1)],
+                [z(0), z(20)],
+            );
             assert_eq!(
                 read.err(),
                 Some(RejectReason::CylinderGateUndecided),
@@ -1043,6 +1052,7 @@ fn a_tangent_line_meets_a_filleted_face_where_each_piece_crosses() {
                    span: [Rat; 2]| {
         let (m, face, coeffs) = yz_slab_face(rings, frame, x0);
         line_runs_through_face(
+            &PaidVertices::default(),
             &m,
             m.face(face),
             &coeffs,
@@ -1236,6 +1246,7 @@ fn an_unread_wall_face_rides_its_tangency_row() {
         let order = if rod_first { "rod first" } else { "slab first" };
         let spans = lateral_spans(&setup.planes, &setup.plane_ix, ci);
         let class_wide = wall_faces_clear(
+            &PaidVertices::default(),
             &m,
             &setup.planes,
             &setup.plane_ix,
@@ -1262,6 +1273,7 @@ fn an_unread_wall_face_rides_its_tangency_row() {
         }
         let at = tangent_point(&coeffs, &def).expect("rational");
         let rows = tangency_rows(
+            &PaidVertices::default(),
             &m,
             &setup.planes,
             &setup.plane_ix,
@@ -1346,6 +1358,7 @@ fn a_wall_face_reads_its_material_side_from_its_facing() {
         let rows_of = |faces: &[FaceRow]| {
             assert_eq!(face_facing(&jd, faces, wall, c), Ok(facing), "{lo:?}");
             tangency_rows(
+                &PaidVertices::default(),
                 &m,
                 faces,
                 &setup.plane_ix,
@@ -1524,6 +1537,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
         }
         let jd = Judge::new(&geom, setup.standard, &setup.notes);
         tangency_rows(
+            &PaidVertices::default(),
             &m,
             &faces,
             &setup.plane_ix,
@@ -1598,6 +1612,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
     geom[c].world = Err(nacre_topo::WorldFail::Unstated);
     let jd = Judge::new(&geom, setup.standard, &setup.notes);
     let got: Vec<_> = tangency_rows(
+        &PaidVertices::default(),
         &m,
         &setup.planes,
         &setup.plane_ix,
@@ -1774,6 +1789,7 @@ fn a_tangent_point_leaving_rat_is_refused_by_the_gate() {
             &setup.plane_ix,
             setup.n_a,
             &jd,
+            &PaidVertices::default(),
         )
         .map(|_| ())
     };
@@ -1884,7 +1900,7 @@ fn the_line_reader_names_what_stopped_it() {
     let bitten = m.face(face_of(true));
     assert!(
         bitten.outer.half_edges.iter().any(|he| matches!(
-            corner_of(&m, bitten, &bitten.outer, he),
+            corner_of(&PaidVertices::default(), &m, bitten, &bitten.outer, he),
             Err(CornerFail::Shape)
         )),
         "the corner reader cannot spell the bitten face"
@@ -1892,6 +1908,7 @@ fn the_line_reader_names_what_stopped_it() {
     let spans = lateral_spans(&setup.planes, &setup.plane_ix, ci);
     assert!(matches!(
         face_clears_footprint(
+            &PaidVertices::default(),
             &m,
             bitten,
             &coeffs,
@@ -1905,12 +1922,39 @@ fn the_line_reader_names_what_stopped_it() {
             at: None,
         })
     ));
-    let got = line_runs_through_face(&m, bitten, &coeffs, &foot, &def.dir(), [z(0), z(2)]);
+    let got = line_runs_through_face(
+        &PaidVertices::default(),
+        &m,
+        bitten,
+        &coeffs,
+        &foot,
+        &def.dir(),
+        [z(0), z(2)],
+    );
     assert_eq!(got.err(), Some(RejectReason::CurvedOperandBoundary));
     let big = Rat::from_int(1 << 64);
     let flat = m.face(face_of(false));
-    assert!(line_runs_through_face(&m, flat, &coeffs, &foot, &def.dir(), [z(0), z(2)]).is_ok());
-    let got = line_runs_through_face(&m, flat, &coeffs, &foot, &[z(0), big, big], [z(0), z(2)]);
+    assert!(
+        line_runs_through_face(
+            &PaidVertices::default(),
+            &m,
+            flat,
+            &coeffs,
+            &foot,
+            &def.dir(),
+            [z(0), z(2)]
+        )
+        .is_ok()
+    );
+    let got = line_runs_through_face(
+        &PaidVertices::default(),
+        &m,
+        flat,
+        &coeffs,
+        &foot,
+        &[z(0), big, big],
+        [z(0), z(2)],
+    );
     assert_eq!(got.err(), Some(RejectReason::WitnessNotRational));
 }
 
@@ -1959,6 +2003,7 @@ fn a_sibling_wall_face_refuses_a_row_by_its_own_refusal() {
         .map(|i| {
             let face = m.face(setup.planes[i].plane().face.expect("a face"));
             face_clears_footprint(
+                &PaidVertices::default(),
                 &m,
                 face,
                 &coeffs,
@@ -1980,6 +2025,7 @@ fn a_sibling_wall_face_refuses_a_row_by_its_own_refusal() {
     );
     let at = tangent_point(&coeffs, &def).expect("rational");
     let rows = tangency_rows(
+        &PaidVertices::default(),
         &m,
         &setup.planes,
         &setup.plane_ix,

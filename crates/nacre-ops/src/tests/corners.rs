@@ -279,14 +279,14 @@ fn a_reach_holds_the_proven_interval_and_nothing_else_is_finite() {
     }
 }
 
-/// **A vertex's rational reach moves an end `Rat` cannot hold outward, and holds the truth.**
+/// **A cache's rational reach moves an end `Rat` cannot hold outward, and holds the truth.**
 ///
 /// An exact coordinate's reach ends at `±2⁻¹⁰²²` (the floor of the widening), and a coordinate
 /// near `1e-30` ends past `Rat`'s denominators too: each end moves out to `±2⁻⁶⁴` or `0` — all four
 /// ways, by the end's sign and side. An end `Rat` holds is that end, exactly. Too large an end, or a
 /// cache that proves nothing, has no rational box.
 #[test]
-fn a_rational_reach_moves_an_unheld_end_outward() {
+fn a_rational_cache_reach_moves_an_unheld_end_outward() {
     let tiny = q(1, 1i128 << 64);
     let zero = Rat::from_int(0);
     let minus_tiny = zero.checked_sub(tiny).expect("a rational");
@@ -295,7 +295,7 @@ fn a_rational_reach_moves_an_unheld_end_outward() {
         bound: [nacre_exact::Mag::ZERO; 3],
     };
     let small = [0.0, 1.0e-30, -1.0e-30];
-    let (lo, hi) = rational_reach(&realized(small)).expect("a finite reach");
+    let (lo, hi) = cache_reach_rat(&realized(small)).expect("a finite reach");
     assert_eq!(
         (lo, hi),
         ([minus_tiny, zero, minus_tiny], [tiny, tiny, zero]),
@@ -303,7 +303,7 @@ fn a_rational_reach_moves_an_unheld_end_outward() {
     );
     let held = [1.5, -3.0, 0.25];
     let cache = realized(held);
-    let (lo, hi) = rational_reach(&cache).expect("a finite reach");
+    let (lo, hi) = cache_reach_rat(&cache).expect("a finite reach");
     let (flo, fhi) = cache_reach(&cache);
     for k in 0..3 {
         assert_eq!(
@@ -318,7 +318,7 @@ fn a_rational_reach_moves_an_unheld_end_outward() {
         );
     }
     for c in [small, held] {
-        let (lo, hi) = rational_reach(&realized(c)).expect("a finite reach");
+        let (lo, hi) = cache_reach_rat(&realized(c)).expect("a finite reach");
         // Every end here is an `f64` exactly, so the comparison in `f64` is exact.
         for k in 0..3 {
             assert!(
@@ -329,7 +329,7 @@ fn a_rational_reach_moves_an_unheld_end_outward() {
         }
     }
     assert_eq!(
-        rational_reach(&realized([1.0e300, 0.0, 0.0])),
+        cache_reach_rat(&realized([1.0e300, 0.0, 0.0])),
         None,
         "an end past `Rat` has no rational box"
     );
@@ -338,7 +338,7 @@ fn a_rational_reach_moves_an_unheld_end_outward() {
         nacre_topo::PointCache::Ceiling { coord },
         nacre_topo::PointCache::Unrealized { coord },
     ] {
-        assert_eq!(rational_reach(&cache), None, "{cache:?} proves no box");
+        assert_eq!(cache_reach_rat(&cache), None, "{cache:?} proves no box");
     }
 }
 
@@ -370,7 +370,8 @@ fn a_corner_no_exact_spelling_names_is_read_on_its_box() {
     for &fh in &faces {
         let face = m.face(fh);
         for he in &face.outer.half_edges {
-            let c = corner_of(&m, face, &face.outer, he).expect("every corner of the face is read");
+            let c = corner_of(&PaidVertices::default(), &m, face, &face.outer, he)
+                .expect("every corner of the face is read");
             assert!(c.on_plane(&wall), "the corner is shown on its face's plane");
             match c {
                 Corner::Bounded { cause, .. } => {
@@ -390,6 +391,122 @@ fn a_corner_no_exact_spelling_names_is_read_on_its_box() {
     assert!(
         rational >= 2,
         "the wall's own corners stay exact ({rational})"
+    );
+}
+
+/// **A corner past the cheap road's cost is read on the box its paid realization proves** — the
+/// same box an export's refine would leave in the cache. The named wall fused with a turned box
+/// ([`crate::tests::named_wall_with_unspelled_corners`]), moved back and forth past the cost cap
+/// ([`crate::tests::moved_past_the_cost_cap`]): the four corners no exact spelling names on the
+/// faces on `x = 9` are `Ceiling` now. Read on the model's caches they prove no box and the cause
+/// stands; read on the operation's paid table ([`PaidVertices`]) each is a box on its face's
+/// plane, and that box is the one the same build reads after `refine_caches_of` — the gate's
+/// answer does not depend on whether the model was refined first. Past the cap a corner on planes
+/// with no history stays `Realized`, and only a corner on a plane that records the moves is
+/// `Ceiling`.
+#[test]
+fn a_corner_past_the_cheap_roads_cost_is_read_on_the_box_its_paid_realization_proves() {
+    let wall = [q(1, 1), q(0, 1), q(0, 1), q(-9, 1)];
+    let build = |m: &mut Model| {
+        let (_, tool) = crate::tests::named_wall_with_unspelled_corners(m);
+        crate::tests::moved_past_the_cost_cap(m, tool)
+    };
+    // Each unspelled corner of the faces on `x = 9`, read on `paid`: its cache, and the corner.
+    let read = |m: &Model, tool, paid: &PaidVertices| {
+        let mut out = Vec::new();
+        for fh in faces_on(m, tool, &wall) {
+            let face = m.face(fh);
+            for he in &face.outer.half_edges {
+                let v = he_start(m, *he);
+                if matches!(exact_start(m, v), Err(CornerFail::Shape)) {
+                    out.push((
+                        *m.vertex_cache(v),
+                        corner_of(paid, m, face, &face.outer, he),
+                    ));
+                }
+            }
+        }
+        out
+    };
+    let ball = |c: &Corner| match c {
+        Corner::Bounded {
+            centre, rho, cause, ..
+        } => (*centre, *rho, *cause),
+        _ => panic!("an unspelled corner is read as a box"),
+    };
+
+    let mut m = Model::new();
+    let tool = build(&mut m);
+    // A plane with no history takes each move into its statement, so a corner on such planes is
+    // read at no depth and stays `Realized`; a corner on a plane that records the moves is past
+    // the cheap road's cost cap and stops at `Ceiling`.
+    let kind = |c: &nacre_topo::PointCache| match c {
+        nacre_topo::PointCache::Realized { .. } => "Realized",
+        nacre_topo::PointCache::Ceiling { .. } => "Ceiling",
+        nacre_topo::PointCache::Unrealized { .. } => "Unrealized",
+    };
+    let kinds: std::collections::BTreeSet<_> = m
+        .reachable_from(&[tool])
+        .vertices
+        .iter()
+        .map(|&v| {
+            let recorded = m
+                .vertex(v)
+                .carriers()
+                .any(|h| m.surface_motion(h).is_some());
+            (recorded, kind(m.vertex_cache(v)))
+        })
+        .collect();
+    assert_eq!(
+        kinds,
+        std::collections::BTreeSet::from([(false, "Realized"), (true, "Ceiling")]),
+        "past the cost cap only a corner on a plane with a history is `Ceiling`"
+    );
+    let unpaid = read(&m, tool, &PaidVertices::default());
+    assert_eq!(
+        unpaid.len(),
+        4,
+        "the box's two walls cross the face at both caps"
+    );
+    for (cache, corner) in &unpaid {
+        assert!(
+            matches!(cache, nacre_topo::PointCache::Ceiling { .. }),
+            "past the cost cap the corner is `Ceiling`: {cache:?}"
+        );
+        assert_eq!(
+            corner.as_ref().err(),
+            Some(&CornerFail::Shape),
+            "the model's cache proves no box, so the cause stands"
+        );
+    }
+    let paid = PaidVertices::of(&m, &[tool], crate::realize::paid_point_cache);
+    let boxes: Vec<_> = read(&m, tool, &paid)
+        .into_iter()
+        .map(|(_, c)| {
+            let c = c.expect("the paid realization proves a box");
+            assert!(c.on_plane(&wall), "the corner is shown on its face's plane");
+            ball(&c)
+        })
+        .collect();
+    assert!(
+        boxes.iter().all(|b| b.2 == CornerFail::Shape),
+        "no frame holds the corner's planes"
+    );
+
+    let mut refined = Model::new();
+    let tool = build(&mut refined);
+    let report = crate::refine_caches_of(&mut refined, &[tool]);
+    assert!(
+        report.vertices.refined >= 4,
+        "the door raises the corners: {report:?}"
+    );
+    let after: Vec<_> = read(&refined, tool, &PaidVertices::default())
+        .into_iter()
+        .map(|(_, c)| ball(&c.expect("a refined corner is read on its box")))
+        .collect();
+    assert_eq!(
+        boxes, after,
+        "the paid table holds what the refine door writes"
     );
 }
 

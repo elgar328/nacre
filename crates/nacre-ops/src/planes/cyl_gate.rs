@@ -36,6 +36,7 @@ pub(crate) fn cylinder_gate(
     plane_ix: &[ClassIx],
     n_a: usize,
     jd: &Judge<'_, WorkingPlane>,
+    paid: &PaidVertices,
 ) -> Result<(Vec<WorkingCyl>, Vec<Tangency>), BoolError> {
     let geom = jd.planes;
     // Every question below is a **sign**, and the `nacre-exact` layer answers signs totally: local
@@ -130,6 +131,7 @@ pub(crate) fn cylinder_gate(
     }
     let cx = PairCx {
         model,
+        paid,
         faces,
         plane_ix,
         n_a,
@@ -450,11 +452,12 @@ enum ClassMeet {
     Undrawable,
 }
 
-/// What [`class_meet`] reads besides the pair: the operands' face table and the judge, and which
-/// cylinders leave only whole rims.
+/// What [`class_meet`] reads besides the pair: the operands' face table and the judge, the
+/// operands' vertex caches as paid for, and which cylinders leave only whole rims.
 #[derive(Clone, Copy)]
 struct PairCx<'a, 'j> {
     model: &'a Model,
+    paid: &'a PaidVertices,
     faces: &'a [FaceRow],
     plane_ix: &'a [ClassIx],
     n_a: usize,
@@ -507,6 +510,7 @@ fn class_meet(
 ) -> Result<(ClassMeet, Vec<RowDraft>), BoolError> {
     let PairCx {
         model,
+        paid,
         faces,
         plane_ix,
         n_a,
@@ -530,7 +534,7 @@ fn class_meet(
         if let Stance::Beside(side) = stance {
             return Ok((ClassMeet::Silent(Silence::Beside(side)), Vec::new()));
         }
-        let apart = faces_apart(model, faces, plane_ix, c, &cyl.boxes);
+        let apart = faces_apart(paid, model, faces, plane_ix, c, &cyl.boxes);
         // A tangent plane divides nothing, so the rims are not asked — before the filled reading,
         // which asks them.
         if stance == Stance::Grazes && apart {
@@ -636,7 +640,7 @@ fn class_meet(
                 .iter()
                 .map(|f| f.span.expect("a listed footprint has a span"))
                 .collect();
-            if !wall_faces_clear(model, faces, plane_ix, c, &coeffs, &o, &m, r2, &spans)? {
+            if !wall_faces_clear(paid, model, faces, plane_ix, c, &coeffs, &o, &m, r2, &spans)? {
                 // **The record-and-pass arm**: a wall whose plane runs **within** the radius —
                 // any `0 ≤ d < r`, the through-axis wall included — and whose faces did not clear
                 // the strip is recorded and passed; the tracer's ruling/chord arms fire only on
@@ -679,8 +683,8 @@ fn class_meet(
                 // read is refused by the gate before anything reads it ([`RowDraft`]).
                 if let Some((_, at)) = &tangent {
                     rows = tangency_rows(
-                        model, faces, plane_ix, n_a, c, ci, &coeffs, at, &cyl.def, cyl.solids, jd,
-                        through,
+                        paid, model, faces, plane_ix, n_a, c, ci, &coeffs, at, &cyl.def,
+                        cyl.solids, jd, through,
                     );
                 } else {
                     return Ok((ClassMeet::Cuts, Vec::new()));
@@ -1026,6 +1030,7 @@ fn hinge_ruling(
 /// 16 times and reads it **zero** times.
 #[allow(clippy::too_many_arguments)]
 fn wall_faces_clear(
+    paid: &PaidVertices,
     model: &Model,
     faces: &[FaceRow],
     plane_ix: &[ClassIx],
@@ -1046,7 +1051,7 @@ fn wall_faces_clear(
         }
         let fh = fi.face.expect("collect_planes yields real faces");
         seen += 1;
-        if !face_clears_footprint(model, model.face(fh), coeffs, o, m, r2, spans)? {
+        if !face_clears_footprint(paid, model, model.face(fh), coeffs, o, m, r2, spans)? {
             return Ok(false);
         }
     }
@@ -1237,6 +1242,7 @@ struct LateralOnLine<'a> {
 /// produced; the width of the joins and of the witness's point is not.
 #[allow(clippy::too_many_arguments)]
 fn tangency_rows(
+    paid: &PaidVertices,
     model: &Model,
     faces: &[FaceRow],
     plane_ix: &[ClassIx],
@@ -1345,7 +1351,8 @@ fn tangency_rows(
                 return None;
             }
             let fh = fj.face.expect("collect_planes yields real faces");
-            let got = face_clears_footprint(model, model.face(fh), coeffs, &o, &m, r2, &spans);
+            let got =
+                face_clears_footprint(paid, model, model.face(fh), coeffs, &o, &m, r2, &spans);
             #[cfg(feature = "tangency-trace")]
             if got.is_err() {
                 let f = model.face(fh);
@@ -1391,7 +1398,7 @@ fn tangency_rows(
                 }
                 let face = model.face(fj.face.expect("collect_planes yields real faces"));
                 for &sp in stretches {
-                    let read = line_runs_through_face(model, face, coeffs, at, &m, sp)
+                    let read = line_runs_through_face(paid, model, face, coeffs, at, &m, sp)
                         .map_err(RowFail::At)?;
                     for (piece, on) in read.contact.iter().zip(&read.sides) {
                         for (to, &here) in wall.iter_mut().zip(on) {
@@ -1503,7 +1510,7 @@ fn tangency_rows(
                 stretches
                     .iter()
                     .map(|&sp| {
-                        line_runs_through_face(model, model.face(fh), coeffs, at, &m, sp)
+                        line_runs_through_face(paid, model, model.face(fh), coeffs, at, &m, sp)
                             .map(|c| (sp, c))
                             .map_err(RowFail::At)
                     })
@@ -1919,6 +1926,7 @@ enum LoopOnLine {
 /// the answer can only lean towards a contact.
 #[allow(clippy::too_many_arguments)]
 fn line_runs_through_face(
+    paid: &PaidVertices,
     model: &Model,
     face: &Face,
     coeffs: &[nacre_exact::Rat; 4],
@@ -2009,14 +2017,15 @@ fn line_runs_through_face(
         let mut starts: Vec<Option<Corner>> = Vec::with_capacity(lp.half_edges.len());
         let mut rounds: Vec<Option<Corner>> = Vec::with_capacity(lp.half_edges.len());
         for he in &lp.half_edges {
-            let piece = corner_of(model, face, lp, he).map_err(|f| f.reason_on(model, face))?;
+            let piece =
+                corner_of(paid, model, face, lp, he).map_err(|f| f.reason_on(model, face))?;
             let (start, round) = match piece {
                 Corner::Round {
                     theta: Theta::Whole,
                     ..
                 } => (None, Some(piece)),
                 Corner::Round { .. } => (
-                    Some(start_corner(model, he).map_err(|f| f.reason_on(model, face))?),
+                    Some(start_corner(paid, model, he).map_err(|f| f.reason_on(model, face))?),
                     Some(piece),
                 ),
                 _ => (Some(piece), None),
@@ -2586,10 +2595,12 @@ fn graze_ruling(
 
 /// **Do the faces on class `c` stand apart from every lateral box?** — every face's edges are
 /// straight (a curved edge bulges past its corners) and the box of its corners' proven reaches, in
-/// rationals ([`rational_reach`]; a corner with no rational box leaves the face unproven), lies
+/// rationals ([`vertex_reach_rat`]; a corner with no rational box leaves the face unproven), lies
 /// strictly beyond each box on some axis. A planar face lies in the hull of its own corners, so
-/// a face apart by its corners' box is apart. `false` when there are no lateral boxes.
+/// a face apart by its corners' box is apart. `false` when there are no lateral boxes. A loop's
+/// corners are its half-edges' starts, so each is read once.
 fn faces_apart(
+    paid: &PaidVertices,
     model: &Model,
     faces: &[FaceRow],
     plane_ix: &[ClassIx],
@@ -2619,15 +2630,13 @@ fn faces_apart(
                 if !straight {
                     return false;
                 }
-                for &v in &e.vertices {
-                    let Some((rl, rh)) = rational_reach(model.vertex_cache(v)) else {
-                        return false;
-                    };
-                    let (lo, hi) = reach.get_or_insert((rl, rh));
-                    for k in 0..3 {
-                        lo[k] = lo[k].min(rl[k]);
-                        hi[k] = hi[k].max(rh[k]);
-                    }
+                let Some((rl, rh)) = vertex_reach_rat(paid, model, he_start(model, *he)) else {
+                    return false;
+                };
+                let (lo, hi) = reach.get_or_insert((rl, rh));
+                for k in 0..3 {
+                    lo[k] = lo[k].min(rl[k]);
+                    hi[k] = hi[k].max(rh[k]);
                 }
             }
         }

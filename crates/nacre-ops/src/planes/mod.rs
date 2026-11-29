@@ -27,6 +27,53 @@ pub(crate) use incidence::*;
 pub(crate) use standard::*;
 pub(crate) use table::*;
 
+/// **The operands' vertex caches as a paid realization holds them** — for one operation, the
+/// `Ceiling` vertices (the cheap road stopped: a history past its cost cap, or two rungs that did
+/// not settle) with the cache `crate::realize::paid_point_cache` gives them; every other vertex
+/// reads the model's own cache. The gate reads a vertex's proven box here ([`vertex_reach_rat`]),
+/// because `Ceiling` means «ask again, pay more», not «nowhere».
+///
+/// Built by the setup before the gate runs, not by the gate: realization names this module
+/// (`crate::realize` reads `JUDGE_PREC_CAP` and world names here), so a gate that realized would
+/// close a cycle. Built eagerly over the `Ceiling` vertices only and read without writing — the
+/// model stays as a refused boolean must leave it, and a vertex is realized once per operation.
+#[derive(Default)]
+pub(crate) struct PaidVertices(HashMap<Handle<Vertex>, nacre_topo::PointCache>);
+
+impl PaidVertices {
+    /// The table over the vertices `solids` reach whose cache is `Ceiling`, each as `paid`
+    /// gives it.
+    pub(crate) fn of(
+        model: &Model,
+        solids: &[Handle<Solid>],
+        paid: impl Fn(&Model, Handle<Vertex>) -> nacre_topo::PointCache,
+    ) -> Self {
+        let reach = model.reachable_from(solids);
+        Self(
+            reach
+                .vertices
+                .iter()
+                .filter(|&&v| {
+                    matches!(
+                        model.vertex_cache(v),
+                        nacre_topo::PointCache::Ceiling { .. }
+                    )
+                })
+                .map(|&v| (v, paid(model, v)))
+                .collect(),
+        )
+    }
+
+    /// The cache `v` holds once paid for: the table's where it has one, else the model's.
+    pub(crate) fn cache<'m>(
+        &'m self,
+        model: &'m Model,
+        v: Handle<Vertex>,
+    ) -> &'m nacre_topo::PointCache {
+        self.0.get(&v).unwrap_or_else(|| model.vertex_cache(v))
+    }
+}
+
 /// One row of the boolean's face table — the face vocabulary the engine reads.
 ///
 /// The row is an enum so a cylinder face can *sit in the table* (keeping the face-index space that

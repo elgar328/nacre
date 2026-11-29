@@ -683,19 +683,6 @@ fn nameless_classes_beside_world_cylinders() {
                 Built(1, tangent_common),
             ],
         },
-        // The box of the stepped pin's flush family (the sectioned scoreboard below), moved back and
-        // forth past the cheap road's cost: every corner's cache is `Ceiling`, so no corner has a
-        // rational box and the walls within the radius are not shown apart — refused, where the
-        // same box with its short history builds.
-        Family {
-            name: "a box below the stepped pin with a history past the cheap road's cost",
-            build: |m| {
-                let b = box_turned_about(m, 37, [37, 20], [37.0, 16.5], [-5.0, 0.0]);
-                (stepped_plate_pinned(m), past_the_cost_cap(m, b))
-            },
-            gate: Err(Undecided),
-            want: refused,
-        },
         // Out of scope: the bored plate itself turned, so the cylinder has no world statement.
         Family {
             name: "bored plate turned 37",
@@ -1184,15 +1171,24 @@ fn box_turned_about(
     turn(m, b, Axis::Z, deg, [pivot[0], pivot[1], 0])
 }
 
-/// `s` moved `1/7` along `x` and back, 150 times each — where it was, with a history past the cheap
-/// road's cost cap, so every corner's cache is `Ceiling`.
-fn past_the_cost_cap(m: &mut Model, s: Handle<Solid>) -> Handle<Solid> {
+/// `s` moved `1/7` along `x` and back, 150 times each — where it was. A plane with no history takes
+/// each move into its statement and records none, so a corner on such planes (an axis-aligned
+/// wall's) stays `Realized`; a plane with a history records every move, so a corner on one is past
+/// the cheap road's cost cap and `Ceiling` (both held by
+/// `a_corner_past_the_cheap_roads_cost_is_read_on_the_box_its_paid_realization_proves`).
+pub(crate) fn moved_past_the_cost_cap(m: &mut Model, s: Handle<Solid>) -> Handle<Solid> {
     let step = Rat::new(1, 7).expect("1/7");
     let back = rat(0).checked_sub(step).expect("-1/7");
-    let s = (0..300).fold(s, |s, i| {
+    (0..300).fold(s, |s, i| {
         let d = if i % 2 == 0 { step } else { back };
         transform(m, s, &Isometry::translation([d, rat(0), rat(0)])).expect("the solid moves")
-    });
+    })
+}
+
+/// [`moved_past_the_cost_cap`], for a solid every corner of which the cheap road would replay — so
+/// every corner's cache is `Ceiling`.
+fn past_the_cost_cap(m: &mut Model, s: Handle<Solid>) -> Handle<Solid> {
+    let s = moved_past_the_cost_cap(m, s);
     let shell = m.shell(m.solid(s).outer);
     for &fh in &shell.faces {
         let f = m.face(fh);
@@ -1282,7 +1278,7 @@ fn ledge_pin_bore(m: &mut Model) -> Handle<Solid> {
 ///   the axis's foot with its top exactly at `z = 0` — the plate's bottom `z = −1` or, unlowered,
 ///   flush on it. Two walls run within the radius (0 and 1.5 from the axis; the others 5 and 3.5) and
 ///   cross the pin's circle in `x` and `y`, so only `z` holds them apart, by their top corners'
-///   exact zero — which a corner's rational box reads (`rational_reach`);
+///   exact zero — which a corner's rational box reads (`vertex_reach_rat`);
 /// - the pin with a hole sunk in its cap, the wall through the axis cutting the hole or passing
 ///   beside it; the pin with a square pocket in its cap or a square boss on it across the wall;
 /// - the ledge plate's pin and the bore through it, the wall through both axes;
@@ -1409,6 +1405,26 @@ fn a_plane_along_the_axis_sections_a_cylinder_with_a_whole_rim() {
                     stepped_plate_pinned(m),
                     box_turned_about(m, 37, [37, 20], [37.0, 16.5], [-5.0, 0.0]),
                 )
+            },
+            Ok((2, 0, 2, 0)),
+            (
+                [
+                    Built(1, step_pinned + 125.0),
+                    Built(1, step_pinned),
+                    Built(0, 0.0),
+                ],
+                Built(1, 125.0),
+            ),
+        ),
+        // The same box moved back and forth past the cheap road's cost: every corner's cache is
+        // `Ceiling`, and the gate reads each corner's box as the paid realization holds it
+        // (`PaidVertices`) — so the walls within the radius are shown apart by the same exact
+        // zero, and it builds as its short history does.
+        fam(
+            "a stepped pin, the same flush box with a history past the cheap road's cost",
+            |m| {
+                let b = box_turned_about(m, 37, [37, 20], [37.0, 16.5], [-5.0, 0.0]);
+                (stepped_plate_pinned(m), past_the_cost_cap(m, b))
             },
             Ok((2, 0, 2, 0)),
             (

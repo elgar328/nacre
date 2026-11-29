@@ -57,6 +57,11 @@ pub(crate) fn plane_index_setup(
     // oblique cut, a wall touching the lateral surface, an undecidable pair), and what passes
     // goes on to be arranged.
     if !cyl_surfs.is_empty() {
+        // The gate reads a vertex's proven box; a `Ceiling` one is read as the paid realization
+        // holds it. After the precision budget, so a history past the judge's cap is refused
+        // before anything is paid.
+        let paid =
+            crate::planes::PaidVertices::of(model, &[a, b], crate::realize::paid_point_cache);
         let (cyls, tangencies) = cylinder_gate(
             model,
             &cyl_surfs,
@@ -64,6 +69,7 @@ pub(crate) fn plane_index_setup(
             &setup.plane_ix,
             setup.n_a,
             &Judge::new(&setup.geom, setup.standard, &setup.notes),
+            &paid,
         )?;
         setup.cyls = cyls;
         setup.tangencies = tangencies;

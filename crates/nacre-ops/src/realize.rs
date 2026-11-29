@@ -1255,6 +1255,32 @@ pub fn refine_caches(model: &mut Model) -> RefineReport {
     refine_caches_of(model, &live)
 }
 
+/// **The cache a vertex holds once its realization is paid for** — a `Ceiling` realized from its
+/// definition on the whole ladder ([`Precision::NearestF64`], read out by [`Realization::to_f64`])
+/// is `Realized`; every other cache, and a `Ceiling` the ladder does not settle, is returned as it
+/// stands. The one spelling of «what the paid road gives»: [`refine_caches_of`] writes it, and the
+/// cylinder gate reads it for the operation without writing (`planes::PaidVertices`), so the
+/// gate's answer is the same whether or not the model was refined first.
+///
+/// `Ok` from the realization is not enough on its own: `climb` returns early for an exact arm
+/// without asking whether an `f64` names it, so the answer can still be unrepresentable. That
+/// value cannot be a `Ceiling` (it is classified `Unrealized`), so that arm should not arrive —
+/// but that is an agreement between two functions, not something the types promise, and it stays
+/// a `Ceiling` here rather than a panic.
+pub(crate) fn paid_point_cache(model: &Model, v: Handle<Vertex>) -> PointCache {
+    let cache = *model.vertex_cache(v);
+    if !matches!(cache, PointCache::Ceiling { .. }) {
+        return cache;
+    }
+    match realize_vertex(model, v, Precision::NearestF64).map(|r| r.to_f64()) {
+        Ok(Some((coord, bound))) => PointCache::Realized {
+            coord: Point3::from_array(coord),
+            bound,
+        },
+        _ => cache,
+    }
+}
+
 /// [`refine_caches`] over the cells `solids` (live solids) reach — **what an export writes, and
 /// nothing else.**
 ///
@@ -1277,21 +1303,13 @@ pub fn refine_caches_of(model: &mut Model, solids: &[Handle<Solid>]) -> RefineRe
         match model.vertex_cache(vh) {
             PointCache::Realized { .. } => {}
             PointCache::Unrealized { .. } => out.vertices.left_unrealized += 1,
-            // `Ok` is not enough on its own: `climb` returns early for an exact arm without
-            // asking whether an `f64` names it, so the answer can still be unrepresentable. That
-            // value cannot be a `Ceiling` (it is classified `Unrealized`), so this branch should
-            // not arrive — but that is an agreement between two functions, not something the
-            // types promise, and an `expect` here would turn the disagreement into a panic
-            // instead of a count.
-            PointCache::Ceiling { .. } => {
-                match realize_vertex(model, vh, Precision::NearestF64).map(|r| r.to_f64()) {
-                    Ok(Some((coord, bound))) => {
-                        model.refine_vertex_cache(vh, Point3::from_array(coord), bound);
-                        out.vertices.refined += 1;
-                    }
-                    _ => out.vertices.left_undecided += 1,
+            PointCache::Ceiling { .. } => match paid_point_cache(model, vh) {
+                PointCache::Realized { coord, bound } => {
+                    model.refine_vertex_cache(vh, coord, bound);
+                    out.vertices.refined += 1;
                 }
-            }
+                _ => out.vertices.left_undecided += 1,
+            },
         }
     }
 

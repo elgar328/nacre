@@ -26,7 +26,7 @@ pub(super) enum Corner {
         axis: [nacre_exact::Rat; 3],
         theta: Theta,
     },
-    /// **A corner known only as the box its realization proves** ([`rational_reach`]) — what a
+    /// **A corner known only as the box its realization proves** ([`vertex_reach_rat`]) — what a
     /// vertex is when no exact spelling reaches it: a three-plane corner whose planes share no frame
     /// (a wall turned off the quarter turns among them), a meet `Rat` does not hold, a chain that
     /// does not carry it, a seam corner, a pierce corner whose meet cannot be stated.
@@ -341,7 +341,7 @@ pub(super) fn world_cylinder(
 pub(crate) type CacheReach = ([f64; 3], [f64; 3]);
 
 /// **Where a vertex's truth can be** — per axis, the interval its cache proves. The self-touch
-/// sieve reads it for seam vertices; the gate reads it in rationals ([`rational_reach`]), for the
+/// sieve reads it for seam vertices; the gate reads it in rationals ([`vertex_reach_rat`]), for the
 /// corners of a face it asks to stand apart and for a corner no exact spelling names.
 ///
 /// A `Realized` cache holds the truth within `coord ± bound`; the radius is widened by a few ulps
@@ -404,7 +404,10 @@ pub(crate) fn rat_box_reach(b: Option<[[nacre_exact::Rat; 3]; 2]>) -> CacheReach
 /// fails only past a denominator of `2¹²⁶`, and a significand has at most 53 bits — so such an end
 /// moves out to `±2⁻⁶⁴` or `0`, whichever is outward. The floor [`round_slack`] adds puts every
 /// exactly-zero coordinate there.
-pub(crate) fn rational_reach(
+///
+/// A cache alone: a `Ceiling` has no box here. A reader that needs a model vertex's box asks
+/// [`vertex_reach_rat`], which reads it as the paid realization holds it.
+fn cache_reach_rat(
     cache: &nacre_topo::PointCache,
 ) -> Option<([nacre_exact::Rat; 3], [nacre_exact::Rat; 3])> {
     use nacre_exact::Rat;
@@ -432,6 +435,19 @@ pub(crate) fn rational_reach(
     Some(out)
 }
 
+/// **The box a model vertex's truth lies in, in rationals** — [`cache_reach_rat`] of the cache the
+/// operation's paid table gives it ([`PaidVertices::cache`]): a `Ceiling` read as its realization
+/// from the definition holds it, since the cheap road's stop says «ask again, pay more» and not
+/// «nowhere». `None` where nothing finite in `Rat` is proven — an `Unrealized` vertex, a `Ceiling`
+/// the whole ladder does not settle, an end past `Rat`.
+pub(super) fn vertex_reach_rat(
+    paid: &PaidVertices,
+    model: &Model,
+    v: Handle<Vertex>,
+) -> Option<([nacre_exact::Rat; 3], [nacre_exact::Rat; 3])> {
+    cache_reach_rat(paid.cache(model, v))
+}
+
 /// **One boundary piece of a face, in whichever exact spelling it has — the single reader.**
 ///
 /// **One reader for both roads.** `face_clears_footprint` and the tangency road's
@@ -448,6 +464,7 @@ pub(crate) fn rational_reach(
 /// instead of for one point of it. `lp` is the loop `he` belongs to, because «a single circle» is
 /// a fact about that loop and not about the face.
 pub(super) fn corner_of(
+    paid: &PaidVertices,
     model: &Model,
     face: &Face,
     lp: &nacre_topo::Loop,
@@ -468,7 +485,7 @@ pub(super) fn corner_of(
             return arc_of(model, face, he);
         }
     }
-    start_corner(model, he)
+    start_corner(paid, model, he)
 }
 
 /// **The point a half-edge starts at, as a piece** — whatever the edge's curve: the corner
@@ -477,14 +494,18 @@ pub(super) fn corner_of(
 ///
 /// **One door, whatever stopped the exact spelling.** A corner the exact spellings cannot reach
 /// ([`exact_start`]) is still a point whose realization is proven, so it is read on that proof
-/// ([`Corner::Bounded`]); only a cache that proves nothing finite in `Rat` leaves the cause
-/// standing. [`CornerFail::Inconsistent`] is not a missing spelling but a stored pierce name its
+/// ([`Corner::Bounded`]); only a vertex whose paid cache proves nothing finite in `Rat`
+/// ([`vertex_reach_rat`]) leaves the cause standing. [`CornerFail::Inconsistent`] is not a missing spelling but a stored pierce name its
 /// own meet does not offer — a defect — so it refuses as it is.
-pub(super) fn start_corner(model: &Model, he: &nacre_topo::HalfEdge) -> Result<Corner, CornerFail> {
+pub(super) fn start_corner(
+    paid: &PaidVertices,
+    model: &Model,
+    he: &nacre_topo::HalfEdge,
+) -> Result<Corner, CornerFail> {
     let vh = he_start(model, *he);
     match exact_start(model, vh) {
         Err(cause) if cause != CornerFail::Inconsistent => {
-            bounded_corner(model, vh, cause).ok_or(cause)
+            bounded_corner(paid, model, vh, cause).ok_or(cause)
         }
         read => read,
     }
@@ -527,10 +548,15 @@ fn exact_start(model: &Model, vh: Handle<Vertex>) -> Result<Corner, CornerFail> 
 }
 
 /// **A corner as the box its realization proves** ([`Corner::Bounded`]), with `cause` the reason no
-/// exact spelling reached it; `None` where the cache proves no box `Rat` can state.
-fn bounded_corner(model: &Model, vh: Handle<Vertex>, cause: CornerFail) -> Option<Corner> {
+/// exact spelling reached it; `None` where no box `Rat` can state is proven ([`vertex_reach_rat`]).
+fn bounded_corner(
+    paid: &PaidVertices,
+    model: &Model,
+    vh: Handle<Vertex>,
+    cause: CornerFail,
+) -> Option<Corner> {
     use nacre_exact::Rat;
-    let (lo, hi) = rational_reach(model.vertex_cache(vh))?;
+    let (lo, hi) = vertex_reach_rat(paid, model, vh)?;
     let half = Rat::new(1, 2)?;
     let mut centre = [Rat::from_int(0); 3];
     let mut rho = Rat::from_int(0);
@@ -862,6 +888,7 @@ pub(super) fn unreadable_reason(model: &Model, face: &Face) -> RejectReason {
 /// this road cannot state.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn face_clears_footprint(
+    paid: &PaidVertices,
     model: &Model,
     face: &Face,
     coeffs: &[nacre_exact::Rat; 4],
@@ -885,7 +912,7 @@ pub(super) fn face_clears_footprint(
         // **The piece's description is chosen once, in one reader** — the three questions
         // below then ask it the same things whichever spelling it wears, and the straddle road
         // reads it the very same way.
-        let corner = corner_of(model, face, &face.outer, he)
+        let corner = corner_of(paid, model, face, &face.outer, he)
             .map_err(|e| reject(e.reason_on(model, face)))?;
         // **The class's coefficients must actually describe *this* face's plane.** Classes merge
         // on three exact witnesses, one of which compares *rounded* coefficients — so a face can
