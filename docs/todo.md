@@ -5,7 +5,7 @@
 
 ## 지금
 
-비어 있다 — 다음 단위는 아래 「다음」에서 고른다.
+비어 있다 — 다음 단위는 「`reject` 를 값으로 넘긴 거절은 자리가 core 다」(아래 「다음 — 내부 정비」).
 
 ## 다음 — 사용자가 만나는 한계
 
@@ -342,6 +342,15 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 ## 다음 — 내부 정비: 사용자가 보는 답을 바꾸지 않는 것
 
 잠금 공백·API·성능·구조. 순서는 없다.
+
+### `reject` 를 값으로 넘긴 거절은 자리가 core 다
+
+`reject` 의 `#[track_caller]`(시험·`test-util` 빌드)는 값으로 넘기면(`.map_err(reject)`) 부른 줄이 아니라 core 의
+`ops/function.rs` 를 찍는다(클로저나 직접 호출은 그 줄 — rustc 로 쟀다). nacre-ops 에 20곳(grep: `crossings.rs` 8,
+`cyl_chart/mod.rs` 7, `arrangement/result.rs`·`regions.rs` 2씩, `cyl_gate.rs` 1). 그 자리가 울리면 `reject_census` 의
+고정물은 툴체인 경로를 적어야 하고 `distinct_sites` 는 그 자리들을 하나로 세며, 점수판의 `Refused(이름, 파일)`
+(`raise_probe::RAISED`)은 그 가드를 가리킬 수 없다. 어느 자리가 울리는지는 재지 않았다. 고칠 꼴은 직접 부르기
+(`ruling_spokes`)나 클로저다 — clippy 의 `redundant_closure` 는 `#[track_caller]` 함수를 감싼 클로저를 문제 삼지 않는다.
 
 ### kit 은 소비마다 복사한다 — 모든 중간값이 산다
 
