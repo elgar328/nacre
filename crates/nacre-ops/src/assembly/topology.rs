@@ -321,9 +321,9 @@ fn arc_spoke(
         ClassIx::Cyl(_) if ccw => RimSpoke::LateralAbove,
         ClassIx::Cyl(_) => RimSpoke::LateralBelow,
         ClassIx::Plane(_) => {
-            let up = crate::planes::frame_faces_up_the_axis(&jd.planes[plane], &cyls[k].def)
+            let faces_up = crate::planes::frame_faces_up_the_axis(&jd.planes[plane], &cyls[k].def)
                 .ok_or_else(|| reject(jd.planes[plane].world_absent()))?;
-            if up == ccw {
+            if faces_up == ccw {
                 RimSpoke::CapInside
             } else {
                 RimSpoke::CapOutside
@@ -366,11 +366,11 @@ fn circle_star(
         let flip = faces[i].flip;
         Ok(match spoke {
             RimSpoke::CapInside | RimSpoke::CapOutside => {
-                let up = crate::planes::frame_faces_up_the_axis(&jd.planes[c], &cyls[k].def)
+                let faces_up = crate::planes::frame_faces_up_the_axis(&jd.planes[c], &cyls[k].def)
                     .ok_or_else(|| reject(jd.planes[c].world_absent()))?;
                 // Material above the plane is toward `LateralAbove`: on from inside, back from
                 // outside.
-                let above = up == flip;
+                let above = faces_up == flip;
                 above == (spoke == RimSpoke::CapInside)
             }
             RimSpoke::LateralAbove | RimSpoke::LateralBelow => {

@@ -159,10 +159,10 @@ pub(super) fn emit_faces(
             let def = &edges.cyls[cyl].def;
             // `frame_faces_up_the_axis` and nothing spelled beside it: an inline
             // `normal().dot(axis)` here would be that function's second spelling.
-            let up = crate::planes::frame_faces_up_the_axis(&jd.planes[wc], def)
+            let faces_up = crate::planes::frame_faces_up_the_axis(&jd.planes[wc], def)
                 .expect("an arc is split only on a class with a world statement");
             let even = 2 * i;
-            let he = even + usize::from(!up);
+            let he = even + usize::from(!faces_up);
             #[cfg(test)]
             disk_side_probe::record(
                 disk_side_probe::witness(jd, edges, cells, even, wc),
