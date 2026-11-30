@@ -1,9 +1,10 @@
-//! **A plane face of a result meets its own boundary only where one loop passes a vertex more than
-//! once** ([`crate::assembly::face_bounds_meet`]) — on hand-built faces of the plane `z = 0`, every
-//! corner the meeting of that plane with one plane `x = i` and one `y = j`, so each meet the
-//! arrangement could have failed to cut is laid out by hand. A refusal is `FaceBoundsMeet`; the
-//! faces that pass are the ones the arrangement does build. The arcs' cases run end to end:
-//! `tangent_lumps.rs`'s slab between two slanted walls, whose touch points are vertices.
+//! **A face of a result meets its own boundary only where one loop passes a vertex more than once**
+//! ([`crate::assembly::face_bounds_meet`]) — on hand-built faces of the plane `z = 0`, every corner
+//! the meeting of that plane with one plane `x = i` and one `y = j`, and on hand-built laterals of a
+//! 3-4-5 rod (`rod`), so each meet the arrangement could have failed to cut is laid out by hand. A
+//! refusal is `FaceBoundsMeet`; the faces that pass are the ones the arrangement does build. The
+//! arcs' cases run end to end: `tangent_lumps.rs`'s slab between two slanted walls, whose touch
+//! points are vertices; a lateral's pinch: `notches_meeting_at_a_point_build`.
 
 use super::coplanar::mk_axis_plane;
 use super::*;
@@ -345,4 +346,458 @@ fn a_segment_and_a_ruling_with_the_same_ends_meet() {
         ask_rings(outer, Vec::new()),
         Some(RejectReason::FaceBoundsMeet)
     );
+}
+
+/// **The lateral of a 3-4-5 rod, and the planes that cut it** — the rod `r = 5` about `z` over
+/// `z ∈ [0, 10]`, a box `x ≥ 3, z ≤ 5`, a box `y ≥ 4, z ≥ 5`, a prism under the plane
+/// `x − 2z = −4` (`z = 2 + x/2`, a section that crosses the floor rim at `(−4, ±3, 0)`) and one
+/// under `x − z = −1` (`z = x + 1`, crossing the rim at `z = 5` at `(4, ±3, 5)`) and one under
+/// `x − z = −2` (`z = x + 2`, crossing it at `(3, ±4, 5)`, on the rulings of `x = 3`) and one under
+/// `x − z = 0` (`z = x`, which touches the section at `z = 5` at `(5, 0, 5)`: their planes' line
+/// `x = z = 5` is tangent to the cylinder). The table is the boolean's own: the cylinder class `0`
+/// and the plane classes of the seven solids.
+struct Rod {
+    jd: Judge<'static, WorkingPlane>,
+    cyls: Vec<crate::planes::WorkingCyl>,
+    def: nacre_topo::CylinderDef,
+    z: [usize; 3],
+    x3: usize,
+    y4: usize,
+    slant: usize,
+    steep: usize,
+    kiss: usize,
+    touch: usize,
+}
+
+fn rod() -> Rod {
+    use nacre_exact::Rat;
+    let mut m = Model::new();
+    let rod = crate::fixtures::cylinder_with_seam(
+        &mut m,
+        Point3::from_array([0.0, 0.0, 0.0]),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+        Vector3::from_array([1.0, 0.0, 0.0]),
+        5.0,
+        10.0,
+    );
+    let low = crate::fixtures::cuboid(&mut m, [3.0, -6.0, -1.0], [6.0, 6.0, 5.0]);
+    let high = crate::fixtures::cuboid(&mut m, [-6.0, 4.0, 5.0], [6.0, 6.0, 11.0]);
+    let slant = super::oblique_cut_rod::zx_prism(
+        &mut m,
+        &[(-1.0, -6.0), (5.0, 6.0), (12.0, 6.0), (12.0, -6.0)],
+    );
+    let steep = super::oblique_cut_rod::zx_prism(
+        &mut m,
+        &[(-5.0, -6.0), (7.0, 6.0), (12.0, 6.0), (12.0, -6.0)],
+    );
+    let kiss = super::oblique_cut_rod::zx_prism(
+        &mut m,
+        &[(-4.0, -6.0), (8.0, 6.0), (12.0, 6.0), (12.0, -6.0)],
+    );
+    let touch = super::oblique_cut_rod::zx_prism(
+        &mut m,
+        &[(-6.0, -6.0), (6.0, 6.0), (12.0, 6.0), (12.0, -6.0)],
+    );
+    let surf = m.face(rod.lateral).surface;
+    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let Some(realized) = m.surface_cache(surf).cylinder() else {
+        panic!("a cylinder")
+    };
+    let cyls = vec![crate::planes::WorkingCyl {
+        surf,
+        def: def.clone(),
+        realized: *realized,
+        solids: [true, false],
+        shared: Vec::new(),
+        grazed: Vec::new(),
+        records: Vec::new(),
+        boxes: Vec::new(),
+        parting: Vec::new(),
+        through: Vec::new(),
+    }];
+    let mut rows = Vec::new();
+    for s in [rod.solid, low, high, slant, steep, kiss, touch] {
+        rows.extend(crate::planes::collect_planes(&m, s).expect("a face table"));
+    }
+    let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
+    let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
+    let planes: &'static [WorkingPlane] = Box::leak(planes.into_boxed_slice());
+    let jd = crate::planes::test_judge(planes);
+    let ri = Rat::from_int;
+    // The class whose plane is `n · x = d`, read off its own coefficients.
+    let class = |n: [i128; 3], d: i128| -> usize {
+        (0..planes.len())
+            .find(|&c| {
+                let w = jd.world_rat(c).expect("a named class");
+                let k = (0..3).find(|&i| n[i] != 0).expect("a normal");
+                (0..3).all(|i| w[i].checked_mul(ri(n[k])) == w[k].checked_mul(ri(n[i])))
+                    && w[3].checked_mul(ri(n[k])) == w[k].checked_mul(ri(-d))
+            })
+            .expect("the table holds that plane")
+    };
+    Rod {
+        z: [0, 5, 10].map(|h| class([0, 0, 1], h)),
+        x3: class([1, 0, 0], 3),
+        y4: class([0, 1, 0], 4),
+        slant: class([1, 0, -2], -4),
+        steep: class([1, 0, -1], -1),
+        kiss: class([1, 0, -1], -2),
+        touch: class([1, 0, -1], 0),
+        jd,
+        cyls,
+        def,
+    }
+}
+
+impl Rod {
+    /// Which of plane `w`'s two rulings passes `(x, y)`: the sign of `(x − o) · (m × n)`, the
+    /// convention [`crate::combinatorics::node_ruling_side`] reads.
+    fn side(&self, w: usize, x: f64, y: f64) -> i8 {
+        let n = self.jd.world_rat(w).expect("a named class");
+        let m = self.def.dir().map(|c| c.to_f64());
+        let (nx, ny, nz) = (n[0].to_f64(), n[1].to_f64(), n[2].to_f64());
+        let mxn = [
+            m[1] * nz - m[2] * ny,
+            m[2] * nx - m[0] * nz,
+            m[0] * ny - m[1] * nx,
+        ];
+        if mxn[0] * x + mxn[1] * y > 0.0 { 1 } else { -1 }
+    }
+
+    /// The corner where the section of `level` crosses plane `w`'s ruling through `(x, y)`.
+    fn corner(&self, level: usize, w: usize, x: f64, y: f64) -> NodeId {
+        crate::combinatorics::crossing_on_ruling(
+            &self.jd,
+            &self.def,
+            level,
+            w,
+            0,
+            self.side(w, x, y),
+        )
+        .expect("the ruling crosses the section")
+    }
+
+    /// The lens between the sections of `lo` and `hi`, which cross once on each side of the plane
+    /// `x = 3`: counter-clockwise along `lo` from their meet on the side of the ruling `(3, −4)`,
+    /// and back along `hi`.
+    fn lens(&self, lo: usize, hi: usize) -> crate::draft::Bound {
+        let on_b = |n| {
+            crate::combinatorics::node_ruling_side(&self.jd, &self.def, self.x3, n)
+                == Some(self.side(self.x3, 3.0, -4.0))
+        };
+        let meets = crate::combinatorics::section_meets(&self.jd, &self.def, 0, lo, hi)
+            .expect("two sections");
+        let (p, q) = match meets[..] {
+            [p, q] if on_b(p) && !on_b(q) => (p, q),
+            [p, q] if on_b(q) && !on_b(p) => (q, p),
+            _ => panic!("the two sections cross once on each side of x = 3's plane: {meets:?}"),
+        };
+        ring(vec![(p, self.arc(lo, true)), (q, self.arc(hi, false))])
+    }
+
+    fn arc(&self, plane: usize, ccw: bool) -> crate::combinatorics::Wall {
+        crate::combinatorics::Wall::Arc { cyl: 0, ccw, plane }
+    }
+
+    fn ruling(&self, plane: usize, x: f64, y: f64, up: bool) -> crate::combinatorics::Wall {
+        crate::combinatorics::Wall::Ruling {
+            cyl: 0,
+            side: self.side(plane, x, y),
+            up,
+            plane,
+        }
+    }
+
+    /// What the arm answers of one lateral face: `None` for a face it passes.
+    fn ask(
+        &self,
+        outer: crate::draft::Bound,
+        inner: Vec<crate::draft::Bound>,
+    ) -> Option<RejectReason> {
+        let lf = LocalFace {
+            surf: crate::planes::ClassIx::Cyl(0),
+            outer,
+            inner,
+            flip: false,
+        };
+        match crate::assembly::face_bounds_meet(&self.jd, &self.cyls, &Default::default(), &[lf]) {
+            Ok(()) => None,
+            Err(BoolError::Rejected { reason, .. }) => Some(reason),
+            Err(e) => panic!("not a rejection: {e:?}"),
+        }
+    }
+}
+
+fn ring(r: Vec<(NodeId, crate::combinatorics::Wall)>) -> crate::draft::Bound {
+    let (nodes, walls) = r.into_iter().unzip();
+    crate::draft::Bound::Ring(crate::draft::Ring::new(nodes, walls))
+}
+
+fn rim(plane: usize, ccw: bool) -> crate::draft::Bound {
+    crate::draft::Bound::Rim { plane, ccw }
+}
+
+/// **Two sections of a lateral meet where the line of their planes pierces it.** A band between the
+/// floor rim and the slanted section `z = 2 + x/2` crosses itself at `(−4, ±3, 0)`; between the floor
+/// and the roof it is whole. A lens between the floor and the slanted section — the two arcs
+/// between the two points they cross at, with the same two ends — is one face: two sections by two
+/// planes are two curves, and the corners they meet at are its own. Two lenses in a band, between
+/// `z = 5` and `z = x + 2` over `x > 3` and between `z = 2 + x/2` and `z = x + 1` over `x > 2`, each
+/// pass alone; together the arc at `z = 5` and the arc at `z = x + 1` cross at `(4, ±3, 5)`, inside
+/// both (the other pairs of their arcs meet off them: `z = x + 2` and `z = 2 + x/2` at `x = 0`,
+/// `z = x + 2` and `z = x + 1` nowhere, each lens's own corners on no plane of the other). And the
+/// rim `z = x` touches the rim `z = 5` at `(5, 0, 5)`: a band between it and the roof passes, one
+/// between it and `z = 5` meets there.
+#[test]
+fn two_sections_of_a_lateral_meet_where_their_planes_line_pierces_it() {
+    let r = rod();
+    let [z0, z5, z10] = r.z;
+    assert_eq!(
+        r.ask(rim(z0, true), vec![rim(r.slant, false)]),
+        Some(RejectReason::FaceBoundsMeet),
+        "the slanted rim crosses the floor rim"
+    );
+    assert_eq!(r.ask(rim(z0, true), vec![rim(z10, false)]), None, "a band");
+    let meets =
+        crate::combinatorics::section_meets(&r.jd, &r.def, 0, z0, r.slant).expect("two sections");
+    let [p, q] = meets[..] else {
+        panic!("the two sections cross twice: {meets:?}")
+    };
+    let lens = ring(vec![(p, r.arc(z0, true)), (q, r.arc(r.slant, false))]);
+    assert_eq!(r.ask(lens, Vec::new()), None, "a lens between two sections");
+    let band = |holes: Vec<crate::draft::Bound>| {
+        r.ask(rim(z0, true), [vec![rim(z10, false)], holes].concat())
+    };
+    assert_eq!(band(vec![r.lens(z5, r.kiss)]), None, "the lens over x > 3");
+    assert_eq!(
+        band(vec![r.lens(r.slant, r.steep)]),
+        None,
+        "the lens over x > 2"
+    );
+    assert_eq!(
+        band(vec![r.lens(z5, r.kiss), r.lens(r.slant, r.steep)]),
+        Some(RejectReason::FaceBoundsMeet),
+        "two lenses whose arcs cross inside both"
+    );
+    assert_eq!(
+        r.ask(rim(r.touch, true), vec![rim(z10, false)]),
+        None,
+        "a band between z = x and the roof"
+    );
+    assert_eq!(
+        r.ask(rim(r.touch, true), vec![rim(z5, false)]),
+        Some(RejectReason::FaceBoundsMeet),
+        "two rims touching at a point"
+    );
+    let touch =
+        crate::combinatorics::section_meets(&r.jd, &r.def, 0, z5, r.touch).expect("two sections");
+    assert_eq!(touch.len(), 1, "z = x touches z = 5 once: {touch:?}");
+}
+
+/// **A section meets a ruling where the ruling's line crosses its plane, and a corner is no
+/// meet.** The panel `x ≥ 3` of the lateral (between the rulings of `x = 3` and the floor and roof
+/// rims) is a face — every one of its corners is an arc meeting a ruling. A whole rim at `z = 5`
+/// inside it crosses both rulings, and so does a hole whose arcs cross them; a hole whose corners
+/// are on the rulings, inside their spans, touches them there; a hole whose corners are off them,
+/// on their half of the cylinder and within their heights, does not.
+#[test]
+fn a_section_meets_a_ruling_where_its_line_crosses_and_a_corner_is_no_meet() {
+    let r = rod();
+    let [z0, z5, z10] = r.z;
+    let (a, b) = ((3.0, 4.0), (3.0, -4.0));
+    let panel = || {
+        ring(vec![
+            (r.corner(z0, r.x3, b.0, b.1), r.arc(z0, true)),
+            (r.corner(z0, r.x3, a.0, a.1), r.ruling(r.x3, a.0, a.1, true)),
+            (r.corner(z10, r.x3, a.0, a.1), r.arc(z10, false)),
+            (
+                r.corner(z10, r.x3, b.0, b.1),
+                r.ruling(r.x3, b.0, b.1, false),
+            ),
+        ])
+    };
+    assert_eq!(r.ask(panel(), Vec::new()), None, "the panel's corners");
+    assert_eq!(
+        r.ask(panel(), vec![rim(z5, false)]),
+        Some(RejectReason::FaceBoundsMeet),
+        "a rim across the panel's rulings"
+    );
+    // The lens between the sections at `z = 5` and `z = x + 2`, which cross at `(3, ±4, 5)` and run
+    // between them over `x > 3`: it touches the panel's boundary only at its two corners. Each is on
+    // a ruling's span (the arm's second part) and an end of the arcs that meet the ruling there (its
+    // third), so both name it.
+    assert_eq!(
+        r.ask(panel(), vec![r.lens(z5, r.kiss)]),
+        Some(RejectReason::FaceBoundsMeet),
+        "a hole whose corners are on the rulings"
+    );
+    // The lens between `z = 2 + x/2` and `z = x + 1` over `x > 2`: its arcs cross the rulings of
+    // `x = 3` at `z = 3.5` and `z = 4`, inside the rulings' spans and inside the arcs.
+    assert_eq!(
+        r.ask(panel(), vec![r.lens(r.slant, r.steep)]),
+        Some(RejectReason::FaceBoundsMeet),
+        "a hole whose arcs cross the rulings"
+    );
+    // The lens between the sections at `z = 5` and `z = x + 1` as a second bound (wound as a region
+    // of its own — the arm reads a bound's winding only at a node it passes twice), its corners
+    // `(4, ±3, 5)` inside the panel: `(4, 3, 5)` is on the same half of the cylinder as the ruling
+    // `(3, 4)` and within its height, and is not on it — it is not on the ruling's plane.
+    let meets =
+        crate::combinatorics::section_meets(&r.jd, &r.def, 0, z5, r.steep).expect("two sections");
+    let [p, q] = meets[..] else {
+        panic!("the two sections cross twice: {meets:?}")
+    };
+    let lens = ring(vec![(p, r.arc(z5, true)), (q, r.arc(r.steep, false))]);
+    assert_eq!(r.ask(panel(), vec![lens]), None, "a lens inside the panel");
+}
+
+/// **A lateral pinched at a vertex is one face where each visit leaves by its own sector.** Two
+/// notches touching at `(3, 4, 5)` — the material below `z = 5` past `x = 3` gone, and the material
+/// above it past `y = 4` — leave the lateral one region whose one loop passes that point twice
+/// (`notches_meeting_at_a_point_build`). Spelled as the chart walks it, every arrival leaves by the
+/// way out the walk takes there ([`crate::combinatorics::chart_way_out`]); with the upper lobe
+/// walked the other way round, the loop crosses itself there.
+#[test]
+fn a_pinched_lateral_passes_and_a_loop_crossing_itself_there_does_not() {
+    let r = rod();
+    let [z0, z5, z10] = r.z;
+    let (a, b, c) = ((3.0, 4.0), (3.0, -4.0), (-3.0, 4.0));
+    let x = r.corner(z5, r.x3, a.0, a.1);
+    let (a0, b0, b5) = (
+        r.corner(z0, r.x3, a.0, a.1),
+        r.corner(z0, r.x3, b.0, b.1),
+        r.corner(z5, r.x3, b.0, b.1),
+    );
+    let (a10, c10, c5) = (
+        r.corner(z10, r.y4, a.0, a.1),
+        r.corner(z10, r.y4, c.0, c.1),
+        r.corner(z5, r.y4, c.0, c.1),
+    );
+    let walked = ring(vec![
+        (a0, r.arc(z0, true)),
+        (b0, r.ruling(r.x3, b.0, b.1, true)),
+        (b5, r.arc(z5, true)),
+        (x, r.ruling(r.y4, a.0, a.1, true)),
+        (a10, r.arc(z10, false)),
+        (c10, r.ruling(r.y4, c.0, c.1, false)),
+        (c5, r.arc(z5, false)),
+        (x, r.ruling(r.x3, a.0, a.1, false)),
+    ]);
+    assert_eq!(
+        r.ask(walked, Vec::new()),
+        None,
+        "the pinch as the chart walks it"
+    );
+    let crossing = ring(vec![
+        (a0, r.arc(z0, true)),
+        (b0, r.ruling(r.x3, b.0, b.1, true)),
+        (b5, r.arc(z5, true)),
+        (x, r.arc(z5, true)),
+        (c5, r.ruling(r.y4, c.0, c.1, true)),
+        (c10, r.arc(z10, true)),
+        (a10, r.ruling(r.y4, a.0, a.1, false)),
+        (x, r.ruling(r.x3, a.0, a.1, false)),
+    ]);
+    assert_eq!(
+        r.ask(crossing, Vec::new()),
+        Some(RejectReason::FaceBoundsMeet),
+        "the upper lobe walked the other way"
+    );
+}
+
+/// **A lateral pinched where two sections cross leaves each visit by its lines' heights.** A hole
+/// of two notches meeting at `(4, 3, 5)`, where the sections `z = 5` and `z = x + 1` cross: one
+/// between them over `θ ∈ (−37°, 37°)` (`z = 5` its lower edge), one over `θ ∈ (37°, 53°)` (`z = 5`
+/// its upper edge), closed by the ruling `(3, 4)`. At each visit the arrival and a way out leave
+/// the node on one side, so which line is higher just past it decides the way out
+/// ([`crate::combinatorics::chart_way_out`], with [`crate::combinatorics::line_order`]'s heights).
+/// With the second notch walked the other way the loop crosses itself there — a meet no pair of
+/// pieces sees, since the node is a corner of every piece at it.
+#[test]
+fn a_pinch_between_two_sections_leaves_by_their_heights() {
+    let r = rod();
+    let [z0, z5, z10] = r.z;
+    let a = (3.0, 4.0);
+    let meets =
+        crate::combinatorics::section_meets(&r.jd, &r.def, 0, z5, r.steep).expect("two sections");
+    let on_a = |n| {
+        crate::combinatorics::node_ruling_side(&r.jd, &r.def, r.x3, n)
+            == Some(r.side(r.x3, a.0, a.1))
+    };
+    let (x, y) = match meets[..] {
+        [p, q] if on_a(p) && !on_a(q) => (p, q),
+        [p, q] if on_a(q) && !on_a(p) => (q, p),
+        _ => panic!("the two sections cross once on each side of x = 3's plane: {meets:?}"),
+    };
+    let (a5, a4) = (
+        r.corner(z5, r.x3, a.0, a.1),
+        r.corner(r.steep, r.x3, a.0, a.1),
+    );
+    let ask = |hole| r.ask(rim(z0, true), vec![rim(z10, false), hole]);
+    let walked = ring(vec![
+        (x, r.arc(z5, false)),
+        (y, r.arc(r.steep, true)),
+        (x, r.arc(z5, true)),
+        (a5, r.ruling(r.x3, a.0, a.1, false)),
+        (a4, r.arc(r.steep, false)),
+    ]);
+    assert_eq!(ask(walked), None, "the pinch as the chart walks it");
+    let crossing = ring(vec![
+        (x, r.arc(z5, false)),
+        (y, r.arc(r.steep, true)),
+        (x, r.arc(r.steep, true)),
+        (a4, r.ruling(r.x3, a.0, a.1, true)),
+        (a5, r.arc(z5, false)),
+    ]);
+    assert_eq!(
+        ask(crossing),
+        Some(RejectReason::FaceBoundsMeet),
+        "the second notch walked the other way"
+    );
+}
+
+/// **Two notches touching at one point of a rod's lateral build, in either order** — the 3-4-5
+/// rod `r = 5` over `z ∈ [0, 10]` less `x ≥ 3, z ≤ 5` and `y ≥ 4, z ≥ 5`, which meet only at
+/// `(3, 4, 5)`. The volume is the rod's less the two segments of the disk (`r² acos(d/r) −
+/// d√(r² − d²)` at `d = 3` and `4`) five deep each, and the lateral is one face whose loop passes a
+/// vertex twice — the premise the arm's first part reads on a real result.
+#[test]
+fn notches_meeting_at_a_point_build() {
+    let segment = |d: f64| 25.0 * (d / 5.0).acos() - d * (25.0 - d * d).sqrt();
+    let want = 250.0 * std::f64::consts::PI - 5.0 * (segment(3.0) + segment(4.0));
+    for order in [0, 1] {
+        let mut m = Model::new();
+        let rod = crate::fixtures::cylinder_with_seam(
+            &mut m,
+            Point3::from_array([0.0, 0.0, 0.0]),
+            Vector3::from_array([0.0, 0.0, 1.0]),
+            Vector3::from_array([1.0, 0.0, 0.0]),
+            5.0,
+            10.0,
+        )
+        .solid;
+        let low = crate::fixtures::cuboid(&mut m, [3.0, -6.0, -1.0], [6.0, 6.0, 5.0]);
+        let high = crate::fixtures::cuboid(&mut m, [-6.0, 4.0, 5.0], [6.0, 6.0, 11.0]);
+        let (first, second) = if order == 0 { (low, high) } else { (high, low) };
+        let one = crate::boolean(&mut m, BoolKind::Cut, rod, first).expect("the first notch");
+        let out = crate::boolean(&mut m, BoolKind::Cut, one[0], second).expect("the second");
+        assert_eq!(out.len(), 1, "order {order}: one body");
+        assert!(nacre_validate::validate(&m).is_empty(), "order {order}");
+        let v = nacre_props::mass_props(&m, out[0]).expect("props").volume;
+        assert!(
+            (v - want).abs() < 1e-9 * want,
+            "order {order}: {v} against {want}"
+        );
+        let pinched = m.shell(m.solid(out[0]).outer).faces.iter().any(|&f| {
+            let face = m.face(f);
+            matches!(
+                m.surface(face.surface),
+                nacre_topo::Surface::Cylinder { .. }
+            ) && std::iter::once(&face.outer).chain(&face.inner).any(|l| {
+                let mut seen = std::collections::HashSet::new();
+                !l.half_edges.iter().all(|&he| seen.insert(m.he_start(he)))
+            })
+        });
+        assert!(pinched, "order {order}: the lateral passes a vertex twice");
+    }
 }

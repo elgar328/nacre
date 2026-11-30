@@ -173,7 +173,7 @@ pub enum RejectReason {
     /// solid, one closed boundary split between them. Unlike [`Self::NonManifoldResultEdge`] this
     /// says nothing bad about the input: it is ours to fix.
     OpenResultShell,
-    /// A flat face of the result has a boundary that meets itself somewhere it may not: two of
+    /// A face of the result has a boundary that meets itself somewhere it may not: two of
     /// its edges cross, touch, or overlap away from a vertex they share, one of its vertices sits
     /// inside another of its edges, two of its loops pass one vertex, or a loop passing a vertex
     /// more than once crosses itself there or leaves the face in pieces meeting only there. A face is one connected region

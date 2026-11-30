@@ -249,14 +249,15 @@ pub(crate) fn theta_place(
     Some(place)
 }
 
-/// Where a point lies against an arc ([`theta_place`]).
+/// Where a point lies against a piece of a curve with two ends — an arc ([`theta_place`]) or a
+/// ruling (by its height along the axis).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ThetaPlace {
-    /// Strictly inside the arc.
+    /// Strictly inside the piece.
     Inside,
     /// Strictly outside it.
     Outside,
-    /// One point with the arc's end `0` (`lo`) or `1` (`hi`).
+    /// One point with the piece's end `0` (an arc's `lo`) or `1` (its `hi`).
     At(usize),
 }
 

@@ -1,13 +1,15 @@
-//! **The result contract's arm for a plane face's own bounds** — [`face_bounds_meet`]; asked after
-//! the self-touch verdict ([`self_touch_reject`]), which leaves a face's own bounds out.
+//! **The result contract's arm for a face's own bounds** — [`face_bounds_meet`], of plane faces and
+//! laterals alike; asked after the self-touch verdict ([`self_touch_reject`]), which leaves a face's
+//! own bounds out, and the closed-shell guard ([`closed_shell_reject`]).
 
 use super::*;
 use nacre_geom::intersect::RingSide;
 
-/// **One piece of a plane face's boundary** — a straight edge on the line `q ∩ wall`, an arc of
-/// the face's own section of a cylinder (`ends` counter-clockwise about its axis), a ruling of a
-/// cylinder lying in the face's plane (`side` which of the plane's two, `0` a tangent plane's one),
-/// or a whole circle.
+/// **One piece of a face's boundary** — a straight edge on the line `q ∩ wall` (a plane face's
+/// only), an arc of the section of cylinder `cyl` by plane class `plane` (`ends` counter-clockwise
+/// about its axis), a ruling of `cyl` lying in `plane` (`side` which of the plane's two, `0` a
+/// tangent plane's one), or a whole section. On a plane face `plane` is the face's own class; on a
+/// lateral it is the class the chart read the curve from.
 #[derive(Clone, Copy, Debug)]
 enum BoundPiece {
     Segment {
@@ -17,14 +19,17 @@ enum BoundPiece {
     Arc {
         ends: [NodeId; 2],
         cyl: usize,
+        plane: usize,
     },
     Ruling {
         ends: [NodeId; 2],
         cyl: usize,
         side: i8,
+        plane: usize,
     },
     Circle {
         cyl: usize,
+        plane: usize,
     },
 }
 
@@ -43,7 +48,17 @@ impl BoundPiece {
             BoundPiece::Segment { .. } => None,
             BoundPiece::Arc { cyl, .. }
             | BoundPiece::Ruling { cyl, .. }
-            | BoundPiece::Circle { cyl } => Some(cyl),
+            | BoundPiece::Circle { cyl, .. } => Some(cyl),
+        }
+    }
+
+    /// The plane class a curve of a cylinder lies in — its section's, or the one holding its ruling.
+    fn plane(&self) -> Option<usize> {
+        match *self {
+            BoundPiece::Segment { .. } => None,
+            BoundPiece::Arc { plane, .. }
+            | BoundPiece::Ruling { plane, .. }
+            | BoundPiece::Circle { plane, .. } => Some(plane),
         }
     }
 
@@ -57,16 +72,28 @@ impl BoundPiece {
 
     /// The same point set as `other` — two straight pieces with the same two ends, a segment and a
     /// ruling alike, the same arc, the same circle. Two arcs of one circle sharing both ends are the
-    /// circle's two halves unless they run alike.
+    /// circle's two halves unless they run alike; two sections by two planes are two curves even
+    /// between the same two ends (a lateral's rim and the cut that dips to it).
     fn same_set(&self, other: &BoundPiece) -> bool {
         if let (Some(a), Some(b)) = (self.straight_ends(), other.straight_ends()) {
             return a == b || a == [b[1], b[0]];
         }
         match (*self, *other) {
-            (BoundPiece::Arc { ends: a, cyl: c }, BoundPiece::Arc { ends: b, cyl: d }) => {
-                c == d && a == b
+            (
+                BoundPiece::Arc {
+                    ends: a,
+                    cyl: c,
+                    plane: p,
+                },
+                BoundPiece::Arc {
+                    ends: b,
+                    cyl: d,
+                    plane: q,
+                },
+            ) => c == d && p == q && a == b,
+            (BoundPiece::Circle { cyl: c, plane: p }, BoundPiece::Circle { cyl: d, plane: q }) => {
+                c == d && p == q
             }
-            (BoundPiece::Circle { cyl: c }, BoundPiece::Circle { cyl: d }) => c == d,
             _ => false,
         }
     }
@@ -82,8 +109,8 @@ enum Meet {
     Unplaced,
 }
 
-/// **A plane face of the result is one connected region whose boundary meets itself only where one
-/// loop passes a vertex more than once** — the result contract's arm for a face's own bounds, which
+/// **A face of the result — a plane face or a lateral — is one connected region whose boundary
+/// meets itself only where one loop passes a vertex more than once** — the result contract's arm for a face's own bounds, which
 /// [`self_touch_reject`] leaves out (it asks what a face does not bound). Called after it and after
 /// the closed-shell guard ([`closed_shell_reject`]): a body whose surface touches itself is named by
 /// that verdict (`Impossible` — a 45° fold merges into a face of two lobes, `assembly::coplanar`),
@@ -91,7 +118,8 @@ enum Meet {
 /// body both pass is asked here. On such a body the arrangement cut every curve where another meets
 /// it, so a meet anywhere else is the kernel's own failure (`FaceBoundsMeet`, `SuspectedDefect`).
 ///
-/// Asked of each plane face, exactly, on the names:
+/// Asked of each face, exactly, on the names — a lateral on its chart `(θ, z)`, where its curves are
+/// the sections of plane classes and its rulings:
 /// 1. **A node on two bounds** of the face is a meet. Where one loop passes a node more than once,
 ///    every arrival there leaves by the way out the face's walk takes ([`combinatorics::way_out`] —
 ///    the first departure clockwise from the arrival turned back, the face on the walk's left):
@@ -105,7 +133,10 @@ enum Meet {
 ///    cannot tell a touch from a crossing. Its premise is the loops' roles: an outer loop wound
 ///    `+1` and a hole `−1` in the class frame, the face on each one's left, which is how the
 ///    arrangement keeps them — it sorts its rings by [`combinatorics::loop_winding`]. Whether a hole lies
-///    inside the outer ring is the arrangement's nesting, not asked again.
+///    inside the outer ring is the arrangement's nesting, not asked again. On a lateral the way out
+///    is the chart's ([`combinatorics::chart_way_out`], the rule its walk takes): the chart's own
+///    cycles agree with it by construction, so what this part reads there is every ring a later
+///    stage rewrote (the straight-angle dissolve) and every ring built by hand.
 /// 2. **A node inside a piece** it does not end — on a straight piece's closed span along its line,
 ///    on an arc's or circle's circle strictly inside the arc, on a ruling's closed span along the
 ///    axis, or at a curve's end under another name (two names, one point) — is a meet, and so are
@@ -114,8 +145,13 @@ enum Meet {
 /// 3. **Two interiors** — pieces whose proven boxes overlap: two segments crossing (all four ends
 ///    strictly across); a segment and an arc or circle meeting inside both ([`Judge::line_meet`],
 ///    the predicate the arrangement cuts circles with); a segment and a ruling crossing inside both.
-///    Two curves of one cylinder share a circle or are parallel lines, so only their ends meet
-///    (part 2). **Two curves of two cylinders are not asked: on a result they never meet**, and
+///    Two curves of one cylinder in one plane share a circle, and two rulings are parallel lines, so
+///    only their ends meet (part 2). On a lateral, two sections by two planes meet where the line of
+///    the planes pierces the cylinder ([`combinatorics::section_meets`], where the chart cuts them),
+///    and a section and a ruling where the ruling's line crosses the section's plane
+///    ([`combinatorics::crossing_on_ruling`]) — a meet inside both, other than at a corner both end
+///    at (two pieces ending at one corner meet there, at the point their curves meet, and that is
+///    no meet). **Two curves of two cylinders are not asked: on a result they never meet**, and
 ///    neither does a node of one cylinder with a curve of another. A plane face's curve of a
 ///    cylinder is an edge it shares with that cylinder's lateral, and a result's lateral is part of
 ///    an operand's. Two cylinders of two operands: the gate's pair rule proves their laterals apart
@@ -145,15 +181,13 @@ pub(crate) fn face_bounds_meet(
     let mut repeats: Vec<NodeId> = Vec::new();
     let mut boxes: Vec<crate::planes::CacheReach> = Vec::new();
     for lf in faces {
-        let ClassIx::Plane(q) = lf.surf else {
-            continue;
-        };
+        let surf = lf.surf;
         // The pieces, and which bound passes each node.
         pieces.clear();
         bound_of.clear();
         for (bi, b) in std::iter::once(&lf.outer).chain(&lf.inner).enumerate() {
-            match b {
-                Bound::Ring(r) => {
+            match b.on(surf)? {
+                FaceBound::Ring(r) => {
                     let k = r.nodes.len();
                     seen.clear();
                     repeats.clear();
@@ -169,31 +203,37 @@ pub(crate) fn face_bounds_meet(
                             }
                         }
                         let ends = [u, r.nodes[(i + 1) % k]];
+                        // A plane face's curves lie in its plane — another section is not one this
+                        // reading has — and a lateral's on its cylinder; a lateral has no edge
+                        // between two planes.
+                        let curve = |cyl: usize, plane: usize| match surf {
+                            ClassIx::Plane(q) => plane == q,
+                            ClassIx::Cyl(k) => cyl == k,
+                        };
                         pieces.push(match r.walls[i] {
-                            Wall::Plane(wall) => {
-                                debug_assert_ne!(wall, q, "a face's edge rides another plane");
+                            Wall::Plane(wall) if matches!(surf, ClassIx::Plane(_)) => {
+                                debug_assert_ne!(
+                                    surf,
+                                    ClassIx::Plane(wall),
+                                    "a face's edge rides another plane"
+                                );
                                 BoundPiece::Segment { ends, wall }
                             }
-                            Wall::Arc { cyl, ccw, plane } => {
-                                // A plane face's arcs lie in its plane; another section is not
-                                // one this reading has.
-                                if plane != q {
-                                    hold(Meet::Along(ends));
-                                    continue;
-                                }
+                            Wall::Arc { cyl, ccw, plane } if curve(cyl, plane) => {
                                 let ends = if ccw { ends } else { [ends[1], ends[0]] };
-                                BoundPiece::Arc { ends, cyl }
+                                BoundPiece::Arc { ends, cyl, plane }
                             }
                             Wall::Ruling {
                                 cyl, side, plane, ..
-                            } => {
-                                // A ruling's `side` is measured against `plane`, and this reading
-                                // asks it against the face's own class.
-                                if plane != q {
-                                    hold(Meet::Along(ends));
-                                    continue;
-                                }
-                                BoundPiece::Ruling { ends, cyl, side }
+                            } if curve(cyl, plane) => BoundPiece::Ruling {
+                                ends,
+                                cyl,
+                                side,
+                                plane,
+                            },
+                            Wall::Plane(_) | Wall::Arc { .. } | Wall::Ruling { .. } => {
+                                hold(Meet::Along(ends));
+                                continue;
                             }
                         });
                     }
@@ -201,28 +241,41 @@ pub(crate) fn face_bounds_meet(
                     //    way out the face's walk takes there.
                     if !repeats.is_empty() {
                         repeats.sort_unstable();
-                        match r.edges(jd, cyls, Some(q)) {
-                            Ok(edges) => {
+                        match surf {
+                            ClassIx::Plane(q) => match r.edges(jd, cyls, Some(q)) {
+                                Ok(edges) => {
+                                    for &u in &repeats {
+                                        match leaves_as_the_face_walks(
+                                            jd, cyls, q, &r.nodes, &edges, u,
+                                        ) {
+                                            Some(true) => {}
+                                            Some(false) => found_at(Meet::Node(u)),
+                                            None => hold(Meet::Node(u)),
+                                        }
+                                    }
+                                }
+                                Err(_) => hold(Meet::Node(repeats[0])),
+                            },
+                            ClassIx::Cyl(k) => {
                                 for &u in &repeats {
-                                    match leaves_as_the_face_walks(jd, cyls, q, &r.nodes, &edges, u)
-                                    {
+                                    match leaves_as_the_chart_walks(jd, cyls, k, r, u) {
                                         Some(true) => {}
                                         Some(false) => found_at(Meet::Node(u)),
                                         None => hold(Meet::Node(u)),
                                     }
                                 }
                             }
-                            Err(_) => hold(Meet::Node(repeats[0])),
                         }
                     }
                 }
-                Bound::Circle { cyl } => pieces.push(BoundPiece::Circle { cyl: *cyl }),
-                // A lateral's rim bounds the lateral, never a plane face.
-                Bound::Rim { .. } => hold(Meet::Unplaced),
+                // A cap's whole circle, a lateral's whole rim: the whole section.
+                FaceBound::Cap { cyl, plane } | FaceBound::Rim { cyl, plane, .. } => {
+                    pieces.push(BoundPiece::Circle { cyl, plane });
+                }
             }
         }
         boxes.clear();
-        boxes.extend(pieces.iter().map(|p| piece_box(jd, cyls, q, p, pt)));
+        boxes.extend(pieces.iter().map(|p| piece_box(jd, cyls, p, pt)));
         let overlap = |(al, ah): ([f64; 3], [f64; 3]), (bl, bh): ([f64; 3], [f64; 3])| {
             (0..3).all(|k| al[k] <= bh[k] && bl[k] <= ah[k])
         };
@@ -242,7 +295,7 @@ pub(crate) fn face_bounds_meet(
                     |n: NodeId| overlap(pt.reach(n), boxes[a]),
                     |n: NodeId| overlap(pt.reach(n), boxes[b]),
                 );
-                match pair_meets(jd, cyls, q, (pa, &near_a), (pb, &near_b)) {
+                match pair_meets(jd, cyls, surf, (pa, &near_a), (pb, &near_b)) {
                     Ok(()) => {}
                     Err(Some(m)) => found_at(m),
                     Err(None) => hold(piece_witness(pa, pb)),
@@ -268,15 +321,15 @@ pub(crate) fn face_bounds_meet(
     Ok(())
 }
 
-/// **Do two pieces of one plane face meet anywhere but at a node they share?** — part 2 (an end of
-/// one inside the other) and part 3 (their interiors) of [`face_bounds_meet`], `Err(Some(_))` with
+/// **Do two pieces of one face meet anywhere but at a node they share?** — part 2 (an end of one
+/// inside the other) and part 3 (their interiors) of [`face_bounds_meet`], `Err(Some(_))` with
 /// where, `Err(None)` where it cannot be read. Two segments read each end's side of the other's line
 /// once and answer both parts from it. Each piece comes with whether a node's proven reach meets its
 /// box: a node outside it is not inside the piece, and is not asked.
 fn pair_meets(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
-    q: usize,
+    surf: ClassIx,
     (a, near_a): (&BoundPiece, &dyn Fn(NodeId) -> bool),
     (b, near_b): (&BoundPiece, &dyn Fn(NodeId) -> bool),
 ) -> Result<(), Option<Meet>> {
@@ -285,6 +338,8 @@ fn pair_meets(
         BoundPiece::Segment { ends: e2, wall: w2 },
     ) = (*a, *b)
     {
+        // A segment is a plane face's edge, on its plane.
+        let q = surf.plane();
         let s = |n: NodeId, w: usize| side_on(jd, cyls, n, w);
         // One line, `q ∩ w`: an end of one on the other, other than as its end, is the overlap.
         let overlap = |w: usize| -> Result<(), Option<Meet>> {
@@ -361,7 +416,7 @@ fn pair_meets(
     if let (BoundPiece::Segment { ends: e, wall }, BoundPiece::Ruling { ends: r, cyl, .. })
     | (BoundPiece::Ruling { ends: r, cyl, .. }, BoundPiece::Segment { ends: e, wall }) = (*a, *b)
         && e.iter().any(|n| r.contains(n))
-        && crosses_axis(jd, cyls, q, wall, cyl, &e) == Some(true)
+        && crosses_axis(jd, cyls, surf.plane(), wall, cyl, &e) == Some(true)
     {
         return Ok(());
     }
@@ -370,14 +425,14 @@ fn pair_meets(
             if p.ends().contains(&n) || !near(n) {
                 continue;
             }
-            match node_inside(jd, cyls, q, n, p) {
+            match node_inside(jd, cyls, surf, n, p) {
                 Some(true) => return Err(Some(Meet::Node(n))),
                 Some(false) => {}
                 None => return Err(None),
             }
         }
     }
-    match interiors_meet(jd, cyls, q, a, b) {
+    match interiors_meet(jd, cyls, surf, a, b) {
         Some(true) => Err(Some(piece_witness(a, b))),
         Some(false) => Ok(()),
         None => Err(None),
@@ -437,6 +492,63 @@ fn leaves_as_the_face_walks(
     Some(true)
 }
 
+/// **Does every arrival at `u` leave by the way out the lateral's walk takes there?** — part 1 of
+/// [`face_bounds_meet`] on a lateral of cylinder `k`, at a node its ring `r` passes more than once:
+/// the chart's rule ([`combinatorics::chart_way_out`]) with the heights of the lines read at the
+/// node just after it for a line leaving `+θ` and just before it for one leaving `−θ`
+/// ([`combinatorics::line_order`]). An edge's way is its wall's: an arc runs `+θ` where it runs
+/// counter-clockwise about the axis, a ruling up where it ascends; an arrival turned back runs the
+/// other way. `None` where it cannot be read: the cylinder is not in the table, the ring has an
+/// edge no lateral has (`Wall::Plane`), or a height is asked and the node has no exact point on the
+/// cylinder, or two lines of two planes are level beside it or cannot be ordered there. The point
+/// is computed only when two lines leaving one side are compared.
+fn leaves_as_the_chart_walks(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    k: usize,
+    r: &Ring,
+    u: NodeId,
+) -> Option<bool> {
+    use combinatorics::ChartWay;
+    use core::cmp::Ordering;
+    use nacre_exact::quad::Toward;
+    let def = &cyls.get(k)?.def;
+    let at = std::cell::OnceCell::new();
+    let way = |w: Wall, leaving: bool| match w {
+        Wall::Arc { ccw, plane, .. } if ccw == leaving => Some(ChartWay::East(plane)),
+        Wall::Arc { plane, .. } => Some(ChartWay::West(plane)),
+        Wall::Ruling { up, .. } if up == leaving => Some(ChartWay::Up),
+        Wall::Ruling { .. } => Some(ChartWay::Down),
+        Wall::Plane(_) => None,
+    };
+    let height = |east: bool, p: usize, w: usize| -> Option<Ordering> {
+        if p == w {
+            return Some(Ordering::Equal);
+        }
+        let toward = if east { Toward::After } else { Toward::Before };
+        let at = at
+            .get_or_init(|| combinatorics::exact_point(jd, k, def, u).ok())
+            .as_ref()?;
+        match combinatorics::line_order(jd, def, p, w, Some(at), toward).ok()? {
+            Ordering::Equal => None,
+            o => Some(o),
+        }
+    };
+    let n = r.nodes.len();
+    let visits: Vec<usize> = (0..n).filter(|&i| r.nodes[i] == u).collect();
+    let mut ways = Vec::with_capacity(visits.len());
+    for &i in &visits {
+        ways.push(way(r.walls[i], true)?);
+    }
+    for (v, &i) in visits.iter().enumerate() {
+        let back = way(r.walls[(i + n - 1) % n], false)?;
+        if combinatorics::chart_way_out(back, &ways, height)? != v {
+            return Some(false);
+        }
+    }
+    Some(true)
+}
+
 /// **Is node `n` on the straight piece `[u, v]` of the line `q ∩ wall`, other than as one of its
 /// ends?** — strictly between them, or at an end's point under another name (two names, one point:
 /// a meet, as at an arc's end), by [`combinatorics::closed_contains`]. `None` where a point cannot
@@ -461,24 +573,24 @@ fn on_straight(
     combinatorics::closed_contains(jd, q, wall, &at, &ends, &|m| m)
 }
 
-/// **Is node `n` inside piece `p`** — on a segment ([`on_straight`]) or a ruling ([`on_ruling_span`])
-/// other than as one of its ends, on an arc's circle strictly inside the arc, anywhere on a whole
-/// circle. `None` where it cannot be read. A node standing at a piece's end under another name is a
-/// meet too: two names, one point.
+/// **Is node `n` inside piece `p`** — on a segment ([`on_straight`]) or a ruling ([`ruling_place`])
+/// other than as one of its ends, on an arc's section strictly inside the arc, anywhere on a whole
+/// section. `None` where it cannot be read. A node standing at a piece's end under another name is
+/// a meet too: two names, one point.
+///
+/// A curve of a cylinder is where its cylinder and its plane meet, and the node is asked only what
+/// the face's surface does not already give: every node of a plane face lies on that plane, every
+/// node of a lateral on its cylinder (its corners are that cylinder's pierce names). So a plane
+/// face asks a node of its curves whether it is on the cylinder, as it always has, and a lateral
+/// asks whether it is on the curve's plane.
 fn node_inside(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
-    q: usize,
+    surf: ClassIx,
     n: NodeId,
     p: &BoundPiece,
 ) -> Option<bool> {
     use combinatorics::ThetaPlace;
-    let on_circle = |cyl: usize| -> Option<bool> {
-        Some(matches!(
-            combinatorics::named_point_in_disk(jd, cyls, n, &cyls.get(cyl)?.def)?,
-            RingSide::OnBoundary
-        ))
-    };
     // A node of another cylinder's surface is a point of that cylinder's lateral, which never meets
     // this one's on a result ([`face_bounds_meet`]'s third part).
     if let (Some((_, c, _)), Some(k)) = (combinatorics::pierce_name(n), p.cyl())
@@ -486,16 +598,30 @@ fn node_inside(
     {
         return Some(false);
     }
+    // On the curve of cylinder `cyl` and plane `plane`: on both surfaces.
+    let on_curve = |cyl: usize, plane: usize| -> Option<bool> {
+        if surf != ClassIx::Plane(plane) && side_on(jd, cyls, n, plane)? != 0 {
+            return Some(false);
+        }
+        if surf == ClassIx::Cyl(cyl) {
+            return Some(true);
+        }
+        Some(matches!(
+            combinatorics::named_point_in_disk(jd, cyls, n, &cyls.get(cyl)?.def)?,
+            RingSide::OnBoundary
+        ))
+    };
     match *p {
         BoundPiece::Segment { ends: [u, v], wall } => match side_on(jd, cyls, n, wall)? {
-            0 => on_straight(jd, cyls, q, wall, [u, v], n),
+            0 => on_straight(jd, cyls, surf.plane(), wall, [u, v], n),
             _ => Some(false),
         },
         BoundPiece::Arc {
             ends: [lo, hi],
             cyl,
+            plane,
         } => {
-            if !on_circle(cyl)? {
+            if !on_curve(cyl, plane)? {
                 return Some(false);
             }
             match combinatorics::theta_place(jd, cyl, &cyls[cyl].def, lo, hi, n)? {
@@ -503,38 +629,49 @@ fn node_inside(
                 ThetaPlace::Outside => Some(false),
             }
         }
-        BoundPiece::Circle { cyl } => on_circle(cyl),
+        BoundPiece::Circle { cyl, plane } => on_curve(cyl, plane),
         BoundPiece::Ruling {
             ends: [u, v],
             cyl,
             side,
+            plane,
         } => {
-            if !on_circle(cyl)? {
+            // On the ruling's plane and its cylinder, the side picks which of the plane's two
+            // rulings — a half of the cylinder ([`combinatorics::node_ruling_side`]), which says
+            // «on this ruling» only of a point on that plane.
+            if !on_curve(cyl, plane)? {
                 return Some(false);
             }
             let def = &cyls[cyl].def;
-            if combinatorics::node_ruling_side(jd, def, q, n)? != side {
+            if combinatorics::node_ruling_side(jd, def, plane, n)? != side {
                 return Some(false);
             }
-            on_ruling_span(jd, cyls, def, n, [u, v])
+            Some(ruling_place(jd, cyls, def, n, [u, v])? != ThetaPlace::Outside)
         }
     }
 }
 
-/// **Is node `n` on the closed span of a ruling piece `[u, v]`** — its height along the axis between
-/// the ends' or at one of them; `None` unread. Closed, because a node at an end's height on that
-/// ruling under another name is the end's point — two names, one point, a meet as at an arc's end.
-fn on_ruling_span(
+/// **Where node `n` of a ruling's line stands on the ruling piece `[u, v]`** — by its height along
+/// the axis: at an end's height (`At`, the end `u` first), strictly between the ends' (`Inside`),
+/// or past them; `None` unread. An end's height on that ruling is the end's point, under whatever
+/// name — two names, one point, as at an arc's end.
+fn ruling_place(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     def: &nacre_topo::CylinderDef,
     n: NodeId,
     [u, v]: [NodeId; 2],
-) -> Option<bool> {
+) -> Option<combinatorics::ThetaPlace> {
+    use combinatorics::ThetaPlace;
+    use core::cmp::Ordering;
     let h = |m: NodeId| combinatorics::axis_param_on_cylinder(jd, cyls, m, def);
     let (hn, hu, hv) = (h(n)?, h(u)?, h(v)?);
-    let (a, b) = (hn.cmp_value(&hu)?, hn.cmp_value(&hv)?);
-    Some(a == core::cmp::Ordering::Equal || a != b)
+    Some(match (hn.cmp_value(&hu)?, hn.cmp_value(&hv)?) {
+        (Ordering::Equal, _) => ThetaPlace::At(0),
+        (_, Ordering::Equal) => ThetaPlace::At(1),
+        (a, b) if a != b => ThetaPlace::Inside,
+        _ => ThetaPlace::Outside,
+    })
 }
 
 /// **Does the line `q ∩ wall` cross cylinder `cyl`'s axis direction** rather than run along it —
@@ -561,42 +698,46 @@ fn crosses_axis(
     Some(nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &axis) != nacre_exact::Orient::Zero)
 }
 
-/// The proven box of a piece: its ends' reach for a straight piece, the arc's own box, the whole
-/// circle's; unbounded where nothing is proven, which keeps every pair.
+/// The proven box of a piece: its ends' reach for a straight piece, the arc's own box on its
+/// section, the whole section's; unbounded where nothing is proven, which keeps every pair.
 fn piece_box(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
-    q: usize,
     p: &BoundPiece,
     pt: &NodeReach,
 ) -> crate::planes::CacheReach {
-    let whole = |c: &crate::planes::WorkingCyl| {
-        combinatorics::arc_box_rat(jd, q, &c.def, crate::planes::Theta::Whole)
-    };
     match *p {
         BoundPiece::Segment { ends, .. } | BoundPiece::Ruling { ends, .. } => pt.edge_reach(ends),
-        BoundPiece::Arc { ends, cyl } => crate::planes::rat_box_reach(
+        BoundPiece::Arc { ends, cyl, plane } => crate::planes::rat_box_reach(
             cyls.get(cyl)
-                .and_then(|c| combinatorics::arc_edge_box_rat(jd, cyls, q, &c.def, ends)),
+                .and_then(|c| combinatorics::arc_edge_box_rat(jd, cyls, plane, &c.def, ends)),
         ),
-        BoundPiece::Circle { cyl } => crate::planes::rat_box_reach(cyls.get(cyl).and_then(whole)),
+        BoundPiece::Circle { cyl, plane } => {
+            crate::planes::rat_box_reach(cyls.get(cyl).and_then(|c| {
+                combinatorics::arc_box_rat(jd, plane, &c.def, crate::planes::Theta::Whole)
+            }))
+        }
     }
 }
 
-/// **Do the interiors of two pieces of one plane face meet?** — after every end, T and overlap has
-/// been asked of the nodes ([`node_inside`]); two segments [`pair_meets`] answers itself. `None`
-/// where it cannot be read.
+/// **Do the interiors of two pieces of one face meet?** — after every end, T and overlap has been
+/// asked of the nodes ([`node_inside`]); two segments [`pair_meets`] answers itself. `None` where it
+/// cannot be read.
 fn interiors_meet(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
-    q: usize,
+    surf: ClassIx,
     a: &BoundPiece,
     b: &BoundPiece,
 ) -> Option<bool> {
     use nacre_judge::cylinder::LineMeet;
     match (*a, *b) {
-        (BoundPiece::Segment { ends, wall }, BoundPiece::Arc { ends: arc, cyl })
-        | (BoundPiece::Arc { ends: arc, cyl }, BoundPiece::Segment { ends, wall }) => {
+        // [`pair_meets`] answers two segments itself; asked here, it holds rather than answer
+        // «no meet» unread.
+        (BoundPiece::Segment { .. }, BoundPiece::Segment { .. }) => None,
+        (BoundPiece::Segment { ends, wall }, BoundPiece::Arc { ends: arc, cyl, .. })
+        | (BoundPiece::Arc { ends: arc, cyl, .. }, BoundPiece::Segment { ends, wall }) => {
+            let q = surf.plane();
             let def = &cyls.get(cyl)?.def;
             let [lo, hi] = arc;
             let on_line = |n: NodeId| side_on(jd, cyls, n, wall).map(|x| x == 0);
@@ -620,8 +761,9 @@ fn interiors_meet(
             }
             Some(meet)
         }
-        (BoundPiece::Segment { ends, wall }, BoundPiece::Circle { cyl })
-        | (BoundPiece::Circle { cyl }, BoundPiece::Segment { ends, wall }) => {
+        (BoundPiece::Segment { ends, wall }, BoundPiece::Circle { cyl, .. })
+        | (BoundPiece::Circle { cyl, .. }, BoundPiece::Segment { ends, wall }) => {
+            let q = surf.plane();
             let c = cyls.get(cyl)?;
             let def = &c.def;
             // The arrangement's cheap rejection, on its premise (a segment ⊥ the axis).
@@ -653,8 +795,19 @@ fn interiors_meet(
             }
             Some(meet)
         }
-        (BoundPiece::Segment { ends, wall }, BoundPiece::Ruling { ends: r, cyl, side })
-        | (BoundPiece::Ruling { ends: r, cyl, side }, BoundPiece::Segment { ends, wall }) => {
+        (
+            BoundPiece::Segment { ends, wall },
+            BoundPiece::Ruling {
+                ends: r, cyl, side, ..
+            },
+        )
+        | (
+            BoundPiece::Ruling {
+                ends: r, cyl, side, ..
+            },
+            BoundPiece::Segment { ends, wall },
+        ) => {
+            let q = surf.plane();
             let def = &cyls.get(cyl)?.def;
             // A wall along the axis is no crossing, rightly: the line is parallel to the ruling —
             // another line, or the same one, whose overlap the nodes answer.
@@ -666,11 +819,95 @@ fn interiors_meet(
             if !on_straight(jd, cyls, q, wall, ends, m)? {
                 return Some(false);
             }
-            on_ruling_span(jd, cyls, def, m, r)
+            Some(ruling_place(jd, cyls, def, m, r)? != combinatorics::ThetaPlace::Outside)
         }
-        // Two curves of one cylinder are one circle or parallel rulings, whose meets are their
-        // ends; two curves of two cylinders never meet on a result ([`face_bounds_meet`]'s third
-        // part says why).
-        _ => Some(false),
+        // Two rulings are parallel lines — of two cylinders, or of one, whose meets are their ends
+        // (part 2).
+        (BoundPiece::Ruling { .. }, BoundPiece::Ruling { .. }) => Some(false),
+        (
+            BoundPiece::Arc { .. } | BoundPiece::Circle { .. },
+            BoundPiece::Arc { .. } | BoundPiece::Circle { .. },
+        ) => {
+            // Two curves of two cylinders never meet on a result ([`face_bounds_meet`]'s third
+            // part says why); two of one cylinder in one plane are one section — the same circle,
+            // whose meets are the ends.
+            let (cyl, p, w) = (a.cyl()?, a.plane()?, b.plane()?);
+            if b.cyl() != Some(cyl) || p == w {
+                return Some(false);
+            }
+            // Two sections meet only where the line of their two planes pierces the cylinder —
+            // the points the chart cuts its two lines at ([`combinatorics::section_meets`]).
+            let def = &cyls.get(cyl)?.def;
+            let mut meet = false;
+            for m in combinatorics::section_meets(jd, def, cyl, p, w)? {
+                meet |= meets_inside_both(jd, cyls, a, b, m)?;
+            }
+            Some(meet)
+        }
+        (
+            curve @ (BoundPiece::Arc { .. } | BoundPiece::Circle { .. }),
+            ruling @ BoundPiece::Ruling {
+                cyl, side, plane, ..
+            },
+        )
+        | (
+            ruling @ BoundPiece::Ruling {
+                cyl, side, plane, ..
+            },
+            curve @ (BoundPiece::Arc { .. } | BoundPiece::Circle { .. }),
+        ) => {
+            // Of two cylinders they never meet; a section and a ruling of one plane no plane has
+            // (a plane that holds a ruling runs along the axis and has no section).
+            let p = curve.plane()?;
+            if curve.cyl() != Some(cyl) || p == plane {
+                return Some(false);
+            }
+            // A ruling meets a section where its line crosses the section's plane — the point the
+            // arrangement cuts the two at (`rulings.rs`, [`combinatorics::crossing_on_ruling`]).
+            let def = &cyls.get(cyl)?.def;
+            let m = match combinatorics::crossing_on_ruling(jd, def, p, plane, cyl, side) {
+                Ok(m) => m,
+                Err(combinatorics::RulingNameFail::NoCrossing) => return Some(false),
+                Err(_) => return None,
+            };
+            meets_inside_both(jd, cyls, &curve, &ruling, m)
+        }
     }
+}
+
+/// **Is the point `m` where two curves of one cylinder meet inside both** — on an arc's span
+/// ([`combinatorics::theta_place`]) or anywhere on a whole section, on a ruling's closed span along
+/// the axis ([`ruling_place`]) — other than at a corner both end at: two pieces ending at one corner
+/// meet there, at the point their curves meet, so `m` at an end of one that is an end of the other
+/// too is that corner, whatever name each spells it by, and no meet. At an end of one only it is a meet (two names, one
+/// point — part 2's rule). `None` where it cannot be read.
+fn meets_inside_both(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    a: &BoundPiece,
+    b: &BoundPiece,
+    m: NodeId,
+) -> Option<bool> {
+    use combinatorics::ThetaPlace;
+    // Where `m` stands on piece `p`: outside it, inside, or at its end `i`.
+    let place = |p: &BoundPiece| -> Option<ThetaPlace> {
+        match *p {
+            BoundPiece::Arc {
+                ends: [lo, hi],
+                cyl,
+                ..
+            } => combinatorics::theta_place(jd, cyl, &cyls.get(cyl)?.def, lo, hi, m),
+            BoundPiece::Circle { .. } => Some(ThetaPlace::Inside),
+            BoundPiece::Ruling { ends, cyl, .. } => {
+                ruling_place(jd, cyls, &cyls.get(cyl)?.def, m, ends)
+            }
+            BoundPiece::Segment { .. } => None,
+        }
+    };
+    let (pa, pb) = (place(a)?, place(b)?);
+    if pa == ThetaPlace::Outside || pb == ThetaPlace::Outside {
+        return Some(false);
+    }
+    let corner = |p: ThetaPlace, of: &BoundPiece, other: &BoundPiece| matches!(p, ThetaPlace::At(i) if of.ends().get(i).is_some_and(|e| other.ends().contains(e)));
+    Some(!(corner(pa, a, b) || corner(pb, b, a)))
 }
