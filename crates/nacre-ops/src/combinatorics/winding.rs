@@ -689,17 +689,9 @@ pub(crate) fn loop_winding(
 /// concentrated at a vertex, but its **sign** is the arc's own rotation, which is exactly the
 /// winding.
 ///
-/// **The sign.** Travel rotates about `s·m`, `s = +1` when `ccw`. The turn's reference is the
-/// face's **outward** normal, `n_out = frame_sign · n_P`, so
-///
-/// ```text
-///   (s·m) · n_out = s · frame_sign · (n_P · m)
-///     ⇒  winding = ccw · faces_up
-/// ```
-///
-/// where `faces_up` is the last two factors, the class's frame against the axis
-/// ([`crate::planes::frame_faces_up_the_axis`]) — the arc's travel in the walk's frame,
-/// [`ArcDir::ccw_in_frame`]: no coordinate, no predicate, two signs the direction already carries.
+/// **The sign.** The turn's reference is the face's **outward** normal, so its sign is the arc's
+/// travel in the walk's frame, [`ArcDir::ccw_in_frame`]: no coordinate, no predicate, the product
+/// of two signs the direction already carries (`ccw` and `faces_up`).
 ///
 /// Its arc is the one the ring travels at its smooth extreme point: inside an arc
 /// ([`arc_extremum_winding`]), or at a node where the two departures are exactly opposite — one

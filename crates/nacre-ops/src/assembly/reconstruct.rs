@@ -357,7 +357,8 @@ pub(crate) fn reconstruct(
         // parameter runs **CCW about the cylinder's axis** — the cache's, which runs the same way
         // as the statement's `def.dir()` (the cylinder door asserts it). A loop must run CCW about
         // its own face's outward normal, so a bound on a face whose normal agrees with the axis is
-        // walked forward and one whose normal opposes it backward — exactly how a circle prism's
+        // walked forward and one whose normal opposes it backward
+        // (`crate::planes::arc_ccw_in_frame` with `ccw = true`) — exactly how a circle prism's
         // caps walk their rims (top cap forward, base cap backward). A *hole* runs the other way
         // again, because an inner loop keeps the material on its left by winding against the outer.
         //
@@ -387,7 +388,7 @@ pub(crate) fn reconstruct(
                     .get(&(g, cyl, cls))
                     .ok_or_else(|| reject(RejectReason::MissingSeam))?;
                 let _ = model;
-                let mut forward = faces_up(cyl)?;
+                let mut forward = crate::planes::arc_ccw_in_frame(faces_up(cyl)?, true);
                 if hole {
                     forward = !forward;
                 }

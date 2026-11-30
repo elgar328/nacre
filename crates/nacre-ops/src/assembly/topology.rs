@@ -299,8 +299,8 @@ impl RimSpoke {
 /// travel against the face's frame says which side of it the face lies on, the way a whole circle's
 /// bound kind does. Its ring keeps the face on its left about the frame's normal before `flip`
 /// (`arrangement::emit`), so travelling counter-clockwise about the axis a lateral lies above the
-/// arc (the convention `Bound::Rim` states), and a cap lies inside it exactly when its frame faces
-/// up the axis (the even half-edge borders the disk exactly then — `emit_faces`' arc labels).
+/// arc (the convention `Bound::Rim` states), and a cap lies inside it exactly when the arc runs
+/// counter-clockwise in the cap's frame ([`crate::planes::arc_ccw_in_frame`]).
 ///
 /// A lateral on the arc is one of cylinder `k`'s, the cylinder the arc's key names: an arc on two
 /// cylinders' laterals is a contact the gate refuses (`CylinderPairContact`), so another reads as
@@ -323,7 +323,7 @@ fn arc_spoke(
         ClassIx::Plane(_) => {
             let faces_up = crate::planes::frame_faces_up_the_axis(&jd.planes[plane], &cyls[k].def)
                 .ok_or_else(|| reject(jd.planes[plane].world_absent()))?;
-            if faces_up == ccw {
+            if crate::planes::arc_ccw_in_frame(faces_up, ccw) {
                 RimSpoke::CapInside
             } else {
                 RimSpoke::CapOutside

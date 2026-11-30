@@ -121,17 +121,10 @@ pub(super) fn emit_faces(
     // An arc's `end` runs counter-clockwise about the *axis* ([`Piece`]), so the even half-edge travels
     // `+θ̂`. The walk keeps a cell on the **left of its travel in the root face's frame**, whose
     // outward is `n_out = frame_sign · n_P` ([`crate::planes::WorkingPlane::frame_sign`] — the
-    // sentence's one home; the ∥ road's `ruling_interior_is_even` cites it too), so
-    //
-    // ```text
-    //   left = n_out × θ̂ = frame_sign·sign(n_P·m̂)·(m̂ × θ̂) = −frame_sign·sign(n_P·m̂)·r̂
-    //   ⇒ the even half-edge borders the disk  ⟺  frame_sign · sign(n_P·m̂) = +1
-    // ```
-    //
-    // — `frame_faces_up_the_axis`, whose `plus_t_is_above` is `sign(n_P·m̂)`. The same fact is
-    // read one module over — `combinatorics`'s `smooth_extremum_winding` takes
-    // `winding = ccw · faces_up`, and a circle cell's boundary winds `+1` on the disk side, which
-    // is this statement rearranged.
+    // sentence's one home; the ∥ road's `ruling_interior_is_even` cites it too), and the left of a
+    // counter-clockwise travel is the disk — so the even half-edge borders the disk exactly when it
+    // runs counter-clockwise in that frame, `crate::planes::arc_ccw_in_frame` with `ccw = true`.
+    // The walk's winding reads the same function (`ArcDir::ccw_in_frame`).
     //
     // **The same rule missing `frame_sign` is refuted.** Reading `plus_t_is_above` alone is
     // wrong. Measured: a boss cutting a plate and
@@ -162,7 +155,8 @@ pub(super) fn emit_faces(
             let faces_up = crate::planes::frame_faces_up_the_axis(&jd.planes[wc], def)
                 .expect("an arc is split only on a class with a world statement");
             let even = 2 * i;
-            let he = even + usize::from(!faces_up);
+            // The even half-edge travels `+θ̂`, counter-clockwise about the axis.
+            let he = even + usize::from(!crate::planes::arc_ccw_in_frame(faces_up, true));
             #[cfg(test)]
             disk_side_probe::record(
                 disk_side_probe::witness(jd, edges, cells, even, wc),

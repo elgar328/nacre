@@ -2022,7 +2022,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
   (`Chart::read_cell`). 사건은 `Chart::events`(`combinatorics::theta_groups`), 닫힌 간선 `[v, v]` 는 한 바퀴로
   읽는다(`ring_floor`·`arc_span`·`Model::derive_edge_curve`). 원을 극점에서 단조 조각으로 자르지 않는다(「가지 말
   것」의 seam 엣지 행).
-- **호의 원판 쪽 반간선은 `frame_faces_up_the_axis` 로 유도하고, 호 바로 옆의 두 점이 감시한다**(`disk_side_probe`) —
+- **호의 원판 쪽 반간선은 `arc_ccw_in_frame` 으로 유도하고, 호 바로 옆의 두 점이 감시한다**(`disk_side_probe`) —
   `arrangement::emit` 의 호 라벨 주석.
 - 옆면의 패리티는 모든 루프에 대한 `loop_parity` 이고, 광선과 옆면의 교차는 근마다 면에게 묻는다
   (`lateral_face_crossings`; 면의 각을 읽지 않는 갈래는 todo 「광선이 원통 위 선으로 옆면을 스치면 면의 각을 읽지

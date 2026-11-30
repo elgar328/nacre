@@ -199,11 +199,14 @@ impl EdgeDir {
 impl ArcDir {
     /// `+1` when the arc travels counter-clockwise in the walk's frame — about the class root
     /// face's outward `frame_sign · n_P`, before a result face's `flip`
-    /// ([`crate::planes::WorkingPlane::frame_sign`]). Travel turns about `s·m` (`s = +1` when
-    /// `ccw`), and `(s·m) · frame_sign·n_P = s · frame_sign · (n_P · m)`, whose last two factors
-    /// are [`ArcDir::faces_up`].
+    /// ([`crate::planes::WorkingPlane::frame_sign`]) — [`crate::planes::arc_ccw_in_frame`] of
+    /// [`ArcDir::faces_up`] and `ccw`.
     fn ccw_in_frame(&self) -> i8 {
-        if self.ccw == self.faces_up { 1 } else { -1 }
+        if crate::planes::arc_ccw_in_frame(self.faces_up, self.ccw) {
+            1
+        } else {
+            -1
+        }
     }
 }
 

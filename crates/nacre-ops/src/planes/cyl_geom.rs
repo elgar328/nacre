@@ -28,15 +28,23 @@ pub(crate) fn plus_t_is_above(world: &WorldName, def: &nacre_topo::CylinderDef) 
 
 /// **Does the frame of `plane` face up the axis of `def`?** — [`plus_t_is_above`] turned by the
 /// class's `frame_sign`: the way a face on the class looks before its own `flip`, against the way
-/// the axis runs. A whole circle on the class is walked forward exactly when this holds (the axis's
-/// CCW parametrization about a face looking up it), and a cap face's material lies below the plane
-/// along the axis exactly when this differs from its `flip`. `None` for a class with no world
-/// statement.
+/// the axis runs. This is the facing alone; which way an arc on the class travels in its frame is
+/// [`arc_ccw_in_frame`]. A cap face's material lies below the plane along the axis exactly when
+/// this differs from its `flip`. `None` for a class with no world statement.
 pub(crate) fn frame_faces_up_the_axis(
     plane: &WorkingPlane,
     def: &nacre_topo::CylinderDef,
 ) -> Option<bool> {
     Some(plus_t_is_above(plane.world.as_ref().ok()?, def) == (plane.frame_sign > 0))
+}
+
+/// **Does an arc travel counter-clockwise in a class's frame?** — `ccw` (counter-clockwise about
+/// the cylinder's axis) turned by `faces_up` ([`frame_faces_up_the_axis`] of that class and
+/// cylinder). Travel turns about `s·m` (`s = +1` when `ccw`), and the frame's outward is
+/// `frame_sign · n_P`, so `(s·m) · frame_sign·n_P = s · frame_sign · (n_P · m)`, whose last two
+/// factors are `faces_up`.
+pub(crate) fn arc_ccw_in_frame(faces_up: bool, ccw: bool) -> bool {
+    ccw == faces_up
 }
 
 /// **The statement a handle gives of a class's surface** — `class`'s own for its representative
