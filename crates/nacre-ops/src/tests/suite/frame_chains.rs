@@ -177,6 +177,275 @@ fn a_frame_cylinder_moved_afterwards_keeps_its_world_statement() {
     }
 }
 
+/// **Whether `leaf`'s chain holds a frame node** — walked, so a premise does not lean on a door the
+/// kernel keeps for itself.
+fn through_a_frame(m: &Model, leaf: Option<nacre_store::Handle<nacre_topo::MotionNode>>) -> bool {
+    let mut cur = leaf;
+    while let Some(h) = cur {
+        if matches!(m.motion(h).motion, nacre_topo::Motion::Frame { .. }) {
+            return true;
+        }
+        cur = m.motion(h).parent;
+    }
+    false
+}
+
+/// **Every face of `s` whose plane has a world name faces, by that name and its sense, the way its
+/// own loop winds** — read off the vertices' realized coordinates, which go through the replay and
+/// not through the fold, so a fold and a replay that unfold a chain differently disagree here.
+/// Returns how many of those faces stand behind a frame node.
+fn world_faces_wind_with_their_names(m: &Model, s: Handle<Solid>) -> usize {
+    let mut named = 0;
+    for &f in &m.shell(m.solid(s).outer).faces {
+        let face = m.face(f);
+        let Ok(name) = m.world_plane_name(face.surface) else {
+            continue;
+        };
+        if through_a_frame(m, m.surface_motion(face.surface)) {
+            named += 1;
+        }
+        let sense = m
+            .world_plane_name_sense(face.surface)
+            .expect("a world name faces some way");
+        let pts: Vec<Point3> = face
+            .outer
+            .half_edges
+            .iter()
+            .map(|&he| m.vertex_point(m.he_start(he)))
+            .collect();
+        let mut newell = [0.0; 3];
+        for k in 0..pts.len() {
+            let (a, c) = (pts[k].as_array(), pts[(k + 1) % pts.len()].as_array());
+            newell[0] += (a[1] - c[1]) * (a[2] + c[2]);
+            newell[1] += (a[2] - c[2]) * (a[0] + c[0]);
+            newell[2] += (a[0] - c[0]) * (a[1] + c[1]);
+        }
+        let n = name.narrow().expect("a narrow name");
+        let along: f64 = (0..3).map(|k| n[k].to_f64() * newell[k]).sum();
+        let want = f64::from(sense.sign() * face.orientation.sign());
+        assert!(
+            along * want > 0.0,
+            "a face's world name and sense against its loop: {along} want sign {want}"
+        );
+    }
+    named
+}
+
+/// The datum block of [`a_mirrored_frame_block_faces_the_way_its_loops_wind`] — a `2 × 4` base
+/// from the datum's origin line, swept `4` — with the datum standing at `origin`, mirrored in
+/// `z = −1/2` when `mirrored`.
+fn datum_block(m: &mut Model, origin: [f64; 3], mirrored: bool) -> Handle<Solid> {
+    let p = |x: f64, y: f64| nacre_math::Point2::from_array([x, y]);
+    let frame = datum_frame(m, origin, NORMAL_SEVEN);
+    let b = extrude(
+        m,
+        frame,
+        Profile2d::polygon(vec![p(0.0, -2.0), p(2.0, -2.0), p(2.0, 2.0), p(0.0, 2.0)])
+            .expect("a rectangle"),
+        4.0,
+    );
+    if !mirrored {
+        return b;
+    }
+    match apply(
+        m,
+        &Operation::Mirror {
+            solid: b,
+            axis: Axis::Z,
+            offset: Rat::new(-1, 2).expect("a rational"),
+        },
+    ) {
+        Ok(OpOutput::Mirror { solid }) => solid,
+        other => panic!("the mirror: {other:?}"),
+    }
+}
+
+/// The faces of `s` whose plane has a world name and stands behind a frame node.
+fn world_faces_behind_a_frame(m: &Model, s: Handle<Solid>) -> Vec<Handle<nacre_topo::Face>> {
+    m.shell(m.solid(s).outer)
+        .faces
+        .iter()
+        .copied()
+        .filter(|&f| {
+            let h = m.face(f).surface;
+            m.world_plane_name(h).is_ok() && through_a_frame(m, m.surface_motion(h))
+        })
+        .collect()
+}
+
+/// **A face behind a datum's frame sketches in its world frame, wherever the datum stands and
+/// whatever reflection follows** — the arbitrary-axis frame of the face's outward normal, read
+/// exactly off the frame's fold against the world name it is stated from: the world origin's
+/// projection, `+u = ẑ × n`, `+v = n × u`. The datum's frame has irrational axes (`|u| = √13`), so
+/// carrying that frame back into the datum's coordinates is rational only where it stands at the
+/// world origin; the frame is stated from the world name instead. Cells: the datum at the origin
+/// and at `(1, 2, 3)`, the block plain and mirrored — the far cap and the wall through the datum's
+/// origin in each.
+#[test]
+fn a_face_behind_a_datums_frame_takes_its_world_frame_wherever_the_datum_stands() {
+    use nacre_exact::Rat as R;
+    let z = R::from_int(0);
+    let cross = |a: [R; 3], b: [R; 3]| -> [R; 3] {
+        let m = |x: R, y: R| x.checked_mul(y).expect("narrow");
+        let s = |x: R, y: R| x.checked_sub(y).expect("narrow");
+        [
+            s(m(a[1], b[2]), m(a[2], b[1])),
+            s(m(a[2], b[0]), m(a[0], b[2])),
+            s(m(a[0], b[1]), m(a[1], b[0])),
+        ]
+    };
+    // Along one line the same way: a positive multiple.
+    let along = |a: [R; 3], b: [R; 3]| -> bool {
+        let dot = (0..3).fold(z, |acc, k| {
+            acc.checked_add(a[k].checked_mul(b[k]).expect("narrow"))
+                .expect("narrow")
+        });
+        cross(a, b) == [z; 3] && dot > z
+    };
+    for origin in [[0.0, 0.0, 0.0], [1.0, 2.0, 3.0]] {
+        for mirrored in [false, true] {
+            let what = format!("datum at {origin:?}, mirrored {mirrored}");
+            let mut m = Model::new();
+            let b = datum_block(&mut m, origin, mirrored);
+            let faces = world_faces_behind_a_frame(&m, b);
+            assert_eq!(faces.len(), 2, "{what}: premise — the far cap and the wall");
+            for f in faces {
+                let face = m.face(f);
+                let world = *m
+                    .world_plane_name(face.surface)
+                    .expect("a world name")
+                    .narrow()
+                    .expect("narrow");
+                let sense = m.world_plane_name_sense(face.surface).expect("its sense");
+                let outward = if sense.sign() * face.orientation.sign() > 0 {
+                    world
+                } else {
+                    world.map(|c| z.checked_sub(c).expect("narrow"))
+                };
+                let want = nacre_exact::plane_frame_placed(outward, None, false).expect("a frame");
+                let frame = crate::face_sketch_frame(&m, f).expect("a frame");
+                let fold = m
+                    .frame_fold(frame.plane(), *frame.placement(), frame.flip())
+                    .expect("the frame folds");
+                let e = |k: usize| {
+                    let mut v = [z; 3];
+                    v[k] = R::from_int(1);
+                    fold.dir_along(v).expect("an axis line")
+                };
+                assert_eq!(fold.point_rat([z; 3]), Ok(want.origin), "{what}: origin");
+                assert!(along(e(0), want.u_raw), "{what}: +u");
+                assert!(along(e(1), cross(want.n, want.u_raw)), "{what}: +v");
+                assert!(along(e(2), want.n), "{what}: ŵ outward");
+            }
+        }
+    }
+}
+
+/// **A pad and a pocket on a face behind a datum's frame build in its world frame and come out
+/// right side out** — the frame node a `World` placement names is folded by `push_motion` and
+/// unfolded by the replay in two places, so every world-named face of the result must face, by its
+/// name, the way its realized loop winds; the volumes are derived (`4·4·2 = 32` for the block, a
+/// `1 × 1` footprint `1/2` out or in). The datum stands away from the world origin so the frame is
+/// not the one the datum's chain carries.
+#[test]
+fn a_feature_on_a_face_behind_a_datums_frame_builds_in_its_world_frame() {
+    for mirrored in [false, true] {
+        for pad in [true, false] {
+            let what = format!("mirrored {mirrored}, pad {pad}");
+            for i in 0..2 {
+                let mut m = Model::new();
+                let b = datum_block(&mut m, [1.0, 2.0, 3.0], mirrored);
+                let f = world_faces_behind_a_frame(&m, b)[i];
+                assert_eq!(
+                    crate::face_sketch_frame(&m, f)
+                        .expect("a frame")
+                        .placement(),
+                    &nacre_topo::FramePlacement::World,
+                    "{what}: premise — the frame is the world's, not the datum's"
+                );
+                // Placed by measurement: the face's corners have irrational coordinates in this
+                // frame (the datum's `|u| = √13`), so no rational footprint meets them, and the
+                // square is meant to sit well inside, touching nothing.
+                let sp = crate::ops::face_plane(&m, f).expect("planar");
+                let pts: Vec<Point3> = m
+                    .face(f)
+                    .outer
+                    .half_edges
+                    .iter()
+                    .map(|&he| m.vertex_point(m.he_start(he)))
+                    .collect();
+                let mean = pts
+                    .iter()
+                    .fold(Vector3::zero(), |acc, p| acc + (*p - sp.origin))
+                    / pts.len() as f64;
+                let (cu, cv) = (mean.dot(sp.x_axis), mean.dot(sp.y_axis));
+                let q = |x: f64, y: f64| nacre_math::Point2::from_array([x, y]);
+                let profile = Profile2d::polygon(vec![
+                    q(cu - 0.5, cv - 0.5),
+                    q(cu + 0.5, cv - 0.5),
+                    q(cu + 0.5, cv + 0.5),
+                    q(cu - 0.5, cv + 0.5),
+                ])
+                .expect("a square");
+                let feat = if pad {
+                    crate::fixtures::pad(&mut m, f, profile, 0.5)
+                } else {
+                    crate::fixtures::pocket(&mut m, f, profile, 0.5)
+                }
+                .unwrap_or_else(|e| panic!("{what}: the feature: {e:?}"));
+                let v = volume(&m, &[feat.solid()]);
+                let want = if pad { 32.5 } else { 31.5 };
+                assert!((v - want).abs() < 1e-9, "{what}: volume {v}, want {want}");
+                world_faces_wind_with_their_names(&m, feat.solid());
+                let bad = nacre_validate::validate(&m);
+                assert!(bad.is_empty(), "{what}: {bad:?}");
+            }
+        }
+    }
+}
+
+/// **A cylinder drawn in a face's world frame knows it stands across that face's plane** — the
+/// relation the truth states (`Model::plane_cylinder_relation`), read by carrying the axis along
+/// the cylinder's chain: the frame step names the plane, and inside any frame on it the plane's
+/// normal is `ẑ`. The circle sits off the frame's origin, so the cylinder has no world statement
+/// (`|u| = √13`) and the relation cannot be read off world names; the datum's wall and far cap,
+/// plain and mirrored.
+#[test]
+fn a_cylinder_in_a_faces_world_frame_stands_across_its_plane() {
+    for mirrored in [false, true] {
+        for i in 0..2 {
+            let what = format!("mirrored {mirrored}, face {i}");
+            let mut m = Model::new();
+            let b = datum_block(&mut m, [1.0, 2.0, 3.0], mirrored);
+            let f = world_faces_behind_a_frame(&m, b)[i];
+            let frame = crate::face_sketch_frame(&m, f).expect("a frame");
+            assert_eq!(
+                frame.placement(),
+                &nacre_topo::FramePlacement::World,
+                "{what}: premise"
+            );
+            let ring = crate::Ring2d::circle(nacre_math::Point2::from_array([1.0, 0.5]), 0.25)
+                .expect("a circle");
+            let c = extrude(
+                &mut m,
+                frame,
+                Profile2d::from_normalized_rings(ring, vec![]),
+                1.0,
+            );
+            let cyl = lateral(&m, c);
+            assert!(
+                m.world_cylinder_def(cyl).is_err(),
+                "{what}: premise — no world statement to read the relation from"
+            );
+            assert_eq!(
+                m.plane_cylinder_relation(m.face(f).surface, cyl),
+                Some(nacre_exact::AxisRelation::Across),
+                "{what}"
+            );
+        }
+    }
+}
+
 /// **A mirror after the frame reverses the chain's handedness, and the planes' world facing
 /// follows it.** A block on the datum (the mirror takes planar solids), mirrored in `z = −1/2`:
 /// every face whose plane has a world name faces, by that name and its sense, the way its own
@@ -208,41 +477,7 @@ fn a_mirrored_frame_block_faces_the_way_its_loops_wind() {
     };
     let mut m = Model::new();
     let b = block(&mut m);
-    let mut named = 0;
-    for &f in &m.shell(m.solid(b).outer).faces {
-        let face = m.face(f);
-        let Ok(name) = m.world_plane_name(face.surface) else {
-            continue;
-        };
-        if m.surface_motion(face.surface)
-            .is_some_and(|leaf| m.chain_through_frame(leaf))
-        {
-            named += 1;
-        }
-        let sense = m
-            .world_plane_name_sense(face.surface)
-            .expect("a world name faces some way");
-        let pts: Vec<Point3> = face
-            .outer
-            .half_edges
-            .iter()
-            .map(|&he| m.vertex_point(m.he_start(he)))
-            .collect();
-        let mut newell = [0.0; 3];
-        for k in 0..pts.len() {
-            let (a, c) = (pts[k].as_array(), pts[(k + 1) % pts.len()].as_array());
-            newell[0] += (a[1] - c[1]) * (a[2] + c[2]);
-            newell[1] += (a[2] - c[2]) * (a[0] + c[0]);
-            newell[2] += (a[0] - c[0]) * (a[1] + c[1]);
-        }
-        let n = name.narrow().expect("a narrow name");
-        let along: f64 = (0..3).map(|k| n[k].to_f64() * newell[k]).sum();
-        let want = f64::from(sense.sign() * face.orientation.sign());
-        assert!(
-            along * want > 0.0,
-            "a face's world name and sense against its loop: {along} want sign {want}"
-        );
-    }
+    let named = world_faces_wind_with_their_names(&m, b);
     assert_eq!(
         named, 2,
         "the far cap and the wall through the origin have world names through the frame"

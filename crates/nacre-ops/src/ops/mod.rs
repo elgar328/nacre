@@ -492,8 +492,9 @@ pub enum OpOutput {
 }
 
 /// **Which frame a sketch lives in** — the plane (a handle: one statement of the plane, shared
-/// with every face on it), its [`nacre_topo::FramePlacement`], and whether the plane's canonical
-/// coefficients need negating to face the way the sketch does. Everything a
+/// with every face on it), its [`nacre_topo::FramePlacement`], and whether `ŵ` runs against the
+/// plane's normal — its own name's, as its chain carries it — to face the way the sketch does.
+/// Everything a
 /// [`nacre_topo::Motion::Frame`] node needs, before the model has one.
 ///
 /// **The fields are private and the constructors validate** — the reason this type is not a
@@ -637,12 +638,15 @@ impl SketchFrame {
         self.plane
     }
 
-    /// Where the frame's origin and `+u` come from: `Canonical` (derived) or `Named` (stated).
+    /// Where the frame's origin and `+u` come from: `Canonical` (derived from the plane's own name),
+    /// `Named` (stated), or `World` (derived from its world name — a face's frame,
+    /// [`face_sketch_frame`]).
     pub fn placement(&self) -> &nacre_topo::FramePlacement {
         &self.placement
     }
 
-    /// Whether the plane's canonical coefficients are negated to face the way the sketch does —
+    /// Whether `ŵ` runs against the plane's normal as its own name and chain carry it, to face the
+    /// way the sketch does — one meaning on every placement ([`nacre_topo::Motion::Frame`]),
     /// decided by the consuming operation, `false` as constructed.
     pub fn flip(&self) -> bool {
         self.flip

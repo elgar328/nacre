@@ -3,7 +3,8 @@ use super::*;
 /// whether a sketch is written in world coordinates or inside a motion node.
 ///
 /// Asked of the fold a frame node on this placement would have ([`Model::frame_fold`] — the
-/// frame its plane's name states, carried by the plane's own chain), never of a realization lifted
+/// frame the placement derives, carried on by its plane's chain where that chain carries it),
+/// never of a realization lifted
 /// back: [`RatFrame::of_fold`] reads the origin and both axes off it exactly or declines. A plane
 /// with no narrow name, a frame that needs an irrational scale for an axis, or a chain that carries
 /// the basis off the rationals declines.

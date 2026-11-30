@@ -172,15 +172,18 @@ pub enum Motion {
     Mirror { axis: Axis, offset: Rat },
     /// A change of basis **into a plane's own frame** — what makes a sketch on a tilted face
     /// exact. Coordinates written against this node are read as `(u, v, w)` in that plane's
-    /// frame; the motion carries them out into the frame the plane itself lives in.
+    /// frame. A `Canonical` or `Named` frame is stated where the plane's points are written, so
+    /// the plane's own chain carries it on to the world; a `World` frame is stated in the world
+    /// and nothing carries it further ([`Model::frame_tail`]).
     ///
     /// **The normal is named, not spelled.** A wall raised on a tilted face has an
     /// irrational world normal — there is no `[Rat; 3]` for it — so the node points at the
     /// *plane*, whose data is rational **in its own frame**. The recursion terminates
     /// because it walks down to a plane with no frame, which is where the world is.
     ///
-    /// **Where the frame sits on the plane is [`FramePlacement`]**: the derived
-    /// `Canonical` convention by default, or the caller's `Named` values. See its own doc.
+    /// **Where the frame sits on the plane is [`FramePlacement`]**: the derived `Canonical`
+    /// convention by default, the caller's `Named` values, or the plane's world frame (`World`).
+    /// See its own doc.
     ///
     /// **`flip` is what makes the node a whole frame and not half of one.** Canonical plane
     /// coefficients carry **no direction** — the first nonzero component is forced positive,
@@ -191,11 +194,18 @@ pub enum Motion {
     /// face). It is decided from the truth by the consuming operation (the plane's
     /// facing, the motion's handedness, the side the use faces), never chosen by a caller.
     ///
+    /// **Every frame on one plane has the same `ŵ` before its `flip`** — the plane's normal as its
+    /// own chain carries it — so `flip` means one thing whatever the placement, and a consumer
+    /// reads the side a frame faces from `flip` alone (a sweep's caps, an offset's side). A
+    /// `World` frame derives from the plane's world name, whose canonical normal can point
+    /// against that carried normal; its derivation spends that sign before `flip`
+    /// ([`Model::frame_name`]).
+    ///
     /// **Proper** (`det = +1`) — `(u, v, w)` is right-handed by construction (`v = w × u`), so
     /// unlike [`Mirror`](Self::Mirror) it contributes nothing to a chain's parity. The coefficients
-    /// are negated before the placement is read, so under `Canonical` (whose `+u` is derived from
-    /// the normal) `ŵ` and `û` turn together and `v̂` stays, and under `Named` (whose `+u` is
-    /// stated) `ŵ` and `v̂` turn and `û` stays — a half-turn either way: still proper.
+    /// are negated before the placement is read, so under `Canonical` and `World` (whose `+u` is
+    /// derived from the normal) `ŵ` and `û` turn together and `v̂` stays, and under `Named` (whose
+    /// `+u` is stated) `ŵ` and `v̂` turn and `û` stays — a half-turn either way: still proper.
     Frame {
         plane: Handle<Surface>,
         placement: FramePlacement,
@@ -230,8 +240,8 @@ pub enum WorldFail {
     /// The truth states no rational world image: a plane with no name, a chain with no fold (a
     /// turn off the quarters), or a statement its chain's fold carries off the rationals.
     ///
-    /// A frame node gets no fold where its plane's name is `Wide` or the narrow frame overflows
-    /// (`Model::frame_fold`), so its statements are `Unstated` there whatever their width — a
+    /// A frame node gets no fold where the name it derives from ([`Model::frame_name`]) is `Wide`
+    /// or the narrow frame overflows (`Model::frame_fold`), so its statements are `Unstated` there whatever their width — a
     /// width this enum does not tell apart from geometry.
     Unstated,
     /// The world image is rational and `Rat` cannot hold it — an overflow carrying, or an offset
@@ -269,18 +279,31 @@ pub enum FramePlacement {
     /// (origin on the plane, `ref_dir` not parallel to the normal). `ref_dir` need not be unit
     /// length nor exactly in-plane; the realization projects it exactly.
     Named { origin: [Rat; 3], ref_dir: [Rat; 3] },
+    /// **The plane's world frame** — `Canonical`'s convention derived from the plane's world name
+    /// ([`Model::world_plane_name`]) and stated in the world, so the plane's chain does not carry
+    /// it: the frame of a face as it sits in the world, whatever motion put it there and however
+    /// that motion is stored. Right-handed by construction, a reflection in the plane's chain
+    /// included. A plane with no world name has no such frame.
+    World,
 }
 
 impl FramePlacement {
-    /// **The frame this placement puts on a plane named `c`**, its sense turned by `flip` —
-    /// [`nacre_exact::plane_frame_placed`] with this placement's stated values, so every reader of
-    /// a frame node derives one frame.
-    pub fn frame_on(&self, c: [Rat; 4], flip: bool) -> Option<nacre_exact::PlaneFrame> {
-        let named = match *self {
+    /// **Whether the plane's own chain carries this frame to the world** — `false` for `World`,
+    /// which is stated there. The one spelling of what a frame node unfolds to: its frame, then
+    /// its plane's chain when this holds ([`Model::frame_tail`]).
+    pub(crate) fn carried_by_plane(&self) -> bool {
+        match self {
+            FramePlacement::Canonical | FramePlacement::Named { .. } => true,
+            FramePlacement::World => false,
+        }
+    }
+
+    /// The caller's stated origin and `+u`, for `Named`; the derived convention otherwise.
+    pub(crate) fn stated(&self) -> Option<([Rat; 3], [Rat; 3])> {
+        match *self {
             FramePlacement::Named { origin, ref_dir } => Some((origin, ref_dir)),
-            FramePlacement::Canonical => None,
-        };
-        nacre_exact::plane_frame_placed(c, named, flip)
+            FramePlacement::Canonical | FramePlacement::World => None,
+        }
     }
 }
 
@@ -725,8 +748,8 @@ pub type PrefixKey = ([Rat; 3], Handle<MotionNode>, usize);
 
 /// A remembered prefix: **how many chain nodes were folded to reach it**, and the point.
 ///
-/// The count is not "how many motion nodes up". One `Motion::Frame` expands into several
-/// `MoveNode`s (`nacre_ops`'s `motion_chain` appends a whole sub-chain for it), so counting parent
+/// The count is not "how many motion nodes up". One `Motion::Frame` can expand into several
+/// `MoveNode`s (`nacre_ops`'s `motion_chain` appends its plane's chain after it), so counting parent
 /// steps would slice the wrong suffix the moment a frame is in the history — and a solid built on a
 /// sketch frame and then moved has exactly that shape. The length is what the reader needs and what
 /// the writer already knows, so it travels with the value.

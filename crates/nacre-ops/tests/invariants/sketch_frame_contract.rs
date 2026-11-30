@@ -79,8 +79,8 @@ fn rot(axis: Axis, deg: i128) -> Isometry {
 /// world statement; the walls carry the chain. `lifted` and `mirrored` lift the block by `1/3`
 /// and then mirror it, both carried into its statements (world-stated faces, the mirror's
 /// right-handed). The `through` pair is the same lift and mirror of a block whose `Through` face
-/// makes every motion a node (`through_block`): faces whose frame is carried out through a folding
-/// chain, a reflection in the second.
+/// makes every motion a node (`through_block`): faces whose chains fold, a reflection in the
+/// second's — and whose frames are the world's all the same.
 fn flavours() -> Vec<(&'static str, Model, Handle<Solid>)> {
     let mut out = Vec::new();
 
@@ -220,11 +220,26 @@ fn a_world_named_face_frames_on_the_arbitrary_axis_of_its_outward_normal() {
             } else {
                 [-n[1], n[0], 0.0] // ẑ × n
             });
-            let got = face_plane(&m, f).expect("planar").x_axis().as_array();
-            if (0..3).any(|k| (got[k] - want[k]).abs() > 1e-12) {
+            // `+v = n × u` — the frame is right-handed about its outward normal wherever the face
+            // is, and its origin is the world origin projected onto the face's plane.
+            let want_v = [
+                n[1] * want[2] - n[2] * want[1],
+                n[2] * want[0] - n[0] * want[2],
+                n[0] * want[1] - n[1] * want[0],
+            ];
+            let on = ring[0][0] * n[0] + ring[0][1] * n[1] + ring[0][2] * n[2];
+            let want_o = n.map(|c| c * on);
+            let plane = face_plane(&m, f).expect("planar");
+            let (got, got_v, got_o) = (
+                plane.x_axis().as_array(),
+                plane.y_axis().as_array(),
+                plane.origin().as_array(),
+            );
+            let off = |a: [f64; 3], b: [f64; 3]| (0..3).any(|k| (a[k] - b[k]).abs() > 1e-12);
+            if off(got, want) || off(got_v, want_v) || off(got_o, want_o) {
                 wrong.push(format!(
-                    "{tag} face[{fi}]: outward {n:?} sketches with +u {got:?}, the convention \
-                     says {want:?}"
+                    "{tag} face[{fi}]: outward {n:?} sketches at o={got_o:?} +u={got:?} \
+                     +v={got_v:?}, the convention says o={want_o:?} +u={want:?} +v={want_v:?}"
                 ));
             }
         }

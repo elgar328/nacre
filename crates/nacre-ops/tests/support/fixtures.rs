@@ -707,7 +707,8 @@ pub fn through_lifted_block(m: &mut Model, height: f64, lift: nacre_exact::Rat) 
 }
 
 /// [`through_lifted_block`], then reflected in `x = 0` — its top carries a folding chain with a
-/// reflection in it, the population whose frame is carried out left-handed.
+/// reflection in it: a frame carried through that chain is left-handed (`SketchFrame::canonical`
+/// of the top), while the face's own frame is the world's, right-handed.
 pub fn through_mirrored_block(m: &mut Model, height: f64, lift: nacre_exact::Rat) -> Handle<Solid> {
     let solid = through_lifted_block(m, height, lift);
     let OpOutput::Mirror { solid } = apply(

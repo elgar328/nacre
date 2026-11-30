@@ -255,11 +255,12 @@ pub(crate) fn through_judged_points(
 ///
 /// **A frame expands into more than one node, and that is the recursion.** `Motion::Frame`
 /// names a *plane*, not a basis, because a wall raised on a tilted face has no rational world
-/// normal to spell. Reading it means: take that plane's own rational coefficients, derive the
-/// frame from them ([`nacre_exact::plane_frame`] — one spelling, so the exact route and the f64
-/// `frame_axes` cannot drift), and then keep going through **that plane's** motion, which is what
-/// carries the result out of its frame and into the next one down. The walk terminates at a plane
-/// with no frame, which is the world.
+/// normal to spell. Reading it means: take that plane's rational name — its own, or its world
+/// name for a `World` frame — derive the frame from it ([`Model::placed_frame`] — one spelling,
+/// so the exact route and the f64 `frame_axes` cannot drift), and then keep going through **that
+/// plane's** motion where it carries the frame ([`frame_chain`]), which is what carries the result
+/// out of its frame and into the next one down. The walk terminates at a plane with no frame, which
+/// is the world.
 ///
 /// `None` when a frame cannot be built exactly — no name recorded at all, or a degenerate plane.
 /// Width is **not** on that list: a `Wide` name or overflowing squared lengths take the
@@ -299,8 +300,8 @@ pub(crate) fn motion_chain(model: &Model, leaf: Handle<MotionNode>) -> Option<Ve
 }
 
 /// **A chain's handedness, unfolded** — `−1` per reflection, the ones under a `Frame` node
-/// included (a frame expands into its plane's own chain, so walking `parent` alone would miss
-/// them). `Some(1)` for the world.
+/// included (a `Canonical` or `Named` frame expands into its plane's own chain, so walking
+/// `parent` alone would miss them). `Some(1)` for the world.
 pub(crate) fn motion_parity(model: &Model, motion: Option<Handle<MotionNode>>) -> Option<i8> {
     match motion {
         None => Some(1),
@@ -339,8 +340,10 @@ pub(crate) fn sense_toward(
 /// root first.
 ///
 /// **The frame node and the plane's own motion are one chain, not two.** A plane states
-/// itself in *its* frame, so whatever moved that plane has to run after the frame — and the
-/// recursion ends at a plane with no motion, which states itself in the world.
+/// itself in *its* frame, so whatever moved that plane has to run after a frame stated there
+/// (`Canonical`, `Named`) — and the recursion ends at a plane with no motion, which states itself
+/// in the world. A `World` frame is stated in the world already, so nothing runs after it
+/// ([`Model::frame_tail`]).
 ///
 /// The single spelling of that, so [`motion_chain`] and the sketch frame `nacre-ops` reports to a
 /// caller cannot describe different frames — which they must not, because `face_plane`'s contract
@@ -352,26 +355,27 @@ pub(crate) fn frame_chain(
     flip: bool,
 ) -> Option<Vec<MoveNode>> {
     use nacre_topo::FramePlacement;
-    let Some(name) = model.surface_name(plane) else {
+    let Some((name, against)) = model.frame_name(plane, *placement) else {
         // **The judged road**: a plane with no name at all — a
         // mixed-frame `Through` statement, whose three vertices no one frame solves rationally. Its
         // frame is derived from the defining points as intervals ([`nacre_judge::FrameThrough`]),
         // with the branch decided once at the fixed rung, so the same statement always frames
-        // the same way. `Named` placement is refused here defensively (`SketchFrame::named`
-        // already rejects it by name at construction — an on-plane claim needs a name to verify
-        // against), and the plane's own later motion is appended by the shared tail below,
-        // exactly as for the named roads.
-        let nacre_topo::Surface::Plane {
-            points: nacre_topo::PlanePoints::Through(vs),
-            motion,
-            ..
-        } = model.surface(plane)
+        // the same way. Only `Canonical` takes it: `Named` is refused defensively
+        // (`SketchFrame::named` already rejects it by name at construction — an on-plane claim
+        // needs a name to verify against), and `World` needs a world name, which a nameless
+        // plane does not have. The plane's own later motion follows, as on the named roads.
+        let (
+            nacre_topo::Surface::Plane {
+                points: nacre_topo::PlanePoints::Through(vs),
+                motion,
+                ..
+            },
+            FramePlacement::Canonical,
+            None,
+        ) = (model.surface(plane), placement, model.surface_name(plane))
         else {
             return None;
         };
-        if !matches!(placement, FramePlacement::Canonical) {
-            return None;
-        }
         let pts = through_judged_points(model, *vs)?;
         let mut chain = vec![MoveNode::FrameThrough(Box::new(
             nacre_judge::FrameThrough::of(pts, flip)?,
@@ -386,10 +390,12 @@ pub(crate) fn frame_chain(
     // `canonical_plane_coeffs` forces the first nonzero component positive, because its question
     // is *"are these the same plane"* — where direction is noise. A frame's `ŵ` **is** a
     // direction, so the node carries the sense in `flip`, and both roads below spend it on the
-    // coefficients before anything else is derived ([`nacre_exact::plane_frame_placed`]).
+    // coefficients before anything else is derived ([`nacre_exact::plane_frame_placed`]) — with
+    // the sign a `World` frame's name points against the plane's carried normal
+    // ([`Model::frame_name`]).
     let narrow_road = || -> Option<MoveNode> {
         Some(MoveNode::Frame {
-            frame: placement.frame_on(*name.narrow()?, flip)?,
+            frame: model.placed_frame(plane, *placement, flip)?,
         })
     };
     // **The wide road** — the same convention through arbitrary precision, where nothing
@@ -397,24 +403,20 @@ pub(crate) fn frame_chain(
     // `i128` (the measured 1.6% `n·n` population). So
     // a plane with a name can always host a sketch.
     let wide_road = || -> Option<MoveNode> {
-        let wf = match placement {
-            FramePlacement::Canonical => nacre_judge::WideFrame::canonical_of(name, flip)?,
+        let flip = flip != against;
+        let wf = match *placement {
+            FramePlacement::Canonical | FramePlacement::World => {
+                nacre_judge::WideFrame::canonical_of(&name, flip)?
+            }
             FramePlacement::Named { origin, ref_dir } => {
-                nacre_judge::WideFrame::named_of(name, origin, ref_dir, flip)?
+                nacre_judge::WideFrame::named_of(&name, &origin, &ref_dir, flip)?
             }
         };
         Some(MoveNode::FrameWide(wf))
     };
     let mut chain = vec![narrow_road().or_else(wide_road)?];
-    match model.surface(plane) {
-        nacre_topo::Surface::Plane {
-            motion: Some(m), ..
-        }
-        | nacre_topo::Surface::Cylinder {
-            motion: Some(m), ..
-        } => chain.append(&mut motion_chain(model, *m)?),
-        nacre_topo::Surface::Plane { motion: None, .. }
-        | nacre_topo::Surface::Cylinder { motion: None, .. } => {}
+    if let Some(m) = model.frame_tail(plane, *placement) {
+        chain.append(&mut motion_chain(model, m)?);
     }
     Some(chain)
 }

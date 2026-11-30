@@ -6,8 +6,8 @@ use super::*;
 ///
 /// **Only the frame comes back — deliberately.** A caller that needs the axes asks
 /// [`crate::rotated_vertex::frame_world_basis`] *with this flip*, so the geometry of `flip` is
-/// written in exactly one place. A flip turns a `Canonical` frame about `v̂` and a `Named` one
-/// about `û` ([`nacre_exact::plane_frame_placed`]), so combining an unflipped basis with
+/// written in exactly one place. A flip turns a `Canonical` or `World` frame about `v̂` and a
+/// `Named` one about `û` ([`nacre_exact::plane_frame_placed`]), so combining an unflipped basis with
 /// `flip` **by hand** by any one rule is wrong on one of the two (measured when a report
 /// half-turned about `v̂` and the realization about `û`: a footprint centred on the face through
 /// the reported coordinates landed outside it — the pad missed its face — on 2 of 6 faces of a
@@ -29,7 +29,8 @@ pub(super) fn frame_toward(
 
 /// **Whether a frame on `plane` must be flipped for its `ŵ` to face `toward`** — the one place
 /// `flip` is decided, so no two roads can decide differently. It does not depend on the
-/// placement: which way `ŵ` runs is the plane's, and the placement only moves `û` within it.
+/// placement: which way `ŵ` runs before its `flip` is the plane's on every placement
+/// ([`nacre_topo::Motion::Frame`]), and the placement only moves `û` within it.
 ///
 /// `flip` is stated from the truth: `ŵ` runs with the plane's facing in its own frame by
 /// [`crate::rotated_vertex::frame_normal_sense`], and the plane's motion carries `ŵ` as `L(ŵ)`
@@ -188,17 +189,15 @@ pub(super) fn frame_basis(
 /// stored.** Whether a moved plane carries its motion as a node or had it carried into its points
 /// is the transform's choice of what it can state exactly, so a rule that read the
 /// representation would sketch two identical faces in two frames.
-/// - A plane whose world equation the model states ([`Model::world_plane_name`]) and whose chain
-///   carries no frame ([`Model::chain_through_frame`]) takes the **arbitrary-axis frame of its
-///   outward normal in the world** (`frame_axes`' rule, stated exactly by [`nacre_exact::plane_frame_default`]): the
-///   world origin's projection, `+u = ẑ × n` (`ŷ × n` when `n` is vertical). It is spelled as a
-///   placement of the plane's own statement, carried back through the chain — exact nodes alone,
-///   so exactly — and as `Canonical` wherever that is the same frame (the normal form). Through a
-///   reflection the carried frame is left-handed: `û` is the world's, `v̂` its reverse, `ŵ`
-///   still outward.
-/// - Any other plane (a frame in its chain — whether or not its world equation is stated —, a
-///   turn off the quarters, a wide name, no name) takes its own `Canonical` frame, carried out by
-///   its chain.
+/// - A plane with a world name ([`Model::world_plane_name`], narrow) takes the **arbitrary-axis
+///   frame of its outward normal in the world**, stated from that name and not carried through
+///   the plane's chain (`frame_axes`' rule, stated exactly by [`nacre_exact::plane_frame_default`]):
+///   the world origin's projection, `+u = ẑ × n` (`ŷ × n` when `n` is vertical), right-handed —
+///   whatever motion put the plane there, a frame or a reflection among it. It is spelled
+///   `Canonical` wherever that is the same frame (the normal form), `World` otherwise.
+/// - Any other plane (a turn off the quarters, a chain with no fold, a moved wide name, no name)
+///   takes its own `Canonical` frame, carried out by its chain — where a face with no rational
+///   world equation stands decides nothing a rational derivation can state.
 ///
 /// Errors: `NonPlanarFace`, `FaceNotInLiveSolid`; `PlaneWithoutExactForm` when the plane has no
 /// frame at all (no name, and no judged frame).
@@ -217,81 +216,73 @@ pub fn face_sketch_frame(model: &Model, face: Handle<Face>) -> Result<SketchFram
         nacre_topo::Surface::Plane { .. } => {}
         nacre_topo::Surface::Cylinder { .. } => return Err(OpError::NonPlanarFace),
     }
-    let frame = world_placement(model, surface_h, outward)
-        .and_then(|placement| frame_toward(model, surface_h, placement, outward))
-        .or_else(|| {
-            frame_toward(
-                model,
-                surface_h,
-                nacre_topo::FramePlacement::Canonical,
-                outward,
-            )
-        })
-        .ok_or(OpError::PlaneWithoutExactForm)?;
+    let frame = frame_toward(
+        model,
+        surface_h,
+        face_placement(model, surface_h, outward),
+        outward,
+    )
+    .ok_or(OpError::PlaneWithoutExactForm)?;
     Ok(frame)
 }
 
-/// **The placement that puts a face's sketch in the arbitrary-axis frame of its outward normal
-/// in the world**, written in the plane's own statement — `None` when the model does not state the
-/// plane's world equation (a chain with no fold, a wide name), when the plane is carried through
-/// a frame ([`Model::chain_through_frame`]), or when the arithmetic overflows.
-///
-/// **A plane carried through a frame keeps that frame's convention, world name or not.** Its world
-/// placement, carried back into the frame its points are written in, is rational only where the
-/// frame's axis lengths allow — the far cap of a pad on a datum with a rational normal length takes
-/// it when the datum stands at the world origin and not when it stands elsewhere — so the frame a
-/// face would get would turn on where the datum happens to stand. The criterion is therefore how
-/// the plane is stored, which is not where it is; giving every face with a world name its world
-/// frame needs a placement stated from the world name itself (todo).
-///
-/// The world equation, turned to face the face's outward, gives the frame's origin and `+u` in
-/// the world ([`nacre_exact::plane_frame_default`] — the origin is the world origin's projection,
-/// a property of the plane, so two faces of one plane agree about where `(0, 0)` is). A
-/// placement speaks in the coordinates the plane's points are written in, so a moved plane takes
-/// them carried back through its chain; the chain is exact nodes alone, so that is exact. Where the result is
-/// the frame the plane's own name derives under the same `flip`, it is `Canonical` — asked of
-/// [`nacre_topo::FramePlacement::frame_on`], the derivation the frame will actually take, so the
-/// normal form cannot name a `Canonical` that realizes elsewhere.
-fn world_placement(
+/// **The placement of a face's sketch frame** — `World` where the plane has a narrow world name,
+/// spelled `Canonical` where that is the same frame ([`world_is_canonical`]), and `Canonical` where it has
+/// none. One frame, one spelling: frame nodes intern by their placement, so two spellings of one
+/// frame would build two nodes and put a far cap on two handles of one plane.
+fn face_placement(
     model: &Model,
     plane: Handle<Surface>,
     outward: Orientation,
-) -> Option<nacre_topo::FramePlacement> {
-    if let Some(leaf) = model.surface_motion(plane) {
-        if model.chain_through_frame(leaf) {
-            return None;
-        }
+) -> nacre_topo::FramePlacement {
+    use nacre_topo::FramePlacement;
+    if crate::planes::world_narrow(model, plane).is_err() {
+        return FramePlacement::Canonical;
     }
-    let world = crate::planes::world_narrow(model, plane).ok()?;
-    let zero = Rat::from_int(0);
-    let world = if model.world_plane_name_sense(plane)?.sign() * outward.sign() > 0 {
-        world
-    } else {
-        [
-            zero.checked_sub(world[0])?,
-            zero.checked_sub(world[1])?,
-            zero.checked_sub(world[2])?,
-            zero.checked_sub(world[3])?,
-        ]
+    let Some(flip) = flip_toward(model, plane, outward) else {
+        return FramePlacement::Canonical;
     };
-    let (origin, ref_dir) = nacre_exact::plane_frame_default(world)?;
-    let (origin, ref_dir) = match model.surface_motion(plane) {
-        None => (origin, ref_dir),
-        Some(leaf) => (
-            model.chain_point_rat_inverse(leaf, origin).ok()?,
-            model.chain_dir_along_inverse(leaf, ref_dir).ok()?,
-        ),
-    };
-    let own = *model.surface_name(plane)?.narrow()?;
-    let flip = flip_toward(model, plane, outward)?;
-    let named = nacre_topo::FramePlacement::Named { origin, ref_dir };
-    let canonical =
-        named.frame_on(own, flip)? == nacre_topo::FramePlacement::Canonical.frame_on(own, flip)?;
-    Some(if canonical {
-        nacre_topo::FramePlacement::Canonical
+    if world_is_canonical(model, plane, flip) {
+        FramePlacement::Canonical
     } else {
-        named
-    })
+        FramePlacement::World
+    }
+}
+
+/// **Whether `World` and `Canonical` put one frame on `plane`** under `flip` — asked of what they
+/// derive from first ([`Model::frame_name`] and [`Model::frame_tail`]: one name read the same way,
+/// one chain carrying it — every unmoved plane, whatever the width of its derivation), and
+/// otherwise of the two frames' folds ([`Model::frame_fold`]): one origin, and each axis along one
+/// line the same way, which fix a rigid map. Both folds hold a frame part, so each axis comes back
+/// as its primitive integer direction, one spelling per line. A fold missing or a carry too wide
+/// reads as two frames: the face then takes `World`, the frame it asked about, under the second
+/// spelling.
+fn world_is_canonical(model: &Model, plane: Handle<Surface>, flip: bool) -> bool {
+    use nacre_topo::FramePlacement::{Canonical, World};
+    let source = |p| {
+        model
+            .frame_name(plane, p)
+            .map(|(name, against)| (name.into_owned(), against, model.frame_tail(plane, p)))
+    };
+    let world = source(World);
+    if world.is_some() && world == source(Canonical) {
+        return true;
+    }
+    let (Some(fw), Some(fc)) = (
+        model.frame_fold(plane, World, flip),
+        model.frame_fold(plane, Canonical, flip),
+    ) else {
+        return false;
+    };
+    let (zero, one) = (Rat::from_int(0), Rat::from_int(1));
+    let same_origin = matches!(
+        (fw.point_rat([zero; 3]), fc.point_rat([zero; 3])),
+        (Ok(p), Ok(q)) if p == q
+    );
+    same_origin
+        && [[one, zero, zero], [zero, one, zero], [zero, zero, one]]
+            .into_iter()
+            .all(|e| matches!((fw.dir_along(e), fc.dir_along(e)), (Ok(u), Ok(w)) if u == w))
 }
 
 /// A [`SketchPlane`] from a **realized** (rounded) frame basis — kernel-internal, and

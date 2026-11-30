@@ -495,12 +495,13 @@ fn a_boss_on_a_slanted_wall_is_correct_today() {
 }
 
 /// **A sketch on a wall raised from a sketch on a wall** — the nesting `Motion::Frame` exists for.
-/// The second wall's *world* normal is irrational, so its frame cannot be written down by naming a
-/// normal; only by naming the plane.
-///
-/// It builds through f64: the raised boss's side face has no sketch frame of its own
-/// (`face_sketch_frame` declines), so the nested pad takes the realized plane. Pinned because
-/// nesting is where a frame that names its plane by handle must terminate its recursion.
+/// The slanted wall's normal `(2, 1, 0)` has length `√5`, so the boss on it is written behind a
+/// frame node; the boss's side face taken here stands across the wall's `û`, at an offset that is
+/// a rational multiple of `√5` — no world equation — so its own frame is carried through the
+/// wall's (`face_sketch_frame`), and the nested pad's frame node names a plane that is itself
+/// behind one. Pinned because nesting is where a frame that names its plane by handle must
+/// terminate its recursion. (A side face with a world name — the boss's top and bottom — would
+/// take its world frame and leave the nesting untried.)
 #[test]
 fn a_sketch_on_a_wall_raised_from_a_slanted_wall_works_today() {
     let (mut m, wall) = prism_with_a_slanted_wall();
@@ -518,12 +519,24 @@ fn a_sketch_on_a_wall_raised_from_a_slanted_wall_works_today() {
         .iter()
         .find(|&&f| {
             f != top_face
+                && m.world_plane_name(m.face(f).surface).is_err()
                 && nacre_props::face_props(&m, f).is_ok_and(|p| {
                     (p.area - 1.0).abs() < 1e-9
                         && p.normal.is_some_and(|n| n.dot(cap_n).abs() < 0.5)
                 })
         })
-        .expect("a boss side face");
+        .expect("a boss side face with no world equation");
+    let frame = crate::face_sketch_frame(&m, side).expect("a frame");
+    assert_eq!(
+        frame.placement(),
+        &nacre_topo::FramePlacement::Canonical,
+        "premise: the side face's frame is its own"
+    );
+    assert!(
+        m.surface_motion(frame.plane())
+            .is_some_and(|leaf| matches!(m.motion(leaf).motion, nacre_topo::Motion::Frame { .. })),
+        "premise: and its plane stands behind the wall's frame node"
+    );
     let profile = centred_on(&m, side, 0.2);
     let solid = crate::fixtures::pad(&mut m, side, profile, 0.5)
         .expect("nested pad")

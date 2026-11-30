@@ -208,7 +208,7 @@ fn face_sketch_frame_is_the_frame_its_extrude_leaves_behind() {
     // realization: the frame this returns must land, bit for bit, on the plane `face_plane`
     // reports — which is what the pad reads.
     // `tests/invariants/sketch_frame_contract.rs`
-    // sweeps this same proposition over four placements × six faces.
+    // sweeps this same proposition over eight placements of a block, every face of each.
     let realized = nacre_ops::frame_plane(&m, &fb).expect("the returned frame realizes");
     let reported = nacre_ops::face_plane(&m, bottom).expect("planar");
     let bits = |p: &nacre_ops::SketchPlane| {
@@ -482,11 +482,11 @@ fn a_pad_on_a_plane_with_a_long_origin_shares_the_plane_with_an_extrude() {
 /// mirrored one.**
 ///
 /// `face_sketch_frame` hands a caller the frame to extrude in; an extrude there must land where
-/// the pad (that extrude, fused onto the face's solid) keeps its top, as the same handle. On the `Through` block, whose every motion is a node, a
-/// lifted face's frame is carried out through the face's own chain, and a mirrored one's chain
-/// has a reflection in it, so the carried frame is left-handed; the plain block carries its lift
-/// and mirror into its statements and takes the world's frame. The pad and the extrude must agree
-/// on every one, and the solid stay right side out.
+/// the pad (that extrude, fused onto the face's solid) keeps its top, as the same handle. The
+/// plain block carries its lift and mirror into its statements; the `Through` block, whose every
+/// motion is a node, records them, so its mirrored faces carry a reflection in their chains — and
+/// every one takes the world's frame of where it sits. The pad and the extrude must agree on
+/// every one, and the solid stay right side out.
 #[test]
 fn the_reported_frame_extrudes_where_the_pad_lands() {
     let lift = Rat::new(1, 3).expect("a lift");
@@ -515,4 +515,80 @@ fn the_reported_frame_extrudes_where_the_pad_lands() {
             "{what}: the pad's top and the extrude's far cap are one handle"
         );
     }
+}
+
+/// **A face's frame does not depend on how its motion is stored.** A reflection carried into the
+/// statements and the same reflection recorded as a chain node put the top cap at one place, and
+/// the two report one frame, bit for bit — right-handed about the outward normal, where a frame
+/// carried through the recorded reflection would have `+v` reversed.
+#[test]
+fn a_mirrored_face_reports_one_frame_however_the_mirror_is_stored() {
+    let lift = Rat::new(1, 3).expect("a lift");
+    let plane_of = |make: Lift| {
+        let mut m = Model::new();
+        let block = make(&mut m, 0.1, lift);
+        let top = crate::fixtures::top_face(&m, block);
+        let sp = nacre_ops::face_plane(&m, top).expect("a frame");
+        (
+            sp.origin().as_array(),
+            sp.x_axis().as_array(),
+            sp.y_axis().as_array(),
+        )
+    };
+    let carried = plane_of(crate::fixtures::mirrored_lifted_block);
+    let recorded = plane_of(crate::fixtures::through_mirrored_block);
+    assert_eq!(carried, recorded, "(origin, +u, +v), carried and recorded");
+}
+
+/// **An offset of a face's frame lands outside the face** — on every face of the recorded,
+/// mirrored block, whose chains hold a reflection. `+dist` runs along the frame's `ŵ`, which for a
+/// face's frame is its outward normal, and the offset folds `flip` into the distance's sign on the
+/// plane's own frame — so `flip` has to mean the same thing on the face's world frame as there.
+/// A `flip` decided from the world name's facing instead puts the offset inside on the walls whose
+/// world name points against the carried normal (measured). The offset plane must pass `1` outside
+/// a vertex of the face and not `1` inside it.
+#[test]
+fn an_offset_of_a_mirrored_faces_frame_lands_outside_it() {
+    let lift = Rat::new(1, 3).expect("a lift");
+    let mut m = Model::new();
+    let block = crate::fixtures::through_mirrored_block(&mut m, 1.0, lift);
+    let faces = m.shell(m.solid(block).outer).faces.clone();
+    let mut checked = 0;
+    for f in faces {
+        if m.world_plane_name(m.face(f).surface).is_err() {
+            continue;
+        }
+        checked += 1;
+        let pts: Vec<Point3> = m
+            .face(f)
+            .outer
+            .half_edges
+            .iter()
+            .map(|&he| m.vertex_point(m.he_start(he)))
+            .collect();
+        let mut n = Vector3::zero();
+        for k in 0..pts.len() {
+            n += (pts[k] - Point3::origin()).cross(pts[(k + 1) % pts.len()] - Point3::origin());
+        }
+        let n = n.normalize().expect("a face has an area");
+        let frame = nacre_ops::face_sketch_frame(&m, f).expect("a frame");
+        let OpOutput::DatumPlane { plane, .. } = apply(
+            &mut m,
+            &Operation::DatumPlane {
+                def: nacre_ops::DatumDef::Offset { frame, dist: 1.0 },
+            },
+        )
+        .expect("the offset") else {
+            unreachable!()
+        };
+        let cache = *m.surface_cache(plane).plane().expect("a plane");
+        assert!(
+            cache.distance(pts[0] + n) < 1e-9 && cache.distance(pts[0] - n) > 1.0,
+            "face {f:?}: the offset plane is not 1 outside the face"
+        );
+    }
+    assert_eq!(
+        checked, 6,
+        "premise: every face of the block has a world name"
+    );
 }

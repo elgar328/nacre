@@ -718,6 +718,111 @@ fn a_frame_on_a_framed_wall_folds_through_the_walls_chain() {
     }
 }
 
+/// **A `World` frame folds and replays as one frame, with nothing after it** — on walls whose
+/// chains a frame and a reflection make, where the world frame is not the one the chain carries.
+/// A block on the `(2, 3, 6)` datum standing away from the world origin, plain and mirrored in
+/// `z = −1/2`: on every wall with a world name, a `World` node's fold agrees with its replay
+/// ([`fold_inside_replay`]), either `flip`, and a replay walks the node alone — depth one, where
+/// the `Canonical` node on the same wall walks the wall's chain too.
+#[test]
+fn a_world_frame_folds_as_it_replays_and_walks_nothing_after_it() {
+    use nacre_topo::{FramePlacement, Motion};
+    let p = |x: f64, y: f64| nacre_math::Point2::from_array([x, y]);
+    for mirrored in [false, true] {
+        let mut m = Model::new();
+        let Ok(OpOutput::DatumPlane { frame, .. }) = apply(
+            &mut m,
+            &Operation::DatumPlane {
+                def: crate::DatumDef::Stated(crate::SketchPlane::from_axes(
+                    Point3::from_array([1.0, 2.0, 3.0]),
+                    nacre_math::Vector3::from_array([-3.0, 2.0, 0.0]),
+                    nacre_math::Vector3::from_array([-12.0, -18.0, 13.0]),
+                )),
+            },
+        ) else {
+            panic!("the datum")
+        };
+        let Ok(OpOutput::Extrude { solid, .. }) = apply(
+            &mut m,
+            &Operation::Extrude {
+                frame,
+                profile: crate::Profile2d::polygon(vec![
+                    p(0.0, -2.0),
+                    p(2.0, -2.0),
+                    p(2.0, 2.0),
+                    p(0.0, 2.0),
+                ])
+                .expect("a rectangle"),
+                dist: 4.0,
+            },
+        ) else {
+            panic!("the block")
+        };
+        let solid = if mirrored {
+            let Ok(OpOutput::Mirror { solid }) = apply(
+                &mut m,
+                &Operation::Mirror {
+                    solid,
+                    axis: nacre_exact::Axis::Z,
+                    offset: R::new(-1, 2).expect("a rational"),
+                },
+            ) else {
+                panic!("the mirror")
+            };
+            solid
+        } else {
+            solid
+        };
+        let walls: Vec<_> = m
+            .shell(m.solid(solid).outer)
+            .faces
+            .iter()
+            .map(|&f| m.face(f).surface)
+            .filter(|&h| m.surface_motion(h).is_some() && m.world_plane_name(h).is_ok())
+            .collect();
+        assert_eq!(
+            walls.len(),
+            2,
+            "mirrored {mirrored}: premise — the far cap and the wall"
+        );
+        for wall in walls {
+            for flip in [false, true] {
+                let what = format!("mirrored {mirrored}, flip {flip}");
+                let leaf = m.push_motion(
+                    Motion::Frame {
+                        plane: wall,
+                        placement: FramePlacement::World,
+                        flip,
+                    },
+                    None,
+                );
+                let canonical = m.push_motion(
+                    Motion::Frame {
+                        plane: wall,
+                        placement: FramePlacement::Canonical,
+                        flip,
+                    },
+                    None,
+                );
+                assert!(
+                    m.frame_fold(wall, FramePlacement::World, flip).is_some(),
+                    "{what}: a world frame folds"
+                );
+                fold_inside_replay(&m, leaf, &what);
+                assert_eq!(
+                    m.chain_depth_up_to(leaf, 100),
+                    1,
+                    "{what}: the world node alone"
+                );
+                assert!(
+                    m.chain_depth_up_to(canonical, 100) > 1,
+                    "{what}: premise — the canonical node walks the wall's chain"
+                );
+            }
+        }
+    }
+}
+
 /// **A frame node's fold carries what the judge's replay carries.** Datums with normals of
 /// rational length (`(2,3,6)`, `(4,4,7)`, `(1,2,2)`) and of irrational length (`(1,1,1)`,
 /// `(1,2,3)`), each under the derived placement and a named one, either way round, a translation

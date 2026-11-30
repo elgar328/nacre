@@ -5,11 +5,14 @@ use nacre_exact::LineDir;
 
 /// One step of a motion chain **as a line sees it** — the chain unrolled root first, a frame node
 /// opened into its two parts: the frame's `ẑ` onto its plane's normal ([`LineStep::Frame`]), then
-/// that plane's own chain. Compared by value: two nodes stating one motion are one step.
+/// the chain that carries the frame on ([`Model::frame_tail`]). Compared by value: two nodes
+/// stating one motion are one step, and two frames on one plane are one step only with one
+/// placement — their `û` lines differ otherwise (a `flip` turns axes half about one of them, which
+/// leaves every line where it was).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum LineStep<'a> {
     Motion(&'a Motion),
-    Frame(Handle<Surface>),
+    Frame(Handle<Surface>, &'a FramePlacement),
 }
 
 impl Model {
@@ -56,16 +59,21 @@ impl Model {
     /// what its plane unfolds to at once, so it can overshoot.
     ///
     /// **A frame node counts what it unfolds to.** It names a plane, and a replay runs the frame
-    /// and then that plane's own chain (`nacre_ops`' `frame_chain`), so the node is one step plus
-    /// [`Model::plane_replay_depth`]. Counted once, a sketch on a face of a 7°-and-200-translations
-    /// box replayed 201 nodes behind a chain of depth one. The walk stops once past `n`, through the
-    /// frames too.
+    /// and then, where the plane's chain carries it ([`Model::frame_tail`]), that
+    /// chain (`nacre_ops`' `frame_chain`), so the node is one step plus
+    /// [`Model::plane_replay_depth`] there and one step for a `World` frame. Counted once, a sketch
+    /// on a face of a 7°-and-200-translations box replayed 201 nodes behind a chain of depth one.
+    /// The walk stops once past `n`, through the frames too.
     pub fn chain_depth_up_to(&self, leaf: Handle<MotionNode>, n: usize) -> usize {
         let mut depth = 0;
         let mut cur = Some(leaf);
         while let Some(h) = cur {
             depth += 1;
-            if let Motion::Frame { plane, .. } = self.motion(h).motion {
+            if let Motion::Frame {
+                plane, placement, ..
+            } = self.motion(h).motion
+                && placement.carried_by_plane()
+            {
                 depth += self.plane_replay_depth(plane, n.saturating_sub(depth));
             }
             if depth > n {
@@ -451,11 +459,11 @@ impl Model {
     }
 
     /// **What a frame node stating `placement` on `plane` (turned by `flip`) folds to**, without
-    /// pushing one — the frame it states ([`FramePlacement::frame_on`], the one the judge replays),
-    /// carried by the plane's own chain: coordinates read in that frame, carried to the world.
-    /// `None` for a plane with no narrow name, a frame the narrow derivation cannot state, or a
-    /// plane chain the frame does not compose with ([`nacre_exact::ChainFold::then`]) — every
-    /// statement on such a chain is then `Unstated`.
+    /// pushing one — the frame it states ([`Model::placed_frame`], the one the judge replays),
+    /// carried on by [`Model::frame_tail`]: coordinates read in that frame, carried to the world.
+    /// `None` for a plane with no narrow name (no narrow world name, for `World`), a frame the
+    /// narrow derivation cannot state, or a plane chain the frame does not compose with
+    /// ([`nacre_exact::ChainFold::then`]) — every statement on such a chain is then `Unstated`.
     ///
     /// [`Model::push_motion`] folds a frame node by it once, as the node is born; a producer asks it
     /// to learn whether a frame's basis is rational in the world before deciding to push a node at
@@ -467,11 +475,59 @@ impl Model {
         placement: FramePlacement,
         flip: bool,
     ) -> Option<nacre_exact::ChainFold> {
-        let name = self.surface_name(plane)?.narrow()?;
-        let raw = nacre_exact::ChainFold::frame(&placement.frame_on(*name, flip)?);
-        match self.surface_motion(plane) {
+        let raw = nacre_exact::ChainFold::frame(&self.placed_frame(plane, placement, flip)?);
+        match self.frame_tail(plane, placement) {
             None => Some(raw),
             Some(m) => raw.then(self.chain_fold(m).ok()?),
+        }
+    }
+
+    /// **The frame a frame node stating `placement` on `plane` (turned by `flip`) derives**, in
+    /// the coordinates [`Model::frame_tail`] carries on — [`nacre_exact::plane_frame_placed`] of
+    /// [`Model::frame_name`]'s name, its sign spent with `flip`, and the placement's stated values.
+    /// Every reader of a frame node derives its narrow frame here. `None` where the name is wide
+    /// or absent, or the narrow derivation overflows.
+    pub fn placed_frame(
+        &self,
+        plane: Handle<Surface>,
+        placement: FramePlacement,
+        flip: bool,
+    ) -> Option<nacre_exact::PlaneFrame> {
+        let (name, against) = self.frame_name(plane, placement)?;
+        nacre_exact::plane_frame_placed(*name.narrow()?, placement.stated(), flip != against)
+    }
+
+    /// **The name a frame on `plane` derives from**, and whether its normal points against the
+    /// normal the plane's own chain carries — the plane's own name for `Canonical` and `Named`
+    /// (`false`), its world name for `World`, with the sign canonicalizing that image took
+    /// ([`nacre_exact::ChainFold::plane_name`]). Spending that sign before `flip` is what keeps every
+    /// frame on one plane at one `ŵ` before its `flip` ([`Motion::Frame`]). `None` for a plane with no
+    /// name — and, for `World`, no world name.
+    pub fn frame_name(
+        &self,
+        plane: Handle<Surface>,
+        placement: FramePlacement,
+    ) -> Option<(std::borrow::Cow<'_, nacre_exact::PlaneName>, bool)> {
+        let name = self.surface_name(plane)?;
+        if placement.carried_by_plane() || self.surface_motion(plane).is_none() {
+            return Some((std::borrow::Cow::Borrowed(name), false));
+        }
+        let (image, turn) = self.moved_world_name(plane, name).ok()?;
+        Some((std::borrow::Cow::Owned(image), turn < 0))
+    }
+
+    /// **The chain that carries a frame on `plane` to the world** — the plane's own for `Canonical`
+    /// and `Named`, which are stated where the plane's points are written, and none for `World`,
+    /// which is stated in the world.
+    pub fn frame_tail(
+        &self,
+        plane: Handle<Surface>,
+        placement: FramePlacement,
+    ) -> Option<Handle<MotionNode>> {
+        if placement.carried_by_plane() {
+            self.surface_motion(plane)
+        } else {
+            None
         }
     }
 
@@ -589,7 +645,12 @@ impl Model {
         }
         let c_path = self.line_path(*cm);
         let (c_dir, c_at) = self.carry_line(axis, &c_path);
-        let (p_dir, p_rest) = match c_path.iter().position(|s| *s == LineStep::Frame(plane)) {
+        // Matched by the plane alone: inside any frame on it, whatever the placement, the plane's
+        // normal is `ẑ`, and the steps after the frame's carry it on.
+        let (p_dir, p_rest) = match c_path
+            .iter()
+            .position(|s| matches!(*s, LineStep::Frame(p, _) if p == plane))
+        {
             Some(i) => {
                 let (d, at) = self.carry_line(LineDir::z(), &c_path[i..]);
                 (d, c_path[i + at..].to_vec())
@@ -668,10 +729,12 @@ impl Model {
         }
         let mut out = Vec::new();
         for m in nodes.into_iter().rev() {
-            match *m {
-                Motion::Frame { plane, .. } => {
-                    out.push(LineStep::Frame(plane));
-                    out.extend(self.line_path(self.surface_motion(plane)));
+            match m {
+                Motion::Frame {
+                    plane, placement, ..
+                } => {
+                    out.push(LineStep::Frame(*plane, placement));
+                    out.extend(self.line_path(self.frame_tail(*plane, *placement)));
                 }
                 _ => out.push(LineStep::Motion(m)),
             }
@@ -702,15 +765,15 @@ impl Model {
             LineStep::Motion(&Motion::Rotate { axis, pivot, angle }) => {
                 d.turned(nacre_exact::Rotation { axis, pivot, angle }, back)
             }
-            // Opened into `LineStep::Frame` and the plane's own chain by `line_path`.
+            // Opened into `LineStep::Frame` and the chain that carries it on by `line_path`.
             LineStep::Motion(Motion::Frame { .. }) => None,
-            LineStep::Frame(p) if back => {
-                let n = self.name_normal(p)?;
+            LineStep::Frame(p, placement) if back => {
+                let n = LineDir::normal_of(&self.frame_name(p, *placement)?.0);
                 (d.relation_to(&n) == nacre_exact::AxisRelation::Across).then(LineDir::z)
             }
-            LineStep::Frame(p) => {
+            LineStep::Frame(p, placement) => {
                 if d.is_z() {
-                    self.name_normal(p)
+                    Some(LineDir::normal_of(&self.frame_name(p, *placement)?.0))
                 } else {
                     None
                 }
