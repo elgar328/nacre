@@ -162,8 +162,9 @@ enum Meet {
 ///    one is taken in, this part must ask these pairs.
 ///
 /// What cannot be decided is held, as the self-touch arms hold it: a proven meet anywhere is the
-/// answer, and only a face with none raises the held failure (`WitnessNotRational` — the statement a
-/// question needed is not there).
+/// answer, as a reading that decides one question is that question's though another of its readings
+/// is unread ([`Readings`]), and only a face with none raises the held failure (`WitnessNotRational`
+/// — the statement a question needed is not there).
 pub(crate) fn face_bounds_meet(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -323,9 +324,9 @@ pub(crate) fn face_bounds_meet(
 
 /// **Do two pieces of one face meet anywhere but at a node they share?** — part 2 (an end of one
 /// inside the other) and part 3 (their interiors) of [`face_bounds_meet`], `Err(Some(_))` with
-/// where, `Err(None)` where it cannot be read. Two segments read each end's side of the other's line
-/// once and answer both parts from it. Each piece comes with whether a node's proven reach meets its
-/// box: a node outside it is not inside the piece, and is not asked.
+/// where, `Err(None)` where no reading decides it and one cannot be read. Two segments read each
+/// end's side of the other's line once and answer both parts from it. Each piece comes with whether
+/// a node's proven reach meets its box: a node outside it is not inside the piece, and is not asked.
 fn pair_meets(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -343,17 +344,18 @@ fn pair_meets(
         let s = |n: NodeId, w: usize| side_on(jd, cyls, n, w);
         // One line, `q ∩ w`: an end of one on the other, other than as its end, is the overlap.
         let overlap = |w: usize| -> Result<(), Option<Meet>> {
+            let mut r = Readings::default();
             for (n, [u, v], near) in [
                 (e2[0], e1, near_a),
                 (e2[1], e1, near_a),
                 (e1[0], e2, near_b),
                 (e1[1], e2, near_b),
             ] {
-                if near(n) && on_straight(jd, cyls, q, w, [u, v], n).ok_or(None)? {
+                if near(n) && r.read(on_straight(jd, cyls, q, w, [u, v], n), false) {
                     return Err(Some(Meet::Node(n)));
                 }
             }
-            Ok(())
+            r.end(false).ok_or(None).map(drop)
         };
         if w1 == w2 {
             return overlap(w1);
@@ -375,39 +377,37 @@ fn pair_meets(
         if off(b0, b1) || off(a0, a1) {
             return Ok(());
         }
-        let (b0, b1, a0, a1) = (
-            b0.ok_or(None)?,
-            b1.ok_or(None)?,
-            a0.ok_or(None)?,
-            a1.ok_or(None)?,
-        );
         // An end on the other's line, on its span other than as one of its ends.
         let inside = |n: NodeId,
-                      side: i8,
+                      side: Option<i8>,
                       [u, v]: [NodeId; 2],
                       w: usize,
                       near: &dyn Fn(NodeId) -> bool|
-         -> Result<bool, Option<Meet>> {
-            if side != 0 || !near(n) {
-                return Ok(false);
+         -> Option<bool> {
+            if side? != 0 || !near(n) {
+                return Some(false);
             }
-            on_straight(jd, cyls, q, w, [u, v], n).ok_or(None)
+            on_straight(jd, cyls, q, w, [u, v], n)
         };
+        let mut r = Readings::default();
         for (n, side, seg, w, near) in [
             (e2[0], b0, e1, w1, near_a),
             (e2[1], b1, e1, w1, near_a),
             (e1[0], a0, e2, w2, near_b),
             (e1[1], a1, e2, w2, near_b),
         ] {
-            if inside(n, side, seg, w, near)? {
+            if r.read(inside(n, side, seg, w, near), false) {
                 return Err(Some(Meet::Node(n)));
             }
         }
         // Their interiors cross: every end strictly across the other's line.
-        if b0 * b1 < 0 && a0 * a1 < 0 {
+        if let (Some(b0), Some(b1), Some(a0), Some(a1)) = (b0, b1, a0, a1)
+            && b0 * b1 < 0
+            && a0 * a1 < 0
+        {
             return Err(Some(piece_witness(a, b)));
         }
-        return Ok(());
+        return r.end(false).ok_or(None).map(drop);
     }
     // A segment and a ruling sharing an end meet only there where the segment's line does not run
     // along the axis: two lines of the face's plane that are not parallel meet once. Where it does
@@ -420,22 +420,44 @@ fn pair_meets(
     {
         return Ok(());
     }
+    let mut r = Readings::default();
     for (p, o, near) in [(a, b, near_a), (b, a, near_b)] {
         for &n in o.ends() {
             if p.ends().contains(&n) || !near(n) {
                 continue;
             }
-            match node_inside(jd, cyls, surf, n, p) {
-                Some(true) => return Err(Some(Meet::Node(n))),
-                Some(false) => {}
-                None => return Err(None),
+            if r.read(node_inside(jd, cyls, surf, n, p), false) {
+                return Err(Some(Meet::Node(n)));
             }
         }
     }
-    match interiors_meet(jd, cyls, surf, a, b) {
-        Some(true) => Err(Some(piece_witness(a, b))),
-        Some(false) => Ok(()),
-        None => Err(None),
+    if r.read(interiors_meet(jd, cyls, surf, a, b), false) {
+        return Err(Some(piece_witness(a, b)));
+    }
+    r.end(false).ok_or(None).map(drop)
+}
+
+/// **The readings of one question, asked in turn** — the first that decides the question is its
+/// answer, and an unread one decides nothing: the question is unread only where no reading decides
+/// it and one was unread. [`face_bounds_meet`] holds an unread pair across a face the same way.
+#[derive(Default)]
+struct Readings {
+    held: bool,
+}
+
+impl Readings {
+    /// One reading; unread, it is held and read as `unread_as`, the value that decides nothing.
+    fn read<T>(&mut self, r: Option<T>, unread_as: T) -> T {
+        r.unwrap_or_else(|| {
+            self.held = true;
+            unread_as
+        })
+    }
+
+    /// The question's answer where no reading decided it: `undecided`, or `None` where one was
+    /// held.
+    fn end(self, undecided: bool) -> Option<bool> {
+        (!self.held).then_some(undecided)
     }
 }
 
@@ -465,8 +487,8 @@ fn piece_witness(a: &BoundPiece, b: &BoundPiece) -> Meet {
 /// **Does every arrival at `u` leave by the way out the face's walk takes there?** — part 1 of
 /// [`face_bounds_meet`] at a node the ring `nodes` passes more than once (edge `i` runs `nodes[i] →
 /// nodes[i + 1]`): of the ring's departures from `u`, [`combinatorics::way_out`] from each arrival
-/// must be that visit's own. `None` where a direction or their order cannot be read — two
-/// departures on one ray among them, an overlap part 2 proves.
+/// must be that visit's own. `None` where no visit leaves by another's way and a direction or their
+/// order cannot be read — two departures on one ray among them, an overlap part 2 proves.
 fn leaves_as_the_face_walks(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -481,15 +503,17 @@ fn leaves_as_the_face_walks(
     for &i in &visits {
         ways.push(combinatorics::dir_at(jd, cyls, q, &edges[i], u).ok()?);
     }
+    let mut r = Readings::default();
     for (w, &i) in visits.iter().enumerate() {
-        let back = combinatorics::dir_at(jd, cyls, q, &edges[(i + k - 1) % k], u)
-            .ok()?
-            .reversed();
-        if combinatorics::way_out(jd, q, &back, &ways).ok()? != w {
+        let leaves = combinatorics::dir_at(jd, cyls, q, &edges[(i + k - 1) % k], u)
+            .ok()
+            .and_then(|d| combinatorics::way_out(jd, q, &d.reversed(), &ways).ok())
+            .map(|o| o == w);
+        if !r.read(leaves, true) {
             return Some(false);
         }
     }
-    Some(true)
+    r.end(true)
 }
 
 /// **Does every arrival at `u` leave by the way out the lateral's walk takes there?** — part 1 of
@@ -498,10 +522,10 @@ fn leaves_as_the_face_walks(
 /// node just after it for a line leaving `+θ` and just before it for one leaving `−θ`
 /// ([`combinatorics::line_order`]). An edge's way is its wall's: an arc runs `+θ` where it runs
 /// counter-clockwise about the axis, a ruling up where it ascends; an arrival turned back runs the
-/// other way. `None` where it cannot be read: the cylinder is not in the table, the ring has an
-/// edge no lateral has (`Wall::Plane`), or a height is asked and the node has no exact point on the
-/// cylinder, or two lines of two planes are level beside it or cannot be ordered there. The point
-/// is computed only when two lines leaving one side are compared.
+/// other way. `None` where no visit leaves by another's way and one cannot be read: the ring has an
+/// edge no lateral has (`Wall::Plane`), or a height is asked and the cylinder is not in the table
+/// or the node has no exact point on it, or two lines of two planes are level beside it or cannot be
+/// ordered there. The point is computed only when two lines leaving one side are compared.
 fn leaves_as_the_chart_walks(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -512,7 +536,6 @@ fn leaves_as_the_chart_walks(
     use combinatorics::ChartWay;
     use core::cmp::Ordering;
     use nacre_exact::quad::Toward;
-    let def = &cyls.get(k)?.def;
     let at = std::cell::OnceCell::new();
     let way = |w: Wall, leaving: bool| match w {
         Wall::Arc { ccw, plane, .. } if ccw == leaving => Some(ChartWay::East(plane)),
@@ -526,6 +549,7 @@ fn leaves_as_the_chart_walks(
             return Some(Ordering::Equal);
         }
         let toward = if east { Toward::After } else { Toward::Before };
+        let def = &cyls.get(k)?.def;
         let at = at
             .get_or_init(|| combinatorics::exact_point(jd, k, def, u).ok())
             .as_ref()?;
@@ -540,13 +564,16 @@ fn leaves_as_the_chart_walks(
     for &i in &visits {
         ways.push(way(r.walls[i], true)?);
     }
+    let mut readings = Readings::default();
     for (v, &i) in visits.iter().enumerate() {
-        let back = way(r.walls[(i + n - 1) % n], false)?;
-        if combinatorics::chart_way_out(back, &ways, height)? != v {
+        let leaves = way(r.walls[(i + n - 1) % n], false)
+            .and_then(|back| combinatorics::chart_way_out(back, &ways, height))
+            .map(|o| o == v);
+        if !readings.read(leaves, true) {
             return Some(false);
         }
     }
-    Some(true)
+    readings.end(true)
 }
 
 /// **Is node `n` on the straight piece `[u, v]` of the line `q ∩ wall`, other than as one of its
@@ -753,13 +780,21 @@ fn interiors_meet(
             } else {
                 None
             };
-            let cross = combinatorics::arc_crossings(jd, def, wall, q, cyl, true, arc, on_end)?;
-            let touch = combinatorics::arc_touch(jd, cyls, wall, q, cyl, true, arc)?;
-            let mut meet = false;
+            let mut r = Readings::default();
+            let cross = r.read(
+                combinatorics::arc_crossings(jd, def, wall, q, cyl, true, arc, on_end),
+                Vec::new(),
+            );
+            let touch = r.read(
+                combinatorics::arc_touch(jd, cyls, wall, q, cyl, true, arc),
+                None,
+            );
             for m in cross.into_iter().chain(touch) {
-                meet |= on_straight(jd, cyls, q, wall, ends, m)?;
+                if r.read(on_straight(jd, cyls, q, wall, ends, m), false) {
+                    return Some(true);
+                }
             }
-            Some(meet)
+            r.end(false)
         }
         (BoundPiece::Segment { ends, wall }, BoundPiece::Circle { cyl, .. })
         | (BoundPiece::Circle { cyl, .. }, BoundPiece::Segment { ends, wall }) => {
@@ -789,11 +824,14 @@ fn interiors_meet(
                 LineMeet::Miss | LineMeet::ParallelPlanes => &[],
                 _ => return None,
             };
-            let mut meet = false;
+            let mut r = Readings::default();
             for &root in roots {
-                meet |= on_straight(jd, cyls, q, wall, ends, NodeId::pierce(wall, q, cyl, root))?;
+                let m = NodeId::pierce(wall, q, cyl, root);
+                if r.read(on_straight(jd, cyls, q, wall, ends, m), false) {
+                    return Some(true);
+                }
             }
-            Some(meet)
+            r.end(false)
         }
         (
             BoundPiece::Segment { ends, wall },
@@ -816,10 +854,17 @@ fn interiors_meet(
                 Err(combinatorics::RulingNameFail::NoCrossing) => return Some(false),
                 Err(_) => return None,
             };
-            if !on_straight(jd, cyls, q, wall, ends, m)? {
+            // Inside both: a reading that proves it outside either decides.
+            let mut readings = Readings::default();
+            if !readings.read(on_straight(jd, cyls, q, wall, ends, m), true) {
                 return Some(false);
             }
-            Some(ruling_place(jd, cyls, def, m, r)? != combinatorics::ThetaPlace::Outside)
+            let on_ruling =
+                ruling_place(jd, cyls, def, m, r).map(|p| p != combinatorics::ThetaPlace::Outside);
+            if !readings.read(on_ruling, true) {
+                return Some(false);
+            }
+            readings.end(true)
         }
         // Two rulings are parallel lines — of two cylinders, or of one, whose meets are their ends
         // (part 2).
@@ -838,11 +883,13 @@ fn interiors_meet(
             // Two sections meet only where the line of their two planes pierces the cylinder —
             // the points the chart cuts its two lines at ([`combinatorics::section_meets`]).
             let def = &cyls.get(cyl)?.def;
-            let mut meet = false;
+            let mut r = Readings::default();
             for m in combinatorics::section_meets(jd, def, cyl, p, w)? {
-                meet |= meets_inside_both(jd, cyls, a, b, m)?;
+                if r.read(meets_inside_both(jd, cyls, a, b, m), false) {
+                    return Some(true);
+                }
             }
-            Some(meet)
+            r.end(false)
         }
         (
             curve @ (BoundPiece::Arc { .. } | BoundPiece::Circle { .. }),
@@ -904,10 +951,12 @@ fn meets_inside_both(
             BoundPiece::Segment { .. } => None,
         }
     };
-    let (pa, pb) = (place(a)?, place(b)?);
-    if pa == ThetaPlace::Outside || pb == ThetaPlace::Outside {
+    // Outside either piece decides, though the other is unread.
+    let (pa, pb) = (place(a), place(b));
+    if pa == Some(ThetaPlace::Outside) || pb == Some(ThetaPlace::Outside) {
         return Some(false);
     }
+    let (pa, pb) = (pa?, pb?);
     let corner = |p: ThetaPlace, of: &BoundPiece, other: &BoundPiece| matches!(p, ThetaPlace::At(i) if of.ends().get(i).is_some_and(|e| other.ends().contains(e)));
     Some(!(corner(pa, a, b) || corner(pb, b, a)))
 }

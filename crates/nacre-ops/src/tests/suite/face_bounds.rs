@@ -324,6 +324,35 @@ fn a_pinch_whose_direction_is_unread_is_not_a_meet() {
     );
 }
 
+/// **A meet one reading proves is the answer, though another reading of the same pair is unread.**
+/// The outer ring is two arcs of a cylinder the table does not hold, both counter-clockwise, from
+/// `(2, 0)` to `(2, 4)` and back (the same turn, so not one point set); the hole's edge along
+/// `y = 0` runs from `(1, 0)` to `(3, 0)`, through the ring's corner `(2, 0)`. Of an arc and that
+/// edge, whether the edge's ends are on the arc is unread (the cylinder is not there), and whether
+/// the arc's end `(2, 0)` is inside the edge is proven by its name — a meet.
+#[test]
+fn a_proven_meet_is_not_lost_to_an_unread_reading_of_the_same_pair() {
+    use crate::combinatorics::Wall;
+    let (y0, y1) = (6, 7);
+    let (x1, x3) = (2, 4);
+    let arc = Wall::Arc {
+        cyl: 0,
+        ccw: true,
+        plane: 0,
+    };
+    let outer = vec![(at(2, 0), arc), (at(2, 4), arc)];
+    let hole = vec![
+        (at(1, 0), Wall::Plane(y0)),
+        (at(3, 0), Wall::Plane(x3)),
+        (at(3, 1), Wall::Plane(y1)),
+        (at(1, 1), Wall::Plane(x1)),
+    ];
+    assert_eq!(
+        ask_rings(outer, vec![hole]),
+        Some(RejectReason::FaceBoundsMeet)
+    );
+}
+
 /// **A straight edge and a ruling with the same two ends are one point set** — both pieces are
 /// straight, so the loop goes out along a line and back over it. Asked by the ends alone: the
 /// ruling's cylinder is not in the table, so nothing else about it can be read.
