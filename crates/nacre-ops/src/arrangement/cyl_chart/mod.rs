@@ -574,25 +574,15 @@ fn events_of(
         .collect();
     rims.sort_unstable_by_key(|r| r.0); // a HashMap's order decides nothing; stated once
     // **Where two lines cross or touch** — the line of their two planes pierces the cylinder there,
-    // twice or once ([`nacre_exact::quad::section_meet`], the comparator's own reading).
+    // twice or once ([`combinatorics::section_meets`]). Every line has a world statement, two
+    // classes are two planes, and a line runs not along the axis, so its `None` is a stage that
+    // disagrees.
     for a in 0..lines.len() {
         for b in a + 1..lines.len() {
-            use nacre_exact::quad::{QuadRoot, SectionMeet};
-            let w = |c: usize| jd.world_rat(c).expect("a line has a world statement");
-            let at = |root| combinatorics::NodeId::pierce(lines[a], lines[b], k, root);
-            match nacre_exact::quad::section_meet(&w(lines[a]), &w(lines[b]), def) {
-                Some(SectionMeet::Cross) => {
-                    index(at(QuadRoot::Lo));
-                    index(at(QuadRoot::Hi));
-                }
-                Some(SectionMeet::Touch) => {
-                    index(at(QuadRoot::Double));
-                }
-                Some(SectionMeet::Apart) => {}
-                // Two classes are two planes, and a line runs not along the axis.
-                Some(SectionMeet::Same) | None => {
-                    return Err(reject(RejectReason::CylinderStagesDisagree));
-                }
+            let meets = combinatorics::section_meets(jd, def, k, lines[a], lines[b])
+                .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+            for m in meets {
+                index(m);
             }
         }
     }

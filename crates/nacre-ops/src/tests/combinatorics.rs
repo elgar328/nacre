@@ -1611,3 +1611,30 @@ fn a_chart_point_realizes_its_generator_only_where_the_sections_meet() {
     assert_eq!(p.order(&high, &def), Some(Less), "apart needs no point");
     assert_eq!(n.get(), 1, "the failure is remembered");
 }
+
+/// **A lateral corner's way out is read from heights alone, and an unread height is no answer.**
+/// Arriving `+θ`, back is `−θ` along the same line (key `5`): with that line leaving `−θ` and
+/// nothing else, the walk turns back along it — the way back is the last resort, not refused.
+/// Two lines leaving `+θ` order by the height just after: the lower is the more right, so the
+/// higher goes first after the ruling up — and a comparator that cannot answer gives `None`.
+#[test]
+fn a_chart_corner_leaves_by_heights_and_refuses_an_unread_one() {
+    use core::cmp::Ordering;
+    let height = |_: bool, a: u32, b: u32| Some(a.cmp(&b));
+    let back = ChartWay::West(5);
+    assert_eq!(chart_way_out(back, &[ChartWay::West(5)], height), Some(0));
+    let ways = [ChartWay::East(1), ChartWay::East(2), ChartWay::Down];
+    assert_eq!(
+        chart_way_out(back, &ways, height),
+        Some(1),
+        "the higher +θ line"
+    );
+    assert_eq!(
+        chart_way_out(back, &[ChartWay::Up, ChartWay::East(2)], height),
+        Some(0),
+        "up before any +θ line"
+    );
+    let unread = |_: bool, _: u32, _: u32| None::<Ordering>;
+    assert_eq!(chart_way_out(back, &ways, unread), None);
+    assert_eq!(chart_way_out(back, &[], height), None);
+}

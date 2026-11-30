@@ -13,7 +13,7 @@
 //! orders half-edges by angle at a vertex, `nest_cells` asks `point_in_ring` on the plane and
 //! `label_cells` propagates from an unbounded root; the chart is an annulus (no unbounded
 //! region, wrapping cycles) whose cells are known by construction and whose ways out of a corner
-//! are ordered by the slabs' height orders it already holds (`departure_key`), and its labels are
+//! are ordered by the slabs' height orders it already holds (`combinatorics::chart_way_out`), and its labels are
 //! read rather than propagated — so it runs the stages on its own cells.
 //!
 //! **Vertices are where the neighbouring class has them.** A boundary run along a rim is cut
@@ -27,8 +27,8 @@
 
 use super::{Cell, CellRead, Chart};
 use crate::arrangement::Curved;
-use crate::combinatorics::NodeId;
 use crate::combinatorics::Wall;
+use crate::combinatorics::{ChartWay, NodeId, chart_way_out};
 use crate::draft::{Bound, LocalFace, Ring};
 use crate::planes::{ClassIx, WorkingPlane};
 use crate::tolerant::Judge;
@@ -73,56 +73,43 @@ pub(crate) struct Walked {
     pub(crate) neighbours: Vec<Vec<usize>>,
 }
 
-/// **Which way out of a corner the cycle takes first** — the way out nearest clockwise from the way
-/// back along the edge it arrived by, which keeps the region on the left. Where the region touches
-/// itself at a corner, each visit pairs the two edges of its own sector, so a cycle passes that
-/// corner once per sector — one cycle, the spelling the pinch check reads loops under
-/// (`nacre_topo::nonmanifold_vertices`). The ways out of a corner, counter-clockwise from
-/// `−z`: down the ruling, the lines leaving `+θ` from the lowest to the highest in the slab they
-/// enter, up the ruling, the lines leaving `−θ` from the highest to the lowest in theirs — the
-/// slabs' height orders, which the chart already holds, are the angles. Going back along the edge
-/// arrived by comes last. With one line each way this is left, straight, right, back.
-fn departure_key(chart: &Chart, arrived: Edge, out: Edge) -> usize {
-    let n = chart.lines.len();
-    let total = 2 * n + 2;
-    // A way out's place counter-clockwise from `−z`: `0` down, `1..=n` east, `n + 1` up,
-    // `n + 2..` west.
-    let east = |unit: usize, line: usize| 1 + chart.rank(unit, line);
-    let west = |unit: usize, line: usize| n + 2 + (n - 1 - chart.rank(unit, line));
-    let place = |e: Edge| match e {
+/// **An edge of the chart as a way out of the corner it leaves** — along a line over slab `unit`,
+/// named by `(unit, line)` for the slab's height order ([`Chart::rank`]), or along the ruling.
+fn way_of(e: Edge) -> ChartWay<(usize, usize)> {
+    match e {
         Edge::Arc {
             line,
             unit,
             ccw: true,
-        } => east(unit, line),
+        } => ChartWay::East((unit, line)),
         Edge::Arc {
             line,
             unit,
             ccw: false,
-        } => west(unit, line),
-        Edge::Ruling { up: true, .. } => n + 1,
-        Edge::Ruling { up: false, .. } => 0,
-    };
-    // The way back along the edge arrived by: `+θ` along a line over slab `unit` came in from
-    // that slab, so back is `−θ` into it; and the other way round.
-    let back = match arrived {
-        Edge::Arc {
-            line,
-            unit,
-            ccw: true,
-        } => west(unit, line),
-        Edge::Arc {
-            line,
-            unit,
-            ccw: false,
-        } => east(unit, line),
-        Edge::Ruling { up: true, .. } => 0,
-        Edge::Ruling { up: false, .. } => n + 1,
-    };
-    match (back + total - place(out)) % total {
-        0 => total,
-        k => k,
+        } => ChartWay::West((unit, line)),
+        Edge::Ruling { up: true, .. } => ChartWay::Up,
+        Edge::Ruling { up: false, .. } => ChartWay::Down,
     }
+}
+
+/// **The way back along an edge arrived by** — `+θ` along a line over slab `unit` came in from
+/// that slab, so back is `−θ` into it; and the other way round.
+fn back_of(e: Edge) -> ChartWay<(usize, usize)> {
+    match way_of(e) {
+        ChartWay::East(k) => ChartWay::West(k),
+        ChartWay::West(k) => ChartWay::East(k),
+        ChartWay::Up => ChartWay::Down,
+        ChartWay::Down => ChartWay::Up,
+    }
+}
+
+/// **Which of `outs` the walk leaves a corner by, arriving by `came`** — [`chart_way_out`] with the
+/// slabs' height orders the chart already holds as the angles. `None` where it names none.
+fn way_out(chart: &Chart, came: Edge, outs: impl Iterator<Item = Edge>) -> Option<usize> {
+    let ways: Vec<_> = outs.map(way_of).collect();
+    chart_way_out(back_of(came), &ways, |_, (ua, la), (ub, lb)| {
+        Some(chart.rank(ua, la).cmp(&chart.rank(ub, lb)))
+    })
 }
 
 /// The walk's refusal where the split's own record is broken — the trace and the split disagree
@@ -392,7 +379,7 @@ pub(crate) fn walk(
         });
         edges.dedup();
 
-        // ── cycles: each the orbit of `departure_key` from its first edge, closed when the rule
+        // ── cycles: each the orbit of `chart_way_out` from its first edge, closed when the rule
         //    leaves by that edge. Coming back to the first corner does not close it: where the
         //    region touches itself there (a hole touching the outer boundary at a corner), that is
         //    half the cycle, and closing on it would spell the corner's two sectors as two loops ──
@@ -407,9 +394,10 @@ pub(crate) fn walk(
             let mut at = ends(edges[start]).1;
             let mut last = edges[start];
             loop {
-                let Some(j) = (0..edges.len())
+                let outs: Vec<usize> = (0..edges.len())
                     .filter(|&j| ends(edges[j]).0 == at)
-                    .min_by_key(|&j| departure_key(chart, last, edges[j]))
+                    .collect();
+                let Some(j) = way_out(chart, last, outs.iter().map(|&j| edges[j])).map(|i| outs[i])
                 else {
                     return Err(split_disagrees());
                 };

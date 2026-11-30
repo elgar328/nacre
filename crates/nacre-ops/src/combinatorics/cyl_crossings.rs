@@ -33,6 +33,29 @@ pub(crate) fn exact_point(
         .ok_or(RejectReason::WitnessNotRational)
 }
 
+/// **Where the sections of plane classes `a` and `b` meet on cylinder `k`** — the generators the
+/// line of their planes pierces the cylinder along ([`nacre_exact::quad::section_meet`], the height
+/// comparator's own reading), named as that pierce: `Lo` and `Hi` where they cross, `Double` where
+/// they touch, none where they are apart. `None` where a plane has no narrow world statement, or the
+/// two are one plane or one runs along the axis — no two lines of a chart.
+pub(crate) fn section_meets(
+    jd: &Judge<'_, WorkingPlane>,
+    def: &nacre_topo::CylinderDef,
+    k: usize,
+    a: usize,
+    b: usize,
+) -> Option<Vec<NodeId>> {
+    use nacre_exact::quad::SectionMeet;
+    let (wa, wb) = (jd.world_rat(a)?, jd.world_rat(b)?);
+    let at = |root| NodeId::pierce(a, b, k, root);
+    match nacre_exact::quad::section_meet(&wa, &wb, def)? {
+        SectionMeet::Cross => Some(vec![at(QuadRoot::Lo), at(QuadRoot::Hi)]),
+        SectionMeet::Touch => Some(vec![at(QuadRoot::Double)]),
+        SectionMeet::Apart => Some(Vec::new()),
+        SectionMeet::Same => None,
+    }
+}
+
 /// A point of a meet line: the line and the parameter along it.
 pub(crate) type ExactPoint = (nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal);
 

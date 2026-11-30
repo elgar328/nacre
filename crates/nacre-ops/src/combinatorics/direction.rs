@@ -731,6 +731,72 @@ pub(crate) fn way_out(
     }
 }
 
+/// **A way out of a corner of a lateral's chart** — down or up the ruling through it, or along a
+/// line leaving it `+θ` (`East`) or `−θ` (`West`), the line named by whatever the caller orders
+/// heights by.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ChartWay<K> {
+    Down,
+    East(K),
+    Up,
+    West(K),
+}
+
+/// **The way out a lateral's walk takes from an arrival** — the chart's [`way_out`]: of the ways
+/// `ways` leaving one corner, the first clockwise from the arrival turned back (`back`), which keeps
+/// the region on the left. Where the region touches itself at a corner, each visit pairs the two
+/// edges of its own sector, so a cycle passes that corner once per sector — one cycle, the
+/// spelling the pinch check reads loops under (`nacre_topo::nonmanifold_vertices`). The chart walks
+/// its cycles by it (`cyl_chart::regions`), and a result lateral's loop must agree with it wherever
+/// the loop passes a node more than once (`assembly::face_bounds_meet`).
+///
+/// The ways counter-clockwise from `−z`: down the ruling, the lines leaving `+θ` from the lowest to
+/// the highest just after the corner, up the ruling, the lines leaving `−θ` from the highest to the
+/// lowest just before it — `height(east, a, b)` orders two lines leaving on one side (`a` against
+/// `b`, `Less` lower), so the heights are the angles. A way along the arrival turned back comes
+/// last; among ways at one place the first wins. With one line each way this is left, straight,
+/// right, back. `None` where `height` cannot answer, or no way leaves.
+pub(crate) fn chart_way_out<K: Copy>(
+    back: ChartWay<K>,
+    ways: &[ChartWay<K>],
+    height: impl Fn(bool, K, K) -> Option<core::cmp::Ordering>,
+) -> Option<usize> {
+    use core::cmp::Ordering;
+    let quarter = |w: ChartWay<K>| match w {
+        ChartWay::Down => 0u8,
+        ChartWay::East(_) => 1,
+        ChartWay::Up => 2,
+        ChartWay::West(_) => 3,
+    };
+    // Counter-clockwise from `−z`: `Less` when `a` comes first.
+    let ccw = |a: ChartWay<K>, b: ChartWay<K>| -> Option<Ordering> {
+        match (a, b) {
+            (ChartWay::East(x), ChartWay::East(y)) => height(true, x, y),
+            (ChartWay::West(x), ChartWay::West(y)) => height(false, y, x),
+            _ => Some(quarter(a).cmp(&quarter(b))),
+        }
+    };
+    // The nearest clockwise from `back` is the last counter-clockwise before it, or, with none
+    // before it, the last of all; a way at `back`'s own place only when nothing else leaves.
+    let mut best: Option<(usize, u8)> = None;
+    for (i, &w) in ways.iter().enumerate() {
+        let tier = match ccw(w, back)? {
+            Ordering::Less => 2u8,
+            Ordering::Greater => 1,
+            Ordering::Equal => 0,
+        };
+        let better = match best {
+            None => true,
+            Some((_, t)) if tier != t => tier > t,
+            Some((j, _)) => ccw(w, ways[j])? == Ordering::Greater,
+        };
+        if better {
+            best = Some((i, tier));
+        }
+    }
+    best.map(|(i, _)| i)
+}
+
 /// CCW cyclic order of the edges around one arrangement vertex on plane class `w`, **read from no
 /// coordinate**. Each edge rides a line `w ∩ fp` and runs in direction `s·(n_w × n_fp)`; it is
 /// given as `(fp, s)`. The signed turn between edges i and j is [`departure_turn`], the half turn
