@@ -453,7 +453,6 @@ impl Model {
     ) -> Result<&nacre_exact::ChainFold, WorldFail> {
         let _ = self.motion(leaf);
         self.chain_affines[leaf.index() as usize]
-            .fold
             .as_ref()
             .ok_or(WorldFail::Unstated)
     }
@@ -531,14 +530,6 @@ impl Model {
         }
     }
 
-    /// **Whether `leaf`'s chain holds a frame node** — read as the node was born, whether or not
-    /// the chain folds. The sketch frame of a face asks it: a plane carried through a frame keeps
-    /// that frame's convention even where it has a world name.
-    pub fn chain_through_frame(&self, leaf: Handle<MotionNode>) -> bool {
-        let _ = self.motion(leaf);
-        self.chain_affines[leaf.index() as usize].through_frame
-    }
-
     /// **The plane `c`, stated before `leaf`'s chain, restated in the world** — canonicalized, so
     /// a plane reached by two routes lands on one array. [`WorldFail::Unstated`] where the chain
     /// has no fold or carries the plane off the rationals, `Width` where `i128` overflows.
@@ -580,27 +571,6 @@ impl Model {
         d: [nacre_exact::Rat; 3],
     ) -> Result<[nacre_exact::Rat; 3], WorldFail> {
         Ok(self.chain_fold(leaf)?.dir_along(d)?)
-    }
-
-    /// **The point `p`, stated in the world, carried back to before `leaf`'s chain** — the inverse
-    /// of [`Model::chain_point_rat`], exact or why not.
-    pub fn chain_point_rat_inverse(
-        &self,
-        leaf: Handle<MotionNode>,
-        p: [nacre_exact::Rat; 3],
-    ) -> Result<[nacre_exact::Rat; 3], WorldFail> {
-        Ok(self.chain_fold(leaf)?.point_rat_inverse(p)?)
-    }
-
-    /// **The direction `d`, stated in the world, carried back to before `leaf`'s chain** — some
-    /// positive multiple of it: where it points, for a caller that states a direction by its line
-    /// (a frame's `+u`).
-    pub fn chain_dir_along_inverse(
-        &self,
-        leaf: Handle<MotionNode>,
-        d: [nacre_exact::Rat; 3],
-    ) -> Result<[nacre_exact::Rat; 3], WorldFail> {
-        Ok(self.chain_fold(leaf)?.dir_along_inverse(d)?)
     }
 
     /// **How a plane stands to a cylinder's axis, from their truths** — the relation that decides

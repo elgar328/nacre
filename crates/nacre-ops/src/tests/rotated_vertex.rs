@@ -693,7 +693,7 @@ fn a_frame_on_a_framed_wall_folds_through_the_walls_chain() {
         .surface_motion(wall)
         .expect("premise: the wall stands behind the datum's frame");
     assert!(
-        m.chain_through_frame(base),
+        matches!(m.motion(base).motion, Motion::Frame { .. }),
         "premise: its chain carries a frame"
     );
     for flip in [false, true] {

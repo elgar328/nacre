@@ -629,64 +629,13 @@ fn a_wide_wall_behind_a_frame_is_unstated_for_its_geometry() {
         .collect();
     assert_eq!(wide.len(), 1, "premise: one wall's name is wide");
     assert!(
-        m.surface_motion(wide[0])
-            .is_some_and(|leaf| m.chain_through_frame(leaf)),
+        through_a_frame(&m, m.surface_motion(wide[0])),
         "premise: the wall is behind the datum's frame"
     );
     assert_eq!(
         m.world_plane_name(wide[0]),
         Err(nacre_topo::WorldFail::Unstated)
     );
-}
-
-/// **A chain holds a frame whether or not it folds.** A block on the datum turned `37°` about `z`
-/// has no fold (the turn is off the quarters); [`Model::chain_through_frame`] answers what walking
-/// each face's chain finds — the walls and the far cap behind the datum's frame, the bottom cap
-/// (the datum plane itself, stated in the world) not.
-#[test]
-fn a_turned_frame_block_is_through_a_frame_without_a_fold() {
-    let p = |x: f64, y: f64| nacre_math::Point2::from_array([x, y]);
-    let mut m = Model::new();
-    let frame = datum_frame(&mut m, [1.0, 2.0, 3.0], NORMAL_SEVEN);
-    let block = extrude(
-        &mut m,
-        frame,
-        Profile2d::polygon(vec![p(0.0, -2.0), p(2.0, -2.0), p(2.0, 2.0), p(0.0, 2.0)])
-            .expect("a rectangle"),
-        4.0,
-    );
-    let turned = crate::transform::transform(
-        &mut m,
-        block,
-        &Isometry::rotation(nacre_exact::Rotation {
-            axis: Axis::Z,
-            pivot: [Rat::from_int(0); 3],
-            angle: nacre_exact::Angle::from_deg(Rat::from_int(37)).expect("an angle"),
-        }),
-    )
-    .expect("turns");
-    let mut framed = 0;
-    for &f in &m.shell(m.solid(turned).outer).faces {
-        let Some(leaf) = m.surface_motion(m.face(f).surface) else {
-            continue;
-        };
-        let mut walked = false;
-        let mut cur = Some(leaf);
-        while let Some(h) = cur {
-            walked |= matches!(m.motion(h).motion, nacre_topo::Motion::Frame { .. });
-            cur = m.motion(h).parent;
-        }
-        assert_eq!(m.chain_through_frame(leaf), walked);
-        if walked {
-            framed += 1;
-            assert_eq!(
-                m.chain_dir_along(leaf, [Rat::from_int(0), Rat::from_int(0), Rat::from_int(1)]),
-                Err(nacre_topo::WorldFail::Unstated),
-                "premise: the chain has no fold (with one, ŵ's line would be rational)"
-            );
-        }
-    }
-    assert_eq!(framed, 5, "the four walls and the far cap");
 }
 
 /// **A cylinder's statement asks the geometry of all its parts before any width.** A circle at the

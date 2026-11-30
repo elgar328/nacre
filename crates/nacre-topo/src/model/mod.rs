@@ -224,7 +224,6 @@ impl Model {
         let fold = match (motion.exact_affine(), parent) {
             (Some(o), None) => Some(nacre_exact::ChainFold::axis(o)),
             (Some(o), Some(p)) => self.chain_affines[p.index() as usize]
-                .fold
                 .as_ref()
                 .map(|f| f.then_axis(&o)),
             (None, _) => match motion {
@@ -237,18 +236,10 @@ impl Model {
             }
             .and_then(|own| match parent {
                 None => Some(own),
-                Some(p) => self.chain_affines[p.index() as usize]
-                    .fold
-                    .as_ref()?
-                    .then(&own),
+                Some(p) => self.chain_affines[p.index() as usize].as_ref()?.then(&own),
             }),
         };
-        let through_frame = matches!(motion, Motion::Frame { .. })
-            || parent.is_some_and(|p| self.chain_affines[p.index() as usize].through_frame);
-        self.chain_affines.push(crate::ChainSlot {
-            fold,
-            through_frame,
-        });
+        self.chain_affines.push(fold);
         debug_assert_eq!(
             self.chain_affines.len(),
             self.motions.len(),

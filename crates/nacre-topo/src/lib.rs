@@ -608,13 +608,6 @@ pub enum PlanePoints {
 
 pub use nacre_exact::CylinderDef;
 
-/// A motion node's chain as [`Model::push_motion`] reads it at birth — see `Model::chain_affines`.
-#[derive(Clone, Debug)]
-struct ChainSlot {
-    fold: Option<nacre_exact::ChainFold>,
-    through_frame: bool,
-}
-
 /// The truth and what derives from it: exact geometry and topology stores, each surface's, edge's
 /// and vertex's realization and the interning tables. No mesh, no operation log.
 #[derive(Debug)]
@@ -670,8 +663,7 @@ pub struct Model {
     /// chain what it amounts to costs one read at any depth. The fold is `None` where the chain
     /// holds a turn off the quarters, a frame with no fold of its own ([`Model::frame_fold`]), or a
     /// frame the fold's form cannot compose with what carries it ([`nacre_exact::ChainFold::then`]),
-    /// and for every child after; beside it, whether the chain holds a frame node at all
-    /// ([`Model::chain_through_frame`]), which a missing fold does not say.
+    /// and for every child after.
     ///
     /// A cache: derived from the nodes, never an interning key, and no node is made or merged for
     /// it. Read through `Model::chain_fold`.
@@ -680,7 +672,7 @@ pub struct Model {
     /// made 2,000 recorded quarter turns cost 6.7 s against 0.20 s, and a 4,200-turn irrational
     /// history 2.14 s against 1.44 s — the questions are asked per plane per transform, so a walk
     /// is quadratic in the history.
-    chain_affines: Vec<ChainSlot>,
+    chain_affines: Vec<Option<nacre_exact::ChainFold>>,
     /// **What pushers realized of an edge's truth, by carrier pair** ([`Edge::carrier_pair`]'s
     /// order) — every piece of [`EdgeGiven`] a pusher answered, kept so the next edge on the same
     /// two carriers reads it instead of realizing it again: the direction two planes meet in, the
