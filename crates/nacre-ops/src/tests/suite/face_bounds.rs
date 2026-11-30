@@ -1,10 +1,11 @@
 //! **A face of a result meets its own boundary only where one loop passes a vertex more than once**
 //! ([`crate::assembly::face_bounds_meet`]) — on hand-built faces of the plane `z = 0`, every corner
 //! the meeting of that plane with one plane `x = i` and one `y = j`, and on hand-built laterals of a
-//! 3-4-5 rod (`rod`), so each meet the arrangement could have failed to cut is laid out by hand. A
-//! refusal is `FaceBoundsMeet`; the faces that pass are the ones the arrangement does build. The
-//! arcs' cases run end to end: `tangent_lumps.rs`'s slab between two slanted walls, whose touch
-//! points are vertices; a lateral's pinch: `notches_meeting_at_a_point_build`.
+//! 3-4-5 rod (`rod`) and a face of its wall `y = 4`, so each meet the arrangement could have failed
+//! to cut is laid out by hand. A refusal is `FaceBoundsMeet`; the faces that pass are the ones the
+//! arrangement does build. The arcs' cases run end to end: `tangent_lumps.rs`'s slab between two
+//! slanted walls, whose touch points are vertices; a lateral's pinch:
+//! `notches_meeting_at_a_point_build`.
 
 use super::coplanar::mk_axis_plane;
 use super::*;
@@ -391,6 +392,7 @@ struct Rod {
     def: nacre_topo::CylinderDef,
     z: [usize; 3],
     x3: usize,
+    x6: usize,
     y4: usize,
     slant: usize,
     steep: usize,
@@ -467,6 +469,7 @@ fn rod() -> Rod {
     Rod {
         z: [0, 5, 10].map(|h| class([0, 0, 1], h)),
         x3: class([1, 0, 0], 3),
+        x6: class([1, 0, 0], 6),
         y4: class([0, 1, 0], 4),
         slant: class([1, 0, -2], -4),
         steep: class([1, 0, -1], -1),
@@ -543,8 +546,18 @@ impl Rod {
         outer: crate::draft::Bound,
         inner: Vec<crate::draft::Bound>,
     ) -> Option<RejectReason> {
+        self.ask_on(crate::planes::ClassIx::Cyl(0), outer, inner)
+    }
+
+    /// What the arm answers of one face of class `surf`: `None` for a face it passes.
+    fn ask_on(
+        &self,
+        surf: crate::planes::ClassIx,
+        outer: crate::draft::Bound,
+        inner: Vec<crate::draft::Bound>,
+    ) -> Option<RejectReason> {
         let lf = LocalFace {
-            surf: crate::planes::ClassIx::Cyl(0),
+            surf,
             outer,
             inner,
             flip: false,
@@ -678,6 +691,76 @@ fn a_section_meets_a_ruling_where_its_line_crosses_and_a_corner_is_no_meet() {
     };
     let lens = ring(vec![(p, r.arc(z5, true)), (q, r.arc(r.steep, false))]);
     assert_eq!(r.ask(panel(), vec![lens]), None, "a lens inside the panel");
+}
+
+/// **On a plane face, a node inside a ruling's span is a meet.** The face of the wall `y = 4` inside
+/// the rod, between the floor and roof and the rulings `x = ±3`, passes. A hole whose corners are on
+/// the ruling `x = 3` at `z = 3.5` and `z = 4` — where the sections `z = 2 + x/2` and `z = x + 1`
+/// cross it — touches the face's boundary there. Each corner is named as the point where its
+/// slanted edge's plane crosses the ruling ([`crate::combinatorics::crossing_on_ruling`]), the name
+/// the arm's third part gives the meet of that edge and the ruling, so the third part reads it as
+/// the edge's own end; only the second part, the node inside the ruling's span, names it. The
+/// corners' other edge runs along the ruling's line, as a wall `x = 3` or as a piece of the same
+/// ruling, or carries on along the same slanted plane, the hole crossing the ruling at its corners.
+/// Each hole winds `−1` against the outer ring's `+1`, the roles the arm's first part reads.
+#[test]
+fn a_node_inside_a_rulings_span_is_a_meet_on_a_plane_face() {
+    use crate::combinatorics::Wall;
+    let r = rod();
+    let [z0, _, z10] = r.z;
+    let y4 = r.y4;
+    let face = crate::planes::ClassIx::Plane(y4);
+    let (a, b) = ((3.0, 4.0), (-3.0, 4.0));
+    let outer = || {
+        ring(vec![
+            (r.corner(z0, y4, b.0, b.1), Wall::Plane(z0)),
+            (r.corner(z0, y4, a.0, a.1), r.ruling(y4, a.0, a.1, true)),
+            (r.corner(z10, y4, a.0, a.1), Wall::Plane(z10)),
+            (r.corner(z10, y4, b.0, b.1), r.ruling(y4, b.0, b.1, false)),
+        ])
+    };
+    assert_eq!(r.ask_on(face, outer(), Vec::new()), None, "the wall's face");
+    let node = |p: [usize; 3]| NodeId::three_planes(Canon3::three(p));
+    let (m1, m2) = (
+        r.corner(r.slant, y4, a.0, a.1),
+        r.corner(r.steep, y4, a.0, a.1),
+    );
+    let apex = node([y4, r.steep, r.slant]);
+    // Down the ruling's line from `m2` to `m1`, so the hole winds against the outer ring.
+    let triangle = |along: Wall| {
+        ring(vec![
+            (m2, along),
+            (m1, Wall::Plane(r.slant)),
+            (apex, Wall::Plane(r.steep)),
+        ])
+    };
+    let across = ring(vec![
+        (apex, Wall::Plane(r.steep)),
+        (m2, Wall::Plane(r.steep)),
+        (node([y4, r.steep, r.x6]), Wall::Plane(r.x6)),
+        (node([y4, r.slant, r.x6]), Wall::Plane(r.slant)),
+        (m1, Wall::Plane(r.slant)),
+    ]);
+    // Each row answers on its own, so switching the arm off shows every row it alone holds.
+    let rows = [
+        (
+            "a hole's edge along the ruling's line, on the wall x = 3",
+            r.ask_on(face, outer(), vec![triangle(Wall::Plane(r.x3))]),
+        ),
+        (
+            "a hole's edge along the ruling's line, a piece of the ruling",
+            r.ask_on(face, outer(), vec![triangle(r.ruling(y4, a.0, a.1, false))]),
+        ),
+        (
+            "a hole crossing the ruling at its corners",
+            r.ask_on(face, outer(), vec![across]),
+        ),
+    ];
+    let wrong: Vec<_> = rows
+        .iter()
+        .filter(|(_, got)| *got != Some(RejectReason::FaceBoundsMeet))
+        .collect();
+    assert!(wrong.is_empty(), "cases answered otherwise: {wrong:?}");
 }
 
 /// **A lateral pinched at a vertex is one face where each visit leaves by its own sector.** Two
