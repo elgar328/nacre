@@ -11,8 +11,8 @@ pub(crate) struct Named {
 }
 
 /// **Everything `reconstruct` decides before a single handle is minted** — the grouping, the
-/// per-solid straight-angle dissolve, the whole-result self-touch judgement, and every ring node's
-/// defining triple.
+/// per-solid straight-angle dissolve, the whole-result self-touch judgement, the closed-shell guard,
+/// the face-bounds arm, and every ring node's defining triple.
 ///
 /// A named function rather than the top of `reconstruct`, for the same reason `seam_table` is
 /// one: a fence calls it directly on the faces production feeds it. Model-immutable by signature:
@@ -22,6 +22,7 @@ pub(crate) fn name_result_vertices(
     seam: &[SeamVertex],
     faces: &[LocalFace],
     cyls: &[crate::planes::WorkingCyl],
+    rims: &HeldRims,
     tg: &super::Tangencies<'_>,
 ) -> Result<Named, BoolError> {
     // **The split-twin subdivision — every pierce node is cut into every edge it lies on.**
@@ -163,6 +164,10 @@ pub(crate) fn name_result_vertices(
         }
         self_touch_reject(jd, cyls, &reach, &body_comps, &by_comp_lf, tg)?;
     }
+    // The per-solid pass above decides per solid, so a rim can be whole for one body and cut for
+    // another it touches: the rims are asked as these faces hold them, with the group.
+    let cut = rims.cut_per_group(faces, &group_of);
+    closed_shell_reject(faces, &group_of, &cut, &reach)?;
     face_bounds_meet(jd, cyls, &reach, faces)?;
     // **A result vertex is named by the faces that meet it.**
     //

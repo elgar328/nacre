@@ -110,10 +110,6 @@ pub(crate) fn he_start(model: &Model, he: HalfEdge) -> Handle<Vertex> {
 
 use std::collections::HashMap;
 
-fn unordered(a: usize, b: usize) -> (usize, usize) {
-    (a.min(b), a.max(b))
-}
-
 // The lib's own tests share fixture files with the integration tests, which name this crate
 // `nacre_ops`; under `cfg(test)` the crate answers to that name too.
 #[cfg(test)]

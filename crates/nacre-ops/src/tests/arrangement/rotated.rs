@@ -25,8 +25,8 @@ fn the_audit_does_not_invent_failures() {
     //
     // The fixture is a pinch that **cannot** part: A and B meet only along the line
     // `x = 2, y = 2`, and a bridge overlapping both runs the material around the contact, so
-    // cutting there leaves one piece. The closed-shell guard in `assembly::reconstruct` rejects
-    // it — after every class pipeline has run, which is the property this test needs.
+    // cutting there leaves one piece. The closed-shell guard (`assembly::closed_shell_reject`)
+    // rejects it — after every class pipeline has run, which is the property this test needs.
     let build = || -> (Model, Handle<Solid>, Handle<Solid>) {
         let mut m = Model::new();
         let a = cuboid(&mut m, [0.0, 0.0, 0.0], [2.0, 2.0, 1.0]);

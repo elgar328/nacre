@@ -159,35 +159,6 @@ pub(crate) struct Ring {
     pub(crate) walls: Vec<Wall>,
 }
 
-/// **The edge-welding key** — the key half of "a line is unordered, a circle is ordered"
-/// (`Wall` is the type half).
-///
-/// Keys live in *handle* space, the space `edge_of` keys. A **straight** piece is its
-/// unordered endpoint pair — a plane-pair line and a ruling alike: two points bound one straight
-/// segment, so a line one face states in the plane vocabulary and the face across states as a
-/// ruling (a tangent wall ending on a cylinder's ruling) is one edge, and its carriers are read
-/// off the faces that use it, not off the key. An arc is the curve its cylinder and plane meet in,
-/// between two ends, so the key names all four: the **plane** — a cap's circle and an oblique
-/// class's section through the same two pierce vertices are two curves, and so are two sections —
-/// and the ends **in CCW order about the axis** (`from → to`), because between one pair of ends a
-/// curve offers two complementary pieces, which get the two orders. The minted edge stores its
-/// vertices in that same order, which is what the `[A, B]`-CCW convention means downstream
-/// (`Model::derive_edge_curve`'s circle arm). Two faces that state one arc on different planes
-/// would mint two edges, each used once, and the closed-shell guard would name the open shell.
-/// The plane is locked by a tilted cylinder against a box (`every_kind_with_an_oblique_cylinder_builds`):
-/// the box's floor cuts the cylinder's cap, and the cap's arc and the floor's section run between
-/// one pair of points.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) enum EdgeKey {
-    Line((usize, usize)),
-    Arc {
-        cyl: usize,
-        plane: usize,
-        from: usize,
-        to: usize,
-    },
-}
-
 impl Ring {
     /// A ring whose walls are **derived from the node names** — for hand-built fixtures, where
     /// every vertex is a clean three-plane point so "the class the two names share besides `p`" is
@@ -261,6 +232,25 @@ pub(crate) enum Bound {
     },
 }
 
+/// A [`Bound`] read on its face ([`Bound::on`]): the ring, or the whole circle `(cyl, plane)`
+/// it is.
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum FaceBound<'a> {
+    Ring(&'a Ring),
+    /// A cap's whole circle: cylinder `cyl`'s section by the cap's own plane.
+    Cap {
+        cyl: usize,
+        plane: usize,
+    },
+    /// A lateral's whole rim: its own cylinder's section by `plane`, walked as [`Bound::Rim`]'s
+    /// `ccw` says.
+    Rim {
+        cyl: usize,
+        plane: usize,
+        ccw: bool,
+    },
+}
+
 impl Bound {
     /// The polygon ring, `None` for a whole circle — the consumers that want a *polygon
     /// boundary* filter on this, and the node-level ones (the seam table, vertex minting, the
@@ -269,6 +259,29 @@ impl Bound {
         match self {
             Bound::Ring(r) => Some(r),
             Bound::Circle { .. } | Bound::Rim { .. } => None,
+        }
+    }
+
+    /// **The bound as its face spells it** — a ring, or a whole circle keyed by its cylinder and
+    /// plane class, one half from the bound and one from the face's own surface (`surf`). Each
+    /// whole circle is spelled by its face (`dissolve_straight_angles`'s `closed`): a cap's
+    /// `Circle` on a plane face, a lateral's `Rim` on its cylinder. On the other face kind it is an
+    /// earlier stage stating the wrong fact, and is named as that. Every reader of a whole
+    /// circle's key asks it here.
+    pub(crate) fn on(&self, surf: ClassIx) -> Result<FaceBound<'_>, BoolError> {
+        match (self, surf) {
+            (Bound::Ring(r), _) => Ok(FaceBound::Ring(r)),
+            (Bound::Circle { cyl }, ClassIx::Plane(plane)) => {
+                Ok(FaceBound::Cap { cyl: *cyl, plane })
+            }
+            (Bound::Rim { plane, ccw }, ClassIx::Cyl(cyl)) => Ok(FaceBound::Rim {
+                cyl,
+                plane: *plane,
+                ccw: *ccw,
+            }),
+            (Bound::Circle { .. }, ClassIx::Cyl(_)) | (Bound::Rim { .. }, ClassIx::Plane(_)) => {
+                Err(reject(RejectReason::CylinderStagesDisagree))
+            }
         }
     }
 

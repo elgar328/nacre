@@ -10,13 +10,14 @@ use crate::combinatorics::{self, NodeId, Wall};
 use crate::draft::*;
 use crate::planes::{ClassIx, WorkingPlane, uf_find};
 use crate::tolerant::Judge;
-use crate::{BoolError, BoolKind, OrReject, RejectReason, he_start, reject, unordered};
+use crate::{BoolError, BoolKind, OrReject, RejectReason, he_start, reject};
 use nacre_math::Point3;
 use nacre_store::Handle;
 use nacre_topo::PointCache;
 use nacre_topo::{Edge, Face, HalfEdge, Loop, Model, Orientation, Shell, Solid, Surface, Vertex};
 use std::collections::{HashMap, HashSet};
 
+mod closed_shell;
 mod coplanar;
 mod face_bounds;
 mod grouping;
@@ -28,6 +29,7 @@ mod self_touch;
 pub(crate) mod tess_census;
 mod topology;
 
+use closed_shell::*;
 pub(crate) use coplanar::*;
 pub(crate) use face_bounds::*;
 pub(crate) use grouping::*;
@@ -38,8 +40,9 @@ pub(crate) use topology::*;
 
 /// **Per result node, by name: the coordinate a refusal names as its witness and the reach its cache
 /// proves**, which the sieves read — built once for the result naming: its split-twin subdivision
-/// ([`name_result_vertices`]) and the result contract's two judgements ([`self_touch_reject`],
-/// [`face_bounds_meet`]) read it through the methods below.
+/// ([`name_result_vertices`]), the result contract's two judgements ([`self_touch_reject`],
+/// [`face_bounds_meet`]) and the closed-shell guard's witness ([`closed_shell_reject`]) read it
+/// through the methods below.
 #[derive(Default)]
 pub(crate) struct NodeReach(HashMap<NodeId, (Point3, crate::planes::CacheReach)>);
 
@@ -78,10 +81,12 @@ impl NodeReach {
 }
 
 /// **A ring edge's identity in node space** — "a line is unordered, a circle is ordered" (`Wall`
-/// is the type half, [`EdgeKey`] the handle-space half; this is the node-space half), and the one
-/// spelling of it every stage that asks «which faces use this edge» reads: the component join
-/// ([`face_components`]), the coplanar merge's join ([`unify_coplanar_faces`]) and the self-touch
-/// verdict's owners ([`self_touch_reject`]).
+/// is the type half, this the key half), and the one spelling of it every stage that asks «which
+/// faces use this edge» reads: the component join ([`face_components`]), the coplanar merge's join
+/// ([`unify_coplanar_faces`]), the self-touch verdict's owners ([`self_touch_reject`]), the
+/// closed-shell guard ([`closed_shell_reject`]) and, with the group, the edge welding
+/// ([`reconstruct`](fn@reconstruct) — one minted edge per key; a vertex handle is one per group and
+/// node, so the key is the minted edge's).
 ///
 /// A straight piece is its unordered endpoint pair — two points bound one straight segment,
 /// whichever vocabulary (plane-pair line or ruling) a face states it in. An arc is its two carriers
@@ -91,9 +96,14 @@ impl NodeReach {
 /// the edge welding. The plane is in it too: a cylinder's cap cut by a plane oblique to it leaves,
 /// between the two points they share, the cap's circular arc and the section's arc, both
 /// counter-clockwise from one to the other — the lens of lateral below a tilted cylinder's cap that
-/// a box's floor cuts. Without the plane the two are one key with four users. A key of the pair
-/// alone folds a straight edge onto an arc between the same two nodes, and the self-touch verdict,
-/// which asks straight edges only, skips both — 4,580 straight edges over the workspace suite.
+/// a box's floor cuts. Without the plane the two are one key with four users (and two faces that
+/// stated one arc on different planes would mint two edges, each used once — the closed-shell
+/// guard's open shell). The minted arc stores its vertices `from → to`, which is what the
+/// `[A, B]`-CCW convention means downstream (`Model::derive_edge_curve`'s circle arm); the plane
+/// is locked by a tilted cylinder against a box (`every_kind_with_an_oblique_cylinder_builds`). A
+/// key of the pair alone folds a straight edge onto an arc between the same two nodes, and the
+/// self-touch verdict, which asks straight edges only, skips both — 4,580 straight edges over the
+/// workspace suite.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(super) enum NodeEdge {
     Line((NodeId, NodeId)),

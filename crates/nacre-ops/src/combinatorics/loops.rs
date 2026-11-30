@@ -628,8 +628,7 @@ fn curved_wall(
             //
             // **There is nothing to read, so it is derived — from the two ends' definitions,
             // never from their realizations.** A ruling edge's stored pair carries no order:
-            // `edge_for` keys it `unordered(va, vb)` ("a ruling edge is straight, so the unordered
-            // pair orders it"), unlike an arc, whose `[A, B]` *is* the CCW convention. So the two
+            // the welding keys it by its unordered ends (`assembly::NodeEdge::Line`), unlike an arc, whose `[A, B]` *is* the CCW convention. So the two
             // ends have to be compared — each end is a pierce point of two planes and the
             // cylinder, and stands on the section of the plane of its name not along the axis
             // (`crate::planes::section_plane`); on the ruling's generator the two ends stand as

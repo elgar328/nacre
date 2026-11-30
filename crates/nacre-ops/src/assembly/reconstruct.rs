@@ -25,12 +25,8 @@ pub(crate) fn reconstruct(
         group_of,
         per_solid,
         defs: def_triple,
-    } = name_result_vertices(jd, seam, faces, cyls, &tangencies)?;
+    } = name_result_vertices(jd, seam, faces, cyls, rims, &tangencies)?;
     let faces: &[LocalFace] = per_solid.as_deref().unwrap_or(faces);
-    // The per-solid straight-angle pass may have dropped nodes of its own — per solid, so a rim
-    // can be whole for one body and cut for another it touches; everything below asks the rims
-    // as these faces hold them, with the group.
-    let cut = rims.cut_per_group(faces, &group_of);
     // **The tangency verdict stands beside the self-touch sieve, and for the same reason** —
     // both are whole-result judgements that need the grouping and must speak *before* a handle is
     // minted, so a refusal leaves the arena as it found it.
@@ -103,7 +99,7 @@ pub(crate) fn reconstruct(
     // the seam table at all — it is minted here, once per `(group, cylinder class, plane class)`,
     // with its `OnSeam` vertex, and every face that meets that rim asks for the same pair back.
     // That sharing is what makes the rim edge's use count two (the cap face once, the lateral
-    // once) rather than two separate edges the closed-shell guard would call dangling. A cut
+    // once) rather than two separate edges — the closed-shell guard counted it so. A cut
     // circle has no entry: its boundary is its arcs between nodes, minted by the rings that walk
     // them.
     //
@@ -113,23 +109,17 @@ pub(crate) fn reconstruct(
     let rims_built = (|| -> Result<(), BoolError> {
         for (fi, lf) in faces.iter().enumerate() {
             let g = group_of[fi];
-            let keys: Vec<(usize, usize)> = std::iter::once(&lf.outer)
-                .chain(lf.inner.iter())
-                .filter_map(|b| match (b, lf.surf) {
-                    (Bound::Circle { cyl }, ClassIx::Plane(c)) => Some((*cyl, c)),
-                    (Bound::Rim { plane, .. }, ClassIx::Cyl(k)) => Some((k, *plane)),
-                    _ => None,
-                })
-                .collect();
-            for (k, c) in keys {
+            for b in std::iter::once(&lf.outer).chain(lf.inner.iter()) {
+                // A circle its solid still cuts never reaches here ([`closed_shell_reject`]).
+                let (FaceBound::Cap { cyl: k, plane: c }
+                | FaceBound::Rim {
+                    cyl: k, plane: c, ..
+                }) = b.on(lf.surf)?
+                else {
+                    continue;
+                };
                 if rim.contains_key(&(g, k, c)) {
                     continue;
-                }
-                // A circle this solid still cuts cannot bound it as a whole — one of its faces
-                // on that plane holds one of its nodes ([`HeldRims::cut_per_group`]) — so reaching
-                // here with one is the split and the faces disagreeing, named as that.
-                if cut.contains(&(g, k, c)) {
-                    return Err(reject(RejectReason::CylinderStagesDisagree));
                 }
                 let (lat, plane) = (cyls[k].surf, planes[c].surf);
                 // The seam point of this rim: the axis meets the plane at the rim's centre, and
@@ -201,7 +191,7 @@ pub(crate) fn reconstruct(
     // sharing such an edge named two different walls. The faces themselves are the ground
     // truth, and every ring is already in hand, so one pre-scan reads it.
     // **A ruling edge reads its carriers the same way, from the same table.** A straight
-    // edge is its two ends (`EdgeKey`), whichever vocabulary a face states it in, so a ruling and
+    // edge is its two ends ([`NodeEdge`]), whichever vocabulary a face states it in, so a ruling and
     // a plane-pair line between one vertex pair are one edge and one entry here: a panel pushes
     // its cylinder, a plane face its plane. Deriving a ruling's plane from the two ends' *names*
     // (the plane they share) states the line only while a point's name is the pair that minted
@@ -210,7 +200,7 @@ pub(crate) fn reconstruct(
     // but does not bound the edge. And a ruling no panel uses at all — two planes meeting on the
     // cylinder's line, the lateral gone from both sides — is carried by those two planes, which
     // no rule starting from the cylinder can state.
-    let mut pair_surfs: HashMap<(usize, usize), Vec<Handle<Surface>>> = HashMap::new();
+    let mut pair_surfs: HashMap<(usize, NodeEdge), Vec<Handle<Surface>>> = HashMap::new();
     for (fi, lf) in faces.iter().enumerate() {
         let g = group_of[fi];
         // A whole circle contributes no node edge — its rim is minted with its carriers stated
@@ -221,13 +211,13 @@ pub(crate) fn reconstruct(
             ClassIx::Cyl(k) => cyls[k].surf,
         };
         for r in lf.poly_rings() {
-            let k = r.nodes.len();
-            for t in 0..k {
-                let (va, vb) = (vh[&(g, r.nodes[t])], vh[&(g, r.nodes[(t + 1) % k])]);
-                let pair = unordered(va.index() as usize, vb.index() as usize);
+            for t in 0..r.nodes.len() {
                 match r.walls[t] {
                     Wall::Plane(_) | Wall::Ruling { .. } => {
-                        pair_surfs.entry(pair).or_default().push(fsurf);
+                        pair_surfs
+                            .entry((g, NodeEdge::of(r, t)))
+                            .or_default()
+                            .push(fsurf);
                     }
                     // An arc edge shares its vertex pair with the chord between the same pierce
                     // vertices, and pushing this face's surface here would pollute the chord's
@@ -239,8 +229,9 @@ pub(crate) fn reconstruct(
         }
     }
 
-    // Edges keyed by `EdgeKey` (lookup only).
-    let mut edge_of: HashMap<EdgeKey, Handle<Edge>> = HashMap::new();
+    // Edges keyed by the group and the edge's node-space identity ([`NodeEdge`] — one weld per key,
+    // the key the closed-shell guard counted).
+    let mut edge_of: HashMap<(usize, NodeEdge), Handle<Edge>> = HashMap::new();
     // A ring's two consecutive nodes are distinct arrangement vertices, so their points differ and
     // the line through them exists. Reject rather than panic if it does not: an aborting kernel is
     // below the floor (`overview.md`: out-of-coverage input declines honestly). `SeamAlias`
@@ -248,58 +239,48 @@ pub(crate) fn reconstruct(
     // names are still in hand, so this is a backstop with no firing test (cf. `NonManifoldEdge`).
     let mut edge_for = |model: &mut Model,
                         memo: &mut crate::realize::PlaneMemo,
+                        key: (usize, NodeEdge),
                         va: Handle<Vertex>,
                         vb: Handle<Vertex>,
-                        wall: Wall,
-                        face_surf: Handle<Surface>|
+                        wall: Wall|
      -> Result<Handle<Edge>, BoolError> {
-        let wall_surf = match wall {
-            Wall::Plane(w) => planes[w].surf,
-            Wall::Ruling { cyl, .. } => cyls[cyl].surf,
-            Wall::Arc { cyl, ccw, plane } => {
-                // **An arc edge is minted in CCW order** — `[A, B]` is the piece from A to
-                // B counter-clockwise about the axis, so the two complementary arcs between one
-                // pierce pair are `[A, B]` and `[B, A]`: the vertex order is the last bit the
-                // endpoints alone cannot give (`EdgeKey`'s note). The carriers are the wall's own
-                // — the cylinder and the plane of the rim the arc lies on — so there is nothing for
-                // the scan to read, which also keeps the chord's line key clean (`pair_surfs`
-                // skips arc edges for the same reason).
-                //
-                // **Not the face's surface**: a lateral's is its cylinder, and an arc stated off
-                // it would be `[cyl, cyl]`. The wall names the arc's plane on a cap and a lateral
-                // alike, so whichever face mints the arc states one pair, and the key holds the
-                // plane (`EdgeKey`'s note): a second face naming another plane mints another edge.
-                let (from, to) = if ccw { (va, vb) } else { (vb, va) };
-                let key = EdgeKey::Arc {
-                    cyl,
-                    plane,
-                    from: from.index() as usize,
-                    to: to.index() as usize,
-                };
-                let rim_plane = planes[plane].surf;
-                if let Some(&e) = edge_of.get(&key) {
-                    return Ok(e);
-                }
-                let e = crate::realize::push_edge_realized(
-                    model,
-                    [cyls[cyl].surf, rim_plane],
-                    [from, to],
-                    memo,
-                )
-                .map_err(edge_refused)?;
-                edge_of.insert(key, e);
+        if let Wall::Arc { cyl, ccw, plane } = wall {
+            // **An arc edge is minted in CCW order** — `[A, B]` is the piece from A to
+            // B counter-clockwise about the axis, so the two complementary arcs between one
+            // pierce pair are `[A, B]` and `[B, A]`: the vertex order is the last bit the
+            // endpoints alone cannot give ([`NodeEdge`]'s note). The carriers are the wall's own
+            // — the cylinder and the plane of the rim the arc lies on — so there is nothing for
+            // the scan to read, which also keeps the chord's line key clean (`pair_surfs`
+            // skips arc edges for the same reason).
+            //
+            // **Not the face's surface**: a lateral's is its cylinder, and an arc stated off
+            // it would be `[cyl, cyl]`. The wall names the arc's plane on a cap and a lateral
+            // alike, so whichever face mints the arc states one pair, and the key holds the
+            // plane ([`NodeEdge`]'s note): a second face naming another plane mints another edge.
+            let (from, to) = if ccw { (va, vb) } else { (vb, va) };
+            let rim_plane = planes[plane].surf;
+            if let Some(&e) = edge_of.get(&key) {
                 return Ok(e);
             }
-        };
+            let e = crate::realize::push_edge_realized(
+                model,
+                [cyls[cyl].surf, rim_plane],
+                [from, to],
+                memo,
+            )
+            .map_err(edge_refused)?;
+            edge_of.insert(key, e);
+            return Ok(e);
+        }
         // **A straight edge is one edge, whichever vocabulary states it**: keyed by its two
         // ends, carried by the surfaces of the two faces that use it (the scan above) — one
         // expression for a plane-pair line and a ruling alike, so which face mints it first
         // cannot change what it says. Two faces on one plane state `(P, P)`, which the result
         // check refuses as the merge that did not happen (`CoplanarMerge`); two on one cylinder
-        // state `(C, C)`, which `push_edge` refuses. Manifold edges (everything a green result
-        // contains) have exactly two uses; any other count is on its way to the shell guard's
-        // reject, and the fallback — this face's wall and its own surface — only keeps
-        // construction deterministic until then.
+        // state `(C, C)`, which `push_edge` refuses. Every edge has exactly two uses — the
+        // closed-shell guard proved it before a handle was minted — so the scan holds two surfaces
+        // for every straight edge. A scan that disagrees is a count the guard missed, refused by
+        // the name the guard gives that count rather than carried by carriers made up here.
         //
         // `(C, C)` is true of no face — a cylinder has no seam edge. Between two different panels
         // it would be a leftover inner boundary, and this scan, holding surfaces only, cannot tell
@@ -307,14 +288,18 @@ pub(crate) fn reconstruct(
         // `reject_census`. Carriers derived from the plane the two end names share (above) are
         // refused by the assembly's self-check as `EdgeCarrierMismatch` — `validate`'s rule is
         // that the stated carriers are the surfaces of the two faces using the edge.
-        let pair = unordered(va.index() as usize, vb.index() as usize);
-        let key = EdgeKey::Line(pair);
         if let Some(&e) = edge_of.get(&key) {
             return Ok(e);
         }
-        let surfaces = match pair_surfs[&pair][..] {
+        let surfaces = match pair_surfs[&key][..] {
             [a, b] => Edge::carrier_pair(a, b),
-            _ => Edge::carrier_pair(wall_surf, face_surf),
+            ref us => {
+                return Err(reject(if us.len() > 2 {
+                    RejectReason::NonManifoldResultEdge
+                } else {
+                    RejectReason::OpenResultShell
+                }));
+            }
         };
         let e = crate::realize::push_edge_realized(model, surfaces, [va, vb], memo)
             .map_err(edge_refused)?;
@@ -339,7 +324,7 @@ pub(crate) fn reconstruct(
             let mut half_edges: Vec<HalfEdge> = Vec::with_capacity(k);
             for t in 0..k {
                 let (va, vb) = (handles[t], handles[(t + 1) % k]);
-                let e = edge_for(model, memo, va, vb, r.walls[t], face_surf)?;
+                let e = edge_for(model, memo, (g, NodeEdge::of(r, t)), va, vb, r.walls[t])?;
                 // An arc runs the way its wall says — `ccw`, against the edge's CCW-stored
                 // order. For two distinct ends that is the same as asking which end the edge starts
                 // at (`edge_for` minted it `[from, to]` by that bit); for a rim cut at one point,
@@ -400,35 +385,16 @@ pub(crate) fn reconstruct(
         // lateral's whole rim is its closed edge walked the way the chart walked it: `ccw` — the
         // face above it, the lower rim — runs with the edge's own CCW parametrization.
         let mut build = |model: &mut Model, b: &Bound, hole: bool| -> Result<Loop, BoolError> {
-            match b {
-                Bound::Ring(r) => ring(model, memo, r),
-                // **Each whole circle is spelled by its face** — the cap's on a plane, the rim
-                // on a lateral (`dissolve_straight_angles`'s `closed`). On the other face kind it
-                // is an earlier stage stating the wrong fact, and is named as that.
-                Bound::Circle { cyl } => {
-                    let c = match lf.surf {
-                        ClassIx::Plane(c) => c,
-                        ClassIx::Cyl(_) => {
-                            return Err(reject(RejectReason::CylinderStagesDisagree));
-                        }
-                    };
-                    circle_loop(model, *cyl, c, hole)
-                }
-                Bound::Rim { plane, ccw } => {
-                    let k = match lf.surf {
-                        ClassIx::Cyl(k) => k,
-                        ClassIx::Plane(_) => {
-                            return Err(reject(RejectReason::CylinderStagesDisagree));
-                        }
-                    };
+            // Each whole circle is spelled by its face ([`Bound::on`]).
+            match b.on(lf.surf)? {
+                FaceBound::Ring(r) => ring(model, memo, r),
+                FaceBound::Cap { cyl, plane } => circle_loop(model, cyl, plane, hole),
+                FaceBound::Rim { cyl, plane, ccw } => {
                     let &(_, edge) = rim
-                        .get(&(g, k, *plane))
+                        .get(&(g, cyl, plane))
                         .ok_or_else(|| reject(RejectReason::MissingSeam))?;
                     Ok(Loop {
-                        half_edges: vec![HalfEdge {
-                            edge,
-                            forward: *ccw,
-                        }],
+                        half_edges: vec![HalfEdge { edge, forward: ccw }],
                     })
                 }
             }
@@ -492,45 +458,9 @@ pub(crate) fn reconstruct(
             orientation,
         }));
     }
-    // An incomplete face set has no shell to count, so an assembly failure stops here.
+    // A face that could not be built stops the assembly here.
     assembled?;
-    // Closed-shell guard: a 2-manifold b-rep uses every edge exactly twice (once from each of the
-    // two faces that share it). A reconstruction that emits a face set with a dangling edge (use
-    // count 1) or a pinched one (>2) is not a solid — `validate` would call it `NonManifoldEdge`,
-    // but `boolean` never runs `validate` on its own output, so without this the caller receives a
-    // silently invalid solid. Honest-reject instead ("honest-reject > silent-wrong").
-    // Counted on the welded `Handle<Edge>`s, so it is exact and coordinate-free.
-    {
-        let mut uses: HashMap<Handle<Edge>, usize> = HashMap::new();
-        for &fh in &face_handles {
-            let f = model.face(fh);
-            for l in std::iter::once(&f.outer).chain(f.inner.iter()) {
-                for he in &l.half_edges {
-                    *uses.entry(he.edge).or_default() += 1;
-                }
-            }
-        }
-        // A use count above two is a *pinch*: the two bodies meet exactly along that edge, and no
-        // 2-manifold solid contains it (the edge twin of `NonManifoldVertex`). A count of one is a
-        // *dangling* edge — the assembly dropped a face, which is ours to fix, not the input's.
-        // The witness is the minimum offending edge handle, not the map's first hit: `HashMap`
-        // iteration order would make the reported location differ between runs.
-        if let Some(eh) = uses
-            .iter()
-            .filter(|&(_, &n)| n > 2)
-            .map(|(&e, _)| e)
-            .min_by_key(|e| e.index())
-        {
-            let [va, vb] = model.edge(eh).vertices;
-            return Err(crate::reject_at(
-                RejectReason::NonManifoldResultEdge,
-                crate::RejectWhere::Segment([model.vertex_point(va), model.vertex_point(vb)]),
-            ));
-        }
-        if uses.values().any(|&n| n != 2) {
-            return Err(reject(RejectReason::OpenResultShell));
-        }
-    }
+    // Every weld was counted before a handle was minted ([`closed_shell_reject`]).
     // **The grouping the naming decided, made into shells.** What it says:
     // one component is the whole result; several mean either an enclosed void (a cavity, an
     // inward-oriented shell) or a severed operand (two or more material-enclosing shells), and a

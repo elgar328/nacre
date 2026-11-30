@@ -198,30 +198,28 @@ pub(super) fn face_components(
     }
     // **A whole rim** has no node at all — a circle has none — so a cap face and the lateral that
     // meet on it are keyed by the rim, exactly as `reconstruct` keys it, and where each meets it is
-    // read off the kind of bound.
+    // read off the kind of bound ([`Bound::on`] — the first reader of a whole circle's key, so a
+    // circle spelled on the wrong face kind is named here, before anything is grouped).
     let mut rims: BTreeMap<(usize, usize), Vec<(usize, RimSpoke)>> = BTreeMap::new();
     for (i, lf) in faces.iter().enumerate() {
         let bounds = std::iter::once((&lf.outer, true)).chain(lf.inner.iter().map(|b| (b, false)));
         for (b, outer) in bounds {
-            match (b, lf.surf) {
-                (Bound::Circle { cyl }, ClassIx::Plane(c)) => {
-                    let spoke = if outer {
-                        RimSpoke::CapInside
-                    } else {
-                        RimSpoke::CapOutside
-                    };
-                    rims.entry((*cyl, c)).or_default().push((i, spoke));
-                }
-                (Bound::Rim { plane, ccw }, ClassIx::Cyl(k)) => {
-                    let spoke = if *ccw {
-                        RimSpoke::LateralAbove
-                    } else {
-                        RimSpoke::LateralBelow
-                    };
-                    rims.entry((k, *plane)).or_default().push((i, spoke));
-                }
-                _ => {}
-            }
+            let (key, spoke) = match b.on(lf.surf)? {
+                FaceBound::Ring(_) => continue,
+                FaceBound::Cap { cyl, plane } if outer => ((cyl, plane), RimSpoke::CapInside),
+                FaceBound::Cap { cyl, plane } => ((cyl, plane), RimSpoke::CapOutside),
+                FaceBound::Rim {
+                    cyl,
+                    plane,
+                    ccw: true,
+                } => ((cyl, plane), RimSpoke::LateralAbove),
+                FaceBound::Rim {
+                    cyl,
+                    plane,
+                    ccw: false,
+                } => ((cyl, plane), RimSpoke::LateralBelow),
+            };
+            rims.entry(key).or_default().push((i, spoke));
         }
     }
     let mut join = |a: usize, b: usize| {

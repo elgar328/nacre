@@ -84,11 +84,12 @@ enum Meet {
 
 /// **A plane face of the result is one connected region whose boundary meets itself only where one
 /// loop passes a vertex more than once** — the result contract's arm for a face's own bounds, which
-/// [`self_touch_reject`] leaves out (it asks what a face does not bound). Called after it: a body
-/// whose surface touches itself is named by that verdict (`Impossible` — a 45° fold merges into a
-/// face of two lobes, `assembly::coplanar`), and only a body it passes is asked here. On such a body
-/// the arrangement cut every curve where another meets it, so a meet anywhere else is the kernel's
-/// own failure (`FaceBoundsMeet`, `SuspectedDefect`).
+/// [`self_touch_reject`] leaves out (it asks what a face does not bound). Called after it and after
+/// the closed-shell guard ([`closed_shell_reject`]): a body whose surface touches itself is named by
+/// that verdict (`Impossible` — a 45° fold merges into a face of two lobes, `assembly::coplanar`),
+/// a face that walks one edge out and back is an edge used more than twice, the guard's, and only a
+/// body both pass is asked here. On such a body the arrangement cut every curve where another meets
+/// it, so a meet anywhere else is the kernel's own failure (`FaceBoundsMeet`, `SuspectedDefect`).
 ///
 /// Asked of each plane face, exactly, on the names:
 /// 1. **A node on two bounds** of the face is a meet. Where one loop passes a node more than once,

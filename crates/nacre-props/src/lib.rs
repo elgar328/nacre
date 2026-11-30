@@ -496,7 +496,7 @@ fn lateral_moments(
             let [va, vb] = model.edge(he.edge).vertices;
             // **The travel comes from the edge's own stored order, never from a wrapped
             // angle difference.** An arc edge stores `[from, to]` **CCW about the axis**
-            // (`EdgeKey::Arc`), and `he.forward` says which way this face walks it. A wrapped
+            // (the boolean's arc key, `nacre_ops`'s `NodeEdge::Arc`), and `he.forward` says which way this face walks it. A wrapped
             // `θ_to − θ_from` is `±π` for a **half-turn** arc with no way to tell which — and a
             // boss standing on a wall cuts its own rim into exactly two half turns, so the
             // ambiguous case is not a corner of the population, it *is* the population.
