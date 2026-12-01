@@ -555,25 +555,8 @@ fn an_oblique_cross_above_the_stud_is_decided_by_its_caps_planes() {
 #[test]
 fn the_touch_under_a_through_stud_is_a_vertex_of_every_face_through_it() {
     let at = |m: &Model, s: Handle<Solid>, p: [f64; 3]| -> (usize, usize) {
-        let p = Point3::from_array(p);
-        let mut vertices = std::collections::HashSet::new();
-        let mut faces = 0usize;
-        for &fh in &m.shell(m.solid(s).outer).faces {
-            let face = m.face(fh);
-            let mut here = false;
-            for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
-                for he in &lp.half_edges {
-                    for &vh in &m.edge(he.edge).vertices {
-                        if m.vertex_point(vh).distance(p) <= 1e-9 {
-                            vertices.insert(vh);
-                            here = true;
-                        }
-                    }
-                }
-            }
-            faces += usize::from(here);
-        }
-        (vertices.len(), faces)
+        let a = crate::tests::at_point(m, s, p);
+        (a.vertices.len(), a.faces.len())
     };
     let mut m = Model::new();
     let cube = crate::fixtures::cuboid(&mut m, [-0.5; 3], [0.5; 3]);

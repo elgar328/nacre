@@ -132,34 +132,19 @@ fn beyond(edge: f64, axis: f64) -> f64 {
 /// The pin's corner on the edge's wall: its definition and the planes of the faces at it — the
 /// witness that a family reaches a pierce corner on two planes.
 fn assert_two_plane_pierce(m: &Model, s: Handle<Solid>, at: [f64; 3]) {
-    let mut found = None;
-    for &f in &m.shell(m.solid(s).outer).faces {
-        let face = m.face(f);
-        for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
-            for he in &lp.half_edges {
-                for v in m.edge(he.edge).vertices {
-                    let p = m.vertex_point(v).as_array();
-                    if (0..3).all(|i| (p[i] - at[i]).abs() < 1e-9) {
-                        found = Some(v);
-                    }
-                }
-            }
-        }
-    }
-    let v = found.expect("a vertex at the corner");
+    let a = at_point(m, s, at);
+    let [v] = a.vertices.iter().copied().collect::<Vec<_>>()[..] else {
+        panic!("one vertex at the corner {at:?}: {:?}", a.vertices)
+    };
     assert!(
         matches!(m.vertex(v), Vertex::Pierce { .. }),
         "the corner is a pierce point: {:?}",
         m.vertex(v)
     );
     let mut planes: Vec<Handle<nacre_topo::Surface>> = Vec::new();
-    for &f in &m.shell(m.solid(s).outer).faces {
+    for &(f, _) in &a.faces {
         let face = m.face(f);
-        let at_v = std::iter::once(&face.outer)
-            .chain(face.inner.iter())
-            .flat_map(|lp| lp.half_edges.iter())
-            .any(|he| m.edge(he.edge).vertices.contains(&v));
-        if at_v && matches!(m.surface(face.surface), nacre_topo::Surface::Plane { .. }) {
+        if matches!(m.surface(face.surface), nacre_topo::Surface::Plane { .. }) {
             let name = m.world_plane_name(face.surface);
             if !planes.iter().any(|&q| m.world_plane_name(q) == name) {
                 planes.push(face.surface);

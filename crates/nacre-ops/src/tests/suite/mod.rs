@@ -447,6 +447,69 @@ pub(crate) fn mesh_covers_faces(name: &str, m: &Model, solids: &[Handle<Solid>])
     }
 }
 
+/// **What a solid holds at the point `p`**: every vertex `near` it, over all the solid's shells,
+/// and each face whose boundary passes one, with how many times each of its loops (the outer
+/// first, then the inner ones in order) leaves the point — the starts of its half-edges there
+/// (`Model::he_start`). A pinch is a loop passing it twice, a face cut there is faces passing it
+/// once each, a corner is the faces at it.
+pub(crate) struct AtPoint {
+    pub(crate) vertices: std::collections::BTreeSet<Handle<Vertex>>,
+    pub(crate) faces: Vec<(Handle<Face>, Vec<usize>)>,
+}
+
+pub(crate) fn at_point(m: &Model, s: Handle<Solid>, p: [f64; 3]) -> AtPoint {
+    let sol = m.solid(s).clone();
+    let mut at = AtPoint {
+        vertices: std::collections::BTreeSet::new(),
+        faces: Vec::new(),
+    };
+    for sh in std::iter::once(sol.outer).chain(sol.cavities.iter().copied()) {
+        for &fh in &m.shell(sh).faces {
+            let face = m.face(fh);
+            let mut loops = Vec::new();
+            for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
+                let mut visits = 0usize;
+                for &he in &lp.half_edges {
+                    for &v in &m.edge(he.edge).vertices {
+                        if near(m.vertex_point(v), p) {
+                            at.vertices.insert(v);
+                        }
+                    }
+                    visits += usize::from(near(m.vertex_point(m.he_start(he)), p));
+                }
+                loops.push(visits);
+            }
+            if loops.iter().any(|&n| n > 0) {
+                at.faces.push((fh, loops));
+            }
+        }
+    }
+    at
+}
+
+/// **A pinch at `at`: one vertex there, and one loop of a face passing it exactly twice** — the
+/// spelling STEP gives a pinched face (distinct bounds of a face share no vertex). Two clauses,
+/// because either alone passes vacuously:
+///
+/// 1. **One vertex at the point**, across the solid — no twin minted beside it, and not zero (a
+///    touch no vertex names is two loops meeting where neither has a corner, which a checker reads
+///    as crossing).
+/// 2. **A face's loop passes it twice** — the pinch, not two faces meeting there (each would pass
+///    it once).
+pub(crate) fn the_touch_is_a_pinch_vertex(name: &str, m: &Model, s: Handle<Solid>, at: [f64; 3]) {
+    let a = at_point(m, s, at);
+    assert_eq!(
+        a.vertices.len(),
+        1,
+        "{name}: one vertex at the touch {at:?}"
+    );
+    assert!(
+        a.faces.iter().any(|(_, loops)| loops.contains(&2)),
+        "{name}: a face's loop passes the touch {at:?} twice: {:?}",
+        a.faces
+    );
+}
+
 /// A plate, one cylinder op, then a second — a population the rest of the corpus lacks.
 pub(crate) fn chained(
     first: ([f64; 3], f64, BoolKind),

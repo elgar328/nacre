@@ -33,58 +33,6 @@ fn knowledge_is_tight(m: &Model, h: Handle<nacre_topo::Vertex>) {
     }
 }
 
-/// **The tangency is a vertex, and one loop passes it twice.** The arrangement cuts a circle where
-/// a segment touches it as where one crosses it (`split_circles`), so the touch is a vertex of
-/// both curves; the hole and the ring it touches meet there, and the face's boundary is **one**
-/// loop through that vertex twice — the spelling STEP gives a pinched face (distinct bounds of a
-/// face share no vertex). Two clauses, because either alone passes vacuously:
-///
-/// 1. **One vertex at the touch** — no twin minted beside it, and not zero (a touch no vertex
-///    names is two loops meeting where neither has a corner, which a checker reads as crossing).
-/// 2. **A face's loop visits it twice** — the pinch, not two faces meeting there.
-///
-/// What says the solid is sound: the link of the boundary at the touch is a single circle (the
-/// pinched face's two sides are joined around through the face itself and the neighbouring curved
-/// face), the material is locally one piece, and a second kernel returns a body of the same volume
-/// and area (`nacre-oracle`'s `a_segment_tangent_to_a_rim_is_a_body_to_occt` and
-/// `a_rim_tangent_to_a_plate_top_is_a_body_to_occt`, measured against an ε-twin whose tangency is
-/// broken). ⇒ **the surface is a 2-manifold there; only the face is pinched.**
-fn the_touch_is_a_pinch_vertex(m: &Model, s: Handle<Solid>, at: [f64; 3]) {
-    let p = Point3::from_array(at);
-    let sol = m.solid(s).clone();
-    let mut at_touch = std::collections::HashSet::new();
-    let mut twice = 0usize;
-    for &sh in std::iter::once(&sol.outer).chain(sol.cavities.iter()) {
-        for &fh in &m.shell(sh).faces {
-            let face = m.face(fh);
-            for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
-                let mut visits = 0usize;
-                for he in &lp.half_edges {
-                    let e = m.edge(he.edge);
-                    let start = if he.forward {
-                        e.vertices[0]
-                    } else {
-                        e.vertices[1]
-                    };
-                    for &vh in &e.vertices {
-                        if m.vertex_point(vh).distance(p) <= 1e-9 {
-                            at_touch.insert(vh);
-                        }
-                    }
-                    if m.vertex_point(start).distance(p) <= 1e-9 {
-                        visits += 1;
-                    }
-                }
-                if visits >= 2 {
-                    twice += 1;
-                }
-            }
-        }
-    }
-    assert_eq!(at_touch.len(), 1, "one vertex at the touch {at:?}");
-    assert!(twice > 0, "a face's loop passes the touch {at:?} twice");
-}
-
 /// **A tangency builds.** The boss's `x = 11` edge is exactly tangent to the rim `(8,10)`,
 /// `r = 3`, so the locator's quadratic has a double root — the third arm of `CylinderMeet`
 /// that can reach here, and the only one whose point carries no radical (`(11, 10, 5)`,
@@ -131,7 +79,22 @@ fn a_segment_tangent_to_the_rim_builds() {
     // the touch is the rim's one vertex, so one edge more (the segment cut there) and one inner loop
     // fewer (the two holes are one loop through the vertex twice) — so it decides nothing about the
     // touch. Deleting this assertion would lose the genus, not the manifold claim.
-    the_touch_is_a_pinch_vertex(&m, out[0], [11.0, 10.0, 5.0]);
+    //
+    // The tangency is the pinch's vertex: the arrangement cuts a circle where a segment touches it
+    // as where one crosses it (`split_circles`), so the touch is a vertex of both curves, and the
+    // hole and the ring it touches meet there. What says the solid is sound: the link of the
+    // boundary at the touch is a single circle (the pinched face's two sides are joined around
+    // through the face itself and the neighbouring curved face), the material is locally one piece,
+    // and a second kernel returns a body of the same volume and area (`nacre-oracle`'s
+    // `a_segment_tangent_to_a_rim_is_a_body_to_occt` and `a_rim_tangent_to_a_plate_top_is_a_body_to_occt`,
+    // measured against an ε-twin whose tangency is broken) — the surface is a 2-manifold there;
+    // only the face is pinched.
+    crate::tests::the_touch_is_a_pinch_vertex(
+        "segment tangent to the rim",
+        &m,
+        out[0],
+        [11.0, 10.0, 5.0],
+    );
     // **And the solid meshes.** The boss's footprint touches the bore's rim at one point, so the
     // plate's top face is one loop through that vertex twice: its interior is pinched there, and
     // the sweep orders the two visits symbolically (`nacre_tess`'s `Revisit`).
@@ -299,7 +262,12 @@ fn a_turned_boss_tangent_to_the_plate_top_builds() {
         "genus 0: V{v_n} E{e_n} F{f_n} L{l_n}"
     );
     // The genus's lock, not the tangency's — see the note in the fixture above.
-    the_touch_is_a_pinch_vertex(&m, out[0], [4.0, 2.0, 2.0]);
+    crate::tests::the_touch_is_a_pinch_vertex(
+        "turned boss tangent to the plate top",
+        &m,
+        out[0],
+        [4.0, 2.0, 2.0],
+    );
     // **And the solid meshes — the same pinch, hole against outer ring.** The boss's base circle
     // is tangent to the plate's `z = 2` edge at `(4, 2, 2)`, so the `x = 4` face's hole and outer
     // ring are one loop through that vertex twice; the face's triangles are held to its exact

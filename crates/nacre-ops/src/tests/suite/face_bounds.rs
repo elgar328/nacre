@@ -900,16 +900,18 @@ fn notches_meeting_at_a_point_build() {
             (v - want).abs() < 1e-9 * want,
             "order {order}: {v} against {want}"
         );
-        let pinched = m.shell(m.solid(out[0]).outer).faces.iter().any(|&f| {
-            let face = m.face(f);
+        let at = super::at_point(&m, out[0], [3.0, 4.0, 5.0]);
+        let pinched = at.faces.iter().any(|(f, loops)| {
             matches!(
-                m.surface(face.surface),
+                m.surface(m.face(*f).surface),
                 nacre_topo::Surface::Cylinder { .. }
-            ) && std::iter::once(&face.outer).chain(&face.inner).any(|l| {
-                let mut seen = std::collections::HashSet::new();
-                !l.half_edges.iter().all(|&he| seen.insert(m.he_start(he)))
-            })
+            ) && loops.contains(&2)
         });
-        assert!(pinched, "order {order}: the lateral passes a vertex twice");
+        assert!(
+            at.vertices.len() == 1 && pinched,
+            "order {order}: the lateral passes (3, 4, 5), one vertex, twice: {:?} at {:?}",
+            at.faces,
+            at.vertices
+        );
     }
 }

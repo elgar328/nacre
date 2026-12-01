@@ -271,26 +271,6 @@ fn triangle_prism(m: &mut Model, tri: [[f64; 2]; 3], z: f64, height: f64) -> Han
     solid
 }
 
-/// Whether some face of `solid` has a loop that passes the vertex at `p` twice.
-fn a_loop_passes_twice(m: &Model, solid: Handle<Solid>, p: [f64; 3]) -> bool {
-    let shell = m.solid(solid).outer;
-    m.shell(shell).faces.iter().any(|&fh| {
-        let f = m.face(fh);
-        std::iter::once(&f.outer).chain(f.inner.iter()).any(|l| {
-            let at_p: Vec<_> = l
-                .half_edges
-                .iter()
-                .map(|he| {
-                    let [a, b] = m.edge(he.edge).vertices;
-                    if he.forward { a } else { b }
-                })
-                .filter(|&v| m.vertex_point(v).as_array() == p)
-                .collect();
-            at_p.len() == 2 && at_p[0] == at_p[1]
-        })
-    })
-}
-
 /// **A plate pinched where a hole meets a boss builds, and its top meshes.** A `6 × 6 × 1`
 /// plate, a triangular hole `(2,2) (4,3) (4,4)` through it, and a triangular boss of height 1 on
 /// its top with a corner at `(2, 2)` too. The arrangement names `(2, 2, 1)` once, and the top
@@ -331,10 +311,7 @@ fn a_plate_pinched_where_a_hole_meets_a_boss_meshes() {
             let b = triangle_prism(&mut m, boss, 1.0, 1.0);
             one(crate::boolean(&mut m, crate::BoolKind::Fuse, holed, b).expect(name))
         };
-        assert!(
-            a_loop_passes_twice(&m, out, [2.0, 2.0, 1.0]),
-            "{name}: the top's boundary passes (2, 2, 1) twice, as one vertex"
-        );
+        the_touch_is_a_pinch_vertex(name, &m, out, [2.0, 2.0, 1.0]);
         mesh_covers_faces(name, &m, &[out]);
     }
 }
@@ -400,10 +377,7 @@ fn a_pinched_body_is_an_operand_like_any_other() {
             Holed => [2.0, 2.0, 1.0],
             Top | Bored => [4.0, 0.0, 1.0],
         };
-        assert!(
-            a_loop_passes_twice(m, s, pinch),
-            "the operand's pinched face passes {pinch:?} twice"
-        );
+        the_touch_is_a_pinch_vertex("the operand's pinched face", m, s, pinch);
         s
     };
     // (name, body, box, A, B, A ∩ B)
@@ -567,10 +541,7 @@ fn a_face_pinched_at_its_lowest_point_meshes_on_a_mirrored_chart() {
     let boss = triangle_prism(&mut m, [[0.0, 0.0], [1.0, 2.0], [-0.5, 2.0]], -1.0, 1.0);
     let out = crate::boolean(&mut m, crate::BoolKind::Fuse, plate, boss).expect("the union");
     assert_eq!(out.len(), 1, "one body");
-    assert!(
-        a_loop_passes_twice(&m, out[0], [0.0, 0.0, 0.0]),
-        "the underside passes its corner twice, as one vertex"
-    );
+    the_touch_is_a_pinch_vertex("the underside's corner", &m, out[0], [0.0, 0.0, 0.0]);
     mesh_covers_faces("triangular plate pinched at its corner", &m, &out);
 }
 

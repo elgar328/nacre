@@ -1472,25 +1472,13 @@ fn a_four_plane_operand_vertex_fuses_in_either_order() {
         // Every result vertex has its own coordinate.
         let sol = m.solid(out[0]);
         let mut points: Vec<[u64; 3]> = Vec::new();
-        let mut apex_faces = 0usize;
         for sh in std::iter::once(sol.outer).chain(sol.cavities.iter().copied()) {
             for fh in m.shell(sh).faces.clone() {
                 let face = m.face(fh);
-                let mut seen: Vec<Handle<Vertex>> = Vec::new();
                 for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
                     for he in &lp.half_edges {
                         for &vh in m.edge(he.edge).vertices.iter() {
-                            if seen.contains(&vh) {
-                                continue;
-                            }
-                            seen.push(vh);
                             let p = m.vertex_point(vh);
-                            if (p[0] - 1.4).abs() < 1e-9
-                                && (p[1] - 3.0).abs() < 1e-9
-                                && (p[2] - 6.0).abs() < 1e-9
-                            {
-                                apex_faces += 1;
-                            }
                             let bits = [p[0].to_bits(), p[1].to_bits(), p[2].to_bits()];
                             if !points.contains(&bits) {
                                 points.push(bits);
@@ -1521,7 +1509,8 @@ fn a_four_plane_operand_vertex_fuses_in_either_order() {
             "one vertex per coordinate (swapped {swapped})"
         );
         assert_eq!(
-            apex_faces, 4,
+            super::at_point(&m, out[0], [1.4, 3.0, 6.0]).faces.len(),
+            4,
             "the apex keeps its four faces (swapped {swapped})"
         );
     }
