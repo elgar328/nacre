@@ -579,7 +579,7 @@ fn vertex_names(
         for (lp, ring) in loops.iter().zip(&rings) {
             let Some(nr) = ring.poly() else { continue };
             for (he, &n) in lp.half_edges.iter().zip(&nr.triples) {
-                out.entry(crate::he_start(m, *he)).or_default().push(n);
+                out.entry(m.he_start(*he)).or_default().push(n);
             }
         }
     }

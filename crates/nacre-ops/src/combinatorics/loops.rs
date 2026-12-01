@@ -276,7 +276,7 @@ fn loop_triples(
     let mut concurrencies: Vec<Vec<usize>> = Vec::new();
     for i in 0..n {
         // Vertex `i` starts edge `i` and ends edge `i - 1`.
-        let (in_bounds, in_pair) = edge(&hes[(i + n - 1) % n])?;
+        let (_, in_pair) = edge(&hes[(i + n - 1) % n])?;
         let (_, out_pair) = edge(&hes[i])?;
         let (a, b) = (other(in_pair), other(out_pair));
         // **The filter [`crate::planes::ClassIx::plane`] asks its callers for.** That
@@ -303,13 +303,9 @@ fn loop_triples(
         // edge `i − 1` ends, validate's `OpenLoop`) and no vertex at all for a two-gon (an arc and
         // its chord share both ends). The half-edge already knows. `boolean` does not validate its
         // inputs, so the invariant this leans on is restated here, where it is leaned on.
-        let corner = crate::he_start(model, hes[i]);
+        let corner = model.he_start(hes[i]);
         debug_assert_eq!(
-            if hes[(i + n - 1) % n].forward {
-                in_bounds[1]
-            } else {
-                in_bounds[0]
-            },
+            model.he_ends(hes[(i + n - 1) % n])[1],
             corner,
             "a loop's edge starts where the previous one ends (OpenLoop)"
         );

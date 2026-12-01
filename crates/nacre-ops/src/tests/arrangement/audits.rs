@@ -1,4 +1,5 @@
 use super::*;
+use nacre_topo::Vertex;
 /// One arrangement vertex a boolean named, with **every** plane through it.
 ///
 /// `planes` is ground truth: it is found by asking every plane in the table whether it passes
@@ -361,7 +362,7 @@ pub(crate) fn pierce_corner_audit(
                 let Some((planes, cyl, _root)) = combinatorics::pierce_name(n) else {
                     continue;
                 };
-                let vh = crate::he_start(model, *he);
+                let vh = model.he_start(*he);
                 if seen.contains(&vh) {
                     continue;
                 }
@@ -519,7 +520,7 @@ pub(crate) fn operand_vertex_audit(
                     continue;
                 }
                 for (he, &n) in hes.iter().zip(triples.iter()) {
-                    let vh = crate::he_start(model, *he);
+                    let vh = model.he_start(*he);
                     names.entry(vh).or_default().push((fc, n));
                 }
             }

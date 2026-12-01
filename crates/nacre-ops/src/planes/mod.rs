@@ -1,7 +1,7 @@
 //! The plane/face substrate: per-face (`FaceInfo`) and per-plane-class (`WorkingPlane`) tables and
 //! their construction. Everything the boolean engine and its combinatorial queries build on.
 
-use crate::{BoolError, OrReject, RejectReason, he_start, reject};
+use crate::{BoolError, OrReject, RejectReason, reject};
 use nacre_exact::Mag;
 use nacre_geom::Plane;
 use nacre_judge::predicate::Judge;
@@ -508,7 +508,7 @@ pub(crate) fn outer_area(model: &Model, face: &Face) -> Vector3 {
         .outer
         .half_edges
         .iter()
-        .map(|&he| model.vertex_point(he_start(model, he)))
+        .map(|&he| model.vertex_point(model.he_start(he)))
         .collect();
     let n = pts.len();
     let chords = (0..n).fold(Vector3::zero(), |acc, i| {
@@ -541,7 +541,7 @@ pub(crate) fn outer_loop_turns(model: &Model, face: &Face) -> bool {
         .outer
         .half_edges
         .iter()
-        .map(|&he| model.vertex_point(he_start(model, he)))
+        .map(|&he| model.vertex_point(model.he_start(he)))
         .collect();
     let n = pts.len();
     (0..n).any(|i| {

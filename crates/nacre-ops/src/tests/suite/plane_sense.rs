@@ -84,7 +84,7 @@ fn datum(m: &mut Model, def: crate::DatumDef) -> crate::SketchFrame {
 fn top_corners(m: &Model, solid: Handle<Solid>) -> [Handle<nacre_topo::Vertex>; 3] {
     let top = m.shell(m.solid(solid).outer).faces[1];
     let he = &m.face(top).outer.half_edges;
-    [0, 1, 2].map(|k| crate::he_start(m, he[k]))
+    [0, 1, 2].map(|k| m.he_start(he[k]))
 }
 
 /// The top cap's plane of `solid`, found by where its cache stands.
@@ -212,7 +212,7 @@ fn every_plane_faces_the_way_its_truth_says() {
         );
         let top = top_corners(m, still);
         let base = m.shell(m.solid(spun).outer).faces[0];
-        let low = crate::he_start(m, m.face(base).outer.half_edges[0]);
+        let low = m.he_start(m.face(base).outer.half_edges[0]);
         let f = datum(m, crate::DatumDef::ThroughVertices([top[0], top[1], low]));
         prism_on(m, f)
     };

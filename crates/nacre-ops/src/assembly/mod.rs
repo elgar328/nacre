@@ -10,7 +10,7 @@ use crate::combinatorics::{self, NodeId, Wall};
 use crate::draft::*;
 use crate::planes::{ClassIx, WorkingPlane, uf_find};
 use crate::tolerant::Judge;
-use crate::{BoolError, BoolKind, OrReject, RejectReason, he_start, reject};
+use crate::{BoolError, BoolKind, OrReject, RejectReason, reject};
 use nacre_math::Point3;
 use nacre_store::Handle;
 use nacre_topo::PointCache;

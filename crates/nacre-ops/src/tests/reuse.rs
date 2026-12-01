@@ -145,11 +145,7 @@ fn a_framed_prisms_corners_solve_for_reuse() {
     for &sh in std::iter::once(&sol.outer).chain(sol.cavities.iter()) {
         for &fh in &m.shell(sh).faces {
             for &he in &m.face(fh).outer.half_edges {
-                stored.insert(
-                    m.vertex_point(he_start(&m, he))
-                        .as_array()
-                        .map(f64::to_bits),
-                );
+                stored.insert(m.vertex_point(m.he_start(he)).as_array().map(f64::to_bits));
             }
         }
     }

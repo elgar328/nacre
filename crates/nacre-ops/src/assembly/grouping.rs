@@ -417,7 +417,7 @@ pub(super) fn comp_key(model: &Model, faces: &[Handle<Face>]) -> Vec<[f64; 3]> {
     let mut pts: Vec<[f64; 3]> = faces
         .iter()
         .flat_map(|&fh| model.face(fh).outer.half_edges.iter().copied())
-        .map(|he| model.vertex_point(he_start(model, he)).as_array())
+        .map(|he| model.vertex_point(model.he_start(he)).as_array())
         .collect();
     pts.sort_by(|a, b| a.partial_cmp(b).expect("finite vertex coordinates"));
     pts

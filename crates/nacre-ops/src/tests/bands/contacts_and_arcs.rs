@@ -1161,18 +1161,14 @@ fn the_bands_loop_is_one_continuous_cycle() {
         assert_eq!(bands.len(), 1, "one band face");
         let band = bands[0].1;
         assert_eq!(band.inner.len(), 1, "two loops: one rim each");
-        let ends = |he: &nacre_topo::HalfEdge| {
-            let [a, b] = m.edge(he.edge).vertices;
-            if he.forward { (a, b) } else { (b, a) }
-        };
         let mut seen = std::collections::HashSet::new();
         let mut total = 0;
         for lp in std::iter::once(&band.outer).chain(&band.inner) {
             let n = lp.half_edges.len();
             total += n;
             for w in 0..n {
-                let (_, e0) = ends(&lp.half_edges[w]);
-                let (s1, _) = ends(&lp.half_edges[(w + 1) % n]);
+                let [_, e0] = m.he_ends(lp.half_edges[w]);
+                let [s1, _] = m.he_ends(lp.half_edges[(w + 1) % n]);
                 assert_eq!(e0, s1, "the loop chains vertex to vertex at step {w}");
                 assert!(seen.insert(lp.half_edges[w].edge), "no edge walked twice");
             }

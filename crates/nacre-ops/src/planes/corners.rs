@@ -502,7 +502,7 @@ pub(super) fn start_corner(
     model: &Model,
     he: &nacre_topo::HalfEdge,
 ) -> Result<Corner, CornerFail> {
-    let vh = he_start(model, *he);
+    let vh = model.he_start(*he);
     match exact_start(model, vh) {
         Err(cause) if cause != CornerFail::Inconsistent => {
             bounded_corner(paid, model, vh, cause).ok_or(cause)

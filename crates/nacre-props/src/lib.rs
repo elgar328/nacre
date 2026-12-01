@@ -72,7 +72,7 @@ pub fn mass_props(model: &Model, solid: Handle<Solid>) -> Result<MassProps, Prop
     // *full* boundary — outer shell plus every cavity shell — so V is
     // R-independent; keeping R on the outer shell keeps the numbers small.
     let first_face = model.face(outer.faces[0]);
-    let reference = model.vertex_point(he_start(model, first_face.outer.half_edges[0])?);
+    let reference = model.vertex_point(model.he_start(first_face.outer.half_edges[0]));
 
     let mut volume_flux = 0.0;
     let mut area = 0.0;
@@ -176,7 +176,7 @@ pub fn centroid(model: &Model, solid: Handle<Solid>) -> Result<Point3, PropsErro
     let solid = model.solid(solid);
     let outer = model.shell(solid.outer);
     let first_face = model.face(outer.faces[0]);
-    let reference = model.vertex_point(he_start(model, first_face.outer.half_edges[0])?);
+    let reference = model.vertex_point(model.he_start(first_face.outer.half_edges[0]));
 
     let mut volume = 0.0;
     let mut moment = Vector3::zero();
@@ -222,7 +222,7 @@ pub fn bounds(model: &Model, solid: Handle<Solid>) -> Result<(Point3, Point3), P
         for lp in std::iter::once(&f.outer).chain(f.inner.iter()) {
             for &he in &lp.half_edges {
                 match edge_curve(model, he) {
-                    Curve::Line(_) => grow(model.vertex_point(he_start(model, he)?), [0.0; 3]),
+                    Curve::Line(_) => grow(model.vertex_point(model.he_start(he)), [0.0; 3]),
                     Curve::Ellipse(curve) => {
                         // The whole curve's extent, not the arc's span: a bound that errs outward
                         // is still a bound.
@@ -327,7 +327,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
         .all(|he| matches!(edge_curve(model, *he), Curve::Line(_)));
 
     if all_lines {
-        let points = loop_points(model, outer)?;
+        let points = loop_points(model, outer);
         // The signed-area-weighted centroid lives in `nacre-geom` (pure geometry, and
         // `nacre-ops` needs the same computation for its sketch frames).
         nacre_geom::planar_region_area_centroid(&points, &[]).ok_or(PropsError::UnsupportedBoundary)
@@ -357,7 +357,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
         // cylinder axis) — so segments, which are areas in that plane, and the fan's true areas
         // combine by plain signs, and the signs cancel out of `moment / area` (the centroid is
         // winding-independent, like the polygon road's).
-        let points = loop_points(model, outer)?;
+        let points = loop_points(model, outer);
         let n_ref = outer
             .half_edges
             .iter()
@@ -483,7 +483,7 @@ fn lateral_moments(
         .half_edges
         .first()
         .ok_or(PropsError::UnsupportedBoundary)?;
-    let z0 = axial_of(model.vertex_point(he_start(model, first)?));
+    let z0 = axial_of(model.vertex_point(model.he_start(first)));
     let (mut j1, mut jz, mut jc, mut js) = (0.0, 0.0, 0.0, 0.0);
     let (mut cc, mut cs, mut ss, mut zc, mut zs) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
@@ -609,21 +609,12 @@ impl TiltTerms {
 }
 
 /// The ordered start vertices of a loop's half-edges (the boundary polyline).
-fn loop_points(model: &Model, outer: &Loop) -> Result<Vec<Point3>, PropsError> {
+fn loop_points(model: &Model, outer: &Loop) -> Vec<Point3> {
     outer
         .half_edges
         .iter()
-        .map(|&he| Ok(model.vertex_point(he_start(model, he)?)))
+        .map(|&he| model.vertex_point(model.he_start(he)))
         .collect()
-}
-
-/// [`Model::he_start`], kept as a local name. (The `Result` is always `Ok`: every edge is bounded
-/// by type, so the unsupported-boundary arm has nothing to catch. Five callers `?` it.)
-fn he_start(
-    model: &Model,
-    he: nacre_topo::HalfEdge,
-) -> Result<Handle<nacre_topo::Vertex>, PropsError> {
-    Ok(model.he_start(he))
 }
 
 /// The `Curve` carried by a half-edge's edge.

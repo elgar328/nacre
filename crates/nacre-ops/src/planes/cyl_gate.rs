@@ -2630,7 +2630,7 @@ fn faces_apart(
                 if !straight {
                     return false;
                 }
-                let Some((rl, rh)) = vertex_reach_rat(paid, model, he_start(model, *he)) else {
+                let Some((rl, rh)) = vertex_reach_rat(paid, model, model.he_start(*he)) else {
                     return false;
                 };
                 let (lo, hi) = reach.get_or_insert((rl, rh));

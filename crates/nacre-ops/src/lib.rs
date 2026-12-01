@@ -26,7 +26,7 @@ use nacre_exact::Rat;
 #[cfg(test)]
 use nacre_math::{Point2, Vector3};
 use nacre_store::Handle;
-use nacre_topo::{Face, HalfEdge, Model, Solid, Vertex};
+use nacre_topo::{Face, Model, Solid};
 
 mod arrangement;
 mod assembly;
@@ -101,11 +101,6 @@ fn assert_rejects<T: std::fmt::Debug + PartialEq>(
         Err(BoolError::Rejected { reason, .. }) => assert_eq!(reason, expect),
         other => panic!("expected a reject with {expect:?}, got {other:?}"),
     }
-}
-
-/// The start vertex of a half-edge (`vertices[0]` if forward, else `vertices[1]`).
-pub(crate) fn he_start(model: &Model, he: HalfEdge) -> Handle<Vertex> {
-    model.he_start(he)
 }
 
 use std::collections::HashMap;

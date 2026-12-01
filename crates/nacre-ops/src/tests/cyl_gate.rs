@@ -762,7 +762,7 @@ fn a_line_through_a_boxed_corner_does_not_read_the_face() {
             else {
                 continue;
             };
-            let y = m.vertex_cache(he_start(&m, *he)).coord().as_array()[1];
+            let y = m.vertex_cache(m.he_start(*he)).coord().as_array()[1];
             let foot = [
                 z(9),
                 Rat::try_from_f64(y).expect("a cached coordinate"),

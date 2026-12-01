@@ -22,11 +22,11 @@ use crate::combinatorics::{Canon3, NodeId};
 // `NodeKind` is read by `CanonNode::of` alone, and that impl is `cfg(any(debug_assertions,
 // test))` — so the import carries the same condition rather than going unused in a release
 // build.
+use crate::BoolKind;
 #[cfg(any(debug_assertions, test))]
 use crate::combinatorics::NodeKind;
 use crate::draft::LocalFace;
 use crate::planes::{ClassIx, FaceRow, SolidSide, WorkingPlane};
-use crate::{BoolKind, he_start};
 use nacre_judge::WitnessPoint;
 use nacre_store::Handle;
 use nacre_topo::{Model, Solid, Vertex};
@@ -94,7 +94,7 @@ fn solid_points(model: &Model, s: Handle<Solid>) -> Option<Vec<WitnessPoint>> {
             let f = model.face(fh);
             for lp in std::iter::once(&f.outer).chain(f.inner.iter()) {
                 for &he in &lp.half_edges {
-                    let vh = he_start(model, he);
+                    let vh = model.he_start(he);
                     if !seen.insert(vh) {
                         continue;
                     }
@@ -239,7 +239,7 @@ impl VertexClasses {
             let f = model.face(faces[fi].plane().face.expect("reuse only sees real faces"));
             for lp in std::iter::once(&f.outer).chain(f.inner.iter()) {
                 for &he in &lp.half_edges {
-                    let e = vertices.entry(he_start(model, he)).or_default();
+                    let e = vertices.entry(model.he_start(he)).or_default();
                     if !e.contains(&wc) {
                         e.push(wc);
                     }
@@ -400,7 +400,7 @@ pub(crate) fn pass_through(
             let mut r: Vec<NodeId> = lp
                 .half_edges
                 .iter()
-                .map(|&he| Some(canon(vc.triple(he_start(model, he))?)))
+                .map(|&he| Some(canon(vc.triple(model.he_start(he))?)))
                 .collect::<Option<_>>()?;
             // The wall of the edge leaving vertex `i` is the plane of the face on the other side
             // of that edge — carried, not derived (see `draft::Ring`).

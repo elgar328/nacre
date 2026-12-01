@@ -417,7 +417,7 @@ fn a_corner_past_the_cheap_roads_cost_is_read_on_the_box_its_paid_realization_pr
         for fh in faces_on(m, tool, &wall) {
             let face = m.face(fh);
             for he in &face.outer.half_edges {
-                let v = he_start(m, *he);
+                let v = m.he_start(*he);
                 if matches!(exact_start(m, v), Err(CornerFail::Shape)) {
                     out.push((
                         *m.vertex_cache(v),

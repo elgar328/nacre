@@ -53,7 +53,7 @@ fn the_two_normal_doors_agree_on_a_plane() {
             .normal
             .expect("a box face is planar");
         // Two different points of the same face — its own centroid and a corner.
-        let corner = m.vertex_point(he_start(&m, m.face(fh).outer.half_edges[0]).unwrap());
+        let corner = m.vertex_point(m.he_start(m.face(fh).outer.half_edges[0]));
         for p in [face_props(&m, fh).unwrap().centroid, corner] {
             let at = face_normal_at(&m, fh, p).expect("a planar face has a normal anywhere");
             assert!((at - whole).norm() < 1e-12, "{at:?} vs {whole:?}");
