@@ -10,6 +10,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Added
 
+- `topo::Model::he_ends` gives the two vertices a half-edge runs between, in the order its loop walks them (`topo::Model::he_start` is the first), and `topo::HalfEdge::end_slots` says which of its edge's two ends those are.
 - `exact::CylinderDef::same_surface` says whether two cylinder statements are one surface — one axis line and one squared radius — whatever their origins, axis signs and seams.
 - `ops::RejectReason::FaceBoundsMeet`: a boolean refuses a result with a flat face whose boundary meets itself away from a vertex — two of its edges crossing or touching, a vertex inside an edge, two loops through one vertex, a loop crossing itself at a vertex it passes twice, or a face left in two pieces meeting at a point. It is a fault of the kernel's, not of the input (`RejectClass::SuspectedDefect`); no boolean the kernel builds today raises it.
 - `exact::ChainFold` is a motion chain folded into one map — the exact nodes' axis map after an optional frame part — that carries a point, a vector, a direction as a line, a plane or a cylinder to its image (a plane as its name and the way that name faces), or says why there is none (`exact::Carry`: `Irrational` before `Width`). `exact::plane_frame_placed` derives the frame a frame node states, and `topo::Model::placed_frame` derives it for a placement on a plane.

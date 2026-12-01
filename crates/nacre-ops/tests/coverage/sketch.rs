@@ -205,7 +205,9 @@ fn a_pocket_with_a_hole_sweeps_the_other_way() {
                 Point3::from_array([5.0, 5.0, 4.0]),
                 nacre_math::Vector3::from_array([0.0, 0.0, 1.0]),
             ) && m.face(fh).outer.half_edges.len() == 4
-                && m.vertex_point(nacre_topo_first_vertex(&m, fh)).as_array()[2] == 4.0
+                && m.vertex_point(m.he_start(m.face(fh).outer.half_edges[0]))
+                    .as_array()[2]
+                    == 4.0
         })
         .expect("top face");
 
@@ -297,14 +299,6 @@ fn a_negative_extrude_sweeps_below_its_plane() {
         [0.0, 0.0, -1.0],
         "the far cap faces down"
     );
-}
-
-/// The first vertex of a face's outer loop — a local helper, kept out of `common` because only
-/// the pocket fixture above needs it.
-fn nacre_topo_first_vertex(m: &Model, fh: Handle<nacre_topo::Face>) -> Handle<nacre_topo::Vertex> {
-    let he = m.face(fh).outer.half_edges[0];
-    let [a, b] = m.edge(he.edge).vertices;
-    if he.forward { a } else { b }
 }
 
 /// The whole point of the nesting step, through the front door: the caller hands over closed

@@ -161,12 +161,12 @@ impl Model {
             );
             let n = lp.half_edges.len();
             for i in 0..n {
-                let (he, nx) = (&lp.half_edges[i], &lp.half_edges[(i + 1) % n]);
-                let [a, b] = self.edges.get(he.edge).vertices;
-                let end = if he.forward { b } else { a };
-                let [c, d] = self.edges.get(nx.edge).vertices;
-                let start = if nx.forward { c } else { d };
-                debug_assert_eq!(end, start, "a face loop does not close at half-edge {i}");
+                let (he, nx) = (lp.half_edges[i], lp.half_edges[(i + 1) % n]);
+                debug_assert_eq!(
+                    self.he_ends(he)[1],
+                    self.he_start(nx),
+                    "a face loop does not close at half-edge {i}"
+                );
             }
         }
         self.faces.push(face)
@@ -245,22 +245,28 @@ impl Model {
         }
     }
 
-    /// The vertex a half-edge starts at: its edge's `vertices[0]` when the use runs
-    /// forward, `vertices[1]` when it runs back.
+    /// The vertices a half-edge runs between, in the order its loop walks them, `[start, end]`:
+    /// its edge's `vertices` read at [`HalfEdge::end_slots`].
     ///
     /// A traversal accessor, not an analysis — the same kind of thing as [`Model::reachable`], and
     /// the reason it lives here: walking a loop's corners is the first thing every consumer above
     /// does, and one walk is one failure policy.
     ///
     /// Total: every edge has both endpoints by type, and a closed rim
-    /// states that by repeating its seam vertex — `[v, v]`, so the start is `v` either way.
-    /// A standalone full circle with no seam would have no start, but the type does not
+    /// states that by repeating its seam vertex — `[v, v]`, so both ends are `v` either way.
+    /// A standalone full circle with no seam would have no ends, but the type does not
     /// express that form: it is a wireframe/open-shell element and a v1 non-goal. Nothing
     /// guards it because nothing can build it.
     #[inline]
+    pub fn he_ends(&self, he: HalfEdge) -> [Handle<Vertex>; 2] {
+        let v = self.edges.get(he.edge).vertices;
+        he.end_slots().map(|s| v[s])
+    }
+
+    /// The vertex a half-edge starts at — the first of [`Model::he_ends`].
+    #[inline]
     pub fn he_start(&self, he: HalfEdge) -> Handle<Vertex> {
-        let [a, b] = self.edges.get(he.edge).vertices;
-        if he.forward { a } else { b }
+        self.he_ends(he)[0]
     }
 
     /// **An edge's curve, derived from what the model already holds** — the edge's

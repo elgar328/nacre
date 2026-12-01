@@ -17,12 +17,11 @@ use nacre_topo::{
     Adjacency, Edge, Face, Loop, Model, Reachable, Shell, Solid, Surface, SurfaceKey, Vertex,
 };
 
-/// Residual bound for a vertex with **no measured tolerance** lying on its reference
-/// curve/surface. Machine epsilon (~2.2e-16) is too tight — such a coordinate is the
-/// output of a short floating-point construction chain (corner arithmetic, line/plane
-/// fitting), so its residual against its own fitted geometry is ~magnitude·(a few ULP)
-/// ≈ 1e-13 for coordinates up to ~1e3. `1e-9` sits comfortably above that floor yet
-/// ~7 orders below any measured tolerance.
+/// Residual bound for a vertex lying on its reference curve/surface — every vertex's: no
+/// vertex carries a measured tolerance. Machine epsilon (~2.2e-16) is too tight — a
+/// coordinate is the output of a short floating-point construction chain (corner arithmetic,
+/// line/plane fitting), so its residual against its own fitted geometry is ~magnitude·(a few
+/// ULP) ≈ 1e-13 for coordinates up to ~1e3. `1e-9` sits comfortably above that floor.
 pub const EPS_CONSTRUCTED: f64 = 1e-9;
 
 /// Which reference edge in the topology graph a dangling handle sits on.
@@ -172,10 +171,9 @@ pub enum Violation {
 
     /// A vertex does not lie on one of its definition's surfaces within tolerance — the
     /// definition is the truth, so the cached point must sit within `tol` of every surface it
-    /// is defined as meeting; `tol` is the measured one where there is one, else
-    /// [`EPS_CONSTRUCTED`]. Checked for **every** vertex. `surface_index` is
-    /// type-erased (like [`Self::DanglingReference`]) so the checker never names geom's
-    /// `Surface` (geom stays a dev-dependency).
+    /// is defined as meeting; `tol` is [`EPS_CONSTRUCTED`]. Checked for **every** vertex.
+    /// `surface_index` is type-erased (like [`Self::DanglingReference`]) so the checker never
+    /// names geom's `Surface` (geom stays a dev-dependency).
     VertexOffDefinition {
         vertex: Handle<Vertex>,
         surface_index: u32,
@@ -671,25 +669,14 @@ fn check_loop(m: &Model, fh: Handle<Face>, kind: LoopKind, lp: &Loop, out: &mut 
         });
         return;
     }
-    // Resolve each half-edge to (start, end). (Every edge is bounded by type, so
-    // there is no unbounded-edge arm.)
-    let ends: Vec<Option<(Handle<Vertex>, Handle<Vertex>)>> = hes
-        .iter()
-        .map(|he| {
-            let [a, b] = m.edge(he.edge).vertices;
-            Some(if he.forward { (a, b) } else { (b, a) })
-        })
-        .collect();
-
+    let ends: Vec<[Handle<Vertex>; 2]> = hes.iter().map(|&he| m.he_ends(he)).collect();
     for i in 0..n {
-        if let (Some((_, end)), Some((start, _))) = (ends[i], ends[(i + 1) % n]) {
-            if end != start {
-                out.push(Violation::OpenLoop {
-                    face: fh,
-                    loop_kind: kind,
-                    at: i,
-                });
-            }
+        if ends[i][1] != ends[(i + 1) % n][0] {
+            out.push(Violation::OpenLoop {
+                face: fh,
+                loop_kind: kind,
+                at: i,
+            });
         }
     }
 }
@@ -831,9 +818,10 @@ fn check_shell_orientation(m: &Model, out: &mut Vec<Violation>) {
 /// shell-local reference `R` (the closed-surface identity `∮ n̂ dA = 0` makes it
 /// `R`-independent; a local `R` avoids the cancellation an origin-far shell
 /// would suffer). Outward-oriented shell ⇒ `+V`; a correct inward cavity ⇒ `−V`.
-/// `None` if any face is non-planar or a loop is unbounded (only a planar
-/// shell is checked; a curved one is not). Mirrors `nacre-props`'
-/// `face_contribution`, duplicated to keep validate off the props layer.
+/// `None` if the shell is empty, a face is non-planar (only a planar shell is
+/// checked; a curved one is not), or a loop has fewer than three half-edges or
+/// encloses no area. Mirrors the plane arm of `nacre-props`' `face_integrals`,
+/// duplicated to keep validate off the props layer.
 fn shell_signed_volume(m: &Model, shell: Handle<Shell>) -> Option<f64> {
     let faces = &m.shell(shell).faces;
     let first = m.face(*faces.first()?);
@@ -908,12 +896,8 @@ fn loop_winding(m: &Model, lp: &Loop) -> Option<Vector3> {
     if n < 3 && arcs.is_empty() {
         return None;
     }
-    let ends = |he: &nacre_topo::HalfEdge| {
-        let [a, b] = m.edge(he.edge).vertices;
-        if he.forward { (a, b) } else { (b, a) }
-    };
     let hes = &lp.half_edges;
-    if (0..n).any(|i| ends(&hes[i]).1 != ends(&hes[(i + 1) % n]).0) {
+    if (0..n).any(|i| m.he_ends(hes[i])[1] != m.he_ends(hes[(i + 1) % n])[0]) {
         return None;
     }
     let chords = (0..n).fold(Vector3::zero(), |acc, i| {
@@ -988,25 +972,20 @@ fn check_face_orientation(m: &Model, reach: &Reachable, out: &mut Vec<Violation>
 
 /// The start vertex of a loop's first half-edge (`None` for an empty loop).
 fn loop_start(m: &Model, lp: &Loop) -> Option<Handle<Vertex>> {
-    let he = lp.half_edges.first()?;
-    let [a, b] = m.edge(he.edge).vertices;
-    Some(if he.forward { a } else { b })
+    lp.half_edges.first().map(|&he| m.he_start(he))
 }
 
 /// A loop's traversal-order start points, one per half-edge.
 fn loop_points(m: &Model, lp: &Loop) -> Vec<Point3> {
     lp.half_edges
         .iter()
-        .map(|he| {
-            let [a, b] = m.edge(he.edge).vertices;
-            m.vertex_point(if he.forward { a } else { b })
-        })
+        .map(|&he| m.vertex_point(m.he_start(he)))
         .collect()
 }
 
 /// `(unsigned area, area-weighted centroid)` of a planar polygon loop, via a
 /// signed triangle fan from the first vertex (exact for concave loops). `None`
-/// if the loop has an unbounded edge or fewer than three vertices.
+/// if the loop has fewer than three half-edges or encloses no area.
 fn loop_area_centroid(m: &Model, lp: &Loop) -> Option<(f64, Point3)> {
     let pts = loop_points(m, lp);
     if pts.len() < 3 {
@@ -1104,30 +1083,24 @@ fn check_geometric_incidence(m: &Model, reach: &Reachable, out: &mut Vec<Violati
         if !reach.edges.contains(&eh) {
             continue;
         }
-        {
-            let [a, b] = edge.vertices;
-            let curve = m.edge_curve(eh);
-            for vh in [a, b] {
-                let residual = curve.distance(m.vertex_point(vh));
-                // The floor and the vertex term are the same constant: no vertex carries a
-                // measured residual.
-                let tol = EPS_CONSTRUCTED;
-                if residual > tol {
-                    out.push(Violation::VertexOffCurve {
-                        edge: eh,
-                        vertex: vh,
-                        point: m.vertex_point(vh),
-                        residual,
-                        tol,
-                    });
-                }
+        let curve = m.edge_curve(eh);
+        for vh in edge.vertices {
+            let residual = curve.distance(m.vertex_point(vh));
+            // The floor and the vertex term are the same constant: no vertex carries a
+            // measured residual.
+            let tol = EPS_CONSTRUCTED;
+            if residual > tol {
+                out.push(Violation::VertexOffCurve {
+                    edge: eh,
+                    vertex: vh,
+                    point: m.vertex_point(vh),
+                    residual,
+                    tol,
+                });
             }
         }
     }
-    // Each loop vertex must lie on the face's surface (Face/Surface carry no
-    // Origin, so only the vertex's provenance relaxes the bound). Unbounded
-    // edges have no start vertex here and are skipped (already flagged by
-    // loop-closure).
+    // Each loop vertex must lie on its face's surface cache.
     let mut i = 0u32;
     while let Some(fh) = m.face_handle_at(i) {
         i += 1;
@@ -1141,27 +1114,24 @@ fn check_geometric_incidence(m: &Model, reach: &Reachable, out: &mut Vec<Violati
         // `check_vertex_def_carriers`, and it asks the truth.
         let surface = m.surface_cache(face.surface).to_geom();
         for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
-            for he in &lp.half_edges {
-                {
-                    let [a, b] = m.edge(he.edge).vertices;
-                    let vh = if he.forward { a } else { b };
-                    let residual = surface.distance(m.vertex_point(vh));
-                    // Plus what the residual's *own* arithmetic can produce. The epsilon says
-                    // where the vertex may sit; it says nothing about `Surface::distance`, so a
-                    // vertex exactly on the surface can still report a machine-scale residual and
-                    // be flagged for it. Measured: without that term, a four-plane concurrency
-                    // whose vertex is genuinely on the plane sits at residual *exactly equal* to
-                    // `EPS_CONSTRUCTED` and passes only because the comparison is strict.
-                    let tol = EPS_CONSTRUCTED + surface.distance_eps(m.vertex_point(vh));
-                    if residual > tol {
-                        out.push(Violation::VertexOffSurface {
-                            face: fh,
-                            vertex: vh,
-                            point: m.vertex_point(vh),
-                            residual,
-                            tol,
-                        });
-                    }
+            for &he in &lp.half_edges {
+                let vh = m.he_start(he);
+                let residual = surface.distance(m.vertex_point(vh));
+                // Plus what the residual's *own* arithmetic can produce. The epsilon says
+                // where the vertex may sit; it says nothing about `Surface::distance`, so a
+                // vertex exactly on the surface can still report a machine-scale residual and
+                // be flagged for it. Measured: without that term, a four-plane concurrency
+                // whose vertex is genuinely on the plane sits at residual *exactly equal* to
+                // `EPS_CONSTRUCTED` and passes only because the comparison is strict.
+                let tol = EPS_CONSTRUCTED + surface.distance_eps(m.vertex_point(vh));
+                if residual > tol {
+                    out.push(Violation::VertexOffSurface {
+                        face: fh,
+                        vertex: vh,
+                        point: m.vertex_point(vh),
+                        residual,
+                        tol,
+                    });
                 }
             }
         }
@@ -1170,12 +1140,10 @@ fn check_geometric_incidence(m: &Model, reach: &Reachable, out: &mut Vec<Violati
     // it meets (the definition is the truth, the point is a within-tol cache).
     // Reference integrity ran first, so the definition's surface handles are in bounds.
     //
-    // This covers all of them, not just the measured population: the definition *is* the
-    // vertex, so a constructed corner's claim is checked too, and the checker asks the same
-    // question of every one — with the tolerance the vertex has (measured) or the construction
-    // epsilon (built). The doctrine this serves: the surfaces a vertex is defined by
-    // are self-evidently near it, and the real question is whether the *coordinate* still
-    // matches the definition after everything that has happened to it.
+    // This covers every vertex — the definition *is* the vertex — with the one construction
+    // epsilon: no vertex carries a measured tolerance. The doctrine this serves: the surfaces a
+    // vertex is defined by are self-evidently near it, and the real question is whether the
+    // *coordinate* still matches the definition after everything that has happened to it.
     let mut i = 0u32;
     while let Some(vh) = m.vertex_handle_at(i) {
         i += 1;

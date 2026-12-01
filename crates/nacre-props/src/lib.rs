@@ -493,35 +493,38 @@ fn lateral_moments(
             };
             let z = axial_of(c.center()) - z0;
             let [tb, tc] = c.axial_trig();
-            let [va, vb] = model.edge(he.edge).vertices;
+            let [start, end] = model.he_ends(he);
             // **The travel comes from the edge's own stored order, never from a wrapped
             // angle difference.** An arc edge stores `[from, to]` **CCW about the axis**
-            // (the boolean's arc key, `nacre_ops`'s `NodeEdge::Arc`), and `he.forward` says which way this face walks it. A wrapped
-            // `θ_to − θ_from` is `±π` for a **half-turn** arc with no way to tell which — and a
-            // boss standing on a wall cuts its own rim into exactly two half turns, so the
-            // ambiguous case is not a corner of the population, it *is* the population.
-            let (travel, t_start, t_end) = if va == vb {
+            // (the boolean's arc key, `nacre_ops`'s `NodeEdge::Arc`), and `he.forward` says
+            // whether this face walks it that way. A wrapped `θ_end − θ_start` is `±π` for a
+            // **half-turn** arc with no way to tell which — and a boss standing on a wall cuts its
+            // own rim into exactly two half turns, so the ambiguous case is not a corner of the
+            // population, it *is* the population. So the span is measured CCW, from the walked
+            // start forward and from the walked end back, and `he.forward` is its sign.
+            let closed = start == end;
+            let (travel, t_start, t_end) = if closed {
                 // A closed rim: one full turn, and its trig moments are **exactly** zero — written
                 // as zero rather than differenced, so a full band carries no differencing error.
                 let turn = std::f64::consts::TAU;
                 (if he.forward { turn } else { -turn }, 0.0, 0.0)
             } else {
-                let (from, to) = (
-                    theta_of(model.vertex_point(va)),
-                    theta_of(model.vertex_point(vb)),
+                let (t_start, t_end) = (
+                    theta_of(model.vertex_point(start)),
+                    theta_of(model.vertex_point(end)),
                 );
-                let span = (to - from).rem_euclid(std::f64::consts::TAU);
-                if he.forward {
-                    (span, from, to)
+                let travel = if he.forward {
+                    (t_end - t_start).rem_euclid(std::f64::consts::TAU)
                 } else {
-                    (-span, to, from)
-                }
+                    -(t_start - t_end).rem_euclid(std::f64::consts::TAU)
+                };
+                (travel, t_start, t_end)
             };
             j1 -= z * travel;
             jz -= 0.5 * z * z * travel;
             cc -= 0.5 * z * travel;
             ss -= 0.5 * z * travel;
-            if va != vb {
+            if !closed {
                 // `sin`/`cos` are periodic, so these need no unwrapping.
                 jc -= z * (t_end.sin() - t_start.sin());
                 js += z * (t_end.cos() - t_start.cos());
@@ -534,7 +537,7 @@ fn lateral_moments(
             }
             if tb != 0.0 || tc != 0.0 {
                 // The tilt's part of every integral above: `z` gains `B cos θ + C sin θ`.
-                let i = TiltTerms::over(t_start, t_end, travel, va == vb);
+                let i = TiltTerms::over(t_start, t_end, travel, closed);
                 let (lin, lc, ls, lcc, lcs, lss) = (
                     tb * i.c + tc * i.s,
                     tb * i.cc + tc * i.cs,

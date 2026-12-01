@@ -1038,10 +1038,7 @@ fn a_seamless_lateral_whose_windows_cover_every_angle_is_cut_through_one() {
             let pts: Vec<_> = l
                 .half_edges
                 .iter()
-                .map(|he| {
-                    let [a, b] = m.edge(he.edge).vertices;
-                    m.vertex_point(if he.forward { a } else { b })
-                })
+                .map(|&he| m.vertex_point(m.he_start(he)))
                 .collect();
             let (cx, cy) = pts.iter().fold((0.0, 0.0), |(x, y), p| {
                 (x + p.as_array()[0], y + p.as_array()[1])

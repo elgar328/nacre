@@ -68,7 +68,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 **공개 표면 — 밖에서 무엇이 되는가.**
 - **`Model` 의 저장소는 비공개이고 문(accessor)으로 읽는다.** 공개 필드가 없고, 전량 순회 문은 두지 않는다 — 아레나는 supersede 된 항목도 들므로 소비자는 live 면을 걷는다.
 - **위상 순회와 내부 정보는 밖에서 읽힌다.** 위상 셀의 필드는 `pub` 이고 `Model::reachable` 도 공개다. STEP 에 안 담기는 내부 정보 — 정점의 정의 `Vertex` 와 실현 캐시 `Model::vertex_cache`, `Model::motion`(필드가 아니라 좁은 문), 메시의 출처(`Tessellation` 의 `by_face`·`by_edge`, `TessTriangle.face`, `TessOrigin`) — 도 공개 문으로 읽힌다: 커널 내부를 보는 디버그 뷰어는 커널 크레이트가 아니라 nacre 를 직접 링크하는 워크스페이스 밖 앱의 자리이고(연산 로그를 스텝별로 재생한다 — append-only 라 «N번째까지 replay» 가 공짜다), 그것이 읽을 것은 공개 문에 있어야 한다. 뷰어 없이 하는 시각 확인은 「마일스톤 사다리」의 M1.
-- **파생 질의는 값을 돌려주는 읽기 전용이다**(위상 순수성 유지): `nacre-props` 의 `bounds`·`centroid`·`face_props`, `nacre-ops` 의 `face_plane`, `Model::he_start`. 각 질의의 약속 — 곡선을 인지하는 상자, f64 측정이라 구성에 되먹이지 않는 중심, 곡면에서 `None` 인 법선, 생김새로 면을 골라 위상 명명 문제를 비켜 가기 — 은 그 doc 이다.
+- **파생 질의는 값을 돌려주는 읽기 전용이다**(위상 순수성 유지): `nacre-props` 의 `bounds`·`centroid`·`face_props`, `nacre-ops` 의 `face_plane`, `Model::he_ends`(첫째가 `he_start`). 각 질의의 약속 — 곡선을 인지하는 상자, f64 측정이라 구성에 되먹이지 않는 중심, 곡면에서 `None` 인 법선, 생김새로 면을 골라 위상 명명 문제를 비켜 가기 — 은 그 doc 이다.
 - **면의 스케치 프레임**(`face_sketch_frame`)은 면이 어디 있는가로 정하지 평면이 어떻게 저장됐는가(모션을 점에 옮겨 적었나, 노드로 기록했나, 프레임 노드를 지나나)로 정하지 않는다. 세계 이름(`Model::world_plane_name`, 좁은)이 있는 평면은 바깥 법선의 세계 arbitrary-axis 프레임을 갖고, 그 프레임은 세계 이름에서 세워 사슬로 나르지 않는다(`FramePlacement::World`): 원점은 세계 원점의 정사영, `+u = ẑ × n`(법선이 수직이면 `ŷ × n`; `plane_frame_default`), 오른손 — 사슬에 거울이 있어도. 그것이 `Canonical` 과 같은 프레임이면 `Canonical` 으로 적는다(한 프레임 한 철자 — 노드가 intern 된다). 세계 이름이 없는 평면(사분각 밖 회전, 접히지 않는 사슬, 움직인 넓은 이름, 이름 없음)은 제 `Canonical` 프레임을 사슬로 나른다 — 원칙과 어긋나는 남은 범위이고, 닫으려면 무리수 평면에서 arbitrary-axis 갈래와 원점 사영을 판정하는 프레임 도로가 필요하다. 어느 쪽이든 원점은 평면이 정하고 면(꼭짓점·외곽선)을 읽지 않는다. 버린 규약(면에서 읽는 원점, `any_perpendicular` 축, 세계 배치를 진술 좌표로 되나르기)은 「가지 말 것」.
 - **`face_plane` 은 그 프레임 위의 `Extrude` 가 프로파일을 놓는 바로 그 프레임이다** — `face_sketch_frame` 의 프레임을 실현한 것이고 둘째 유도를 짓지 않는다. 갈라지면 앱이 계산한 자리와 보스가 어긋난다(두 축으로 비대칭인 프로파일로 잡는다 — `face_plane_is_the_frame_pad_places_profiles_in`; 실현이 `face_plane` 과 비트 동일하다는
   계약은 `tests/invariants/sketch_frame_contract.rs`).
@@ -2563,7 +2563,7 @@ pub fn validate(model: &Model) -> Vec<Violation>;   // 빈 벡터 = 유효
 | `VertexNamesAbsentSurface` | 살아 있는 정점마다 정의가 부르는 곡면이 그 정점을 쓰는 면들의 곡면이다 — 꼭짓점은 제 면들이 만나는 자리이고, 다른 곡면 위에 우연히 놓였다고 그 곡면으로 이름 짓지 않는다(「점의 이름」의 첫 원리). `EdgeCarrierMismatch` 의 정점 짝이되 더 엄격하다: 한 평면 위 두 면 사이의 호 간선은 원통을 담체로 진술하지만, 그 호 끝의 정점은 거기 닿는 면들로 이름 짓는다. |
 | `VertexOffCurve` | 엣지에 묶인 정점이 그 엣지 곡선 위에 tol 이내. |
 | `VertexOffSurface` | 루프 정점이 그 면의 곡면 위에 tol 이내. |
-| `VertexOffDefinition` | **모든** 정점의 캐시 좌표가 자기 정의가 말하는 곡면 하나하나에서 tol 이내. 정의가 진실이고 좌표는 캐시이기 때문이다. tol 은 실측값이 있으면 그것, 없으면 `EPS_CONSTRUCTED`. |
+| `VertexOffDefinition` | **모든** 정점의 캐시 좌표가 자기 정의가 말하는 곡면 하나하나에서 tol 이내. 정의가 진실이고 좌표는 캐시이기 때문이다. tol 은 모든 정점에 `EPS_CONSTRUCTED`. |
 | `EulerParity` · `NegativeGenus` | 오일러–푸앵카레: `V − E + F = 2(S − G) + L_i`. `χ = V − E + F − L_i` 가 홀수면 정수 해가 없고(`EulerParity`), 짝수인데 `G = S − χ/2 < 0` 이면 위상적으로 불가능하다(`NegativeGenus`). |
 | `ShellMisoriented` | 셸의 부호 있는 자기 부피가 제 역할(`ShellRole`)의 부호다 — 바깥 셸은 양, 공동(내부 void)은 음. 통째로 뒤집힌 셸은 엣지 대향도 V/E/F/S 도 그대로라 다른 검사가 전부 놓친다. 평면 셸만 검사한다. |
 | `FaceMisoriented` | 평면 면의 루프 감김과 진술한 방향의 정합. 루프의 증인(다각형의 뉴웰 면적 벡터, 또는 닫힌 림의 원)과 면이 진술한 바깥 법선(`plane.normal()` × `orientation`)의 단위 내적 `cos` 를 잰다: **외곽 루프는 일치**(`cos ≈ +1`), **내부 루프는 반대**(`cos ≈ −1`). `≈ 0` 은 자기 평면을 펴지 못하는 루프. 불리언의 `collect_planes` 가 `debug_assert` 로 지키는 불변식의 release 쪽 그물이다 — 틀린 플래그·감김은 엣지 대향과 오일러를 모두 통과해 «어느 쪽이 재료인가»로 곧장 흘러든다. |

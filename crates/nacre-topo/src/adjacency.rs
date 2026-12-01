@@ -129,9 +129,7 @@ pub fn nonmanifold_vertices(
             let k = lp.half_edges.len();
             for i in 0..k {
                 let (a, b) = (lp.half_edges[i], lp.half_edges[(i + 1) % k]);
-                // A forward half-edge runs `vertices[0] → vertices[1]`: it arrives by slot 1 and
-                // leaves by slot 0.
-                let (sa, sb) = (usize::from(a.forward), usize::from(!b.forward));
+                let ([_, sa], [sb, _]) = (a.end_slots(), b.end_slots());
                 let (va, vb) = (
                     model.edge(a.edge).vertices[sa],
                     model.edge(b.edge).vertices[sb],

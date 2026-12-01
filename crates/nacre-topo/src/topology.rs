@@ -98,10 +98,23 @@ impl Edge {
 /// available and the one every producer writes (a bottom cap's rim is `false`, and its
 /// face states `−axis` as its outward). `validate`'s face-orientation check is what
 /// holds producers to it.
+///
+/// Which of the edge's two ends it leaves by and arrives by is [`HalfEdge::end_slots`]; the
+/// vertices there are [`Model::he_ends`](crate::Model::he_ends).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct HalfEdge {
     pub edge: Handle<Edge>,
     pub forward: bool,
+}
+
+impl HalfEdge {
+    /// The slots of its edge's `vertices` this use leaves by and arrives by, `[start, end]`:
+    /// `[0, 1]` forward, `[1, 0]` back. A closed rim `[v, v]` still has two ends, told apart by
+    /// slot, not by vertex.
+    #[inline]
+    pub fn end_slots(self) -> [usize; 2] {
+        [usize::from(!self.forward), usize::from(self.forward)]
+    }
 }
 
 /// A closed cycle of half-edges bounding (part of) a face.
