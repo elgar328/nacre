@@ -1074,7 +1074,8 @@ pub struct Leaning {
 /// shipped mesh again without that judgement, so it bites if the judgement is bypassed or wrong.
 /// Its spelling is not the mesher's: the angle to the surface's normal at the centroid, corners in
 /// the triangle's order, a bare `>` with no slack (stricter at the budget's edge), no allowance for
-/// a normal its points do not determine (looser for a sliver), laterals only. A sliver the chart
+/// a normal its points do not determine (looser for a sliver), laterals only, the lean's size only —
+/// which way a triangle faces is [`facing_away`]'s. A sliver the chart
 /// made out of a lattice point standing a few ulps off the boundary leaned 2.6° to 90° (at 90° it
 /// lies in a cap plane).
 #[cfg(any(test, feature = "test-util"))]
@@ -1322,36 +1323,28 @@ pub fn split_faces(t: &Tessellation) -> Vec<(Handle<Face>, usize)> {
     out
 }
 
-/// **The planar faces with a triangle that does not face the face's way** — each face once, with the
-/// smallest `(p₁ − p₀) × (p₂ − p₀) · n` over its triangles, `n` the face's outward normal
-/// ([`nacre_props::face_normal_at`]). A triangle wound against its face (or of no area) draws the
-/// face inside out there; watertightness and the signed volume do not see one small such triangle.
-/// Test-only (`test-util`).
+/// **The faces with a triangle that does not face the face's way** — each face once, with the
+/// smallest `(p₁ − p₀) × (p₂ − p₀) · n` over its triangles, `n` the face's outward normal at the
+/// triangle's centroid ([`nacre_props::face_normal_at`]; on a lateral the centroid of a chord
+/// triangle, off the surface but not off the axis), or `NaN` where a triangle's normal has no name.
+/// A triangle wound against its face (or of no area) draws the face inside out there;
+/// watertightness and the signed volume do not see one small such triangle, nor, on a lateral,
+/// does [`leaning_laterals`]. Test-only (`test-util`).
 #[cfg(any(test, feature = "test-util"))]
 pub fn facing_away(model: &Model, t: &Tessellation) -> Vec<(Handle<Face>, f64)> {
     let mut out = Vec::new();
     for (&f, tris) in &t.by_face {
-        let Some(&first) = tris.first() else {
-            continue;
-        };
-        if !matches!(
-            model.surface_cache(model.face(f).surface),
-            SurfaceCache::Plane { .. }
-        ) {
-            continue;
-        }
-        let at = t.vertices.get(t.triangles.get(first).vertices[0]).pos;
-        let Some(n) = nacre_props::face_normal_at(model, f, at) else {
-            out.push((f, f64::NAN));
-            continue;
-        };
-        let worst = tris
+        // `f64::min` drops a `NaN`, so a triangle with no normal is caught before the fold.
+        let facings: Option<Vec<f64>> = tris
             .iter()
             .map(|&h| {
                 let p = t.triangles.get(h).vertices.map(|v| t.vertices.get(v).pos);
-                (p[1] - p[0]).cross(p[2] - p[0]).dot(n)
+                let centroid = p[0] + ((p[1] - p[0]) + (p[2] - p[0])) * (1.0 / 3.0);
+                let n = nacre_props::face_normal_at(model, f, centroid)?;
+                Some((p[1] - p[0]).cross(p[2] - p[0]).dot(n))
             })
-            .fold(f64::INFINITY, f64::min);
+            .collect();
+        let worst = facings.map_or(f64::NAN, |d| d.into_iter().fold(f64::INFINITY, f64::min));
         if worst.is_nan() || worst <= 0.0 {
             out.push((f, worst));
         }
@@ -1389,7 +1382,7 @@ pub fn non_watertight(t: &Tessellation) -> usize {
 ///   curve;
 /// - every face one piece ([`split_faces`]) — the sweep refuses a face of pieces only where it sees
 ///   them touch;
-/// - every planar triangle facing its face's way ([`facing_away`]);
+/// - every triangle facing its face's way ([`facing_away`]);
 /// - each lateral's curves sampled on common generators ([`unshared_columns`]) — a band between two
 ///   curves sampled off each other's θs tilts.
 #[cfg(any(test, feature = "test-util"))]
@@ -1415,9 +1408,7 @@ pub fn drawing_faults(model: &Model, t: &Tessellation, cfg: &TessConfig) -> Vec<
     }
     let away = facing_away(model, t);
     if !away.is_empty() {
-        out.push(format!(
-            "planar faces with a triangle facing away: {away:?}"
-        ));
+        out.push(format!("faces with a triangle facing away: {away:?}"));
     }
     let unshared = unshared_columns(model, t);
     if !unshared.is_empty() {

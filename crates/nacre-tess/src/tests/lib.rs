@@ -372,6 +372,68 @@ fn every_planar_face_meshes_about_its_own_normal() {
     assert_eq!(faces, 6, "all six planes, so all three `drop_axis` answers");
 }
 
+/// **A lateral triangle wound against its face is named** ([`facing_away`]) — on a rod's wall,
+/// whose outward normal leaves the axis, and on a bore's, whose outward normal points at it (the
+/// face `Reversed`), so a reading that drops the face's orientation names the bore's wall unplanted.
+/// Each lateral's mesh, as drawn, faces its way; with one of its triangles rewound, that face and
+/// no other is named.
+#[test]
+fn a_lateral_triangle_wound_against_its_face_is_named() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    let rod = cylinder([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 2.0, 5.0);
+    let mut bored = Model::new();
+    let disk = fixtures::cylinder(&mut bored, Point3::origin(), z, 10.0, 2.0).solid;
+    let bore = fixtures::cylinder(
+        &mut bored,
+        Point3::from_array([1.0, 0.0, -1.0]),
+        z,
+        4.0,
+        4.0,
+    )
+    .solid;
+    boolean(&mut bored, BoolKind::Cut, disk, bore).expect("the bore cuts");
+    let cfg = TessConfig::default();
+    let mut rows = Vec::new();
+    for (name, m) in [("rod", &rod), ("bored disk", &bored)] {
+        let drawn = tessellate(m, &cfg).unwrap();
+        let mut laterals: Vec<Handle<Face>> = drawn
+            .by_face
+            .keys()
+            .copied()
+            .filter(|&f| m.surface_cache(m.face(f).surface).cylinder().is_some())
+            .collect();
+        laterals.sort_by_key(|f| f.index());
+        let unplanted: Vec<Handle<Face>> = facing_away(m, &drawn).iter().map(|&(f, _)| f).collect();
+        rows.push((name, None, m.face(laterals[0]).orientation, unplanted));
+        for f in laterals {
+            let mut t = tessellate(m, &cfg).unwrap();
+            let first = t.by_face[&f][0];
+            let [a, b, c] = t.triangles.get(first).vertices;
+            let rewound = t.triangles.push(TessTriangle {
+                vertices: [a, c, b],
+                face: f,
+            });
+            t.by_face.get_mut(&f).unwrap()[0] = rewound;
+            let named: Vec<Handle<Face>> = facing_away(m, &t).iter().map(|&(g, _)| g).collect();
+            rows.push((name, Some(f), m.face(f).orientation, named));
+        }
+    }
+    let wrong: Vec<_> = rows
+        .iter()
+        .filter(|(_, planted, _, named)| *named != planted.iter().copied().collect::<Vec<_>>())
+        .collect();
+    assert!(
+        rows.len() == 5 && wrong.is_empty(),
+        "each lateral's rewound triangle names its face, and only it: {wrong:?} of {rows:?}"
+    );
+    assert!(
+        rows.iter()
+            .any(|(_, f, o, _)| f.is_some() && *o == nacre_topo::Orientation::Reversed),
+        "a bore's wall is among the planted: {rows:?}"
+    );
+}
+
 /// **A chart is a bijection, and the way back has to be the way back.**
 ///
 /// The chart may invent an interior point, and an invented point's position comes from
