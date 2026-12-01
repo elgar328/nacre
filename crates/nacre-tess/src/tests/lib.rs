@@ -372,6 +372,46 @@ fn every_planar_face_meshes_about_its_own_normal() {
     assert_eq!(faces, 6, "all six planes, so all three `drop_axis` answers");
 }
 
+/// **A triangle filed under another face, under two, or under none is named**
+/// ([`misfiled_triangles`]) — and a mesh as drawn files each triangle once, under its own face.
+#[test]
+fn a_triangle_filed_off_its_face_is_named() {
+    let m = cube([0.0, 0.0, 0.0], [1.0, 2.0, 3.0]);
+    let cfg = TessConfig::default();
+    let drawn = tessellate(&m, &cfg).unwrap();
+    let mut faces: Vec<Handle<Face>> = drawn.by_face.keys().copied().collect();
+    faces.sort_by_key(|f| f.index());
+    let (f, g) = (faces[0], faces[1]);
+    let moved = |t: &mut Tessellation| {
+        let th = t.by_face.get_mut(&f).unwrap().pop().unwrap();
+        t.by_face.get_mut(&g).unwrap().push(th);
+        th
+    };
+    let twice = |t: &mut Tessellation| {
+        let th = t.by_face[&f][0];
+        t.by_face.get_mut(&g).unwrap().push(th);
+        th
+    };
+    let dropped = |t: &mut Tessellation| t.by_face.get_mut(&f).unwrap().pop().unwrap();
+    let mut rows = vec![("as drawn", Vec::new(), misfiled_triangles(&drawn))];
+    for (name, plant) in [
+        (
+            "under another face",
+            &moved as &dyn Fn(&mut Tessellation) -> Handle<TessTriangle>,
+        ),
+        ("under two", &twice),
+        ("under none", &dropped),
+    ] {
+        let mut t = tessellate(&m, &cfg).unwrap();
+        let th = plant(&mut t);
+        rows.push((name, vec![th], misfiled_triangles(&t)));
+    }
+    assert!(
+        rows.iter().all(|(_, want, got)| want == got),
+        "each misfiled triangle is named, and only it: {rows:?}"
+    );
+}
+
 /// **A lateral triangle wound against its face is named** ([`facing_away`]) — on a rod's wall,
 /// whose outward normal leaves the axis, and on a bore's, whose outward normal points at it (the
 /// face `Reversed`), so a reading that drops the face's orientation names the bore's wall unplanted.

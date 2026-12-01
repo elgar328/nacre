@@ -18,7 +18,7 @@ nacre-predicates = { workspace = true }
 nacre-props = { workspace = true }
 
 [features]
-# Exposes the mesh's checks (`leaning_laterals`, `kinked_edges`, `split_faces`, ...) so a crate
+# Exposes the mesh's checks (`leaning_laterals`, `kinked_edges`, `facing_away`, ...) so a crate
 # that can build a boolean can lock what its mesh draws — the same shape as nacre-topo's
 # `test-util`. Never on in a product build.
 # It also turns on geom's, whose `chord_standoff` the curve checks (`sagging_edges`) read.

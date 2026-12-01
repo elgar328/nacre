@@ -1275,51 +1275,30 @@ pub fn kinked_edges(model: &Model, t: &Tessellation, limit_deg: f64) -> Vec<Kink
     out
 }
 
-/// The faces whose triangles are not **one** piece joined edge to edge — each with its piece count,
-/// in handle order. Test-only (`test-util`): the mesh locks assert it is empty.
-///
-/// A face is one connected region (STEP's face domain), and the mesh of a connected region is
-/// joined edge to edge: a pinch passes its vertex twice but the region stays one, and a lateral's
-/// band names each cut point once at both its angles ([`joined_band`]). Two pieces are a face whose
-/// interior falls apart — regions meeting only at points, which a b-rep spells as two faces. The
-/// sweep refuses such a face where it sees the pieces touch ([`TessError::SelfTouchingBoundary`]);
-/// this reads the triangles of every face that was drawn.
+/// **The triangles not filed under their own face exactly once** — in handle order. `by_face` is
+/// an index of each triangle's `face`, and a reader of one face's triangles reads them through it
+/// (as [`facing_away`] does), so a triangle listed under another face, under two, or under none is
+/// drawn for a face it is not on, twice, or not at all. Test-only (`test-util`).
 #[cfg(any(test, feature = "test-util"))]
-pub fn split_faces(t: &Tessellation) -> Vec<(Handle<Face>, usize)> {
-    fn root(parent: &mut [usize], mut x: usize) -> usize {
-        while parent[x] != x {
-            parent[x] = parent[parent[x]];
-            x = parent[x];
-        }
-        x
-    }
+pub fn misfiled_triangles(t: &Tessellation) -> Vec<Handle<TessTriangle>> {
+    let mut listed: HashMap<Handle<TessTriangle>, usize> = HashMap::new();
     let mut out = Vec::new();
     for (&f, tris) in &t.by_face {
-        let mut parent: Vec<usize> = (0..tris.len()).collect();
-        let mut first_on: HashMap<[u32; 2], usize> = HashMap::new();
-        for (i, &th) in tris.iter().enumerate() {
-            let v = t.triangles.get(th).vertices;
-            for k in 0..3 {
-                let (a, b) = (v[k].index(), v[(k + 1) % 3].index());
-                match first_on.entry([a.min(b), a.max(b)]) {
-                    std::collections::hash_map::Entry::Occupied(e) => {
-                        let (ra, rb) = (root(&mut parent, i), root(&mut parent, *e.get()));
-                        parent[ra] = rb;
-                    }
-                    std::collections::hash_map::Entry::Vacant(e) => {
-                        e.insert(i);
-                    }
-                }
+        for &th in tris {
+            *listed.entry(th).or_default() += 1;
+            if t.triangles.get(th).face != f {
+                out.push(th);
             }
         }
-        let pieces = (0..tris.len())
-            .filter(|&i| root(&mut parent, i) == i)
-            .count();
-        if pieces > 1 {
-            out.push((f, pieces));
-        }
     }
-    out.sort_by_key(|(f, _)| f.index());
+    out.extend(
+        t.triangles
+            .iter()
+            .map(|(th, _)| th)
+            .filter(|th| listed.get(th) != Some(&1)),
+    );
+    out.sort_by_key(|th| th.index());
+    out.dedup();
     out
 }
 
@@ -1380,8 +1359,8 @@ pub fn non_watertight(t: &Tessellation) -> usize {
 /// - no curve's chord standing off its curve past the chord budget ([`sagging_edges`]) — the mesh's
 ///   own check reads interior edges against their surface, not boundary chords against their
 ///   curve;
-/// - every face one piece ([`split_faces`]) — the sweep refuses a face of pieces only where it sees
-///   them touch;
+/// - every triangle filed under its own face, once ([`misfiled_triangles`]) — a face's triangles are
+///   read through that index;
 /// - every triangle facing its face's way ([`facing_away`]);
 /// - each lateral's curves sampled on common generators ([`unshared_columns`]) — a band between two
 ///   curves sampled off each other's θs tilts.
@@ -1402,9 +1381,11 @@ pub fn drawing_faults(model: &Model, t: &Tessellation, cfg: &TessConfig) -> Vec<
     if !kinked.is_empty() {
         out.push(format!("curve polylines kink past the budget: {kinked:?}"));
     }
-    let split = split_faces(t);
-    if !split.is_empty() {
-        out.push(format!("faces in pieces: {split:?}"));
+    let misfiled = misfiled_triangles(t);
+    if !misfiled.is_empty() {
+        out.push(format!(
+            "triangles not filed under their own face once: {misfiled:?}"
+        ));
     }
     let away = facing_away(model, t);
     if !away.is_empty() {

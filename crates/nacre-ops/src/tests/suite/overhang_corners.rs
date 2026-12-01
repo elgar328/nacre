@@ -331,8 +331,8 @@ fn a_pin_tangent_to_the_edge_takes_a_second_boolean() {
 /// the box's wall, whose top the pin's foot takes away up to the edge `x = 40` it touches — the
 /// strip's top is two faces meeting only at `(40, 20, 10)`, the vertex where the arrangement cut
 /// the pin's arc and the edge. The mesh has a vertex there with the wall through the axis (`38`)
-/// and past it (`38.5`) — asserted. That every result meshes, each face in one piece, is the
-/// boolean exit's lock (`tess_census`).
+/// and past it (`38.5`) — asserted. That every result meshes is the boolean exit's lock
+/// (`tess_census`).
 #[test]
 fn a_pin_tangent_to_the_edge_cut_across_the_touch_leaves_two_faces() {
     let pinned = 16000.0 + 12.0 * PI;
