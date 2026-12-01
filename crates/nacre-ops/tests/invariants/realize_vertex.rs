@@ -1289,8 +1289,7 @@ fn a_plane_with_a_wide_pre_motion_name_is_realized_from_its_points() {
 /// be distinguishable only by which branch produced them.
 ///
 /// `validate` runs on the cost-capped model too. Its vertices carry the construction's figure
-/// rather than a realization, which is exactly the population whose tolerance carries no measured
-/// residual; the checker must still find it clean.
+/// rather than a realization — `Ceiling`, no proven bound; the checker must still find it clean.
 #[test]
 fn a_ceiling_is_reached_by_cost_and_by_bits_and_the_paid_door_still_answers() {
     // ── the cost wall ──────────────────────────────────────────────────────────────────────

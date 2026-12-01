@@ -55,7 +55,7 @@ struct SigItem {
 /// Store lengths, then every cell in index order stated purely by *index* — a vertex's
 /// defining surfaces, an edge's carriers and endpoints, a face's surface and half-edge
 /// sequence, a shell's faces, a solid's shells, and the live set's order. Coordinates and
-/// measured tolerances ride along as bits so a model that is topologically identical but
+/// their proven bounds ride along as bits so a model that is topologically identical but
 /// geometrically moved is still caught.
 ///
 /// Surfaces are covered without iterating their (sealed) store: `surface_count` pins the

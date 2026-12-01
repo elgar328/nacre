@@ -693,9 +693,8 @@ fn transform_translate_preserves_discovered_definition() {
     // base of the motion that moved it.
     let named = boundary_verts(&m, r2)
         .into_iter()
-        // A measured tolerance survives an exact move and is dropped by a recorded one
-        // so what "still named" means here is the definition: every seam
-        // vertex names three planes, whichever road it travelled.
+        // What "still named" means here is the definition: every seam vertex names three
+        // planes, whichever road it travelled.
         .filter(|&vh| matches!(*m.vertex(vh), Vertex::ThreePlane(_)))
         .count();
     assert_eq!(named, disc, "seam definitions preserved");

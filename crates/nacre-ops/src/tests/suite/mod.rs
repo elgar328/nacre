@@ -307,23 +307,21 @@ fn four_plane_model(half_z: f64, deg: i128) -> (Model, Handle<Solid>, Handle<Sol
 }
 
 /// Vertices the kernel vouches for beyond the construction's bare figure: realized from their
-/// definition (`Realized`) or carrying a measured residual. A boolean's vertices realize, so the
-/// count is the population under the name the cache gives it.
+/// definition (`Realized`). A boolean's vertices realize, so the count is the population under the
+/// name the cache gives it.
 fn count_discovered(m: &Model, s: Handle<Solid>) -> usize {
     let mut seen = std::collections::HashSet::new();
     let mut n = 0;
     let sh = m.solid(s).outer;
     for &fh in &m.shell(sh).faces {
         for he in &m.face(fh).outer.half_edges {
-            {
-                for vh in m.edge(he.edge).vertices {
-                    // Positive: "realized from its definition" is the claim, and the negative
-                    // form would let `Ceiling` in — a vertex the cheap road stopped on.
-                    if seen.insert(vh)
-                        && matches!(m.vertex_cache(vh), nacre_topo::PointCache::Realized { .. })
-                    {
-                        n += 1;
-                    }
+            for vh in m.edge(he.edge).vertices {
+                // Positive: "realized from its definition" is the claim, and the negative
+                // form would let `Ceiling` in — a vertex the cheap road stopped on.
+                if seen.insert(vh)
+                    && matches!(m.vertex_cache(vh), nacre_topo::PointCache::Realized { .. })
+                {
+                    n += 1;
                 }
             }
         }

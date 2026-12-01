@@ -47,10 +47,8 @@ const COPLANAR_DET_EPS: f64 = 1e-9;
 /// `[n1, n2, n3]`), `hᵢ = nᵢ·originᵢ`.
 ///
 /// The f64 coordinate is a **cache** — the three planes are the truth.
-/// Its residual to the planes is the vertex cache's measured tolerance,
-/// which the caller measures when it forms the vertex (closed-form
-/// residual is recomputable, unlike an iterative solve's, so it is not returned
-/// here). The gate is the conditioning threshold [`COPLANAR_DET_EPS`], not the
+/// No residual comes with it: the distance to the planes does not say how far
+/// the coordinate is from the true point, and nothing stores one. The gate is the conditioning threshold [`COPLANAR_DET_EPS`], not the
 /// exact `det3_sign`: an exact-nonzero determinant can still round its f64
 /// counterpart to ~0 and blow the coordinate up, and this function's output is
 /// an inexact coordinate, so an exact existence test would be the wrong gate.

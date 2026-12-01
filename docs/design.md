@@ -2209,7 +2209,7 @@ pad·pocket 은 커널 연산이 아니라 편의 레이어(kit)의 조합이다
 - **프로파일은 면 밖으로 나가도 된다(오버행).** 「프로파일이 면 안에 있다」는 제약이 없다. 면 안에 담긴 footprint 도, 면을 넘는 footprint(boss cantilever, 모서리 슬롯)도 같은 불리언이 답한다. 몸보다 깊은 pocket 은 관통 컷이고, 몸을 가르는 pocket 은 여러 솔리드다.
 - **kit 이 결과를 보고 판단하는 전제는 하나다**(깊이 양수·섬 하나는 입력 검사): pad 의 `Fuse` 가 여러 솔리드로 돌아오면(두 단일 셸 솔리드는 닿지 않았을 때만 갈라진다) footprint 가 면을 빗나간 것이고, kit 이 그것을 거절한다 — 솔리드 개수라 정확 술어가 아니다.
 
-**exactness 는 후퇴하지 않는다.** 회전 없는 불리언의 출력 정점은 전부 평면 삼중항으로 이름 붙는다(`Vertex::ThreePlane`; 잠금 = `an_unrotated_boolean_names_every_vertex_by_its_plane_triple`). 상자 모서리는 실제로 세 평면의 교점이므로 그 정의는 참이고, 축정렬 사례에서 그 정점들의 tol 은 0 이라 `EPS_CONSTRUCTED`(1e-9)보다 엄격하다. 그 귀결: **provenance 로 면·정점을 고르는 코드는 성립하지 않는다** — 「컷에서 온 정점」이라는 구별은 출력에 없고, 모든 면에 대해 같은 답이 나온다.
+**exactness 는 후퇴하지 않는다.** 회전 없는 불리언의 출력 정점은 전부 평면 삼중항으로 이름 붙는다(`Vertex::ThreePlane`; 잠금 = `an_unrotated_boolean_names_every_vertex_by_its_plane_triple`). 상자 모서리는 실제로 세 평면의 교점이므로 그 정의는 참이고, 그 좌표는 정의에서 실현된 최근접 f64 다. 그 귀결: **provenance 로 면·정점을 고르는 코드는 성립하지 않는다** — 「컷에서 온 정점」이라는 구별은 출력에 없고, 모든 면에 대해 같은 답이 나온다.
 
 **업계 정합.** 피처 레이어는 pad = tool body + boolean 으로 통합돼 있고(SolidWorks/NX/Creo/Fusion), 커널 레이어는 그래도 coincidence 전담 로직을 갖는다. 상용은 그것을 imprint + tolerance 로 두고, nacre 는 **커널 불리언 안**에 둔다(`Surface` 핸들 공유 + exact 술어) — tolerance 대신 exact 술어로 그 자리를 채우는 소수파다.
 
