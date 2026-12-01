@@ -401,11 +401,13 @@ pub(super) fn self_touch_reject(
         // point of that line contact, which the tangency verdict judges (`tangent_hand`). An edge
         // meeting a lateral's boundary where a face it bounds shares that curve with the lateral:
         // that face's two bounds meeting, its pinch (`shares_a_curve`). And what a reading cannot
-        // place, dropped — the point arm's (a point with no rational coordinates against a mixed
-        // ring, and a point the mixed ring's coordinate walk abstains on: over the suite, the
-        // census, the ignored sweep and nacre-kit, 722 such pairs, every one off the face when read
-        // approximately) and the lateral arms' (over the same corpus, 72 vertices and 82 edges at a
-        // root, beside the 100 edges the ruling reading drops; these are not read approximately).
+        // place is dropped: a node whose side of a face's plane `node_side` cannot read (`on` takes
+        // it for off the plane), a vertex `named_point_in_face` leaves at `None`, an edge
+        // `segment_meets_lateral` leaves at `None`, and a root it leaves unread beside one it
+        // places. Over the suite, the census, the ignored sweep and nacre-kit — a pair being one
+        // candidate against one face in one check — every pair dropped in a result this check
+        // passes is off the face when read approximately, but for the ruling reading's pieces on
+        // the lateral's own slit, which lie on its boundary (`self_touch_reject`'s doc).
         let all: Vec<&LocalFace> = g
             .iter()
             .flat_map(|&c| by_comp_lf[c].iter().copied())
