@@ -315,9 +315,9 @@ fn a_pin_tangent_to_the_edge_takes_a_second_boolean() {
 /// The same pin cut by a box across the touch: a strip of the plate under the pin's part beyond
 /// the box's wall, whose top the pin's foot takes away up to the edge `x = 40` it touches — the
 /// strip's top is two faces meeting only at `(40, 20, 10)`, the vertex where the arrangement cut
-/// the pin's arc and the edge. The mesh has a vertex there with the wall through the axis (`38`)
-/// and past it (`38.5`) — asserted. That every result meshes is the boolean exit's lock
-/// (`tess_census`).
+/// the pin's arc and the edge. With the wall through the axis (`38`) and past it (`38.5`) the
+/// strip's top is those two faces, each passing the touch's one vertex once, and the mesh has a
+/// vertex there — asserted. That every result meshes is the boolean exit's lock (`tess_census`).
 #[test]
 fn a_pin_tangent_to_the_edge_cut_across_the_touch_leaves_two_faces() {
     let pinned = 16000.0 + 12.0 * PI;
@@ -328,7 +328,23 @@ fn a_pin_tangent_to_the_edge_cut_across_the_touch_leaves_two_faces() {
             pin(&mut m),
             cuboid(&mut m, [wall, 17.0, 8.0], [45.0, 23.0, 14.0]),
         );
-        op(&mut m, BoolKind::Common, a, b);
+        let s = op(&mut m, BoolKind::Common, a, b);
+        let top = nacre_exact::PlaneName::Narrow([0, 0, 1, -10].map(Rat::from_int));
+        let tops: Vec<_> = m
+            .shell(m.solid(s).outer)
+            .faces
+            .iter()
+            .copied()
+            .filter(|&f| m.world_plane_name(m.face(f).surface).ok().as_ref() == Some(&top))
+            .collect();
+        let at = at_point(&m, s, [40.0, 20.0, 10.0]);
+        let visits: Vec<_> = tops.iter().map(|&f| at.visits(f)).collect();
+        assert!(
+            tops.len() == 2 && at.vertices.len() == 1 && visits.iter().all(|&n| n == 1),
+            "the strip's top is two faces, each passing the touch's one vertex once, wall {wall}: \
+             visits {visits:?}, vertices at the touch {:?}",
+            at.vertices
+        );
         let mesh = nacre_tess::tessellate(&m, &nacre_tess::TessConfig::default()).expect("tess");
         assert!(
             mesh.vertices

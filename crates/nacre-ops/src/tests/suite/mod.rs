@@ -457,6 +457,16 @@ pub(crate) struct AtPoint {
     pub(crate) faces: Vec<(Handle<Face>, Vec<usize>)>,
 }
 
+impl AtPoint {
+    /// How many times `face`'s loops pass the point, all together — 0 for a face that does not.
+    pub(crate) fn visits(&self, face: Handle<Face>) -> usize {
+        self.faces
+            .iter()
+            .find(|(f, _)| *f == face)
+            .map_or(0, |(_, loops)| loops.iter().sum())
+    }
+}
+
 pub(crate) fn at_point(m: &Model, s: Handle<Solid>, p: [f64; 3]) -> AtPoint {
     let sol = m.solid(s).clone();
     let mut at = AtPoint {
