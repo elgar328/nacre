@@ -381,10 +381,12 @@ pub enum RejectReason {
     // `loop_winding` compares pierce coordinates through the quad tower
     // (`combinatorics::CoordKey`). The refusing arm (`combinatorics::winding::coord_key`: a pierce
     // node whose cylinder is missing from the gate's cylinder table) has no fixture and stays, as
-    // `DegenerateWitness`'s guard does. The ray-cast one (`combinatorics::every_ray`) fires on a
-    // ring with a pierce corner cast against a class with a world statement — that road carries no cylinder
-    // table to side one — and `nesting` reads that as the road declining (`Said::Declines`): a
-    // witness further down answers, and this name never surfaces from there.
+    // `DegenerateWitness`'s guard does. The ray-cast one (`combinatorics::every_ray`) fires where
+    // a ray's line cannot reckon a corner, an arc's crossing or departure, or a crossing's name
+    // (`combinatorics::CrossingUnread::Unread`) — a ray plane with no narrow world statement, an
+    // exact solve past `Rat` — and every reader takes it as that ray's circumstance
+    // (`combinatorics::ray_refusal`): a witness further down answers, and this name never surfaces
+    // from there. The chord test (`combinatorics::segment_meets_face`) raises it for the same causes.
     /// A ring holds a vertex the arrangement names as a `plane ∩ plane ∩ cylinder` **pierce
     /// point**, on a path that speaks only three-plane names.
     ///
@@ -655,8 +657,8 @@ pub enum RejectReason {
     ///
     /// **The three refusals of the nesting question follow one rule**: a value that could not be
     /// **formed** exactly is [`Self::WitnessNotRational`], an offer that was **empty** — no witness
-    /// to begin with — is this one, and an offer every member of which **abstained** — or whose
-    /// road declined the target — is [`Self::NoClearRay`], «every witness we had was blocked».
+    /// to begin with — is this one, and an offer every member of which **abstained** is
+    /// [`Self::NoClearRay`], «every witness we had was blocked».
     RingHasNoWitness,
     // Raised where the cylinder work needs a number rather than a sign: a plane's axis parameter
     // against a cylinder (`planes::axis_param_of_plane`, read by the band pass and the

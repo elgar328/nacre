@@ -326,17 +326,25 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
   이름을 낸다 — 한 진술이 `Width`, 다른 진술이 `Unstated` 면 읽는 순서가 이름을 정한다. 한 진술 안에서는 기하가 먼저다
   (`ChainFold::plane_name`·`ChainFold::cylinder`).
 - `planes::chord_before` 는 좁은 세계 계수가 없으면 원인(`WorkingPlane::world_absent`)을 가리지 않고 `WitnessNotRational`.
+- 광선 걸음이 못 읽은 것(`RingWalk::Unnameable`, `CrossingUnread::Unread` — `Width`·근 풀이 넘침)은 원인을 싣지 않아
+  `PierceVertexUnnamed` 로 다음 증인에게 가고, 목록이 다하면 `NoClearRay` 다 — 값을 못 세운 증인의 이름(`WitnessNotRational`)
+  이 아니다. 맞추려면 걸음의 세 독자(추적기·광선·현 검사)가 원인을 싣는다.
 - `combinatorics::shared_line` 이 선의 쪽을 못 읽으면 차트 정거장(`stations_of_lines`)은 두 클래스의 `undecided_reason`, 접선
   기록(`tangent_records`)과 룰링 분할(`crossings`)은 한 클래스의 것, 성분 결합(`ruling_spokes`)은 제 클래스의 `world_absent` 로
   이름 짓는다. 갈리는 입력은 지어 보지 않았다.
 
-### 자기접촉 판정은 못 읽은 후보를 버린다
+### 자기접촉 판정의 옆면 팔은 못 읽은 후보를 버린다
 
-`self_touch_reject` 는 읽기가 답하지 못한 후보(면에 묻는 꼭짓점·간선)를 «닿지 않음»으로 건너뛴다(자리는 그 본문
-«The arms» 주석). 꾸릴 수 없는 정확 판정은 드는데(`hold` — 자기접촉이 하나도 없으면 거절로 낸다) 이 버림은 들지 않으므로, 버린
-후보가 면에 닿으면 자기접촉 몸이 이름 없이 나간다. 지금 말뭉치의 버림을 근사로 읽은 답은 같은 주석이고 잠겨 있지 않다 — 원인별
-수는 커밋 «assembly: the self-touch check's dropped readings are read approximately» 본문. 닫는 것은 원인마다 정확히 읽고 남는
-못 읽음을 드는 것이다.
+평면 팔은 못 읽은 후보를 든다(`self_touch_reject` 본문 «The arms» 주석). 옆면 팔은 «닿지 않음»으로 건너뛰므로, 버린 후보가
+옆면에 닿으면 자기접촉 몸이 이름 없이 나간다. 꼭짓점의 버림은 스위트·census·무시 스윕·kit 에서 0 이고, 간선은 아래 커밋
+본문이 잰 통과한 검사 안의 쌍이다:
+- 근에서 버린 간선 89 — `line_meet` 의 `Overflow` 51(작은 보어 큐브 4 검사·`reject_census` 1 검사), 기록 안 된 룰링 위
+  선 `OnRuling` 22, `Undecided` 8 과 근의 기권 8(`unstated_classes` 의 2 검사).
+- 룰링 읽기 288 — 모두 옆면 제 틈 위 조각이라 못 읽음이 아니라 «경계 위»이고, 그 불리언은 뒤에서 `NonManifoldResultEdge` 다.
+  들기 전에 읽기가 그 답을 `None` 과 갈라 내야 거절 이름이 바뀌지 않는다.
+
+`Overflow` 와 `unstated_classes` 의 칸은 정확히 읽을 길이 없으면 드는 순간 지금 서는 불리언이 거절이 된다. 지금 버림을 근사로
+읽은 답은 같은 주석, 원인별 수는 커밋 «assembly: the self-touch check's dropped readings are read approximately» 본문.
 
 ## 다음 — 내부 정비: 사용자가 보는 답을 바꾸지 않는 것
 
@@ -478,19 +486,18 @@ Mehlhorn–Sagraloff) — 그 판정의 고갈은 호출처가 이름 붙여 거
 불리언에서 `WitnessNotRational` 로 거절하므로, 그 팔에 닿는 인구는 스위트·census 세 빌드·무시 스윕에서 0 이다. 여는 조건은 그
 인구다.
 
-### 이름 점은 말 없는 클래스의 링을 상자로만 읽는다 — 인구가 생기면
+### 광선이 못 읽은 이름 점은 말 없는 클래스의 링을 상자로만 읽는다 — 인구가 생기면
 
-까닭은 `ring_box_says` 의 doc. 상자가 못 가른 이름 점은 스위트 202(다른 증인이 답한다), 그 밖 0. 열면
+까닭은 `ring_box_says` 의 doc. 광선 도로가 먼저 읽고 상자는 그것이 못 읽은 이름 점만 묻는다 — 상자가 못 가른 이름 점은 스위트 2
+(한 시험, 다른 증인이 답한다), 그 밖 0. 열면
 `named_point_in_face` 의 독자(`point_in_component`·`assembly::self_touch`)가 `In` 을 받는다.
 
-### 광선이 세계 진술 있는 클래스에서 관통 꼭짓점 링을 읽지 않는다
+### 원 위의 세 평면 이름은 각으로 놓이지 않는다 — 인구가 생기면
 
-`every_ray` 는 세계 진술이 있는 클래스에서 링을 걸을 때 원통 표를 건네지 않으므로(`silent_table`) 관통 꼭짓점이 든 링은 그 광선에서
-`PierceVertexUnnamed` 이고, nesting 은 그것을 기권(`Said::of_ray_error` → `Said::Declines`)으로 읽어 좌표 증인에게 넘긴다. 표 전체를 건네면 `side_of`
-의 관통 팔이 그 꼭짓점의 쪽을 답하고 run 끝은 이미 `pin_for` 로 고정되므로 광선이 그 링을 직접 읽는다 — nesting 의 답이 바뀔 수
-있는 능력 변경이다. 여는 조건: 광선이 기권한 뒤 좌표 도로도 답하지 못해 표면으로 나온 거절(`NoClearRay`·`CylinderGateUndecided`)을
-census·스위트·kit 에서 이 원인으로 갈라 잰 수가 0 이 아닐 때 — 기권 자체의 수는 그 인구가 아니다(기권 뒤에 좌표 증인이 선다).
-열면 nesting `inside` 의 건너뛰기(도로가 기권한 뒤 이름에 말 없는 클래스가 없는 이름 증인은 같은 기권을 되풀이한다)도 함께 바꾼다.
+`theta_groups` 는 관통 meet 만 읽어 원통 위의 유리수 세 평면 점에 `None` 이다(`face_bounds::node_inside` 의 호 갈래도). 원통
+위 이름 점마다 정확한 점(유리수 점은 `point_on_cylinder` 의 접선 meet)을 원 순서가 읽으면 «이름 점이 호 위인가»를 한 함수가
+답하고 `every_ray` 의 `arc_touch` 와 `node_inside` 가 함께 쓴다. 원 순서는 추적·alias 라운드도 읽는다. 인구는 재지 않았다 —
+여는 조건: 원 위의 세 평면 이름을 각으로 물어야 답이 서는 입력.
 
 ### 광선이 원통 위 선으로 옆면을 스치면 면의 각을 읽지 않는다
 

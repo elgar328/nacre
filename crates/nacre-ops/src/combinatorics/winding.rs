@@ -441,8 +441,8 @@ fn arc_extremum_winding(
 }
 
 /// **The fewest edges a ring can have and still bound a cell** — the one rule the walk's orbit
-/// length (`arrangement::walk_cells`), [`loop_winding`] and the coplanar merge's cycles
-/// (`assembly::coplanar`) read, so they cannot part.
+/// length (`arrangement::walk_cells`), the coplanar merge's cycles (`assembly::coplanar`) and every
+/// reading of a [`RingEdge`] ring ([`ring_below_floor`]) read, so they cannot part.
 ///
 /// Two straight edges between two points are one edge traced twice, so a straight ring needs
 /// three. Two arcs between two points are a lens, and an arc with its chord a circular segment —
@@ -459,6 +459,15 @@ pub(crate) fn ring_floor(any_arc: bool, self_loop_arc: bool) -> usize {
     } else {
         3
     }
+}
+
+/// **A ring with fewer edges than [`ring_floor`] allows** — what [`loop_winding`], [`every_ray`]
+/// and [`rational_ring_side`] refuse as `DegenerateRing`.
+pub(crate) fn ring_below_floor(ring: &[RingEdge]) -> bool {
+    let self_loop =
+        ring.len() == 1 && matches!(ring[0].carrier, Carrier::Arc(_)) && ring[0].node == ring[0].to;
+    let any_arc = ring.iter().any(|e| matches!(e.carrier, Carrier::Arc(_)));
+    ring.len() < ring_floor(any_arc, self_loop)
 }
 
 /// An ordered ring's winding about the face's outward normal: `-1` clockwise — the material
@@ -507,10 +516,7 @@ pub(crate) fn loop_winding(
     p: usize,
     ring: &[RingEdge],
 ) -> Result<i8, BoolError> {
-    let self_loop =
-        ring.len() == 1 && matches!(ring[0].carrier, Carrier::Arc(_)) && ring[0].node == ring[0].to;
-    let any_arc = ring.iter().any(|e| matches!(e.carrier, Carrier::Arc(_)));
-    if ring.len() < ring_floor(any_arc, self_loop) {
+    if ring_below_floor(ring) {
         return Err(reject(RejectReason::DegenerateRing));
     }
     // **The comparator, in one place, reading the identity directly.** This is the second of the

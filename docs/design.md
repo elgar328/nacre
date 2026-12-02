@@ -1698,7 +1698,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
 읽을 문장은 앱이 `RejectClass` 로 갈라 쓴다(`BoolReport`·`RejectClass`·`SelfTouchingResult` 의 doc).
 
 - **체와 정확 판정** — 면 상자(도달 구간; 호는 그 원 전체 — 체라 호의 방향은 읽지 않는다 — 원을 진술 못 하면 무한)를 격자(`FaceGrid`)에 넣고, 두 끝이 면 평면
-  위에 정확히 놓인 것(`side_of`)만 정확 판정한다. 측정(666,653 쌍 → 1,583)과 상자를 부풀리는 까닭은 `self_touch_reject`·`FaceGrid`
+  위에 정확히 놓인 것(`side_of`)만 정확 판정한다 — 한 끝이 밖이면 묻지 않고, 쪽을 못 읽은 끝은 든다. 측정(666,653 쌍 → 1,583)과 상자를 부풀리는 까닭은 `self_touch_reject`·`FaceGrid`
   의 doc; 후보 평면을 끝점 이름에서 고르지 않는다(「가지 말 것」).
 - **평면 팔** — 끝점이 아니라 **열린 구간**이 면의 «안» 칸과 겹치는가(`combinatorics::segment_meets_face`): 관통 슬롯, 모든 경계를
   한 자루로 읽는 짝-홀, 구멍 원을 읽는 때와 침묵 클래스의 원, 닫힌 영역의 접점(`arc_touch`), 원통이 깎은 링(`ClassLine`·
@@ -1717,7 +1717,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
   테두리 팔의 몫). 체는 옆면 경계의 원들의 상자이고 경계는 체를 지난 첫 후보에서 읽는다; 못 읽은 경계는 그것이
   답을 정하는 후보만 들고, 넘김의 주인을 못 읽으면 든다; 못 읽음은 버린다(그 버림을 근사로 읽은 답은 `self_touch_reject` 본문).
 - **점 팔** — 꼭짓점을, 그것이 경계하지 않는 같은 솔리드의 모든 평면 면에 이름의 종류와 무관하게 묻는다. 경계 위도 세는 대가
-  (생산자의 T자 이음)와 버리는 기권은 `self_touch_reject` 본문, 읽기는 `combinatorics::named_point_in_face` 한 함수. 림 위에 놓인
+  (생산자의 T자 이음)는 `self_touch_reject` 본문, 읽기는 `combinatorics::named_point_in_face` 한 함수이고 못 읽은 꼭짓점은 든다. 림 위에 놓인
   꼭짓점은 배열이 림의 두 면에 다 용접해 «경계하지 않는 면»이 없고, 집힘으로 결과 검사가 이름 짓는다(`nacre_topo::nonmanifold_vertices`).
 - 증인은 이름 순서의 최솟값이고, 세울 수 없는 정확 판정의 오류는 자기접촉이 하나도 없을 때만 낸다 — 증명이 «못 셈»을 이긴다
   (`self_touch_reject` 본문).
@@ -1826,7 +1826,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
   읽는 자리는 원 싣기(`circle_on_class`), 현(`chord_stations`), 선분과 원·룰링의 교차(`split_circles`·`split_rulings`),
   원판과 꼭짓점의 포함(`nesting`), 광선(`curved_count`·좌표 도로)이다. 상자는 그런 클래스가 있을 때만 짓는다.
   - `Silence::Beside` — 관통점·호를 그 평면에 대해 세우는 자리가 계수 없이 기록된 쪽을 읽는다(`side_of`, `PierceAt`,
-    `rays::silent_table`, `arc_crossings_of` 의 doc).
+    `arc_crossings_of` 의 doc).
   - `Silence::Apart` — 면이 옆면 상자와 떨어지고(`faces_apart`) 원통이 온전한 림만 남기면(`only_whole_rims`)
     그 클래스 위에서 원통을 구멍을 메운 / 보스를 걷어낸 단면으로 읽고, 다른 기록이 있어도 선다. 논증·측정과 다른 기록과의
     교선을 묻지 않는 위험은 `Silence::Apart` doc 과 `cylinder_gate` 본문.
@@ -2055,10 +2055,10 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
 함수는 `combinatorics`(`edge_interior_points`·`conjugate_midpoint`·`circle_centre_rat`·`witnesses`)와 `nesting` 의
 `rim_and_centre`·`ring_own_circle` 이다.
 
-- 실패의 이름(`RingHasNoWitness`·`NoClearRay`·`WitnessNotRational`·`CylinderGateUndecided`)과 도로가 대상을 못
-  읽는 사건(`Said::Declines`)은 `Said`·`WitnessTally`·`Said::of_ray_error` 의 doc.
+- 실패의 이름(`RingHasNoWitness`·`NoClearRay`·`WitnessNotRational`·`CylinderGateUndecided`)은 `Said`·`WitnessTally` 의
+  doc, 광선 도로의 거절을 읽는 규칙은 `combinatorics::ray_refusal` 의 doc.
 - **말 없는 클래스가 낀 물음은 게이트의 증명과 판정층의 구간으로 답하고, 못 하면 게이트의 이름을 든다** — 링 물음은
-  «링이 든 상자 밖이면 밖»이 먼저 답하고(`combinatorics::ring_box_says`, 이름 점은 이것만), 유리수 점은 차트의 홀짝
+  «링이 든 상자 밖이면 밖»이 먼저 답하고(`combinatorics::ring_box_says`, 이름 점은 광선이 못 읽은 뒤 이것만), 유리수 점은 차트의 홀짝
   걸음이 꼭짓점을 판정층의 상자로 읽어 잇는다(`rational_ring_side`).
 - 링의 닫힘이 암묵인 관례는 「Tessellation 층」 절과 `Tessellation` 의 doc.
 
@@ -2152,7 +2152,7 @@ A 를 받치던 다섯 근거가 이 커널에서 서지 않는 까닭:
   구간 회전(`between_on_circle_hp`)·한 선 위 두 관통점의 구간 순서(`Judge::line_order`)·평면 둘의 선이 원통과 만나는
   모양(`Judge::line_meet` 의 정확 가지)도 구간 몸통이 갈리는 곳에서 정확한 답과 맞춰 본다. 판정층 시험은 평면의 향을 모든
   방향으로 돌린 표에서 각 몸통의 부호를 참 기하에 대고 잠근다.
-  원통 판정의 구간 팔은 판정층(`nacre_judge::cylinder`)의 문이다 — 점의 상자, 쪽, 어느 룰링, 세 순서(선 위·축 위·세계 축),
+  원통 판정의 구간 팔은 판정층(`nacre_judge::cylinder`)의 문이다 — 점의 상자, 쪽, 어느 룰링, 반지름 쪽, 세 순서(선 위·축 위·세계 축),
   원 위 세 점의 회전, 선이 축을 따라 어느 쪽으로 가는가(`Judge::stored_line_along` — 저장 향의 외적과 축의 곱, 유리수
   방향이 없는 단면 클래스의 선과 룰링이 한 점에서 만날 때), 선이 원통을 지나는가, 축을 따르는 선이 호들 밖인가(방향만
   읽어 선이 옆면 위든 곁이든 같다 — 선분의 한 점으로도, 두 평면의 선으로도 묻고, 뒤의 것은 무한면 밖이어도 밖이다), 게이트의 물음(축 거리 대 반지름); 정준 방향의 향

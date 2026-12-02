@@ -344,9 +344,10 @@ fn outside_ring_box(
 /// **What a ring's box says of a point** where a class the gate passed silent names its corners or
 /// the point — the question intervals answer with no chart to walk: outside the ring's box
 /// ([`outside_ring_box`]) is [`Said::Out`]; anything else is the gate's undecidedness,
-/// [`Said::Silent`]. A name reads it alone ([`silent_name_by_box`]): its point is an interval, and
-/// an interval origin has no rational ray plane to solve an arc step against. A coordinate reads it
-/// first, as the filter before the walk ([`rational_ring_side`]).
+/// [`Said::Silent`]. A name the ray road ([`every_ray`]) could not read asks it alone
+/// ([`silent_name_by_box`]): its point is an interval, and an interval origin has no rational ray
+/// plane to solve an arc step against. A coordinate reads it first, as the filter before the walk
+/// ([`rational_ring_side`]).
 pub(crate) fn ring_box_says(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -393,19 +394,13 @@ pub(crate) fn node_point_hp(
     }
 }
 
-/// **What a question that could not be stated exactly is refused as**, given the classes it read:
-/// one the gate passed as silent about the cylinders has no world statement, so the cause is the
-/// gate's ([`RejectReason::CylinderGateUndecided`]); otherwise the world holds the classes and the
-/// rational vessel does not ([`RejectReason::WitnessNotRational`] — a `Wide` name, an overflow).
+/// **What a question that could not be stated exactly is refused as**, given the classes it read —
+/// [`Said::undecided`]'s answer, named by the one rule ([`Said::reason`]).
 pub(crate) fn undecided_reason(
     cyls: &[crate::planes::WorkingCyl],
     classes: &[usize],
 ) -> RejectReason {
-    if crate::planes::silent_among(cyls, classes) {
-        RejectReason::CylinderGateUndecided
-    } else {
-        RejectReason::WitnessNotRational
-    }
+    Said::undecided(cyls, classes).reason()
 }
 
 /// **The sign of a rational plane `a·x + b·y + c·z + d` at an interval point** — `Some(true)` when

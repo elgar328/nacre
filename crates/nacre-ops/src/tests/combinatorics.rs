@@ -1055,7 +1055,6 @@ fn a_witness_list_runs_out_by_its_strongest_cause() {
     };
     assert_eq!(named(&[]), RingHasNoWitness);
     assert_eq!(named(&[Said::Abstain]), NoClearRay);
-    assert_eq!(named(&[Said::Declines]), NoClearRay);
     assert_eq!(named(&[Said::Abstain, Said::Unformed]), WitnessNotRational);
     assert_eq!(
         named(&[Said::Unformed, Said::Silent, Said::Abstain]),
@@ -1193,6 +1192,42 @@ fn three_planes_sharing_a_line_name_no_point() {
     );
 }
 
+/// **A cylinder table of `z` cylinders through the origin**, one per radius, each up to `z = 3` —
+/// the world statements the hand-built rings of these tests are named on, with no gate record.
+fn z_cylinder_table(radii: &[f64]) -> Vec<crate::planes::WorkingCyl> {
+    use nacre_math::{Point3, Vector3};
+    let mut m = Model::new();
+    radii
+        .iter()
+        .map(|&r| {
+            let boss = crate::fixtures::cylinder(
+                &mut m,
+                Point3::from_array([0.0, 0.0, 0.0]),
+                Vector3::from_array([0.0, 0.0, 1.0]),
+                r,
+                3.0,
+            );
+            let surf = m.face(boss.lateral).surface;
+            let def = m.world_cylinder_def(surf).expect("a world cylinder");
+            let Some(realized) = m.surface_cache(surf).cylinder() else {
+                panic!("a cylinder")
+            };
+            crate::planes::WorkingCyl {
+                surf,
+                def,
+                realized: *realized,
+                solids: [true, false],
+                shared: Vec::new(),
+                grazed: Vec::new(),
+                records: Vec::new(),
+                boxes: Vec::new(),
+                parting: Vec::new(),
+                through: Vec::new(),
+            }
+        })
+        .collect()
+}
+
 /// **A cap disk is read like any face: its circle bounds it, and a line tangent to that circle
 /// touches it.** A disk of radius 1 about the `z` axis on the plane `z = 3`, and segments of the
 /// lines `x = d` on that plane from `y = −2` to `y = 2` (or to `y = −1.5`): the chord `x = 0.5`
@@ -1202,33 +1237,9 @@ fn three_planes_sharing_a_line_name_no_point() {
 #[test]
 fn a_segment_meets_a_cap_disk_across_its_chord_or_at_its_tangent_point() {
     use nacre_exact::Rat;
-    use nacre_math::{Point3, Vector3};
     let ri = Rat::from_int;
-    let mut m = Model::new();
-    let boss = crate::fixtures::cylinder(
-        &mut m,
-        Point3::from_array([0.0, 0.0, 0.0]),
-        Vector3::from_array([0.0, 0.0, 1.0]),
-        1.0,
-        3.0,
-    );
-    let surf = m.face(boss.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
-    let Some(realized) = m.surface_cache(surf).cylinder() else {
-        panic!("a cylinder")
-    };
-    let cyls = vec![crate::planes::WorkingCyl {
-        surf,
-        def: def.clone(),
-        realized: *realized,
-        solids: [true, false],
-        shared: Vec::new(),
-        grazed: Vec::new(),
-        records: Vec::new(),
-        boxes: Vec::new(),
-        parting: Vec::new(),
-        through: Vec::new(),
-    }];
+    let cyls = z_cylinder_table(&[1.0]);
+    let def = cyls[0].def.clone();
     let disk = CompFace {
         surf: CompSurf::Plane(0),
         outer: BoundEdges::Circle(Box::new(def.clone())),
@@ -1283,33 +1294,8 @@ fn a_segment_meets_a_cap_disk_across_its_chord_or_at_its_tangent_point() {
 #[test]
 fn an_arc_leaving_a_line_along_it_lies_on_its_centres_side() {
     use nacre_exact::Rat;
-    use nacre_math::{Point3, Vector3};
     let ri = Rat::from_int;
-    let mut m = Model::new();
-    let boss = crate::fixtures::cylinder(
-        &mut m,
-        Point3::from_array([0.0, 0.0, 0.0]),
-        Vector3::from_array([0.0, 0.0, 1.0]),
-        1.0,
-        3.0,
-    );
-    let surf = m.face(boss.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
-    let Some(realized) = m.surface_cache(surf).cylinder() else {
-        panic!("a cylinder")
-    };
-    let cyls = vec![crate::planes::WorkingCyl {
-        surf,
-        def,
-        realized: *realized,
-        solids: [true, false],
-        shared: Vec::new(),
-        grazed: Vec::new(),
-        records: Vec::new(),
-        boxes: Vec::new(),
-        parting: Vec::new(),
-        through: Vec::new(),
-    }];
+    let cyls = z_cylinder_table(&[1.0]);
     let mut m = Model::new();
     let block = crate::fixtures::cuboid(&mut m, [-1.0, -2.0, 1.0], [1.0, 2.0, 3.0]);
     let rows = crate::planes::collect_planes(&m, block).expect("the block's face table");
@@ -1376,31 +1362,8 @@ fn a_pierce_named_point_is_read_against_a_disk_by_its_name_and_a_polygon_by_its_
     use nacre_geom::intersect::RingSide;
     use nacre_math::{Point3, Vector3};
     let ri = Rat::from_int;
-    let mut m = Model::new();
-    let boss = crate::fixtures::cylinder(
-        &mut m,
-        Point3::from_array([0.0, 0.0, 0.0]),
-        Vector3::from_array([0.0, 0.0, 1.0]),
-        1.0,
-        3.0,
-    );
-    let surf = m.face(boss.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
-    let Some(realized) = m.surface_cache(surf).cylinder() else {
-        panic!("a cylinder")
-    };
-    let cyls = vec![crate::planes::WorkingCyl {
-        surf,
-        def: def.clone(),
-        realized: *realized,
-        solids: [true, false],
-        shared: Vec::new(),
-        grazed: Vec::new(),
-        records: Vec::new(),
-        boxes: Vec::new(),
-        parting: Vec::new(),
-        through: Vec::new(),
-    }];
+    let cyls = z_cylinder_table(&[1.0]);
+    let def = cyls[0].def.clone();
     let mut m = Model::new();
     let low = crate::fixtures::cuboid(&mut m, [0.5, -2.0, 1.0], [3.0, 2.0, 2.0]);
     let high = crate::fixtures::cuboid(&mut m, [2.0, -2.0, 1.0], [3.0, 2.0, 3.0]);
@@ -1503,7 +1466,7 @@ fn a_pierce_named_point_is_read_against_a_disk_by_its_name_and_a_polygon_by_its_
     ] {
         assert_eq!(
             named_point_in_face(&jd, &cyls, n, &face).expect("decided"),
-            Some(want),
+            crate::combinatorics::RingRead::At(want),
             "{what}"
         );
     }
@@ -1534,7 +1497,7 @@ fn a_pierce_named_point_is_read_against_a_disk_by_its_name_and_a_polygon_by_its_
     ] {
         assert_eq!(
             named_point_in_face(&jd, &cyls, other, &face).expect("decided"),
-            Some(want),
+            crate::combinatorics::RingRead::At(want),
             "{what}, named by the other pair"
         );
     }
@@ -1637,4 +1600,367 @@ fn a_chart_corner_leaves_by_heights_and_refuses_an_unread_one() {
     let unread = |_: bool, _: u32, _: u32| None::<Ordering>;
     assert_eq!(chart_way_out(back, &ways, unread), None);
     assert_eq!(chart_way_out(back, &[], height), None);
+}
+
+/// The cylinders of radius 1 and 2 about the `z` axis (table slots 0 and 1), and the plane classes
+/// of four boxes — `x = 0, 0.5, 0.75, 1, 2, 3`, `y = 0, 0.1, −1.5, ±2`, `z = 1, 2, 3` — every class
+/// with a world statement and no gate record on either cylinder: a pierce corner on them is sided
+/// only through the cylinder table.
+fn stated_planes_beside_a_unit_cylinder() -> (
+    Vec<crate::planes::WorkingPlane>,
+    Vec<crate::planes::WorkingCyl>,
+) {
+    let cyls = z_cylinder_table(&[1.0, 2.0]);
+    let mut m = Model::new();
+    let wide = crate::fixtures::cuboid(&mut m, [0.5, -2.0, 1.0], [3.0, 2.0, 3.0]);
+    let narrow = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [0.75, 0.1, 2.0]);
+    let inner = crate::fixtures::cuboid(&mut m, [2.0, -2.0, 1.0], [3.0, 2.0, 2.0]);
+    let tab = crate::fixtures::cuboid(&mut m, [1.0, -2.0, 1.0], [2.0, -1.5, 2.0]);
+    let mut rows = Vec::new();
+    for s in [wide, narrow, inner, tab] {
+        rows.extend(crate::planes::collect_planes(&m, s).expect("a face table"));
+    }
+    let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
+    let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
+    (planes, cyls)
+}
+
+/// The class whose plane is `x_k = d`, among classes with world statements.
+fn class_at(
+    jd: &crate::tolerant::Judge<'_, crate::planes::WorkingPlane>,
+    k: usize,
+    d: f64,
+) -> usize {
+    use nacre_exact::Rat;
+    (0..jd.planes.len())
+        .find(|&c| {
+            let w = jd.world_rat(c).expect("a named class");
+            (0..3).all(|i| (i == k) != (w[i] == Rat::from_int(0)))
+                && Rat::try_from_f64(d)
+                    .and_then(|d| w[k].checked_mul(d))
+                    .is_some_and(|wd| wd.checked_add(w[3]) == Some(Rat::from_int(0)))
+        })
+        .unwrap_or_else(|| panic!("no class x_{k} = {d}"))
+}
+
+/// **The ray road reads a ring with a pierce corner, and a lens, on a class with a world
+/// statement** — through the cylinder table, as on a class the gate passed silent. On `z = 3`:
+/// - the square `x ∈ [0.5, 2]`, `y ∈ [−2, 2]` with the pierce point `(0.5, √0.75)` as a corner on
+///   its side `x = 0.5` — a polygon whose corner only the cylinder sides;
+/// - the lens `x ≥ 0.5` inside the unit circle — the chord on `x = 0.5` and the cylinder's arc, a
+///   ring of two edges.
+///
+/// Each is asked of `(0.75, 0, 3)` (inside both) and `(3, 0, 3)` (outside both), every ray the
+/// point's name casts answering alike. The lens is also asked of `(0.5, −2, 3)`, whose ray along
+/// `x = 0.5` holds both its nodes — the chord on the line, the arc leaving both ends: outside.
+///
+/// **A ray grazing an arc at its origin is on the ring.** `(1, 0, 3)` lies on the lens's arc; named
+/// `{z = 3, x = 1}` with the unit cylinder (`Double`), its one ray runs along `x = 1`, tangent to the
+/// arc there, and crosses nothing — the touch is read ([`arc_touch`], the chord test's reading) and
+/// is the origin. Named by three planes it has a second ray, along `y = 0`, which crosses the arc
+/// at the origin. A touch away from the origin does not flip: from `(1, −2, 3)` the ray along
+/// `x = 1` touches the arc at `(1, 0)` and the point is outside. The unit circle closed by one arc
+/// (one node, `ring_floor`'s self-loop) reads alike.
+#[test]
+fn a_ray_reads_a_pierce_corner_and_a_lens_on_a_stated_class() {
+    use crate::draft::{Bound, LocalFace, Ring};
+    let (planes, cyls) = stated_planes_beside_a_unit_cylinder();
+    let jd = crate::planes::test_judge(&planes);
+    let x = |d: f64| class_at(&jd, 0, d);
+    let y = |d: f64| class_at(&jd, 1, d);
+    let top = class_at(&jd, 2, 3.0);
+    let (x05, x075, x1, x2, x3, y0, ylo, yhi) = (
+        x(0.5),
+        x(0.75),
+        x(1.0),
+        x(2.0),
+        x(3.0),
+        y(0.0),
+        y(-2.0),
+        y(2.0),
+    );
+    let c = |a: usize, b: usize| NodeId::three_planes(Canon3::three([top, a, b]));
+    let pierce = |root| NodeId::pierce(top, x05, 0, root);
+    let (lo, hi) = (
+        pierce(crate::combinatorics::QuadRoot::Lo),
+        pierce(crate::combinatorics::QuadRoot::Hi),
+    );
+    let ring_of = |nodes: Vec<NodeId>, walls: Vec<Wall>| {
+        let face = LocalFace {
+            surf: crate::planes::ClassIx::Plane(top),
+            outer: Bound::Ring(Ring::new(nodes, walls)),
+            inner: Vec::new(),
+            flip: false,
+        };
+        match crate::assembly::comp_face(&jd, &cyls, &face)
+            .expect("a component face")
+            .outer
+        {
+            BoundEdges::Ring(r) => r,
+            _ => panic!("a ring"),
+        }
+    };
+    // Counter-clockwise about `+z`; the corner `hi` sits on the side `x = 0.5` going down.
+    let square = ring_of(
+        vec![c(x05, ylo), c(x2, ylo), c(x2, yhi), c(x05, yhi), hi],
+        vec![
+            Wall::Plane(ylo),
+            Wall::Plane(x2),
+            Wall::Plane(yhi),
+            Wall::Plane(x05),
+            Wall::Plane(x05),
+        ],
+    );
+    let lens = ring_of(
+        vec![lo, hi],
+        vec![
+            Wall::Arc {
+                cyl: 0,
+                ccw: true,
+                plane: top,
+            },
+            Wall::Plane(x05),
+        ],
+    );
+    for (what, ring) in [("the square", &square), ("the lens", &lens)] {
+        for (at, v, want) in [
+            ("(0.75, 0)", c(x075, y0), true),
+            ("(3, 0)", c(x3, y0), false),
+        ] {
+            let rays = crate::combinatorics::every_ray(&jd, &cyls, top, v, ring)
+                .unwrap_or_else(|e| panic!("{what} at {at}: {e:?}"));
+            assert!(!rays.is_empty(), "{what} at {at}: no ray cast");
+            assert!(rays.iter().all(|&b| b == want), "{what} at {at}: {rays:?}");
+        }
+    }
+    // The unit circle closed by one arc from `hi` back to `hi`.
+    let circle = ring_of(
+        vec![hi],
+        vec![Wall::Arc {
+            cyl: 0,
+            ccw: true,
+            plane: top,
+        }],
+    );
+    for (at, v, want) in [
+        ("(0.75, 0)", c(x075, y0), true),
+        ("(3, 0)", c(x3, y0), false),
+    ] {
+        let rays = crate::combinatorics::every_ray(&jd, &cyls, top, v, &circle)
+            .unwrap_or_else(|e| panic!("the closed arc at {at}: {e:?}"));
+        assert!(
+            !rays.is_empty() && rays.iter().all(|&b| b == want),
+            "the closed arc at {at}: {rays:?}"
+        );
+    }
+    // From `(0.5, −2)` the lens is ahead along `x = 0.5` and missed along `y = −2`; from `(1, −2)`
+    // the ray along `x = 1` touches the arc at `(1, 0)` — a touch away from the origin, which does
+    // not flip — and the closed arc reads the same.
+    for (what, v, ring) in [
+        ("the lens at (0.5, -2)", c(x05, ylo), &lens),
+        ("the lens at (1, -2)", c(x1, ylo), &lens),
+        ("the closed arc at (1, -2)", c(x1, ylo), &circle),
+    ] {
+        let rays = crate::combinatorics::every_ray(&jd, &cyls, top, v, ring)
+            .unwrap_or_else(|e| panic!("{what}: {e:?}"));
+        assert!(
+            !rays.is_empty() && rays.iter().all(|&b| !b),
+            "{what}: {rays:?}"
+        );
+    }
+    for (what, v) in [
+        (
+            "the tangent name",
+            NodeId::pierce(top, x1, 0, crate::combinatorics::QuadRoot::Double),
+        ),
+        ("three planes", c(x1, y0)),
+    ] {
+        for (ring_is, ring) in [("lens", &lens), ("closed arc", &circle)] {
+            let got = crate::combinatorics::every_ray(&jd, &cyls, top, v, ring);
+            assert!(
+                matches!(
+                    got,
+                    Err(BoolError::Rejected {
+                        reason: RejectReason::PointOnRing,
+                        ..
+                    })
+                ),
+                "(1, 0) on the {ring_is}'s arc, {what}: {got:?}"
+            );
+        }
+    }
+}
+
+/// **A point with no rational coordinates is read against a mixed ring** — by the ray road, as a
+/// polygon is. The pierce point `(0.5, −√0.75, 3)` against rings on `z = 3` that each carry a
+/// pierce corner of the unit cylinder:
+/// - the square `x ∈ [0, 2]`, `y ∈ [−2, 2]`, its corner `(0, 1)` on the side `x = 0`: inside;
+/// - the square `x ∈ [0.5, 2]`, its corner `(0.5, √0.75)` on the side `x = 0.5` that holds the
+///   point: on the boundary;
+/// - the square `x ∈ [0, 2]`, `y ∈ [0, 2]`, its corner `(0, 1)`: outside.
+///
+/// And the pierce point `(0.75, −√7/4, 3)` against the lens `x ≥ 0.5` inside the unit circle — its
+/// arc holds it: on the boundary; and `(0.5, −√0.75, 3)` against the quarter disk of radius 2 in
+/// `x ≥ 0`, `y ≤ 0` — an arc of the other cylinder closes it, and the ray along `x = 0.5` meets that
+/// arc at `y = −√3.75`, a root of another radical: inside. A disk reads it by its radial side —
+/// the radius-2 disk inside, one `a + b√c` sign, the unit disk on its circle by the point's name —
+/// and what cannot be placed says why: a plane face's rim placeholder says nothing (`Abstain`).
+#[test]
+fn a_point_with_no_rational_coordinates_is_read_against_a_mixed_ring() {
+    use crate::combinatorics::QuadRoot;
+    use crate::draft::{Bound, LocalFace, Ring};
+    use nacre_geom::intersect::RingSide;
+    let (planes, cyls) = stated_planes_beside_a_unit_cylinder();
+    let jd = crate::planes::test_judge(&planes);
+    let x = |d: f64| class_at(&jd, 0, d);
+    let y = |d: f64| class_at(&jd, 1, d);
+    let top = class_at(&jd, 2, 3.0);
+    let (x0, x05, x075, x2, y0, ylo, yhi) =
+        (x(0.0), x(0.5), x(0.75), x(2.0), y(0.0), y(-2.0), y(2.0));
+    let c = |a: usize, b: usize| NodeId::three_planes(Canon3::three([top, a, b]));
+    let n = NodeId::pierce(top, x05, 0, QuadRoot::Lo);
+    assert!(
+        crate::combinatorics::pierce_coords_rat(&jd, &cyls, n).is_none(),
+        "the point has no rational coordinates"
+    );
+    let hi = NodeId::pierce(top, x05, 0, QuadRoot::Hi);
+    // The pierce corner `(0, 1)`: the root of `x = 0` on the cylinder with `y > 0`.
+    let up = [QuadRoot::Lo, QuadRoot::Hi]
+        .into_iter()
+        .map(|r| NodeId::pierce(top, x0, 0, r))
+        .find(|&p| {
+            let q = crate::combinatorics::pierce_coords_rat(&jd, &cyls, p).expect("rational");
+            q[1] > nacre_exact::Rat::from_int(0)
+        })
+        .expect("a root with y > 0");
+    let face_of = |nodes: Vec<NodeId>, walls: Vec<Wall>| {
+        let face = LocalFace {
+            surf: crate::planes::ClassIx::Plane(top),
+            outer: Bound::Ring(Ring::new(nodes, walls)),
+            inner: Vec::new(),
+            flip: false,
+        };
+        crate::assembly::comp_face(&jd, &cyls, &face).expect("a component face")
+    };
+    let p = Wall::Plane;
+    let cases = [
+        (
+            "the square x in [0, 2]",
+            face_of(
+                vec![c(x0, ylo), c(x2, ylo), c(x2, yhi), c(x0, yhi), up],
+                vec![p(ylo), p(x2), p(yhi), p(x0), p(x0)],
+            ),
+            RingSide::Inside,
+        ),
+        (
+            "the square x in [0.5, 2]",
+            face_of(
+                vec![c(x05, ylo), c(x2, ylo), c(x2, yhi), c(x05, yhi), hi],
+                vec![p(ylo), p(x2), p(yhi), p(x05), p(x05)],
+            ),
+            RingSide::OnBoundary,
+        ),
+        (
+            "the square y in [0, 2]",
+            face_of(
+                vec![c(x0, y0), c(x2, y0), c(x2, yhi), c(x0, yhi), up],
+                vec![p(y0), p(x2), p(yhi), p(x0), p(x0)],
+            ),
+            RingSide::Outside,
+        ),
+    ];
+    for (what, face, want) in cases {
+        let BoundEdges::Ring(ring) = &face.outer else {
+            panic!("{what}: a ring")
+        };
+        assert!(
+            crate::combinatorics::ring_is_mixed(ring),
+            "{what}: a mixed ring"
+        );
+        assert_eq!(
+            named_point_in_face(&jd, &cyls, n, &face).expect("no error"),
+            crate::combinatorics::RingRead::At(want),
+            "{what}"
+        );
+    }
+    let on_arc = NodeId::pierce(top, x075, 0, QuadRoot::Lo);
+    assert!(
+        crate::combinatorics::pierce_coords_rat(&jd, &cyls, on_arc).is_none(),
+        "the point on the arc has no rational coordinates"
+    );
+    let lens = face_of(
+        vec![n, hi],
+        vec![
+            Wall::Arc {
+                cyl: 0,
+                ccw: true,
+                plane: top,
+            },
+            Wall::Plane(x05),
+        ],
+    );
+    assert_eq!(
+        named_point_in_face(&jd, &cyls, on_arc, &lens).expect("no error"),
+        crate::combinatorics::RingRead::At(RingSide::OnBoundary),
+        "the lens's arc"
+    );
+    // The radius-2 cylinder's points `(0, −2)` and `(2, 0)`, by the root on the quarter's side.
+    let on_two = |plane: usize, k: usize, sign: bool| {
+        [QuadRoot::Lo, QuadRoot::Hi]
+            .into_iter()
+            .map(|r| NodeId::pierce(top, plane, 1, r))
+            .find(|&p| {
+                let q = crate::combinatorics::pierce_coords_rat(&jd, &cyls, p).expect("rational");
+                (q[k] > nacre_exact::Rat::from_int(0)) == sign
+            })
+            .expect("a root on that side")
+    };
+    let (bottom, right) = (on_two(x0, 1, false), on_two(y0, 0, true));
+    let quarter = face_of(
+        vec![c(x0, y0), bottom, right],
+        vec![
+            Wall::Plane(x0),
+            Wall::Arc {
+                cyl: 1,
+                ccw: true,
+                plane: top,
+            },
+            Wall::Plane(y0),
+        ],
+    );
+    assert_eq!(
+        named_point_in_face(&jd, &cyls, n, &quarter).expect("no error"),
+        crate::combinatorics::RingRead::At(RingSide::Inside),
+        "the quarter disk of radius 2"
+    );
+    // A disk reads the point by its radial side: against the radius-2 disk, a point of the other
+    // cylinder with no rational coordinates is one `a + b√c` sign inside; against its own
+    // cylinder's disk, on the circle by its name.
+    let disk = |k: usize| CompFace {
+        surf: CompSurf::Plane(top),
+        outer: BoundEdges::Circle(Box::new(cyls[k].def.clone())),
+        inner: Vec::new(),
+    };
+    for (what, face, want) in [
+        ("the radius-2 disk", disk(1), RingSide::Inside),
+        ("the unit disk", disk(0), RingSide::OnBoundary),
+    ] {
+        assert_eq!(
+            named_point_in_face(&jd, &cyls, n, &face).expect("no error"),
+            crate::combinatorics::RingRead::At(want),
+            "{what}"
+        );
+    }
+    // What the reading cannot place carries why: a plane face's rim placeholder says nothing
+    // about the plane.
+    let rim = CompFace {
+        surf: CompSurf::Plane(top),
+        outer: BoundEdges::Lateral(Vec::new()),
+        inner: Vec::new(),
+    };
+    assert_eq!(
+        named_point_in_face(&jd, &cyls, n, &rim).expect("no error"),
+        crate::combinatorics::RingRead::Cannot(Said::Abstain),
+        "a rim placeholder"
+    );
 }

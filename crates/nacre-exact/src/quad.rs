@@ -1096,23 +1096,7 @@ pub fn plane_plane_cylinder(
         *out = rat_div(det3(&cols[0], &cols[1], &cols[2])?, det)?;
     }
     let line = MeetLine { base, dir: l };
-
-    // The quadratic A·s² + B·s + C = 0 of the line against |w|²|m|² − (w·m)² = r²|m|².
-    let m = dir;
-    let w0 = sub3(&base, origin)?;
-    let mm = dot3_rat(m, m)?;
-    let ll = dot3_rat(&line.dir, &line.dir)?;
-    let lm = dot3_rat(&line.dir, m)?;
-    let w0m = dot3_rat(&w0, m)?;
-    let w0l = dot3_rat(&w0, &line.dir)?;
-    let w0w0 = dot3_rat(&w0, &w0)?;
-    let a = ll.checked_mul(mm)?.checked_sub(lm.checked_mul(lm)?)?;
-    let b =
-        Rat::from_int(2).checked_mul(w0l.checked_mul(mm)?.checked_sub(w0m.checked_mul(lm)?)?)?;
-    let c = w0w0
-        .checked_mul(mm)?
-        .checked_sub(w0m.checked_mul(w0m)?)?
-        .checked_sub(r2.narrow()?.checked_mul(mm)?)?; // a wide square declines here, as `r·r` did
+    let [a, b, c] = line_cylinder_quadratic(&line, origin, dir, r2)?;
 
     if a == zero {
         // ℓ ∥ axis: substituting ℓ = k·m makes B vanish identically — checked, not assumed.
@@ -1145,6 +1129,58 @@ pub fn plane_plane_cylinder(
     let lo = QuadVal::new(mid, zero.checked_sub(half)?, disc)?;
     let hi = QuadVal::new(mid, half, disc)?;
     Some(CylinderMeet::Pair { line, s: [lo, hi] })
+}
+
+/// **The line `base + s·dir` against the cylinder about `origin + t·axis` of squared radius `r2`** —
+/// the coefficients `[A, B, C]` of `A·s² + B·s + C = |w|²|m|² − (w·m)² − r²|m|²`, `w` the point's
+/// offset from `origin` and `m` the axis: zero on the cylinder, negative inside its radius,
+/// positive outside. The one spelling of that quadratic — [`plane_plane_cylinder`] solves it, and
+/// [`radial_side_signed`] evaluates it at a point of a line that need not be the cylinder's meet.
+///
+/// `None` means checked-`Rat` overflow, or a squared radius too wide for `Rat`.
+fn line_cylinder_quadratic(
+    line: &MeetLine,
+    origin: &V3,
+    axis: &V3,
+    r2: &BigRat,
+) -> Option<[Rat; 3]> {
+    let m = axis;
+    let w0 = sub3(&line.base, origin)?;
+    let mm = dot3_rat(m, m)?;
+    let ll = dot3_rat(&line.dir, &line.dir)?;
+    let lm = dot3_rat(&line.dir, m)?;
+    let w0m = dot3_rat(&w0, m)?;
+    let w0l = dot3_rat(&w0, &line.dir)?;
+    let w0w0 = dot3_rat(&w0, &w0)?;
+    let a = ll.checked_mul(mm)?.checked_sub(lm.checked_mul(lm)?)?;
+    let b =
+        Rat::from_int(2).checked_mul(w0l.checked_mul(mm)?.checked_sub(w0m.checked_mul(lm)?)?)?;
+    let c = w0w0
+        .checked_mul(mm)?
+        .checked_sub(w0m.checked_mul(w0m)?)?
+        .checked_sub(r2.narrow()?.checked_mul(mm)?)?; // a wide square declines here, as `r·r` did
+    Some([a, b, c])
+}
+
+/// **Which side of cylinder `def`'s lateral surface the point `base + s·dir` lies on** —
+/// [`Orient::Negative`] inside its radius, [`Orient::Zero`] on the surface, [`Orient::Positive`]
+/// outside: the sign of [`line_cylinder_quadratic`] of the point's own line against `def`, at `s`.
+/// The line is any meet line the point lies on — a pierce point of another cylinder is asked
+/// against this one here, one `a + b√c` sign. [`cylinder_radial_side`] is the same question of a
+/// rational point.
+///
+/// `None` means checked-`Rat` overflow, or a squared radius too wide for `Rat`.
+pub fn radial_side_signed(
+    def: &crate::CylinderDef,
+    (line, s): (&MeetLine, &QuadVal),
+) -> Option<Orient> {
+    let [a, b, c] = line_cylinder_quadratic(line, &def.origin(), &def.dir(), def.r2())?;
+    let v = s
+        .checked_mul(s)?
+        .checked_mul_rat(a)?
+        .checked_add(&s.checked_mul_rat(b)?)?
+        .checked_add(&QuadVal::from_rat(c))?;
+    Some(v.sign())
 }
 
 /// What two cylinders' equations share when one is subtracted from the other.

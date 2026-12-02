@@ -80,12 +80,13 @@ pub(crate) use witnesses::*;
 /// **What one witness said about a target** — a cell against a cell ([`crate::nesting`]), a
 /// component's probe against another component (`assembly::grouping`): the same question one
 /// dimension apart, so one vocabulary and one name for running out ([`WitnessTally`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Said {
     In,
     Out,
     /// This witness cannot rank itself against the target — it sits on the target's boundary, or
-    /// every ray from it grazes. **The next witness is the remedy**, which is why this is not an
-    /// error.
+    /// no ray from it could be cast or walked ([`ray_refusal`]). **The next witness is the
+    /// remedy**, which is why this is not an error.
     Abstain,
     /// The value needed to ask could not be formed. The next witness may still answer, but if
     /// none does, the honest name is the arithmetic one and not "no clear ray".
@@ -96,14 +97,6 @@ pub(crate) enum Said {
     /// a `Wide` name or an overflow, and those are width, where this is the gate's own
     /// undecidedness carried to the place that met it.
     Silent,
-    /// **The road cannot read the target** — the ray road against a ring with a pierce corner,
-    /// cast from a plane with a world statement (no cylinder table there), or a two-edge lens. Not
-    /// [`Said::Abstain`]: that is one witness's circumstance and the next witness of the same road
-    /// is its remedy; here every witness whose name holds no class the gate passed silent would say
-    /// the same, so the rest of those are skipped and the other road (coordinates) answers. A
-    /// witness whose name holds one never says this: `nesting::ask` answers it by the ring's box.
-    /// For the refusal's name it counts as an abstention.
-    Declines,
 }
 
 /// **What a list of witnesses that all failed to decide is called** — the one rule for the name,
@@ -123,23 +116,54 @@ impl WitnessTally {
     /// act on and counts for nothing here.
     pub(crate) fn note(&mut self, said: &Said) {
         match said {
-            Said::Abstain | Said::Declines => self.asked = true,
+            Said::Abstain => self.asked = true,
             Said::Unformed => self.unformed = true,
             Said::Silent => self.silent = true,
             Said::In | Said::Out => {}
         }
     }
 
-    pub(crate) fn reason(&self) -> RejectReason {
+    /// The strongest cause noted, by the order above — `None` when nothing was noted.
+    pub(crate) fn strongest(&self) -> Option<Said> {
         if self.silent {
-            RejectReason::CylinderGateUndecided
+            Some(Said::Silent)
         } else if self.unformed {
-            RejectReason::WitnessNotRational
+            Some(Said::Unformed)
         } else if self.asked {
-            RejectReason::NoClearRay
+            Some(Said::Abstain)
         } else {
-            RejectReason::RingHasNoWitness
+            None
         }
+    }
+
+    pub(crate) fn reason(&self) -> RejectReason {
+        match self.strongest() {
+            Some(Said::Silent) => RejectReason::CylinderGateUndecided,
+            Some(Said::Unformed) => RejectReason::WitnessNotRational,
+            Some(_) => RejectReason::NoClearRay,
+            None => RejectReason::RingHasNoWitness,
+        }
+    }
+}
+
+impl Said {
+    /// **What a question that could not be stated exactly says**, given the classes it read: one
+    /// the gate passed as silent about the cylinders has no world statement, so it is the gate's
+    /// undecidedness ([`Said::Silent`]); otherwise the world holds the classes and the rational
+    /// vessel does not ([`Said::Unformed`] — a `Wide` name, an overflow).
+    pub(crate) fn undecided(cyls: &[crate::planes::WorkingCyl], classes: &[usize]) -> Said {
+        if crate::planes::silent_among(cyls, classes) {
+            Said::Silent
+        } else {
+            Said::Unformed
+        }
+    }
+
+    /// The refusal this one answer names, by the one rule ([`WitnessTally::reason`]).
+    pub(crate) fn reason(self) -> RejectReason {
+        let mut tally = WitnessTally::default();
+        tally.note(&self);
+        tally.reason()
     }
 }
 

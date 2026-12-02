@@ -972,7 +972,7 @@ fn a_lateral_face_is_asked_for_points_and_edges_as_a_plane_face_is() {
     ] {
         assert_eq!(
             named_point_in_face(&jd, &cyls, at(p), &cf).expect("a lateral reads no error"),
-            Some(want),
+            crate::combinatorics::RingRead::At(want),
             "{what}"
         );
     }
@@ -1010,7 +1010,7 @@ fn a_lateral_face_is_asked_for_points_and_edges_as_a_plane_face_is() {
     }
     assert_eq!(
         named_point_in_face(&jd, &cyls, touch, &cf).unwrap(),
-        Some(RingSide::Inside)
+        crate::combinatorics::RingRead::At(RingSide::Inside)
     );
 }
 

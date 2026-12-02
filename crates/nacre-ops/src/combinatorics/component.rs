@@ -11,9 +11,10 @@ use nacre_geom::intersect::RingSide;
 /// reads `true` iff that material's outer shell nests the void.
 ///
 /// A ray grazing a face boundary, or an undecidable in-face containment, is abandoned for the
-/// query's next plane pair. **[`Said::Abstain`] or [`Said::Silent`] means every pair of this
-/// query's planes was blocked** — `Silent` when the gate's undecidedness stopped one of them —
-/// and this *node* cannot decide the question, which is a fact about the node, not an error: the
+/// query's next plane pair. **[`Said::Abstain`], [`Said::Unformed`] or [`Said::Silent`] means every
+/// pair of this query's planes was blocked**, by the strongest cause any pair met ([`WitnessTally`])
+/// — `Silent` the gate's undecidedness, `Unformed` a value past the rational vessel — and this *node*
+/// cannot decide the question, which is a fact about the node, not an error: the
 /// callers hold other nodes to try, and "every node abstained" is *their* proposition to reject
 /// (by [`WitnessTally`]'s name, raised where the retries actually run out). `Err` is reserved for the
 /// judgement itself failing (`JudgeExhausted`, a ring that cannot be named, …) — those must
@@ -156,8 +157,8 @@ pub(crate) enum Probe {
 }
 
 /// **Is this probe inside the component?** — the one door in front of the two roads.
-/// [`Said::In`]/[`Said::Out`] decide; [`Said::Abstain`] and [`Said::Silent`] are this probe's
-/// circumstance, and the next probe is their remedy.
+/// [`Said::In`]/[`Said::Out`] decide; [`Said::Abstain`], [`Said::Unformed`] and [`Said::Silent`]
+/// are this probe's circumstance, and the next probe is their remedy.
 pub(crate) fn probe_in_component(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],

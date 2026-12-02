@@ -157,32 +157,13 @@ enum Witness {
 }
 
 impl Said {
-    /// **What the ray road's refusal means for this witness** — the one place its errors are read.
-    ///
-    /// From a ray plane with a world statement the road asks a pierce corner's side with no
-    /// cylinder table (`every_ray`'s `silent_table`), so from such a plane a ring **with a pierce
-    /// corner** is unreadable: `PierceVertexUnnamed` there is the ring's, and the road declines.
-    /// Without one, the same name comes from an arc whose ends do not settle it against the ray's
-    /// plane — both on it, both on one side (none or two crossings), or one on it (none or one):
-    /// on that plane the road has no cylinder to side or count the arc with (a plane the gate
-    /// passed silent answers from the gate's record — by boxes where it sections the cylinder).
-    /// That is a plane the witness chose, so the next witness may answer, and it is an abstention.
-    /// A ring of fewer than three edges is a lens when it is mixed (a chord and its arc — an
-    /// ordinary shape the ray road cannot walk) and a producer defect when it is all straight,
-    /// which is raised under its own name. Anything else (`RingNaming`: a ring whose names the road
-    /// cannot read) is not a witness's circumstance and is raised rather than retried on the next
-    /// witness.
-    fn of_ray_error(e: BoolError, has_pierce: bool, mixed: bool) -> Result<Said, BoolError> {
-        let BoolError::Rejected { reason, .. } = &e else {
-            return Err(e);
-        };
-        match reason {
-            RejectReason::NoClearRay | RejectReason::PointOnRing => Ok(Said::Abstain),
-            RejectReason::PierceVertexUnnamed if has_pierce => Ok(Said::Declines),
-            RejectReason::PierceVertexUnnamed => Ok(Said::Abstain),
-            RejectReason::DegenerateRing if mixed => Ok(Said::Declines),
-            _ => Err(e),
-        }
+    /// **What the ray road's refusal means for this witness** — [`combinatorics::ray_refusal`]'s
+    /// reading, which `named_point_in_face` shares: a witness on the ring and a witness whose rays
+    /// could not be cast or walked say nothing, one whose ray needed a value that could not be
+    /// formed is [`Said::Unformed`], and the next witness is the remedy for each; a ring's own
+    /// fault is raised.
+    fn of_ray_error(e: BoolError) -> Result<Said, BoolError> {
+        combinatorics::ray_refusal(e).map(|r| r.read().said())
     }
 }
 
@@ -409,16 +390,12 @@ fn ask(
             match inside {
                 Ok(true) => Said::In,
                 Ok(false) => Said::Out,
-                // What the road's refusal means is read in one place (`Said::of_ray_error`).
-                Err(e) => match Said::of_ray_error(
-                    e,
-                    rb.iter()
-                        .any(|x| combinatorics::pierce_name(x.node).is_some()),
-                    combinatorics::ring_is_mixed(rb),
-                )? {
-                    // A name is an interval, which has no rational ray to walk from: it is asked
-                    // the ring's box alone, the filter the coordinate arm below asks first.
-                    Said::Declines | Said::Abstain
+                // What the road's refusal means is read in one place (`combinatorics::ray_refusal`).
+                Err(e) => match Said::of_ray_error(e)? {
+                    // A name the ray road could not read is asked the ring's box alone — as an
+                    // interval it has no rational ray plane to solve an arc step against — the
+                    // filter the coordinate arm below asks first.
+                    Said::Abstain | Said::Unformed
                         if crate::planes::silent_among(cyls, &name_planes(*n)) =>
                     {
                         combinatorics::silent_name_by_box(jd, cyls, wc, *n, rb)
@@ -495,23 +472,12 @@ fn inside(
     // into an infinite one.
     may_ask_interior: bool,
 ) -> Result<bool, BoolError> {
-    // **The list is one list, and it is walked to the end.** Two road-choices could cut it
-    // short, and both are statements about a *road* rather than about the question:
-    //   · skipping the ray road for a **mixed** target in advance — the ray road says so itself
-    //     when asked ([`Said::Declines`]), and from then on its remaining named witnesses are
-    //     skipped where they would put the same question to the same road: every one whose name
-    //     holds no class the gate passed silent (measured over the suite, the ignored sweep, the
-    //     census and the kit: of 115,152 named witnesses met after a decline, the 115,092 without
-    //     a silent class would each have declined again, and the 60 with one, which are asked, each
-    //     answered);
-    //   · answering a plain ring target on names **alone** once it names any probe, which refuses
-    //     a ring whose every ray grazed with coordinates still in hand.
-    // Neither is a fact about *whether `a` is inside `b`*, and the premise that lets them go is
-    // measured, not assumed: where both roads can answer they agree
-    // (`the_two_roads_never_disagree`).
-    let (mut said, mut declined) = (WitnessTally::default(), false);
-    #[cfg(test)]
-    let mut tally = nesting_probe::DeclineTally::default();
+    // **The list is one list, and it is walked to the end.** Answering a ring target on names
+    // **alone** once it names any probe would cut it short — and refuse a ring whose every ray
+    // grazed with coordinates still in hand. That is a fact about a *road*, not about whether `a`
+    // is inside `b`, and the premise that lets it go is measured, not assumed: where both roads
+    // can answer they agree (`the_two_roads_never_disagree`).
+    let mut said = WitnessTally::default();
     for w in witnesses(jd, cyls, wc, a) {
         let (p, interior) = match w {
             Witness::Unformed => {
@@ -526,35 +492,12 @@ fn inside(
                 (p, true)
             }
         };
-        // `ask` answers a name holding a class the gate passed silent by the ring's box, so only
-        // the others would repeat the road's refusal.
-        let repeats = declined
-            && matches!(&p, Where::Named(n) if !crate::planes::silent_among(cyls, &name_planes(*n)));
-        if repeats {
-            continue;
-        }
-        #[cfg(test)]
-        if repeats {
-            tally.named_after += 1;
-        }
-        #[cfg(test)]
-        if declined && matches!(p, Where::Named(_)) {
-            tally.silent_after += 1;
-        }
         match ask(jd, cyls, wc, &p, b)? {
             // A point of `a` outside `b`: whether it is a boundary point or an interior one, `a`
             // is not inside `b`.
             Said::Out => return Ok(false),
             Said::In if !interior => return Ok(true),
             Said::In => return Ok(!inside(jd, cyls, wc, b, a, false)?),
-            Said::Declines => {
-                said.note(&Said::Declines);
-                declined = true;
-                #[cfg(test)]
-                {
-                    tally.declines += 1;
-                }
-            }
             other => said.note(&other),
         }
     }
@@ -656,7 +599,7 @@ pub(crate) fn cell_in_cell(
             let decided = |w: Where| match ask(jd, cyls, wc, &w, Cell::Ring(rb)) {
                 Ok(Said::In) => Some(true),
                 Ok(Said::Out) => Some(false),
-                Ok(Said::Abstain | Said::Unformed | Said::Silent | Said::Declines) | Err(_) => None,
+                Ok(Said::Abstain | Said::Unformed | Said::Silent) | Err(_) => None,
             };
             let by_name = ra
                 .iter()
@@ -778,27 +721,6 @@ pub(crate) mod nesting_probe {
 
     pub(crate) fn push(r: Row) {
         ROWS.push(r);
-    }
-
-    /// Per question that the ray road declined: how many witnesses it declined for, how many
-    /// named witnesses the skip in [`super::inside`] should have passed over were still asked
-    /// (`0` is the skip), and how many named witnesses holding a class the gate passed silent were
-    /// asked after the refusal. A row is pushed as the question leaves, by whichever exit.
-    pub(crate) static DECLINES: Ledger<(usize, usize, usize)> = Ledger::new();
-
-    #[derive(Default)]
-    pub(crate) struct DeclineTally {
-        pub(crate) declines: usize,
-        pub(crate) named_after: usize,
-        pub(crate) silent_after: usize,
-    }
-
-    impl Drop for DeclineTally {
-        fn drop(&mut self) {
-            if self.declines > 0 && on() {
-                DECLINES.push((self.declines, self.named_after, self.silent_after));
-            }
-        }
     }
 }
 

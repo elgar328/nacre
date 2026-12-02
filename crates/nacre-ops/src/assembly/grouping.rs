@@ -340,8 +340,9 @@ pub(super) fn group_faces(
                         // decided **before** the search, because the search closures speak
                         // bool and a failed judgement must propagate, not vanish into "not
                         // inside". A pair where every node grazes stays `false` — no evidence
-                        // places `c` inside `o`; one where the gate's undecidedness stopped a
-                        // node is refused by the gate's name, which «not inside» would turn
+                        // places `c` inside `o`; one where a node was stopped by the gate's
+                        // undecidedness or by a value it could not form is refused by the list's
+                        // name ([`combinatorics::WitnessTally`]), which «not inside» would turn
                         // into a cavity no material owns. (Nested containers are a rare
                         // population; deciding the few pairs up front costs nothing measurable.)
                         let mut inside = HashMap::new();
@@ -370,14 +371,10 @@ pub(super) fn group_faces(
                                         )
                                     },
                                 )?;
-                                let v = match v {
-                                    Some(v) => v,
-                                    None if said.reason()
-                                        == RejectReason::CylinderGateUndecided =>
-                                    {
-                                        return Err(reject(RejectReason::CylinderGateUndecided));
-                                    }
-                                    None => false,
+                                let v = match (v, said.strongest()) {
+                                    (Some(v), _) => v,
+                                    (None, None | Some(Said::Abstain)) => false,
+                                    (None, Some(_)) => return Err(reject(said.reason())),
                                 };
                                 inside.insert((c, o), v);
                             }

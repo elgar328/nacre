@@ -1147,7 +1147,7 @@ fn a_chord_across_a_face_trimmed_by_a_cylinder_is_refused() {
 /// sieve drops it before the ring is read.
 ///
 /// Measured by breaking each arm in the chord test alone: a ruling crossing left unnamed would
-/// refuse the column and the bracket (`RingNaming`); named at the other ruling's root, the column
+/// refuse the column and the bracket; named at the other ruling's root, the column
 /// would be refused as touching itself; an arc's departure left unread would refuse the flush
 /// column (`PierceVertexUnnamed`), and turned the other way, it would be refused as touching
 /// itself. The rows hold only the answer: a sieve that stopped asking these faces would leave them
@@ -1798,5 +1798,53 @@ fn a_part_on_a_tangent_plane_is_asked_where_it_meets_the_side() {
                 }
             }
         }
+    }
+}
+
+/// **A corner with no rational coordinates beside another boss's cap is read, not held.** A plate
+/// carries a round boss of radius 2 and, at the same height, a boss of radius 1 cut flat by a plane
+/// across it: the flat side's top corners are pierce points of the small cylinder, `y` a root of
+/// one radical. Each lies inside the round cap's box and outside its circle, so the point arm asks
+/// it against that cap; the disk reads it by its radial side, one `a + b√c` sign, and the corner is
+/// off the cap. Read only by rational coordinates the corner had no answer, and holding it refused
+/// the body (`WitnessNotRational`) although no two pieces of it meet. A third placement puts the
+/// flat where the root is rational (`√0.36`), so its corners are read by their coordinates — the
+/// control.
+#[test]
+fn a_corner_with_no_rational_coordinates_beside_a_cap_is_read() {
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    for (centre, flat) in [(2.5, 1.75), (2.4, 1.7), (2.6, 1.8)] {
+        let mut m = Model::new();
+        let plate = nacre_ops::fixtures::cuboid(&mut m, [-4.0, -4.0, 0.0], [6.0, 6.0, 1.0]);
+        let round =
+            nacre_ops::fixtures::cylinder(&mut m, Point3::from_array([0.0, 0.0, 1.0]), z, 2.0, 4.0)
+                .solid;
+        let small = nacre_ops::fixtures::cylinder(
+            &mut m,
+            Point3::from_array([centre, centre, 1.0]),
+            z,
+            1.0,
+            4.0,
+        )
+        .solid;
+        let knife = nacre_ops::fixtures::cuboid(&mut m, [-1.0, 0.0, 0.5], [flat, 6.0, 6.0]);
+        let at = format!("boss at ({centre}, {centre}), flat at x = {flat}");
+        let cut =
+            boolean(&mut m, BoolKind::Cut, small, knife).expect("the knife flattens the boss");
+        let base = boolean(&mut m, BoolKind::Fuse, plate, round).expect("the round boss")[0];
+        let got =
+            boolean(&mut m, BoolKind::Fuse, base, cut[0]).unwrap_or_else(|e| panic!("{at}: {e:?}"));
+        assert_eq!(got.len(), 1, "{at}");
+        assert!(nacre_validate::validate(&m).is_empty(), "{at}");
+        // The plate, the round boss, and the small one less the segment beyond the flat.
+        let d: f64 = centre - flat;
+        let segment = d.acos() - d * (1.0 - d * d).sqrt();
+        let pi = std::f64::consts::PI;
+        let want = 100.0 + 4.0 * pi * 4.0 + 4.0 * (pi - segment);
+        let v = nacre_props::mass_props(&m, got[0]).expect("props").volume;
+        assert!(
+            (v - want).abs() < 1e-9 * want,
+            "{at}: volume {v}, want {want}"
+        );
     }
 }

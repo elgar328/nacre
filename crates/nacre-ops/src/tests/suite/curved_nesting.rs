@@ -1724,6 +1724,13 @@ fn the_two_roads_never_disagree() {
         !both.is_empty(),
         "the fixtures must reach questions both roads can answer"
     );
+    // The name road reads a mixed ring (an arc step, a pierce corner) as the coordinate road does,
+    // so the premise is measured on those targets too — the rounded plate's.
+    assert!(
+        rows.iter()
+            .any(|r| r.route == nesting::Route::Engine && r.roads.is_some() && r.b_mixed),
+        "the fixtures must reach a mixed target both roads answer"
+    );
     let disagree = both.iter().filter(|(a, b)| a != b).count();
     assert_eq!(
         disagree,
@@ -1785,34 +1792,4 @@ fn an_island_inside_a_round_hole_does_not_claim_the_hole() {
         .sum();
     let want = (40.0 * 40.0 - std::f64::consts::PI * 100.0) * 5.0 + 6.0 * 6.0 * 5.0;
     assert!((v - want).abs() < 1e-9, "{v} vs {want}");
-}
-
-/// **A road that declined a ring is not asked again.** The plate with a boss on its `−y` wall, cut
-/// by the mid slab: the result's cells carry pierce corners, so the ray road cannot side them from
-/// any ray plane and declines (`Said::Declines`); the coordinate witnesses answer.
-/// Every such question must show the refusal at least once — the fixture is not vacuous — and no
-/// **named** witness asked after it: no class here is silent, so each would put the same question
-/// to the same road.
-#[test]
-fn a_road_that_declined_a_ring_is_not_asked_again() {
-    let (_, base, h) = BOSS_FAMILIES
-        .into_iter()
-        .find(|(name, ..)| *name == "wall -y")
-        .expect("the wall family");
-    let (mut m, plate, boss) = boss_family(base, h);
-    let out = crate::ledger::owned(|| {
-        let first = boolean(&mut m, BoolKind::Cut, plate, boss).expect("the boss cuts")[0];
-        let slab = crate::fixtures::cuboid(&mut m, [-1.0, -1.0, 0.5], [5.0, 5.0, 1.5]);
-        boolean(&mut m, BoolKind::Cut, first, slab)
-    });
-    assert_eq!(out.expect("the slab parts it").len(), 2);
-    let rows = nesting::nesting_probe::DECLINES.mine();
-    assert!(!rows.is_empty(), "no question met a declining road");
-    for (declines, named_after, _) in rows {
-        assert!(declines > 0);
-        assert_eq!(
-            named_after, 0,
-            "a named witness was asked after its road declined"
-        );
-    }
 }

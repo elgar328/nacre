@@ -341,7 +341,7 @@ fn trace_transversal_face(
                         declined = Some(DeclineKind::CurvedRingWall);
                         break 'rings;
                     }
-                    let Some(at) = line.crossing(edge, nth) else {
+                    let Ok(at) = line.crossing(edge, nth) else {
                         // A wall this trace does not state.
                         declined = Some(DeclineKind::CurvedRingWall);
                         break 'rings;

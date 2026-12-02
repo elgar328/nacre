@@ -45,12 +45,39 @@ impl From<&Carrier> for LineCarrier {
     }
 }
 
+/// **Why a crossing the walk counted has no point** — [`ClassLine::crossing`]'s refusal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CrossingUnread {
+    /// The line could not reckon it: an arc's roots past the exact solve or the intervals, a
+    /// ruling's crossing too wide or undecided, a cylinder missing from the table — the failures
+    /// the walk answers [`RingWalk::Unnameable`] for when it is a count it cannot read.
+    Unread,
+    /// The ring contradicts the walk or its producer: a root the walk counted that the arc's list
+    /// does not hold, a ruling crossing the classes prove absent, a ruling on a plane face measured
+    /// against another plane than the face's.
+    Mismatch,
+}
+
+impl CrossingUnread {
+    /// The refusal a road that names crossings raises: what the line could not reckon under the
+    /// walk's own name for it (`PierceVertexUnnamed`), a contradiction as names that do not chain
+    /// (`RingNaming`).
+    pub(crate) fn reason(self) -> RejectReason {
+        match self {
+            CrossingUnread::Unread => RejectReason::PierceVertexUnnamed,
+            CrossingUnread::Mismatch => RejectReason::RingNaming,
+        }
+    }
+}
+
 /// **A planar face's ring read against the class line `face ∩ cut`** — the one rule for where
 /// that line meets the ring and what it meets there, read by every road that walks a plane face's
 /// ring along a line: the tracer (`trace_transversal_face`), the ray caster ([`every_ray`]) and the
-/// self-touch chord test ([`segment_meets_face`]). Each brings its own cylinder table — the whole
-/// one, or the narrower one a road reads by design — and what it does with a feature stays its
-/// own: the order it handles runs and crossings in, the names it records, the words it refuses in.
+/// self-touch chord test ([`segment_meets_face`]). Each brings the whole cylinder table: on a class
+/// with a world statement a pierce corner is sided and an arc's crossings and departure are solved
+/// exactly, on one the gate passed silent they come from its record ([`side_of`],
+/// [`arc_crossings_of`]). What a road does with a feature stays its own: the order it handles runs
+/// and crossings in, the names it records, the words it refuses in.
 ///
 /// The meet is a **line**, so a straight edge between two nodes on it lies on it, and an arc leaves
 /// it to the side its tangent points, or along it to its centre's side ([`arc_departure`]). An arc
@@ -159,31 +186,35 @@ impl<'a, C: Fn(usize) -> LineCarrier> ClassLine<'a, C> {
         )
     }
 
-    /// The point where the walk's `Crossing { edge, nth }` lies on the line; `None` where it has no
-    /// exact name — a ruling measured against another plane than the face's, a cylinder missing
-    /// from the table, a root the arc's list does not hold.
+    /// The point where the walk's `Crossing { edge, nth }` lies on the line, or why it has no exact
+    /// name ([`CrossingUnread`]).
     #[inline]
-    pub(crate) fn crossing(&self, edge: usize, nth: u8) -> Option<PointOn> {
+    pub(crate) fn crossing(&self, edge: usize, nth: u8) -> Result<PointOn, CrossingUnread> {
         match (self.carrier)(edge) {
-            LineCarrier::Plane(wall) => Some(PointOn::Class(wall)),
+            LineCarrier::Plane(wall) => Ok(PointOn::Class(wall)),
             LineCarrier::Arc { .. } => self
-                .arc_roots(edge, None)?
+                .arc_roots(edge, None)
+                .ok_or(CrossingUnread::Unread)?
                 .get(usize::from(nth))
                 .copied()
-                .map(PointOn::Pierce),
+                .map(PointOn::Pierce)
+                .ok_or(CrossingUnread::Mismatch),
             // `side` reads only against the plane it was measured on — on a plane face's ring,
             // the face's own.
             LineCarrier::Ruling { cyl, side, plane } if plane == self.face => crossing_on_ruling(
                 self.jd,
-                &self.cyls.get(cyl)?.def,
+                &self.cyls.get(cyl).ok_or(CrossingUnread::Unread)?.def,
                 self.cut,
                 self.face,
                 cyl,
                 side,
             )
-            .ok()
-            .map(PointOn::Pierce),
-            LineCarrier::Ruling { .. } => None,
+            .map(PointOn::Pierce)
+            .map_err(|e| match e {
+                RulingNameFail::NoCrossing => CrossingUnread::Mismatch,
+                RulingNameFail::Width | RulingNameFail::Undecided => CrossingUnread::Unread,
+            }),
+            LineCarrier::Ruling { .. } => Err(CrossingUnread::Mismatch),
         }
     }
 

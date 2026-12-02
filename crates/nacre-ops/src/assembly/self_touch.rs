@@ -1,4 +1,5 @@
 use super::*;
+use crate::combinatorics::RingRead;
 use nacre_geom::intersect::RingSide;
 /// **What the tangency verdict needs, carried as one parameter** — the operation (the only thing
 /// that decides `keep`) and the rows the gate stated. Empty for every boolean without a tangent
@@ -400,14 +401,15 @@ pub(super) fn self_touch_reject(
         // tangent line a tangency row speaks for, a result face of the row's wall covering it: a
         // point of that line contact, which the tangency verdict judges (`tangent_hand`). An edge
         // meeting a lateral's boundary where a face it bounds shares that curve with the lateral:
-        // that face's two bounds meeting, its pinch (`shares_a_curve`). And what a reading cannot
-        // place is dropped: a node whose side of a face's plane `node_side` cannot read (`on` takes
-        // it for off the plane), a vertex `named_point_in_face` leaves at `None`, an edge
+        // that face's two bounds meeting, its pinch (`shares_a_curve`). What a reading cannot place
+        // on a plane face is held: a node whose side of the face's plane `node_side` cannot read
+        // (`unread`), a vertex `named_point_in_face` cannot place (named by why it could not). On a
+        // lateral it is dropped: a vertex the lateral reading cannot place, an edge
         // `segment_meets_lateral` leaves at `None`, and a root it leaves unread beside one it
         // places. Over the suite, the census, the ignored sweep and nacre-kit — a pair being one
-        // candidate against one face in one check — every pair dropped in a result this check
-        // passes is off the face when read approximately, but for the ruling reading's pieces on
-        // the lateral's own slit, which lie on its boundary (`self_touch_reject`'s doc).
+        // candidate against one face in one check — every lateral pair dropped in a result this
+        // check passes is off the face when read approximately, but for the ruling reading's pieces
+        // on the lateral's own slit, which lie on its boundary (`self_touch_reject`'s doc).
         let all: Vec<&LocalFace> = g
             .iter()
             .flat_map(|&c| by_comp_lf[c].iter().copied())
@@ -481,7 +483,6 @@ pub(super) fn self_touch_reject(
         // perf folds: 932k distinct (node, plane) pairs of 1.33M asks; a table of implicit points,
         // to share a turned class's Cramer parts, cost more in hashing than it saved).
         let side = |n: NodeId, q: usize| node_side(jd, cyls, n, q);
-        let on = |n: NodeId, q: usize| node_side(jd, cyls, n, q) == Some(0);
         let mut read: HashMap<usize, combinatorics::CompFace> = HashMap::new();
         'edges: for (key, own) in &owners {
             // An arc lies in a plane face only on its own circle's plane, where the face would
@@ -499,20 +500,6 @@ pub(super) fn self_touch_reject(
                 // where three planes hold the edge's line (a pencil) it carries two of them, which
                 // two decided by class order, that is by operand order.
                 let q = faces[j].surf.plane();
-                if !(on(u, q) && on(v, q)) {
-                    continue;
-                }
-                if let std::collections::hash_map::Entry::Vacant(slot) = read.entry(j) {
-                    match super::grouping::comp_face(jd, cyls, faces[j]) {
-                        Ok(face) => {
-                            slot.insert(face);
-                        }
-                        Err(err) => {
-                            hold(Touch::Edge([u, v]), err);
-                            continue;
-                        }
-                    }
-                }
                 // The line is `q ∩ w`, and `w` comes from **the edge's own two faces**, not
                 // from the endpoint names and not from the ring's recorded wall. Both of those
                 // fail, measured: an edge can lie on a pencil of three planes and the ring is
@@ -526,6 +513,33 @@ pub(super) fn self_touch_reject(
                     // where it overlaps that face in area — the coplanar merge's case.
                     continue;
                 };
+                // Off the plane where either end is proved off it; an end whose side cannot be
+                // read leaves the question open, and it is held. The second end is asked only past
+                // the first: the sieve's pairs are mostly off the plane at either end.
+                let off = |s: Option<i8>| s.is_some_and(|s| s != 0);
+                let su = side(u, q);
+                if off(su) {
+                    continue;
+                }
+                let sv = side(v, q);
+                if off(sv) {
+                    continue;
+                }
+                if su != Some(0) || sv != Some(0) {
+                    hold(Touch::Edge([u, v]), unread(cyls, &[u, v], &[q]));
+                    continue;
+                }
+                if let std::collections::hash_map::Entry::Vacant(slot) = read.entry(j) {
+                    match super::grouping::comp_face(jd, cyls, faces[j]) {
+                        Ok(face) => {
+                            slot.insert(face);
+                        }
+                        Err(err) => {
+                            hold(Touch::Edge([u, v]), err);
+                            continue;
+                        }
+                    }
+                }
                 match combinatorics::segment_meets_face(jd, cyls, q, w2, u, v, &read[&j]) {
                     Ok(true) => {
                         found_at(Touch::Edge([u, v]));
@@ -553,7 +567,7 @@ pub(super) fn self_touch_reject(
         // cylinder's surface — a three-plane corner there included — is represented by its pierce
         // name (`Aliases::rep_rank`), and filtering on the name's kind let such a corner pressing a
         // face of its own body through. The reading is `named_point_in_face`'s; what it cannot read
-        // it abstains on, and an abstention here is dropped.
+        // is held.
         visits.sort_unstable();
         for at in visits.chunk_by(|x, y| x.0 == y.0) {
             let n = at[0].0;
@@ -564,8 +578,13 @@ pub(super) fn self_touch_reject(
                     continue;
                 }
                 let q = faces[j].surf.plane();
-                if !on(n, q) {
-                    continue;
+                match side(n, q) {
+                    Some(0) => {}
+                    Some(_) => continue,
+                    None => {
+                        hold(Touch::Point(n), unread(cyls, &[n], &[q]));
+                        continue;
+                    }
                 }
                 if let std::collections::hash_map::Entry::Vacant(slot) = read.entry(j) {
                     match super::grouping::comp_face(jd, cyls, faces[j]) {
@@ -579,11 +598,12 @@ pub(super) fn self_touch_reject(
                     }
                 }
                 match combinatorics::named_point_in_face(jd, cyls, n, &read[&j]) {
-                    Ok(Some(RingSide::Inside | RingSide::OnBoundary)) => {
+                    Ok(RingRead::At(RingSide::Inside | RingSide::OnBoundary)) => {
                         found_at(Touch::Point(n));
                         break;
                     }
-                    Ok(_) => {}
+                    Ok(RingRead::At(RingSide::Outside)) => {}
+                    Ok(RingRead::Cannot(why)) => hold(Touch::Point(n), reject(why.reason())),
                     Err(err) => hold(Touch::Point(n), err),
                 }
             }
@@ -602,8 +622,8 @@ pub(super) fn self_touch_reject(
         // point is that face's two bounds meeting (`shares_a_curve`). A lateral face whose
         // bounds the road cannot read holds its failure for the candidates those bounds decide —
         // a point on the cylinder's surface, an edge whose line meets it — as the planar arms hold
-        // theirs past their plane test; and a reading that cannot answer is dropped, as the point
-        // arm drops its abstentions. The bounds are read at the first candidate past the sieve,
+        // theirs past their plane test; and a reading that cannot answer is dropped (the arms'
+        // comment above). The bounds are read at the first candidate past the sieve,
         // which is the lateral's box: the hull of the whole circles its bounds lie on, which holds
         // the face; with no exact circle it holds everything.
         if laterals.is_empty() {
@@ -665,11 +685,15 @@ pub(super) fn self_touch_reject(
                         continue;
                     }
                 };
-                if !matches!(
-                    combinatorics::named_point_in_face(jd, cyls, n, cf),
-                    Ok(Some(RingSide::Inside | RingSide::OnBoundary))
-                ) {
-                    continue;
+                match combinatorics::named_point_in_face(jd, cyls, n, cf) {
+                    Ok(RingRead::At(RingSide::Inside | RingSide::OnBoundary)) => {}
+                    Ok(RingRead::At(RingSide::Outside)) => continue,
+                    // The lateral arms' drop (the arms' comment above).
+                    Ok(RingRead::Cannot(_)) => continue,
+                    Err(err) => {
+                        hold(Touch::Point(n), err);
+                        continue;
+                    }
                 }
                 match tangent_hand(jd, cyls, &faces, &mut read, tg.rows, &side, k, n, &[]) {
                     Hand::Touch => found_at(Touch::Point(n)),
@@ -779,9 +803,8 @@ enum Hand {
 ///
 /// Whatever cannot be read — which side of the wall's plane `n` lies on, its height, a face's
 /// reading — holds its failure: the touch is proved, only its owner is unknown, and a proof
-/// elsewhere still wins. A reading with no error of its own holds `WitnessNotRational`, the name
-/// for a point those readings have no statement of (none over the suite, the census, the ignored
-/// sweep and nacre-kit).
+/// elsewhere still wins. A reading with no error of its own holds what [`unread`] names, as the
+/// planar arms do (none over the suite, the census, the ignored sweep and nacre-kit).
 #[allow(clippy::too_many_arguments)]
 fn tangent_hand(
     jd: &Judge<'_, WorkingPlane>,
@@ -795,7 +818,7 @@ fn tangent_hand(
     own: &[usize],
 ) -> Hand {
     use core::cmp::Ordering;
-    let unread = || reject(RejectReason::WitnessNotRational);
+    let unread_at = |planes: &[usize]| unread(cyls, &[n], planes);
     let mut held = None;
     let mut height = None;
     for t in rows.iter().filter(|t| t.cyl == k) {
@@ -803,14 +826,14 @@ fn tangent_hand(
             Some(0) => {}
             Some(_) => continue,
             None => {
-                held = Some(unread());
+                held = Some(unread_at(&[t.wall]));
                 continue;
             }
         }
         let Some(v) = *height.get_or_insert_with(|| {
             combinatorics::axis_param_on_cylinder(jd, cyls, n, &cyls[k].def)
         }) else {
-            held = Some(unread());
+            held = Some(unread_at(&[]));
             continue;
         };
         let mut within = Some(false);
@@ -828,7 +851,7 @@ fn tangent_hand(
             Some(true) => {}
             Some(false) => continue,
             None => {
-                held = Some(unread());
+                held = Some(unread_at(&[t.wall]));
                 continue;
             }
         }
@@ -855,14 +878,28 @@ fn tangent_hand(
                 }
             }
             match combinatorics::named_point_in_face(jd, cyls, n, &read[&j]) {
-                Ok(Some(RingSide::Inside | RingSide::OnBoundary)) => return Hand::Tangency,
-                Ok(Some(RingSide::Outside)) => {}
-                Ok(None) => held = Some(unread()),
+                Ok(RingRead::At(RingSide::Inside | RingSide::OnBoundary)) => return Hand::Tangency,
+                Ok(RingRead::At(RingSide::Outside)) => {}
+                Ok(RingRead::Cannot(why)) => held = Some(reject(why.reason())),
                 Err(err) => held = Some(err),
             }
         }
     }
     held.map_or(Hand::Touch, Hand::Held)
+}
+
+/// **What a candidate holds where a node's own reading failed** — its side of a plane
+/// (`node_side`), its height on a cylinder: the name a question that could not be stated exactly is
+/// refused by ([`combinatorics::undecided_reason`]), over the classes that reading read — the planes
+/// of the nodes' names and the ones asked of them. A face's reading names its own failure
+/// ([`combinatorics::RingRead::Cannot`]).
+fn unread(cyls: &[crate::planes::WorkingCyl], nodes: &[NodeId], planes: &[usize]) -> BoolError {
+    let classes: Vec<usize> = nodes
+        .iter()
+        .flat_map(|&n| combinatorics::name_planes(n))
+        .chain(planes.iter().copied())
+        .collect();
+    reject(combinatorics::undecided_reason(cyls, &classes))
 }
 
 /// Which side of plane class `q` the result node `n` lies on — `0` on it, `None` unread.

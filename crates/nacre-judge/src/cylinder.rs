@@ -564,6 +564,76 @@ impl<W: PlaneWitness> Judge<'_, W> {
         (0..3).any(|k| y[k].sub(&x[k], prec).sign().is_some())
     }
 
+    /// **Which side of cylinder `def`'s lateral surface point `p` lies on** — [`Orient::Negative`]
+    /// inside its radius, [`Orient::Zero`] on the surface, [`Orient::Positive`] outside. A point
+    /// stated in the world is read exactly: three stated planes, and a pierce point at a rational
+    /// root, by [`nacre_exact::cylinder_radial_side`] at the point; a pierce point at an irrational
+    /// root by [`nacre_exact::quad::radial_side_signed`]. A point a plane of whose name has no world
+    /// statement is read off its interval box at the operation's precision, which proves inside or
+    /// outside and never «on». `None` where the box straddles the surface, and — as
+    /// [`PiercePoint::ruling_side`] rules — for a name with no narrow rational description (a `Wide`
+    /// name, the exact road's population) or an overflow.
+    pub fn radial_side(&self, p: CylPoint<'_>, def: &CylinderDef) -> Option<Orient> {
+        let (o, m, r2) = (def.origin(), def.dir(), def.r2());
+        let side = match p {
+            CylPoint::Three(t) => {
+                if t.iter().any(|&k| self.planes[k].world_name().is_none()) {
+                    return self.radial_box(p, def, self.standard.prec);
+                }
+                let x = nacre_exact::three_planes_rat([
+                    self.world_rat(t[0])?,
+                    self.world_rat(t[1])?,
+                    self.world_rat(t[2])?,
+                ])?;
+                nacre_exact::cylinder_radial_side(&x, &o, &m, r2)
+            }
+            CylPoint::Pierce(pt) => {
+                let Some((line, s)) = pt.exact() else {
+                    return self.radial_box(p, def, self.standard.prec);
+                };
+                match s.as_rat() {
+                    Some(r) => nacre_exact::cylinder_radial_side(&line.point_at(r)?, &o, &m, r2),
+                    None => nacre_exact::quad::radial_side_signed(def, (line, s))?,
+                }
+            }
+        };
+        // The box reads the sign the exact road does, checked wherever it decides — as
+        // [`PiercePoint::side`] checks its own.
+        #[cfg(debug_assertions)]
+        if let Some(iv) = self.radial_box(p, def, self.standard.prec) {
+            debug_assert_eq!(
+                iv, side,
+                "the interval radial side disagrees with the exact one"
+            );
+        }
+        Some(side)
+    }
+
+    /// `|w|²|m|² − (w·m)² − r²|m|²` at `p`'s interval box, `w` its offset from the axis origin and
+    /// `m` the axis — negative inside the radius, positive outside — as a sign; `None` where it
+    /// straddles zero or the box cannot be formed.
+    fn radial_box(&self, p: CylPoint<'_>, def: &CylinderDef, prec: usize) -> Option<Orient> {
+        let x = self.point_box(p, prec)?;
+        let (o, m) = (def.origin(), def.dir());
+        let w: [HpBounded; 3] =
+            core::array::from_fn(|k| x[k].sub(&HpBounded::of_rat(o[k], prec), prec));
+        let mh: [HpBounded; 3] = core::array::from_fn(|k| HpBounded::of_rat(m[k], prec));
+        let mm = nacre_exact::dot3_hp(&mh, &mh, prec);
+        let ww = nacre_exact::dot3_hp(&w, &w, prec);
+        let wm = nacre_exact::dot3_hp(&w, &mh, prec);
+        let r2 = HpBounded::of_bigint(def.r2().numer(), prec)
+            .div(&HpBounded::of_bigint(def.r2().denom(), prec), prec)?;
+        let v = ww
+            .mul(&mm, prec)
+            .sub(&wm.mul(&wm, prec), prec)
+            .sub(&r2.mul(&mm, prec), prec);
+        Some(if v.sign()? {
+            Orient::Positive
+        } else {
+            Orient::Negative
+        })
+    }
+
     /// **Does the line along cylinder `def`'s axis miss every arc of `arcs`?** — each arc two radial
     /// directions `[from, to]`, counter-clockwise about the axis direction `m` (ends included in the
     /// arc; `from` and `to` pointing one way is the whole turn, whatever that one direction is). The

@@ -29,8 +29,9 @@ use nacre_geom::intersect::RingSide;
 /// [`Said::In`] or [`Said::Out`] decide; [`Said::Abstain`] is a ray that grazed, and
 /// [`Said::Silent`] one stopped by a class the gate passed silent — a face on such a class it could
 /// not show it misses, or a crossing that neither the box nor the walk of a ring that class names
-/// could place.
-/// In both the caller has other directions to try.
+/// could place; [`Said::Unformed`] one that needed a value past `Rat` — the ray's own planes, a
+/// crossing, a face's reading. In each the caller has other directions to try, and names the
+/// list it runs out by ([`WitnessTally`]).
 pub(crate) fn point_in_faces_rat(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -39,7 +40,6 @@ pub(crate) fn point_in_faces_rat(
     faces: &[CompFace],
 ) -> Result<Said, BoolError> {
     use nacre_exact::Rat;
-    let not_rational = || reject(RejectReason::WitnessNotRational);
     let zero = Rat::from_int(0);
     if dir.iter().all(|c| *c == zero) {
         return Err(reject(RejectReason::DegenerateWitness));
@@ -47,7 +47,7 @@ pub(crate) fn point_in_faces_rat(
     // The half this road counts is **ahead** of the origin, so its cut plane's negative side is
     // `dir·(x − p) > 0` — the mirror of the named road, which counts behind. Either half has the
     // same parity; what matters is that one road picks one.
-    let ahead = (|| {
+    let Some(ahead) = (|| {
         let n = [
             zero.checked_sub(dir[0])?,
             zero.checked_sub(dir[1])?,
@@ -59,9 +59,12 @@ pub(crate) fn point_in_faces_rat(
             n[2],
             zero.checked_sub(nacre_exact::dot3_rat(&n, p)?)?,
         ])
-    })()
-    .ok_or_else(not_rational)?;
-    let line = planes_through_line(p, dir).ok_or_else(not_rational)?;
+    })() else {
+        return Ok(Said::Unformed);
+    };
+    let Some(line) = planes_through_line(p, dir) else {
+        return Ok(Said::Unformed);
+    };
 
     let mut count = 0usize;
     for f in faces {
@@ -96,7 +99,7 @@ pub(crate) fn point_in_faces_rat(
                     .chain(&f.inner)
                     .any(|b| matches!(b, BoundEdges::Ring(r) if names_a_silent_class(cyls, r)));
             if !unstated {
-                return Err(not_rational());
+                return Ok(Said::Unformed);
             }
             if ray_misses_face(jd, cyls, q, &line, &ahead, f) {
                 continue;
@@ -104,10 +107,12 @@ pub(crate) fn point_in_faces_rat(
             return Ok(Said::Silent);
         };
         let n = [coeffs[0], coeffs[1], coeffs[2]];
-        let nd = nacre_exact::dot3_rat(&n, dir).ok_or_else(not_rational)?;
-        let residual = nacre_exact::dot3_rat(&n, p)
-            .and_then(|v| v.checked_add(coeffs[3]))
-            .ok_or_else(not_rational)?;
+        let (Some(nd), Some(residual)) = (
+            nacre_exact::dot3_rat(&n, dir),
+            nacre_exact::dot3_rat(&n, p).and_then(|v| v.checked_add(coeffs[3])),
+        ) else {
+            return Ok(Said::Unformed);
+        };
         // **Parallel is the origin's question, not the ray's.** `nd == 0` and a nonzero
         // residual is a plain miss. `nd == 0` with a zero residual is the ray lying **in** this
         // plane, where it never passes from one side of the face to the other — zero crossings —
@@ -120,33 +125,33 @@ pub(crate) fn point_in_faces_rat(
             }
             zero
         } else {
-            (|| -> Option<Rat> {
+            let Some(t) = (|| -> Option<Rat> {
                 zero.checked_sub(residual)?
                     .checked_mul(Rat::new(nd.denom(), nd.numer())?)
-            })()
-            .ok_or_else(not_rational)?
+            })() else {
+                return Ok(Said::Unformed);
+            };
+            t
         };
         if t < zero {
             continue; // behind the origin
         }
-        let x = (|| -> Option<[Rat; 3]> {
+        let Some(x) = (|| -> Option<[Rat; 3]> {
             let mut x = *p;
             for k in 0..3 {
                 x[k] = x[k].checked_add(t.checked_mul(dir[k])?)?;
             }
             Some(x)
-        })()
-        .ok_or_else(not_rational)?;
+        })() else {
+            return Ok(Said::Unformed);
+        };
         // The face is read by the one coordinate reading of a face ([`rational_point_in_face`]); a
         // ring a silent class names is read there by its box and then its walk, and what neither
-        // can place leaves this ray to the gate's undecidedness. A value that reading could not
-        // form is raised here, not abstained on — the coordinate ray's rule.
+        // can place leaves this ray to the gate's undecidedness.
         let material = match rational_point_in_face(jd, cyls, q, &x, f)? {
             Said::In => true,
             Said::Out => false,
-            Said::Unformed => return Err(not_rational()),
-            Said::Silent => return Ok(Said::Silent),
-            Said::Abstain | Said::Declines => return Ok(Said::Abstain),
+            why @ (Said::Unformed | Said::Silent | Said::Abstain) => return Ok(why),
         };
         if t == zero {
             // The crossing is the ray's own origin — either the ray meets this plane there, or it
@@ -202,12 +207,10 @@ fn ray_misses_face(
 
 /// **Where `p` is against this circle** — inside its disk, outside, or on the circle.
 ///
-/// It takes **coordinates**, so both roads ask it: the named reading ([`named_point_in_disk`]) reads
-/// the name's rational point first, the coordinate road already has one. The rule must not be
-/// written twice.
-///
-/// The rule is `cylinder_radial_side`'s, the one the nesting engine reads for a disk target —
-/// a circle bound is `cylinder ∩ plane`, so "inside the disk" is "inside the cylinder's radius".
+/// It takes **coordinates** — the coordinate road's reading. The rule is `cylinder_radial_side`'s, a
+/// circle bound being `cylinder ∩ plane`, so "inside the disk" is "inside the cylinder's radius";
+/// a named point asks the judge's radial side ([`named_point_in_disk`]), which reads the same rule
+/// at the name's exact point.
 pub(crate) fn point_in_disk(p: &[nacre_exact::Rat; 3], def: &nacre_topo::CylinderDef) -> RingSide {
     match nacre_exact::cylinder_radial_side(p, &def.origin(), &def.dir(), def.r2()) {
         nacre_exact::Orient::Negative => RingSide::Inside,
@@ -228,20 +231,30 @@ pub(crate) fn rational_point_in_ring(
     p: &[nacre_exact::Rat; 3],
     ring: &[RingEdge],
 ) -> Result<Said, BoolError> {
-    Ok(match rational_ring_side(jd, cyls, wc, p, ring)? {
-        RingRead::At(RingSide::Inside) => Said::In,
-        RingRead::At(RingSide::Outside) => Said::Out,
-        RingRead::At(RingSide::OnBoundary) => Said::Abstain,
-        RingRead::Cannot(said) => said,
-    })
+    Ok(rational_ring_side(jd, cyls, wc, p, ring)?.said())
 }
 
-/// What [`rational_ring_side`] reads of a point against a ring.
+/// What a reading of a point against a ring or a face says — [`rational_ring_side`]'s,
+/// [`named_point_in_face`]'s.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RingRead {
     /// Where the point is.
     At(RingSide),
     /// Why the reading could not say, as one witness would say it.
     Cannot(Said),
+}
+
+impl RingRead {
+    /// **The reading as one witness says it** — `In` or `Out`; a point on the boundary cannot rank
+    /// itself and abstains; what kept the reading from saying is said as it said it.
+    pub(crate) fn said(self) -> Said {
+        match self {
+            RingRead::At(RingSide::Inside) => Said::In,
+            RingRead::At(RingSide::Outside) => Said::Out,
+            RingRead::At(RingSide::OnBoundary) => Said::Abstain,
+            RingRead::Cannot(said) => said,
+        }
+    }
 }
 
 /// **Where the rational point `p` on class `wc` is against this ring** — the one exact reading of a
@@ -254,16 +267,15 @@ pub(crate) enum RingRead {
 /// three-plane corner no exact meet spells, or for a value that could not be formed — a class with
 /// no rational description, the chart past `Rat` — and [`Said::Abstain`] where the walk over exact
 /// corners abstains (a point on a mixed ring among its causes — the walk does not tell it from a
-/// graze). It never declines: a coordinate reads every ring kind. `Err` is a producer defect, a
-/// straight ring of fewer than three edges.
+/// graze). `Err` is a producer defect, a ring below the floor ([`ring_below_floor`]).
 /// **The order is the rule; the cause that knows itself speaks first.**
 /// 1. A ring a silent class names has no rational corners, for the gate's own reason, and the
 ///    point outside its box is outside it ([`ring_box_says`]) — an answer that needs no chart.
-/// 2. A straight ring of fewer than three edges is no boundary: the polygon walk would answer
-///    `Outside` by contract and make it invisible. A mixed ring that short is a lens — a chord and
-///    its arc, a half-disc cap — and is read below: asked of every ring, this refuses six census
-///    cells for being what they are, a boss straddling a bore and an annulus profile in each of the
-///    three operations (measured).
+/// 2. A ring below the floor ([`ring_below_floor`]) is no boundary: the polygon walk would answer
+///    `Outside` by contract and make it invisible. A ring with an arc reaches the floor at two
+///    edges — a lens, a chord and its arc, a half-disc cap — and is read below: refusing it at
+///    three edges refuses six census cells for being what they are, a boss straddling a bore and an
+///    annulus profile in each of the three operations (measured).
 /// 3. The chart is formed here, once per ring, so its overflow has one name on both roads.
 /// 4. A ring with a pierce corner, an arc step or a three-plane corner no exact meet spells takes
 ///    the walk ([`point_in_mixed_ring`]), which reads such a corner as the judge's box for it.
@@ -301,7 +313,7 @@ pub(crate) fn rational_ring_side(
         })
     };
     let mixed = ring_is_mixed(ring);
-    if !mixed && ring.len() < 3 {
+    if ring_below_floor(ring) {
         return Err(reject(RejectReason::DegenerateRing));
     }
     let Some(coeffs) = jd.world_rat(wc) else {
@@ -382,9 +394,10 @@ pub(crate) fn rational_point_in_face(
 /// they bound do too, and the point, on the plane, is off the disk whatever else names it. This
 /// needs nothing of where the point came from, which is why every reader of a named point takes
 /// it. **A pierce name of the disk's own cylinder is on the circle, by its name**: it lies on that
-/// cylinder and on the disk's plane, and their meet is the circle. Otherwise the point's rational
-/// coordinates answer by their radial side — a three-plane name's meet, or a pierce name's when its
-/// root is rational ([`pierce_coords_rat`]) — and with none the answer is unknown.
+/// cylinder and on the disk's plane, and their meet is the circle. Otherwise the point's radial
+/// side answers ([`Judge::radial_side`](nacre_judge::predicate::Judge::radial_side)) — exactly for a
+/// three-plane meet of stated planes or a pierce point of another cylinder (one `a + b√c` sign), by
+/// its proved box where a plane of its name has no world statement; `None` where neither can say.
 pub(crate) fn named_point_in_disk(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -404,9 +417,19 @@ pub(crate) fn named_point_in_disk(
             return Some(RingSide::OnBoundary);
         }
     }
-    node_coords_rat(jd, n)
-        .or_else(|| pierce_coords_rat(jd, cyls, n))
-        .map(|p| point_in_disk(&p, def))
+    use nacre_judge::cylinder::CylPoint;
+    let side = match n.kind() {
+        NodeKind::ThreePlane(t) => jd.radial_side(CylPoint::Three(t), def),
+        NodeKind::Pierce { cyl, .. } => {
+            let at = pierce_meet(jd, cyl, &cyls.get(cyl)?.def, n)?;
+            jd.radial_side(CylPoint::Pierce(&at), def)
+        }
+    }?;
+    Some(match side {
+        nacre_exact::Orient::Negative => RingSide::Inside,
+        nacre_exact::Orient::Positive => RingSide::Outside,
+        nacre_exact::Orient::Zero => RingSide::OnBoundary,
+    })
 }
 
 /// **Where the point named `n` is against the lateral face `loops` bound on `def`** — the lateral
@@ -1061,13 +1084,12 @@ pub(crate) type ComponentFaces = Vec<CompFace>;
 /// - **A circle** — [`named_point_in_disk`].
 /// - **A ring** — the point's rational coordinates, where it has them (a three-plane meet, or a
 ///   pierce name's rational root — [`pierce_coords_rat`]), by the one coordinate reading of a ring
-///   ([`rational_ring_side`]), a polygon up to its boundary. Where there are none or that reading
-///   cannot say, a polygon is asked by a ray cast from the name ([`every_ray`] — along `q`'s meet
-///   with each plane of the name, so on classes with no rational description too), and a ray whose
-///   origin lies on the ring (`PointOnRing`) is a point on the boundary. A mixed ring (an arc step,
-///   a pierce corner) is read by coordinates alone: the ray road's walk cannot read a pierce corner
-///   against a class with a world statement (it sides nodes with no cylinder table there), and the
-///   mixed walk's abstention does not tell a point on its ring from a graze, so there it is unknown.
+///   ([`rational_ring_side`]), up to its boundary. Where there are none or that reading cannot say,
+///   the ring — a polygon, a mixed ring, a lens — is asked by a ray cast from the name
+///   ([`every_ray`] — along `q`'s meet with each plane of the name, so on classes with no rational
+///   description too), its refusal read as [`ray_refusal`] reads it: a ray whose origin lies on
+///   the ring is a point on the boundary, rays that could not be cast, walked or valued leave it
+///   unknown.
 ///
 /// **A name holding a class the gate passed silent** has no rational coordinates, so where a ring
 /// bound says nothing it is asked the one question its interval answers — whether it stands
@@ -1077,7 +1099,10 @@ pub(crate) fn named_point_in_face(
     cyls: &[crate::planes::WorkingCyl],
     n: NodeId,
     f: &CompFace,
-) -> Result<Option<RingSide>, BoolError> {
+) -> Result<RingRead, BoolError> {
+    // What keeps a point with no reading of its own from being placed — the gate's silence where
+    // its name holds a class the gate passed silent, else a value past the rational vessel.
+    let unstated = || RingRead::Cannot(Said::undecided(cyls, &name_planes(n)));
     // The face's surface picks the reading, not the shape of its bound: a plane face can carry a
     // rim placeholder (`BoundEdges::Lateral` with no loops), which the loops would read as a
     // confident «outside».
@@ -1085,50 +1110,66 @@ pub(crate) fn named_point_in_face(
         CompSurf::Plane(q) => *q,
         CompSurf::Cylinder(def) => {
             let BoundEdges::Lateral(loops) = &f.outer else {
-                return Ok(None);
+                return Ok(RingRead::Cannot(Said::Abstain));
             };
-            return Ok(named_point_on_lateral(jd, cyls, n, def, loops));
-        }
-    };
-    let inside = |b: &BoundEdges| -> Result<Option<RingSide>, BoolError> {
-        match b {
-            BoundEdges::Ring(r) => {
-                if let Some(x) = node_coords_rat(jd, n).or_else(|| pierce_coords_rat(jd, cyls, n)) {
-                    if let RingRead::At(side) = rational_ring_side(jd, cyls, q, &x, r)? {
-                        return Ok(Some(side));
-                    }
-                }
-                if ring_is_mixed(r) {
-                    return Ok(None);
-                }
-                match every_ray(jd, cyls, q, n, r) {
-                    Ok(rays) => Ok(rays.first().map(|&b| {
-                        if b {
-                            RingSide::Inside
-                        } else {
-                            RingSide::Outside
-                        }
-                    })),
-                    Err(BoolError::Rejected {
-                        reason: RejectReason::PointOnRing,
-                        ..
-                    }) => Ok(Some(RingSide::OnBoundary)),
-                    Err(e) => Err(e),
-                }
-            }
-            BoundEdges::Circle(def) => Ok(named_point_in_disk(jd, cyls, n, def)),
-            // Loops on a plane face are the rim placeholder; they say nothing about the plane.
-            BoundEdges::Lateral(_) => Ok(None),
+            return Ok(
+                named_point_on_lateral(jd, cyls, n, def, loops).map_or_else(unstated, RingRead::At)
+            );
         }
     };
     let silent = crate::planes::silent_among(cyls, &name_planes(n));
-    material_of(f, |b| match (inside(b)?, b) {
-        (None, BoundEdges::Ring(r)) if silent => Ok(match silent_name_by_box(jd, cyls, q, n, r) {
-            Said::Out => Some(RingSide::Outside),
-            _ => None,
-        }),
-        (side, _) => Ok(side),
-    })
+    // A ring by the point's rational coordinates, then by its rays, then — for a name holding a
+    // silent class — by the ring's box; what none could say is named by the strongest cause.
+    let ring_read = |r: &[RingEdge]| -> Result<RingRead, BoolError> {
+        let mut why = WitnessTally::default();
+        if let Some(x) = node_coords_rat(jd, n).or_else(|| pierce_coords_rat(jd, cyls, n)) {
+            match rational_ring_side(jd, cyls, q, &x, r)? {
+                RingRead::At(side) => return Ok(RingRead::At(side)),
+                RingRead::Cannot(said) => why.note(&said),
+            }
+        }
+        let by_ray = match every_ray(jd, cyls, q, n, r) {
+            Ok(rays) => match rays.first() {
+                Some(&inside) => RingRead::At(if inside {
+                    RingSide::Inside
+                } else {
+                    RingSide::Outside
+                }),
+                None => RingRead::Cannot(Said::Abstain),
+            },
+            Err(e) => ray_refusal(e)?.read(),
+        };
+        match by_ray {
+            RingRead::At(side) => return Ok(RingRead::At(side)),
+            RingRead::Cannot(said) => why.note(&said),
+        }
+        if silent {
+            match silent_name_by_box(jd, cyls, q, n, r) {
+                Said::Out => return Ok(RingRead::At(RingSide::Outside)),
+                said => why.note(&said),
+            }
+        }
+        Ok(RingRead::Cannot(why.strongest().unwrap_or(Said::Abstain)))
+    };
+    let mut why = Said::Abstain;
+    let side = material_of(f, |b| {
+        let read = match b {
+            BoundEdges::Ring(r) => ring_read(r)?,
+            BoundEdges::Circle(def) => {
+                named_point_in_disk(jd, cyls, n, def).map_or_else(unstated, RingRead::At)
+            }
+            // Loops on a plane face are the rim placeholder; they say nothing about the plane.
+            BoundEdges::Lateral(_) => RingRead::Cannot(Said::Abstain),
+        };
+        Ok(match read {
+            RingRead::At(side) => Some(side),
+            RingRead::Cannot(said) => {
+                why = said;
+                None
+            }
+        })
+    })?;
+    Ok(side.map_or(RingRead::Cannot(why), RingRead::At))
 }
 
 pub(crate) fn point_in_component(
@@ -1140,16 +1181,6 @@ pub(crate) fn point_in_component(
     let mut vplanes = query.to_vec();
     vplanes.sort_unstable();
     vplanes.dedup();
-    // A face reading that said nothing at a point whose name holds a class the gate passed silent
-    // is the gate's undecidedness; anything else that stops a ray is a graze.
-    let blocked = |x: &[usize]| {
-        if crate::planes::silent_among(cyls, x) {
-            Said::Silent
-        } else {
-            Said::Abstain
-        }
-    };
-
     // One ray attempt along `L = a ∩ b`, located by the query point `{a,b,c}`. `In`/`Out` decide;
     // anything else is why the line was given up, and the caller tries the next plane pair.
     let attempt = |a: usize, b: usize, c: usize| -> Result<Said, BoolError> {
@@ -1176,11 +1207,17 @@ pub(crate) fn point_in_component(
                 return Ok(Said::Abstain);
             };
             let q = *q;
-            // Inside `q`'s material at the point `x`: inside the outer bound, outside every hole.
-            // On the face's boundary is no answer here — a non-generic probe is abandoned.
+            // Inside `q`'s material at the point `x`: inside the outer bound, outside every hole —
+            // or why the face's reading could not say, as one witness says it (on the face's
+            // boundary is no answer here: a non-generic probe is abandoned).
             let material = |x: [usize; 3]| {
-                named_point_in_face(jd, cyls, NodeId::three_planes(Canon3::three(x)), f)
-                    .map(decided)
+                named_point_in_face(jd, cyls, NodeId::three_planes(Canon3::three(x)), f).map(|r| {
+                    match r.said() {
+                        Said::In => Ok(true),
+                        Said::Out => Ok(false),
+                        why => Err(why),
+                    }
+                })
             };
             if jd.plane_pair_dir_sign(a, b, q) == 0 {
                 // `L` is parallel to `q` — and possibly **in** it, which is not the same thing.
@@ -1207,17 +1244,18 @@ pub(crate) fn point_in_component(
                     side_of(jd, &[], NodeId::three_planes(Canon3::three(vq)), q) == Some(0);
                 if on_plane {
                     match material(vq)? {
-                        Some(false) => {}
-                        Some(true) => return Ok(Said::Abstain),
-                        None => return Ok(blocked(&vq)),
+                        Ok(false) => {}
+                        Ok(true) => return Ok(Said::Abstain),
+                        Err(why) => return Ok(why),
                     }
                 }
                 continue;
             }
             let mut x = [a, b, q];
             x.sort_unstable();
-            let Some(in_g) = material(x)? else {
-                return Ok(blocked(&x));
+            let in_g = match material(x)? {
+                Ok(in_g) => in_g,
+                Err(why) => return Ok(why),
             };
             let fwd = order_along(jd, a, b, c, q);
             if fwd == 0 {
@@ -1237,9 +1275,9 @@ pub(crate) fn point_in_component(
         Ok(if count % 2 == 1 { Said::In } else { Said::Out })
     };
 
-    // Every plane pair of this query blocked: the node abstains, and says [`Said::Silent`] if any
-    // pair was stopped by the gate's undecidedness — the name the caller's list runs out by.
-    let mut said = Said::Abstain;
+    // Every plane pair of this query blocked: the node says the strongest cause any pair was stopped
+    // by ([`WitnessTally`]) — the name the caller's list runs out by.
+    let mut why = WitnessTally::default();
     for i in 0..vplanes.len() {
         for j in (i + 1)..vplanes.len() {
             let (a, b) = (vplanes[i], vplanes[j]);
@@ -1249,10 +1287,9 @@ pub(crate) fn point_in_component(
             };
             match attempt(a, b, c)? {
                 decided @ (Said::In | Said::Out) => return Ok(decided),
-                Said::Silent => said = Said::Silent,
-                _ => {}
+                blocked => why.note(&blocked),
             }
         }
     }
-    Ok(said)
+    Ok(why.strongest().unwrap_or(Said::Abstain))
 }

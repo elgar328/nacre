@@ -18,7 +18,7 @@ pub(crate) fn every_ray(
     ring: &[RingEdge],
 ) -> Result<Vec<bool>, BoolError> {
     let rays: Vec<usize> = name_planes(v).into_iter().filter(|&x| x != p).collect();
-    if ring.len() < 3 {
+    if ring_below_floor(ring) {
         return Err(reject(RejectReason::DegenerateRing));
     }
     // **The unnameable check is the walk's, so it is asked per `qa` rather than once up
@@ -33,9 +33,9 @@ pub(crate) fn every_ray(
     // a caller drop a node (see [`three_plane_probes`], where dropping *is* honest).
     let nodes: Vec<NodeId> = ring.iter().map(|e| e.node).collect();
     let mut out = Vec::new();
-    for qa in rays {
+    'rays: for qa in rays {
         // Where the ring meets the line — the reading every road that walks a plane face's ring
-        // along a line shares ([`ClassLine`]).
+        // along a line shares, with the whole cylinder table ([`ClassLine`]).
         //
         // **A straight edge's `Crossing` needs no per-edge derivation.** "Is `X = {P, Q_a, R}` strictly inside
         // the edge", asked with two `order_along`s — `a` the sign of `X − From` along `P ∩ R` and
@@ -43,14 +43,7 @@ pub(crate) fn every_ray(
         // `a·b < 0` iff `From` and `To` lie on opposite sides of `Q_a`, which the walk already
         // knows from their sides. The parallel guard goes with it: an edge
         // whose line is parallel to `P ∩ Q_a` has both endpoints on one side and is not a crossing.
-        // No cylinder table on this road for a class with a world statement ([`silent_table`]):
-        // a pierce node in a **result** cell's ring declines here (`nesting` reads it as the road
-        // declining, and the coordinate road answers), and so does an arc whose crossings or
-        // departure need the table. A class the gate passed as silent reads the gate's record
-        // instead: against it an arc crosses nowhere, or — where the class sections the arc's
-        // cylinder — as often as the boxes count.
-        let table = silent_table(cyls, qa);
-        let line = ClassLine::new(jd, table, p, qa, &nodes, |i| (&ring[i].carrier).into());
+        let line = ClassLine::new(jd, cyls, p, qa, &nodes, |i| (&ring[i].carrier).into());
         let features = match line.walk() {
             RingWalk::Met(f) => f,
             RingWalk::Unnameable => return Err(reject(RejectReason::PierceVertexUnnamed)),
@@ -61,10 +54,7 @@ pub(crate) fn every_ray(
         // them one of the other two can hold the line (a pencil), and read there it orders nothing
         // — and a pierce name by its cylinder where both its planes hold this line.
         let v_at = end_on_line(jd, p, qa, v).ok_or_else(|| reject(RejectReason::RingNaming))?;
-        // A pierce `v` is placed once per ray, with the whole cylinder table: the walk's `table`
-        // withholds it from a ray plane with a world statement, and that withholding is about the
-        // ring's nodes, not about the point the ray starts from. A point the table cannot place
-        // casts no ray.
+        // A pierce `v` is placed once per ray; a point the table cannot place casts no ray.
         let v_line = match v_at {
             PointOn::Class(_) => None,
             PointOn::Pierce(_) => match on_line(jd, cyls, p, qa, v_at) {
@@ -76,13 +66,31 @@ pub(crate) fn every_ray(
         // crossings both ask it.
         let against_v = |at: PointOn| -> Result<i8, BoolError> {
             match &v_line {
-                None => order_on(jd, table, p, qa, at, v_at),
+                None => order_on(jd, cyls, p, qa, at, v_at),
                 Some(vl) => {
                     locate(jd, cyls, p, qa, at).and_then(|a| order_located(jd, p, qa, &a, vl))
                 }
             }
             .ok_or_else(|| reject(RejectReason::WitnessNotRational))
         };
+        // **A ray grazing an arc at `v` is on the ring.** The walk counts a tangent as no crossing,
+        // and runs and crossings are the only other places `v` can meet the ring, so the touch
+        // strictly inside an arc is read as the chord test reads it ([`arc_touch`]); one at `v` is
+        // the boundary. A ray whose touch cannot be read is not cast, as one whose origin or run end
+        // cannot be placed: were `v` on the arc, another ray through it crosses the circle there
+        // (only one line through a point of a circle is tangent to it) and meets `v` as a crossing.
+        for i in 0..nodes.len() {
+            if let LineCarrier::Arc { cyl, ccw } = (&ring[i].carrier).into() {
+                let ends = [nodes[i], nodes[(i + 1) % nodes.len()]];
+                match arc_touch(jd, cyls, qa, p, cyl, ccw, ends) {
+                    Some(Some(at)) if against_v(PointOn::Pierce(at))? == 0 => {
+                        return Err(reject(RejectReason::PointOnRing));
+                    }
+                    Some(_) => {}
+                    None => continue 'rays,
+                }
+            }
+        }
         // Which side of `v` each run sits on, and whether the ring crossed the line there at all.
         // A run is one interval of the line and the ring is simple, so it cannot double back
         // inside itself: its two ends bracket it, and ends that disagree mean `v` is *between*
@@ -127,9 +135,7 @@ pub(crate) fn every_ray(
             let Feature::Crossing { edge, nth, .. } = *f else {
                 continue; // runs are counted above
             };
-            let at = line
-                .crossing(edge, nth)
-                .ok_or_else(|| reject(RejectReason::RingNaming))?;
+            let at = line.crossing(edge, nth).map_err(|c| reject(c.reason()))?;
             let o = against_v(at)?;
             if o == 0 {
                 return Err(reject(RejectReason::PointOnRing)); // `X == v`, inside an edge
@@ -142,6 +148,56 @@ pub(crate) fn every_ray(
         }
     }
     Ok(out)
+}
+
+/// What a refusal of [`every_ray`] says of the point it was asked about — [`ray_refusal`]'s answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RayRefusal {
+    /// A ray's origin lies on the ring (`PointOnRing`): the point is on the boundary.
+    OnRing,
+    /// Every ray grazed (`NoClearRay`), or a ray's line could not reckon a node, an arc or a
+    /// crossing's name off that ray's plane (`PierceVertexUnnamed` — a plane with no narrow world
+    /// statement, an exact solve past `Rat`). Another point, casting along other planes, may answer.
+    NoRay,
+    /// A point on a ray's line could not be ordered against the origin exactly
+    /// (`WitnessNotRational`) — a value that ray needs could not be formed. Another point may
+    /// answer; if none does, the arithmetic is the honest name.
+    Unformed,
+}
+
+impl RayRefusal {
+    /// The refusal as a reading of the point: on the ring is the boundary, the other two are why
+    /// the rays could not say.
+    pub(crate) fn read(self) -> RingRead {
+        match self {
+            RayRefusal::OnRing => RingRead::At(nacre_geom::intersect::RingSide::OnBoundary),
+            RayRefusal::NoRay => RingRead::Cannot(Said::Abstain),
+            RayRefusal::Unformed => RingRead::Cannot(Said::Unformed),
+        }
+    }
+}
+
+/// **What [`every_ray`]'s refusal means** — the one reading of it, shared by every road that asks a
+/// point against a ring: a point on the ring, one whose rays could not be cast or walked, and one
+/// whose ray needed a value that could not be formed are that point's circumstance; a ring that
+/// bounds nothing or whose names do not chain (`DegenerateRing`, `RingNaming`) is the ring's, and is
+/// raised.
+pub(crate) fn ray_refusal(e: BoolError) -> Result<RayRefusal, BoolError> {
+    match &e {
+        BoolError::Rejected {
+            reason: RejectReason::PointOnRing,
+            ..
+        } => Ok(RayRefusal::OnRing),
+        BoolError::Rejected {
+            reason: RejectReason::NoClearRay | RejectReason::PierceVertexUnnamed,
+            ..
+        } => Ok(RayRefusal::NoRay),
+        BoolError::Rejected {
+            reason: RejectReason::WitnessNotRational,
+            ..
+        } => Ok(RayRefusal::Unformed),
+        _ => Err(e),
+    }
 }
 
 /// **Does the open segment between two named points on `P ∩ w` meet this face's material?**
@@ -240,6 +296,14 @@ pub(crate) fn segment_meets_face(
         let line = ClassLine::new(jd, cyls, p, w, &nodes, |i| (&ring[i].carrier).into());
         for i in 0..nodes.len() {
             if let LineCarrier::Arc { cyl, ccw } = (&ring[i].carrier).into() {
+                // A class the gate passed silent about the cylinder is not asked: where the whole
+                // cylinder lies beside its plane the line misses the arc, and on the other silences
+                // every face on it stands apart from every lateral face's box — the class's plane
+                // may cut the cylinder, but this segment lies on such a face, outside the box that
+                // holds the arc.
+                if cyls.get(cyl).is_some_and(|c| c.is_silent(w)) {
+                    continue;
+                }
                 let ends = [nodes[i], nodes[(i + 1) % nodes.len()]];
                 match arc_touch(jd, cyls, w, p, cyl, ccw, ends) {
                     Some(Some(at)) => touches.push(PointOn::Pierce(at)),
@@ -258,9 +322,7 @@ pub(crate) fn segment_meets_face(
         for f in &features {
             match *f {
                 Feature::Crossing { edge, nth, .. } => {
-                    let at = line
-                        .crossing(edge, nth)
-                        .ok_or_else(|| reject(RejectReason::RingNaming))?;
+                    let at = line.crossing(edge, nth).map_err(|c| reject(c.reason()))?;
                     events.push(([at; 2], true));
                 }
                 Feature::Run {
@@ -390,26 +452,4 @@ pub(crate) fn vertex_face_indices(vh: Handle<Vertex>, inc: &EdgeFaces) -> Vec<us
     // A lookup — the incidence table carries the vertex → faces map (built once per
     // operand), rather than a scan of every edge for every vertex asked.
     inc.faces_at(vh).to_vec()
-}
-
-/// **The cylinder table [`every_ray`] reads a ring against plane `q` with** ([`ClassLine`]). This road
-/// carries none for a class with a world statement: a pierce corner there has no side here and the
-/// walk declines, as an arc's crossings and departure do — the coordinate road answers instead. A
-/// class the gate passed as silent about the cylinders is the exception the gate's record makes:
-/// every pierce corner and every arc of a cylinder that lies beside it is on the recorded side
-/// ([`crate::planes::WorkingCyl::beside`]), so the table is handed over for [`side_of`] to read,
-/// and such an arc crosses `q` nowhere ([`arc_crossings_of`]). A class that **sections** a cylinder
-/// (its plane cuts the lateral, its faces stand apart — `Silence::Sectioned`) has no recorded side
-/// for that cylinder's arcs: how often one crosses the line `p ∩ q` is read off interval boxes
-/// ([`arc_crossings`] on the judge's interval road), the count the arrangement's own arc road gives the same arc. A class
-/// silent by `Silence::Apart` may cut the cylinder too and has no recorded side either, so its
-/// crossings are counted the same way. A class that grazes a cylinder (`Silence::Grazes`) has the
-/// whole cylinder on one side but for the line it touches along: an arc crosses `q` nowhere
-/// ([`arc_crossings_of`]), and a pierce corner's side is read off its interval box.
-fn silent_table(cyls: &[crate::planes::WorkingCyl], q: usize) -> &[crate::planes::WorkingCyl] {
-    if crate::planes::silent_among(cyls, &[q]) {
-        cyls
-    } else {
-        &[]
-    }
 }

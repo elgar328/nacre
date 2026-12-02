@@ -80,9 +80,7 @@ pub(crate) enum RingWalk {
     /// **A [`NodeKind::Pierce`] corner is unnameable whenever the caller brings no cylinder
     /// table.** Given one, [`side_of`]'s pierce arm answers (short of a class with no narrow
     /// rational description or a cylinder missing from the table) and the corner is read like any
-    /// other; `every_ray` passes none against a class with a world statement (`silent_table`), so on
-    /// that road such a pierce corner is this variant — which is why `nesting` reads the ray road's
-    /// `PierceVertexUnnamed` on a ring with a pierce corner as the road declining the ring.
+    /// other; every road that walks a plane face's ring brings the whole table.
     Unnameable,
 }
 
@@ -411,7 +409,7 @@ pub(crate) fn ring_against_plane(
 ///
 /// `v` must not lie *on* `ring` — a hole ring never touches the outer ring it sits in, and a seam
 /// loop never touches `∂f` — and this is where it is finally checked: an intersection at
-/// `X == v` strictly inside an edge is the `PointOnRing` reject.
+/// `X == v` strictly inside an edge, or an arc the ray grazes at `v`, is the `PointOnRing` reject.
 pub(crate) fn point_in_ring(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],

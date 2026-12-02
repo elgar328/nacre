@@ -83,6 +83,80 @@ fn the_interval_road_holds_the_points_the_exact_road_names() {
     assert_eq!(b_lo.side(&judged, 2).map(i8::abs), Some(1));
 }
 
+/// **Which side of a cylinder's surface a point lies on** is one sign on either road. The crossings
+/// of the cap line `x = 1, z = 3` with the radius-2 cylinder, `(1, ±√3, 3)`, asked against other
+/// cylinders: stated, one `a + b√c` sign — inside a coaxial radius `√5`, outside `√3`, against the
+/// cylinder of radius 2 about `x = 3` outside (`|(−2, ±√3)|² = 7`) and against radius 3 there
+/// inside — and on their own cylinder; with no world statement the box proves each «inside» and
+/// «outside» alike, and on the surface it cannot, so it does not say. A crossing at a rational
+/// root, `(±2, 0, 3)` on the line `y = 0, z = 3`, reads as a rational point; a three-plane point
+/// reads the same: `(1, 0, 3)` inside, `(2, 0, 3)` on the surface.
+#[test]
+fn the_side_of_a_cylinders_surface_is_one_sign_on_either_road() {
+    use Orient::{Negative, Positive, Zero};
+    let r = |n| Rat::from_int(n);
+    let about = |o: [i128; 3], r2: i128| {
+        CylinderDef::new(
+            o.map(r),
+            [r(0), r(0), r(1)],
+            [r(1), r(0), r(0)],
+            nacre_exact::BigRat::from_rat(r(r2)),
+        )
+        .expect("a cylinder")
+    };
+    let own = cylinder();
+    let others = [
+        (about([0, 0, 0], 5), Negative),
+        (about([0, 0, 0], 3), Positive),
+        (about([3, 0, 0], 4), Positive),
+        (about([3, 0, 0], 9), Negative),
+    ];
+    for stated in [true, false] {
+        let ps = planes(stated);
+        let j = jd(&ps);
+        for root in [QuadRoot::Lo, QuadRoot::Hi] {
+            let p = j.pierce([0, 1], 0, &own, root).expect("the line crosses");
+            let at = CylPoint::Pierce(&p);
+            for (def, want) in &others {
+                assert_eq!(j.radial_side(at, def), Some(*want), "stated: {stated}");
+            }
+            let on = j.radial_side(at, &own);
+            assert_eq!(
+                on,
+                stated.then_some(Zero),
+                "on its own cylinder, stated: {stated}"
+            );
+        }
+        for root in [QuadRoot::Lo, QuadRoot::Hi] {
+            let p = j.pierce([1, 2], 0, &own, root).expect("the line crosses");
+            let at = CylPoint::Pierce(&p);
+            for (def, want) in &others[..2] {
+                assert_eq!(
+                    j.radial_side(at, def),
+                    Some(*want),
+                    "(±2, 0, 3), stated: {stated}"
+                );
+            }
+            let on = j.radial_side(at, &own);
+            assert_eq!(
+                on,
+                stated.then_some(Zero),
+                "(±2, 0, 3) on its own, stated: {stated}"
+            );
+        }
+        assert_eq!(
+            j.radial_side(CylPoint::Three([0, 1, 2]), &own),
+            Some(Negative),
+            "(1, 0, 3), stated: {stated}"
+        );
+        assert_eq!(
+            j.radial_side(CylPoint::Three([1, 2, 5]), &own),
+            stated.then_some(Zero),
+            "(2, 0, 3), stated: {stated}"
+        );
+    }
+}
+
 /// **Which ruling of the wall a point is on** answers the same on both roads: the wall `x = 1`
 /// cuts the cylinder in two rulings, and the two crossings of the cap line lie one on each.
 #[test]
