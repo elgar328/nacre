@@ -270,6 +270,11 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 - 좁은 이름이라도 계수가 큰 비스듬한 평면은 게이트를 지난 뒤 링 감김이 호의 극점을 읽는 만남(`arc_extremum_winding`, checked
   `i128`)에서 `WitnessNotRational` 이다 — `wide_datum_cost.rs` 의 좁은 판이 기둥을 자르는 배치. 그 앞의 선 만남(`circle_crossings`)은
   모양만 읽으므로 넘쳐도 답한다(`line_meet_exact`).
+- 자기접촉 옆면 팔은 값이 `Rat` 을 넘는 만남(두 점·접함·룰링 — 그 모양은 `line_meet_exact` 가 답한다)의 간선을
+  `WitnessNotRational` 로 든다(잰 인구 0 — 그 꼴을 겨냥해 지은 보어 위 막대는 배열이 같은 이름으로 먼저 거절한다).
+- 선의 만남을 모양만 읽는 자리 가운데 `line_meet_exact` 를 거치지 않는 둘 — 섞인 링 걸음의 광선 대 호(`point_in_mixed_ring`)와
+  게이트의 공유 룰링 기록(`shared_rulings`) — 은 빗나감을 답으로 쓰면서 checked 산술이 넘치면 기권하거나 `None` 으로 접는다.
+  인구는 재지 않았다.
 - 접선의 발(게이트가 쌍마다 한 번 짓는다)과 접선 행을 읽는 checked 산술(선 위 면의 관통 판독, 옆면의 생성선 판독)의 넘침은
   `WitnessNotRational` 이다(잰 인구 0).
   행 안에서 구간을 교차하고 잇는 넘침(`meet_unions`·`joined`)과 증인 좌표의 넘침, 그리고 게이트가 `shared_rulings` 의 `None` 을
@@ -334,18 +339,11 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
   기록(`tangent_records`)과 룰링 분할(`crossings`)은 한 클래스의 것, 성분 결합(`ruling_spokes`)은 제 클래스의 `world_absent` 로
   이름 짓는다. 갈리는 입력은 지어 보지 않았다.
 
-### 자기접촉 판정의 옆면 팔은 못 읽은 후보를 버린다
+### 자기접촉 옆면 팔이 접선 행 벽 위 룰링 간선을 넓게 든다
 
-평면 팔은 못 읽은 후보를 든다(`self_touch_reject` 본문 «The arms» 주석). 옆면 팔은 «닿지 않음»으로 건너뛰므로, 버린 후보가
-옆면에 닿으면 자기접촉 몸이 이름 없이 나간다. 꼭짓점의 버림은 스위트·census·무시 스윕·kit 에서 0 이고, 간선은 아래 커밋
-본문이 잰 통과한 검사 안의 쌍이다:
-- 근에서 버린 간선 89 — `line_meet` 의 `Overflow` 51(작은 보어 큐브 4 검사·`reject_census` 1 검사), 기록 안 된 룰링 위
-  선 `OnRuling` 22, `Undecided` 8 과 근의 기권 8(`unstated_classes` 의 2 검사).
-- 룰링 읽기 288 — 모두 옆면 제 틈 위 조각이라 못 읽음이 아니라 «경계 위»이고, 그 불리언은 뒤에서 `NonManifoldResultEdge` 다.
-  들기 전에 읽기가 그 답을 `None` 과 갈라 내야 거절 이름이 바뀌지 않는다.
-
-`Overflow` 와 `unstated_classes` 의 칸은 정확히 읽을 길이 없으면 드는 순간 지금 서는 불리언이 거절이 된다. 지금 버림을 근사로
-읽은 답은 같은 주석, 원인별 수는 커밋 «assembly: the self-touch check's dropped readings are read approximately» 본문.
+룰링을 따라 옆면에 닿는 간선은 두 끝이 접선 행의 벽 평면 위면 든다(`self_touch_reject`) — 행의 `through` 조각도, 간선을 덮는
+면도 읽지 않는다. 간선의 주인 면이 그 벽 위면 `tangent_hand` 가 한 점을 접선 판정의 몫으로 읽는 근거가 있는데도 묻지 않는다.
+스위트에서 7 검사 9번 들고, 모두 다른 증인이 자기접촉을 증명하는 창 시험(`a_window_held_by_the_tangent_walls_builds`) 안이다.
 
 ## 다음 — 내부 정비: 사용자가 보는 답을 바꾸지 않는 것
 
@@ -499,6 +497,20 @@ Mehlhorn–Sagraloff) — 그 판정의 고갈은 호출처가 이름 붙여 거
 위 이름 점마다 정확한 점(유리수 점은 `point_on_cylinder` 의 접선 meet)을 원 순서가 읽으면 «이름 점이 호 위인가»를 한 함수가
 답하고 `every_ray` 의 `arc_touch` 와 `node_inside` 가 함께 쓴다. 원 순서는 추적·alias 라운드도 읽는다. 인구는 재지 않았다 —
 여는 조건: 원 위의 세 평면 이름을 각으로 물어야 답이 서는 입력.
+
+### 자기접촉 간선 팔은 게이트의 침묵 가운데 `Beside` 만 읽는다 — 인구가 생기면
+
+`lateral_line_meet` 은 `Silence::Beside` 만, `line_along_axis` 는 이름 없는 클래스의 `Sectioned` 만 읽는다. `CylRecord::Silent`
+의 모든 팔이 클래스의 면이 옆면에 닿지 않음을 증명하고 간선은 주인 면 안이라 간선 팔에는 `is_silent` 로 넉넉하다(클래스 선을
+묻는 `arc_touch` 는 아니다) — 지금은 구간 도로가 `Undecided` 면 든다. 지어 본 두 꼴(막대 원의 상자 안에 둔 돌린 상자 모서리,
+접하는 벽과 단면 벽의 쐐기)은 게이트가 면 상자의 떨어짐을 요구해 먼저 거절한다. 여는 조건: 이 갈래에서 든 간선이 표면으로
+나온 거절.
+
+### 이름 점의 룰링 갈래는 닿지 않는다 — 인구가 생기면
+
+`loop_parity` 의 이름 점(`ChartPoint::named`) × 룰링 조각에서 상자가 룰링 평면 위라고 답하는 갈래(`PiercePoint::side` 가 0)와
+그 뒤의 비교에는 입력이 없다 — 이름 점은 이름 없는 평면과 축을 가로지르는 진술 평면의 관통점이라 축 평행인 룰링 평면을 이름에
+품지 않고, 구간은 0 을 증명하지 않는다(논증). 시험은 평면 밖 갈래만 잠근다. 여는 조건: 룰링 평면을 품은 이름 점의 생산자.
 
 ### 광선이 원통 위 선으로 옆면을 스치면 면의 각을 읽지 않는다
 

@@ -705,11 +705,13 @@ impl<W: PlaneWitness> Judge<'_, W> {
         })
     }
 
-    /// **Is `n` strictly inside the counter-clockwise arc `lo → hi`**, three points of one circle of
-    /// cylinder `def`, read from their interval boxes: travelling counter-clockwise about the axis
-    /// `m`, `(lo, n, hi)` is in that order exactly when `m · ((n − lo) × (hi − lo)) > 0` — the sign
-    /// of the triangle's turn about the axis. `None` where the boxes cannot say (two names for one
-    /// point among them, or too little precision).
+    /// **Is `n` strictly inside the counter-clockwise arc `lo → hi`**, three points of cylinder
+    /// `def`, read from their interval boxes: travelling counter-clockwise about the axis `m`,
+    /// `(lo, n, hi)` is in that order exactly when `m · ((n − lo) × (hi − lo)) > 0` — the sign of the
+    /// triangle's turn about the axis. A part of either difference along `m` drops out of that
+    /// product, so it is the turn of the three points seen across the axis and they need not share a
+    /// height. `None` where the boxes cannot say (two names for one point among them, a point at an
+    /// end, or too little precision).
     pub fn circle_turn(
         &self,
         def: &CylinderDef,

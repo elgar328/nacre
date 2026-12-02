@@ -313,10 +313,10 @@ fn outer_by_witness(
         }
     };
     let answer = |x: &ChartPoint<'_>| match combinatorics::loop_parity(jd, def, loops, x) {
-        Some(RingSide::Inside) => Ok(Some(CylOnClass::Crosses)),
-        Some(RingSide::Outside) => Ok(None),
-        None if x.unrealizable() => Err(DeclineKind::Width),
-        Some(RingSide::OnBoundary) | None => Err(DeclineKind::CylSpan),
+        Ok(RingSide::Inside) => Ok(Some(CylOnClass::Crosses)),
+        Ok(RingSide::Outside) => Ok(None),
+        Err(_) if x.unrealizable() => Err(DeclineKind::Width),
+        Ok(RingSide::OnBoundary) | Err(_) => Err(DeclineKind::CylSpan),
     };
     let mut names: Vec<NodeId> = carved
         .iter()

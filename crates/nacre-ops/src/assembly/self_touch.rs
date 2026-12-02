@@ -342,8 +342,8 @@ pub(crate) fn assemble_fuse_cut(
 /// **The lateral arms** ask the same proposition of a **lateral** face: a vertex of the solid on
 /// its closed region ([`combinatorics::named_point_in_face`]'s lateral reading) and a straight
 /// edge meeting it away from the edge's ends ([`combinatorics::segment_meets_lateral`]) — along a
-/// ruling the gate recorded (`WorkingCyl::shared_of`, asked by
-/// [`combinatorics::ruling_meets_lateral`]) or at the roots of the edge's line on the cylinder. The
+/// ruling of the cylinder, one the gate recorded or one the exact meet finds on it (asked by
+/// [`combinatorics::ruling_meets_lateral`]), or at the roots of the edge's line on the cylinder. The
 /// shapes they refuse are ones no other guard can see — each one body whose counts, `validate` and
 /// volume are all right: a plate's bore with a wedge whose apex edge lies along the bore wall and
 /// that crosses the hole into the plate beyond, a cylinder with a C-shaped prism touching it from
@@ -351,9 +351,12 @@ pub(crate) fn assemble_fuse_cut(
 /// it. A point on the stretch of a tangent line a tangency row speaks for, which a result face on
 /// the row's wall covers, is a point of that line contact, the tangency verdict's (`tangent_hand`);
 /// an edge meeting the lateral's boundary where a face it bounds shares that curve with the lateral
-/// is that face's two bounds meeting, its pinch (`shares_a_curve`). Two bodies touching there are
-/// two groups and are not asked; the line a lateral's own slit cut is its boundary, which the
-/// reading abstains on, and the edge-use guard names that shape.
+/// is that face's two bounds meeting, its pinch (`shares_a_curve`). A contact along a ruling whose
+/// line lies on a tangency row's wall may be that row's line contact, and a stretch of a line is no
+/// point to ask the owner at, so it is held. Two bodies touching there are two groups and are not
+/// asked; an edge of a lateral's own rings bounds it and is not asked either — the line a lateral's
+/// own slit cut is such an edge, three faces use it, and the edge-use guard names that shape
+/// (`closed_shell_reject`).
 pub(super) fn self_touch_reject(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -402,14 +405,10 @@ pub(super) fn self_touch_reject(
         // point of that line contact, which the tangency verdict judges (`tangent_hand`). An edge
         // meeting a lateral's boundary where a face it bounds shares that curve with the lateral:
         // that face's two bounds meeting, its pinch (`shares_a_curve`). What a reading cannot place
-        // on a plane face is held: a node whose side of the face's plane `node_side` cannot read
-        // (`unread`), a vertex `named_point_in_face` cannot place (named by why it could not). On a
-        // lateral it is dropped: a vertex the lateral reading cannot place, an edge
-        // `segment_meets_lateral` leaves at `None`, and a root it leaves unread beside one it
-        // places. Over the suite, the census, the ignored sweep and nacre-kit — a pair being one
-        // candidate against one face in one check — every lateral pair dropped in a result this
-        // check passes is off the face when read approximately, but for the ruling reading's pieces
-        // on the lateral's own slit, which lie on its boundary (`self_touch_reject`'s doc).
+        // is held, named by why it could not: on a plane face a node whose side of the face's plane
+        // `node_side` cannot read (`unread`) and a vertex `named_point_in_face` cannot place; on a
+        // lateral a vertex its lateral reading cannot place, an edge `segment_meets_lateral` cannot
+        // read, and a root it leaves unread beside one it places.
         let all: Vec<&LocalFace> = g
             .iter()
             .flat_map(|&c| by_comp_lf[c].iter().copied())
@@ -612,8 +611,9 @@ pub(super) fn self_touch_reject(
         // a vertex it does not bound on its closed region, and a straight edge (two plane faces,
         // so it bounds no lateral) meeting that region away from its ends. The readings are
         // `named_point_in_face`'s lateral arm and `segment_meets_lateral` — the second reads an
-        // edge along a ruling the gate recorded as the ruling question
-        // ([`combinatorics::ruling_meets_lateral`]), any other line at its roots. A point the
+        // edge along a ruling of the cylinder as the ruling question
+        // ([`combinatorics::ruling_meets_lateral`]), any other line at its roots; an edge of the
+        // lateral's own rings bounds it and is not asked. A point the
         // lateral is met at is then asked whose question it is (`tangent_hand`): on the stretch of
         // a tangent line where a tangency row says the wall face meets this lateral, and covered
         // by a result face on that wall's class, it is a point of a line contact, which the
@@ -622,8 +622,8 @@ pub(super) fn self_touch_reject(
         // point is that face's two bounds meeting (`shares_a_curve`). A lateral face whose
         // bounds the road cannot read holds its failure for the candidates those bounds decide —
         // a point on the cylinder's surface, an edge whose line meets it — as the planar arms hold
-        // theirs past their plane test; and a reading that cannot answer is dropped (the arms'
-        // comment above). The bounds are read at the first candidate past the sieve,
+        // theirs past their plane test; and what a reading cannot answer is held by its cause (the
+        // arms' comment above). The bounds are read at the first candidate past the sieve,
         // which is the lateral's box: the hull of the whole circles its bounds lie on, which holds
         // the face; with no exact circle it holds everything.
         if laterals.is_empty() {
@@ -645,6 +645,7 @@ pub(super) fn self_touch_reject(
                 }
             };
             let mut own: std::collections::HashSet<NodeId> = Default::default();
+            let mut own_edges: std::collections::HashSet<NodeEdge> = Default::default();
             // A lateral is bounded by rims and rings; a circle bound is a cap's, which no lateral
             // carries — read as a box that holds everything rather than one that drops a candidate.
             let mut unbounded = false;
@@ -653,6 +654,7 @@ pub(super) fn self_touch_reject(
                     Bound::Rim { plane, .. } => grow(*plane, k),
                     Bound::Ring(r) => {
                         own.extend(r.nodes.iter().copied());
+                        own_edges.extend((0..r.nodes.len()).map(|i| NodeEdge::of(r, i)));
                         for w in &r.walls {
                             if let Wall::Arc { cyl, plane, .. } = *w {
                                 grow(plane, cyl);
@@ -688,8 +690,10 @@ pub(super) fn self_touch_reject(
                 match combinatorics::named_point_in_face(jd, cyls, n, cf) {
                     Ok(RingRead::At(RingSide::Inside | RingSide::OnBoundary)) => {}
                     Ok(RingRead::At(RingSide::Outside)) => continue,
-                    // The lateral arms' drop (the arms' comment above).
-                    Ok(RingRead::Cannot(_)) => continue,
+                    Ok(RingRead::Cannot(why)) => {
+                        hold(Touch::Point(n), reject(why.reason()));
+                        continue;
+                    }
                     Err(err) => {
                         hold(Touch::Point(n), err);
                         continue;
@@ -708,6 +712,10 @@ pub(super) fn self_touch_reject(
                     continue;
                 };
                 let [f, h] = owned[..] else { continue };
+                // An edge of the lateral's own rings bounds it: not this arm's question.
+                if own_edges.contains(key) {
+                    continue;
+                }
                 let w = [faces[f].surf.plane(), faces[h].surf.plane()];
                 if w[0] == w[1] {
                     continue;
@@ -722,14 +730,24 @@ pub(super) fn self_touch_reject(
                         outer: combinatorics::BoundEdges::Lateral(loops),
                         ..
                     }) => &*loops,
-                    Ok(_) => continue,
-                    // Held only where the bounds decide: a line that misses the cylinder meets
-                    // no face of it.
+                    // A lateral face read with no lateral loops has no producer: the face reading
+                    // settled its bound's kind.
+                    Ok(_) => {
+                        hold(
+                            Touch::Edge([u, v]),
+                            reject(RejectReason::CylinderStagesDisagree),
+                        );
+                        continue;
+                    }
+                    // Held only where the bounds decide: a line that meets no lateral face of
+                    // the cylinder, or misses the cylinder, meets none of them.
                     Err(err) => {
                         if !matches!(
-                            jd.line_meet(w[0], w[1], &cyls[k].def, false),
-                            nacre_judge::cylinder::LineMeet::Miss
-                                | nacre_judge::cylinder::LineMeet::AxisParallelMiss
+                            combinatorics::lateral_line_meet(jd, &cyls[k], w[0], w[1]),
+                            None | Some(
+                                nacre_judge::cylinder::LineMeet::Miss
+                                    | nacre_judge::cylinder::LineMeet::AxisParallelMiss
+                            )
                         ) {
                             hold(Touch::Edge([u, v]), *err);
                         }
@@ -737,10 +755,34 @@ pub(super) fn self_touch_reject(
                     }
                 };
                 match combinatorics::segment_meets_lateral(jd, cyls, k, loops, w, [u, v]) {
-                    Some(combinatorics::EdgeOnLateral::AlongRuling) => {
-                        found_at(Touch::Edge([u, v]));
+                    Ok(combinatorics::EdgeOnLateral::Clear) => {}
+                    Ok(combinatorics::EdgeOnLateral::AlongRuling) => {
+                        // Along a ruling whose line lies on a tangency row's wall, the contact may
+                        // be the line contact that row speaks for — the tangency verdict's. A
+                        // stretch of a line is no point to ask the row's owner question at: the
+                        // row's `through` is pieces and a covering face need not cover between
+                        // the edge's ends, so whose question it is is not read, and it is held.
+                        // On no row's wall it is a touch.
+                        let mut owner = None;
+                        for t in tg.rows.iter().filter(|t| t.cyl == k) {
+                            match (side(u, t.wall), side(v, t.wall)) {
+                                (Some(0), Some(0)) => {
+                                    owner = Some(reject(RejectReason::CylinderGateUndecided));
+                                    break;
+                                }
+                                (Some(a), _) | (_, Some(a)) if a != 0 => {}
+                                _ => owner = Some(unread(cyls, &[u, v], &[t.wall])),
+                            }
+                        }
+                        match owner {
+                            None => found_at(Touch::Edge([u, v])),
+                            Some(err) => hold(Touch::Edge([u, v]), err),
+                        }
                     }
-                    Some(combinatorics::EdgeOnLateral::AtRoots(roots)) => {
+                    Ok(combinatorics::EdgeOnLateral::AtRoots {
+                        roots,
+                        unread: rest,
+                    }) => {
                         for (at, on_lateral) in roots {
                             // On the lateral's boundary, where a face this edge bounds shares a
                             // curve with the lateral: that face's two bounds meeting, its pinch.
@@ -757,8 +799,11 @@ pub(super) fn self_touch_reject(
                                 Hand::Held(err) => hold(Touch::Edge([u, v]), err),
                             }
                         }
+                        if let Some(why) = rest {
+                            hold(Touch::Edge([u, v]), reject(why));
+                        }
                     }
-                    Some(combinatorics::EdgeOnLateral::Clear) | None => {}
+                    Err(why) => hold(Touch::Edge([u, v]), reject(why)),
                 }
             }
         }

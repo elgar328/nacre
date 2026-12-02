@@ -849,16 +849,14 @@ fn a_lateral_ruling_is_asked_against_its_own_plane() {
             match plane_side(&px, &line, root) {
                 Orient::Positive => assert_eq!(
                     got,
-                    Some(nacre_geom::intersect::RingSide::OnBoundary),
+                    Ok(nacre_geom::intersect::RingSide::OnBoundary),
                     "{name}: (1, 0, 2) is on the ruling"
                 ),
                 _ => assert!(
                     matches!(
                         got,
-                        Some(
-                            nacre_geom::intersect::RingSide::Inside
-                                | nacre_geom::intersect::RingSide::Outside
-                        )
+                        Ok(nacre_geom::intersect::RingSide::Inside
+                            | nacre_geom::intersect::RingSide::Outside)
                     ),
                     "{name}: (−1, 0, 2) is no ruling of this face: {got:?}"
                 ),
@@ -987,7 +985,10 @@ fn a_lateral_face_is_asked_for_points_and_edges_as_a_plane_face_is() {
             "a tangent line's segment over the touch",
             [x(1), z(2)],
             [at([x(1), y(-1, 1), z(2)]), at([x(1), y(1, 1), z(2)])],
-            EdgeOnLateral::AtRoots(vec![(touch, RingSide::Inside)]),
+            EdgeOnLateral::AtRoots {
+                roots: vec![(touch, RingSide::Inside)],
+                unread: None,
+            },
         ),
         (
             "a tangent line's segment beside it",
@@ -1004,7 +1005,7 @@ fn a_lateral_face_is_asked_for_points_and_edges_as_a_plane_face_is() {
     ] {
         assert_eq!(
             segment_meets_lateral(&jd, &cyls, 0, loops, line, ends),
-            Some(want),
+            Ok(want),
             "{what}"
         );
     }
@@ -1126,7 +1127,7 @@ fn an_arc_on_a_slanted_plane_is_read_on_its_own_plane() {
                 &[LateralLoop::Ring(ring.clone())],
                 &crate::combinatorics::ChartPoint::realized(at_z, line, QuadVal::from_rat(s)),
             ),
-            Some(want),
+            Ok(want),
             "the point at z = {z:?} against the section's arc"
         );
     }
@@ -1286,7 +1287,7 @@ fn lateral_lattice(staircase: bool) {
             }));
             let section = crate::planes::section_plane([pa, pb], def).expect("a plane across");
             let x = combinatorics::ChartPoint::realized(section, line.clone(), *root);
-            let got = combinatorics::loop_parity(&jd, def, loops, &x);
+            let got = combinatorics::loop_parity(&jd, def, loops, &x).ok();
             assert_eq!(
                 got, want,
                 "staircase {staircase} z0 {z0:?} side {x_side:?} station {station} seam {seam}"
@@ -3546,6 +3547,157 @@ fn a_ray_past_rat_counts_a_miss_and_declines_a_crossing() {
             lateral_face_crossings(&jd, [&p, &q], &def, &[], &half),
             want,
             "{what}"
+        );
+    }
+}
+
+/// **A point with no exact meet is placed by its box where the generator is wanted.** The cylinder
+/// `r = 1` about `z`, and the planes of the box `[0, 1]² × [2, 3]`; the plane `y = 0` is made a class
+/// with no world statement, so its crossings `(±1, 0, z)` are named points ([`ChartPoint::named`]) —
+/// interval boxes, no generator. Against one arc on the cap `z = 3` running counter-clockwise from
+/// `(0, −1)` through `(1, 0)` to `(0, 1)`: below it, `(1, 0, 2)` is within the arc's span (the ray up
+/// the axis crosses it) and `(−1, 0, 2)` is not; at its height, `(1, 0, 3)` is on it and `(−1, 0, 3)`
+/// beside it — the turn reads the points across the axis, whatever their height. Against one ruling
+/// of the plane `x = 0`, the named points are off its plane — proved by their boxes — so on no piece
+/// of it.
+#[test]
+fn a_named_point_is_placed_by_its_box_where_the_generator_is_wanted() {
+    use crate::combinatorics::{
+        ArcCarrier, Carrier, ChartPoint, EndPin, LateralLoop, NodeId, QuadRoot, RingEdge,
+        RulingCarrier, loop_parity,
+    };
+    use nacre_exact::Rat;
+    use nacre_geom::intersect::RingSide;
+    let mut m = Model::new();
+    let bx = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 2.0], [1.0, 1.0, 3.0]);
+    let boss = crate::fixtures::cylinder(
+        &mut m,
+        Point3::from_array([0.0, 0.0, 0.0]),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+        1.0,
+        4.0,
+    );
+    let surf = m.face(boss.lateral).surface;
+    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let rows = crate::planes::collect_planes(&m, bx).expect("the box's face table");
+    let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
+    let (mut planes, _, _) = crate::planes::dense_planes(&rows, &canon);
+    let ri = Rat::from_int;
+    let class = {
+        let jd = crate::planes::test_judge(&planes);
+        move |n: [i128; 3], d: i128| -> usize {
+            (0..jd.planes.len())
+                .find(|&c| {
+                    let w = jd.world_rat(c).expect("a named class");
+                    let i = (0..3).find(|&i| n[i] != 0).expect("a normal");
+                    (0..3).all(|j| w[j].checked_mul(ri(n[i])) == w[i].checked_mul(ri(n[j])))
+                        && w[3].checked_mul(ri(n[i])) == w[i].checked_mul(ri(-d))
+                })
+                .expect("the box holds that plane")
+        }
+    };
+    let (x0, y0, z2, z3) = (
+        class([1, 0, 0], 0),
+        class([0, 1, 0], 0),
+        class([0, 0, 1], 2),
+        class([0, 0, 1], 3),
+    );
+    // Which root is which, read off the stated table before `y = 0` loses its statement.
+    let stated = planes.clone();
+    let stated_jd = crate::planes::test_judge(&stated);
+    // A node's coordinate along `axis`, read off its own name on the stated table.
+    let stated_at = |n: NodeId, axis: usize| -> f64 {
+        let (pair, _, root) = crate::combinatorics::pierce_name(n).expect("a pierce name");
+        let point = stated_jd
+            .pierce(pair, 0, &def, root)
+            .expect("the line crosses");
+        let (line, s) = point.exact().expect("stated");
+        nacre_exact::quad::branch_point_approx(line, s)[axis]
+    };
+    let root_at = |p: usize, q: usize, axis: usize, positive: bool| -> NodeId {
+        [QuadRoot::Lo, QuadRoot::Hi]
+            .into_iter()
+            .map(|r| NodeId::pierce(p, q, 0, r))
+            .find(|&n| (stated_at(n, axis) > 0.0) == positive)
+            .expect("one root on each side")
+    };
+    let (lo, hi) = (root_at(x0, z3, 1, false), root_at(x0, z3, 1, true));
+    let ruling_ends = (root_at(x0, z2, 1, true), root_at(x0, z3, 1, true));
+    let ruling_side = {
+        let (pair, _, root) =
+            crate::combinatorics::pierce_name(ruling_ends.0).expect("a pierce name");
+        let point = stated_jd.pierce(pair, 0, &def, root).expect("crosses");
+        let (line, s) = point.exact().expect("stated");
+        nacre_exact::quad::ruling_side_signed(
+            &stated_jd.world_rat(x0).expect("stated"),
+            &def,
+            (line, s),
+        )
+        .expect("a side")
+    };
+    planes[y0].world = Err(nacre_topo::WorldFail::Unstated);
+    let jd = crate::planes::test_judge(&planes);
+    // The named points, told apart by their boxes: with no world statement the roots are ordered
+    // along the plane's stored facing, so `Lo` need not be the stated table's `Lo`.
+    let named = [(z2, true), (z2, false), (z3, true), (z3, false)].map(|(z, east)| {
+        let n = [QuadRoot::Lo, QuadRoot::Hi]
+            .into_iter()
+            .map(|r| NodeId::pierce(y0, z, 0, r))
+            .find(|&n| {
+                let (pair, _, root) = crate::combinatorics::pierce_name(n).expect("a pierce name");
+                let point = jd.pierce(pair, 0, &def, root).expect("a box");
+                point.point_hp_at(&jd, jd.standard.prec).expect("a box")[0].sign() == Some(east)
+            })
+            .expect("one root on each side");
+        (z, n)
+    });
+    let section = |z: usize| jd.world_rat(z).expect("a stated cap");
+    let arc = vec![RingEdge {
+        node: lo,
+        to: hi,
+        carrier: Carrier::Arc(Box::new(ArcCarrier {
+            cyl: 0,
+            def: def.clone(),
+            plane: z3,
+            ccw: true,
+        })),
+        from_h: EndPin::Cylinder,
+        to_h: EndPin::Cylinder,
+    }];
+    let arcs = [LateralLoop::Ring(arc)];
+    for ((z, n), want) in named.into_iter().zip([
+        RingSide::Inside,
+        RingSide::Outside,
+        RingSide::OnBoundary,
+        RingSide::Outside,
+    ]) {
+        let x = ChartPoint::named(section(z), 0, n);
+        assert_eq!(
+            loop_parity(&jd, &def, &arcs, &x),
+            Ok(want),
+            "{n:?} against the arc"
+        );
+    }
+    let ruling = vec![RingEdge {
+        node: ruling_ends.0,
+        to: ruling_ends.1,
+        carrier: Carrier::Ruling(Box::new(RulingCarrier {
+            cyl: 0,
+            def: def.clone(),
+            side: ruling_side,
+            up: true,
+            plane: x0,
+        })),
+        from_h: EndPin::Cylinder,
+        to_h: EndPin::Cylinder,
+    }];
+    let rulings = [LateralLoop::Ring(ruling)];
+    for (z, n) in named {
+        let x = ChartPoint::named(section(z), 0, n);
+        assert_eq!(
+            loop_parity(&jd, &def, &rulings, &x),
+            Ok(RingSide::Outside),
+            "{n:?} is off the plane x = 0"
         );
     }
 }

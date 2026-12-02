@@ -267,6 +267,33 @@ fn three_points_of_a_circle_turn_one_way_on_either_road() {
     }
 }
 
+/// **The turn reads three points of the cylinder across the axis**, so a point need not share the
+/// arc's height: `y = 0`'s crossing on the cap `z = 5` stands above the one on `z = 3`, on the same
+/// generator, and turns the same way against the two points `x = 1` cuts out of `z = 3`.
+#[test]
+fn a_turn_reads_points_at_any_height_alike() {
+    let def = cylinder();
+    for stated in [true, false] {
+        let ps = planes(stated);
+        let j = jd(&ps);
+        let at = |pair, root| j.pierce(pair, 0, &def, root).expect("the line crosses");
+        let (a, b) = (at([0, 1], QuadRoot::Lo), at([0, 1], QuadRoot::Hi));
+        for root in [QuadRoot::Lo, QuadRoot::Hi] {
+            let (low, high) = (at([1, 2], root), at([2, 3], root.flipped()));
+            let turn = |c: &PiercePoint| {
+                j.circle_turn(
+                    &def,
+                    CylPoint::Pierce(&a),
+                    CylPoint::Pierce(c),
+                    CylPoint::Pierce(&b),
+                )
+            };
+            assert!(turn(&low).is_some(), "stated: {stated}");
+            assert_eq!(turn(&high), turn(&low), "stated: {stated}, {root:?}");
+        }
+    }
+}
+
 /// **A point with no exact meet is its definition, so it realizes deeper.** The unstated cap line's
 /// crossing re-solved at twice the precision is a box inside the first one's reach — the two
 /// overlap — and narrower.

@@ -200,7 +200,9 @@ pub enum RejectReason {
     /// whose two ends are at one place: an edge of no length, which has no direction either.
     CoincidentNodes,
     /// A ring's node names do not chain: two consecutive nodes share other than exactly the
-    /// class plane and one wall, or a node has no third plane to be named by.
+    /// class plane and one wall, or a node has no third plane to be named by; or a name pins its
+    /// point on no line it is read along — an edge's end on the edge's own line, a point on a
+    /// ruling no plane of its name crosses.
     RingNaming,
     /// A ring is shorter than a triangle, so it bounds nothing and has no winding to read.
     DegenerateRing,
@@ -491,10 +493,11 @@ pub enum RejectReason {
     //
     // The placements are a class with no world name (a rotated one) the gate could not prove clear
     // of the cylinder, a cylinder its chain does not carry to the rationals (its def is
-    // pre-motion), and a
+    // pre-motion), a
     // tangent line where the gate could not read whether both solids run through it
     // (`planes::TangentReading::through` — none in the suite, the ignored sweep, the census or
-    // kit).
+    // kit), and an edge the self-touch check finds along a ruling on a tangency row's wall, held
+    // because whether that stretch is the row's line contact is not read (`self_touch_reject`).
     /// The kernel could not decide where a plane and a cylinder stand relative to each other
     /// **exactly** because one of them is placed by motions it cannot resolve into one frame (a
     /// plane or cylinder turned by an angle other than a quarter turn, or placed by a frame),
@@ -827,8 +830,10 @@ pub enum RejectReason {
     // whole), the cleaning pass and the assembly (a whole circle spelled for the other face kind —
     // a cap's circle on a lateral, a lateral's rim on a plane face), the split and the chart's
     // cell reader (a present cell with no circle at an end, a station the split placed that is no
-    // crossing of its wall, two chart lines on one rim node), and a stored pierce definition and
-    // its own re-solved meet.
+    // crossing of its wall, two chart lines on one rim node), a stored pierce definition and its
+    // own re-solved meet, and the face reading and the self-touch check's lateral readers (a
+    // lateral loop's curve along the axis or a plane carrier on it, an edge whose two planes are
+    // parallel, a lateral face read with no lateral loops).
     //
     // One name for the class rather than one per guard: a coverage name (`CylinderGateUndecided`,
     // `RulingBoundNotYet`, `ArcBoundNotYet`) would say something false of each, and none of the

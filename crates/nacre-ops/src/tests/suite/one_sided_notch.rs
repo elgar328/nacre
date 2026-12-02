@@ -341,6 +341,12 @@ fn a_window_on_the_line_builds() {
 /// `[−1, 1] × [0, 3] × [0, 1]`, or its mirror over `y ≤ 0`: the box buries the strip of the lateral
 /// on its side, and the strip's two rulings lie in the box's walls `x = ±1`, which touch the rod
 /// there. The wedges stand on the line `(1, 0)` away from the box, or beside it past its wall.
+///
+/// The six refused reach past the box along the line, and each is named at the wedge's corner where
+/// it rests on the rod beyond the box — not at the wedge's apex edge, which runs along that line on
+/// the box's wall `x = 1`, a tangency row's wall: whose question a contact along that stretch is,
+/// the row's line contact or a touch, is not read off the edge's ends, so the edge is held and the
+/// corner proves the touch.
 #[test]
 fn a_window_held_by_the_tangent_walls_builds() {
     let va = 6.0 + FRAC_PI_2 + PI;
@@ -372,4 +378,22 @@ fn a_window_held_by_the_tangent_walls_builds() {
         }
     }
     assert_eq!((refused, bodies), (6, 82));
+    let mut m = Model::new();
+    let bx = crate::fixtures::cuboid(&mut m, [-1.0, 0.0, 0.0], [1.0, 3.0, 1.0]);
+    let r = rod(&mut m, -0.5, 1.5);
+    let u = crate::boolean(&mut m, BoolKind::Fuse, bx, r).expect("the window");
+    let b = prism(&mut m, &OUTSIDE.section(), -0.25, 0.75);
+    match run(&mut m, Op::Fuse, u[0], b) {
+        Err(BoolError::Rejected {
+            reason: RejectReason::SelfTouchingResult,
+            at: Some(crate::RejectWhere::Point(p)),
+        }) => {
+            let d = p.as_array();
+            assert!(
+                (d[0] - 1.0).abs() + d[1].abs() + (d[2] + 0.25).abs() < 1e-9,
+                "the wedge's corner on the rod, got {d:?}"
+            );
+        }
+        other => panic!("refused at the wedge's corner, got {other:?}"),
+    }
 }

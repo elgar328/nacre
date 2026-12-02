@@ -453,10 +453,10 @@ pub(crate) fn arc_touch(
 ) -> Option<Option<NodeId>> {
     use nacre_judge::cylinder::LineMeet;
     let wcy = cyls.get(cyl)?;
-    if wcy.beside(wc).is_some() {
+    let Some(meet) = lateral_line_meet(jd, wcy, wc, fc) else {
         return Some(None);
-    }
-    match jd.line_meet(wc, fc, &wcy.def, false) {
+    };
+    match meet {
         LineMeet::Tangent(..) => {}
         LineMeet::Pair(_) | LineMeet::ParallelPlanes | LineMeet::Miss => return Some(None),
         // `fc` carries an arc, so its plane meets the axis: a line on it is no ruling and not
@@ -626,4 +626,21 @@ pub(crate) fn line_along_axis(
         None => cy.sections_along(c),
     };
     square(p) && square(q)
+}
+
+/// **How the line of plane classes `p` and `q` meets cylinder `cy`, read with what the gate proved**
+/// — `None` where the gate proved every lateral face of the cylinder beside `p` or `q`
+/// ([`crate::planes::WorkingCyl::beside`]): a line in that plane meets none of them, whatever it does
+/// to the infinite surface, so this is no [`nacre_judge::cylinder::LineMeet::Miss`]. Otherwise the
+/// meet ([`Judge::line_meet`]), told whether the line runs along the axis ([`line_along_axis`]).
+pub(crate) fn lateral_line_meet(
+    jd: &Judge<'_, WorkingPlane>,
+    cy: &crate::planes::WorkingCyl,
+    p: usize,
+    q: usize,
+) -> Option<nacre_judge::cylinder::LineMeet> {
+    if cy.beside(p).is_some() || cy.beside(q).is_some() {
+        return None;
+    }
+    Some(jd.line_meet(p, q, &cy.def, line_along_axis(jd, cy, p, q)))
 }

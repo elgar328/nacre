@@ -877,11 +877,11 @@ pub(crate) fn names_a_nameless_plane(jd: &Judge<'_, WorkingPlane>, n: NodeId) ->
     pierce_name(n).is_some_and(|(planes, _, _)| planes.iter().any(|&c| jd.planes[c].world.is_err()))
 }
 
-/// **Is `n` strictly inside the counter-clockwise arc `lo → hi`**, three points of one circle of
-/// cylinder `cyl`, read from their interval boxes: travelling counter-clockwise about the axis
-/// `m`, `(lo, n, hi)` is in that order exactly when `m · ((n − lo) × (hi − lo)) > 0` — the sign of
-/// the triangle's turn about the axis. `None` where the boxes cannot say (two names for one point
-/// among them, or too little precision); the interval twin of the name road's
+/// **Is `n` strictly inside the counter-clockwise arc `lo → hi`**, three points of cylinder `cyl`
+/// read from their interval boxes: travelling counter-clockwise about the axis `m`, `(lo, n, hi)` is
+/// in that order exactly when `m · ((n − lo) × (hi − lo)) > 0` — the sign of the triangle's turn
+/// about the axis ([`Judge::circle_turn`] — `n` need not share the arc's height). `None` where the
+/// boxes cannot say (two names for one point among them, or too little precision); the interval twin of the name road's
 /// `circular_order`, and asked only where a point has no exact meet.
 ///
 /// **`lo == hi` is the closed arc** — the circle a single node cuts, its whole turn from that
