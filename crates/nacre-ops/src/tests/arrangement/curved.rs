@@ -1012,6 +1012,26 @@ fn a_lateral_face_is_asked_for_points_and_edges_as_a_plane_face_is() {
         named_point_in_face(&jd, &cyls, touch, &cf).unwrap(),
         crate::combinatorics::RingRead::At(RingSide::Inside)
     );
+    // The line of two walls runs along the axis; a wall and a cap's does not, nor two caps'. Every
+    // class here is named, so each is read off its coefficients.
+    assert!(crate::combinatorics::line_along_axis(
+        &jd,
+        &cyls[0],
+        x(1),
+        y(0, 1)
+    ));
+    assert!(!crate::combinatorics::line_along_axis(
+        &jd,
+        &cyls[0],
+        x(1),
+        z(2)
+    ));
+    assert!(!crate::combinatorics::line_along_axis(
+        &jd,
+        &cyls[0],
+        z(1),
+        z(3)
+    ));
 }
 
 /// **An arc on a slanted plane is read on its own plane** — a lateral ring of one closed arc on the

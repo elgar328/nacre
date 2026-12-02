@@ -468,7 +468,6 @@ fn point_on_cylinder(
     nacre_exact::quad::QuadVal,
 )> {
     use nacre_exact::Rat;
-    use nacre_exact::quad::{CylinderMeet, QuadVal};
     if let Some((_, c, _)) = pierce_name(n)
         && cyls.get(c).is_some_and(|cy| cy.def == *def)
     {
@@ -476,14 +475,39 @@ fn point_on_cylinder(
         return Some((section_of(jd, def, n)?, meet, s));
     }
     let p = node_coords_rat(jd, n).or_else(|| pierce_coords_rat(jd, cyls, n))?;
-    let (o, m, r2) = (def.origin(), def.dir(), def.r2());
+    let (o, m) = (def.origin(), def.dir());
     let mut w = [Rat::from_int(0); 3];
     for i in 0..3 {
         w[i] = p[i].checked_sub(o[i])?;
     }
-    let touching = nacre_exact::plane_from_point_normal(nacre_exact::off_axis_rat(&w, &m)?, p)?;
     let mm = nacre_exact::dot3_rat(&m, &m)?;
     let t = nacre_exact::dot3_rat(&m, &w)?.checked_mul(Rat::new(mm.denom(), mm.numer())?)?;
+    ruling_point_at(def, &p, t)
+}
+
+/// **The point of cylinder `def` on the ruling through `at`, at axis parameter `t`, as the chart
+/// states it** — the plane across the axis at `t` ([`rim_plane`]), and the line where it meets the
+/// plane touching the cylinder along that ruling (through `at`, its normal `at`'s offset square to
+/// the axis) with that line's one root: a tangent meet, the root rational because `at` lies on the
+/// cylinder. The one construction of a ruling's point at a height — a rational point of the
+/// cylinder at its own height ([`point_on_cylinder`]), a ruling piece's middle
+/// ([`ruling_meets_lateral`]). `None` where the arithmetic runs out or `at` is off the cylinder.
+fn ruling_point_at(
+    def: &nacre_topo::CylinderDef,
+    at: &[nacre_exact::Rat; 3],
+    t: nacre_exact::Rat,
+) -> Option<(
+    [nacre_exact::Rat; 4],
+    nacre_exact::quad::MeetLine,
+    nacre_exact::quad::QuadVal,
+)> {
+    use nacre_exact::quad::{CylinderMeet, QuadVal};
+    let (o, m, r2) = (def.origin(), def.dir(), def.r2());
+    let mut w = [nacre_exact::Rat::from_int(0); 3];
+    for i in 0..3 {
+        w[i] = at[i].checked_sub(o[i])?;
+    }
+    let touching = nacre_exact::plane_from_point_normal(nacre_exact::off_axis_rat(&w, &m)?, *at)?;
     let rim = rim_plane(def, t)?;
     match nacre_exact::quad::plane_plane_cylinder(&touching, &rim, &o, &m, r2)? {
         CylinderMeet::Tangent { line, s } => Some((rim, line, QuadVal::from_rat(s))),
@@ -913,9 +937,8 @@ pub(crate) fn ruling_meets_lateral(
     sr: &crate::planes::SharedRuling,
     ends: [NodeId; 2],
 ) -> Option<bool> {
-    use nacre_exact::quad::{CylinderMeet, QuadVal};
     use nacre_exact::{Rat, dot3_rat};
-    let (o, m, r2) = (def.origin(), def.dir(), def.r2());
+    let (o, m) = (def.origin(), def.dir());
     let base = sr.at;
     // The ruling's point, as an axis parameter: `m·(base − o) / m·m`.
     let mm = dot3_rat(&m, &m)?;
@@ -957,23 +980,12 @@ pub(crate) fn ruling_meets_lateral(
     ts.retain(|t| *t >= lo && *t <= hi);
     ts.sort();
     ts.dedup();
-    let touching = nacre_exact::plane_from_point_normal(sr.radial(def)?, base)?;
     let half = Rat::new(1, 2)?;
     let mut abstained = false;
     for piece in ts.windows(2) {
         let mid = piece[0].checked_add(piece[1])?.checked_mul(half)?;
-        let rim = rim_plane(def, mid)?;
-        let CylinderMeet::Tangent { line, s } =
-            nacre_exact::quad::plane_plane_cylinder(&touching, &rim, &o, &m, r2)?
-        else {
-            return None;
-        };
-        match loop_parity(
-            jd,
-            def,
-            loops,
-            &ChartPoint::realized(rim, line, QuadVal::from_rat(s)),
-        ) {
+        let (rim, line, s) = ruling_point_at(def, &base, mid)?;
+        match loop_parity(jd, def, loops, &ChartPoint::realized(rim, line, s)) {
             Some(RingSide::Inside) => return Some(true),
             Some(RingSide::Outside) => {}
             Some(RingSide::OnBoundary) | None => abstained = true,

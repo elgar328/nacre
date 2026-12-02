@@ -607,3 +607,23 @@ pub(crate) fn node_ruling_side(
     let (_, cyl, _) = pierce_name(n)?;
     pierce_meet(jd, cyl, def, n)?.ruling_side(jd, wall, def)
 }
+
+/// **Does the line of plane classes `p` and `q` run along cylinder `cy`'s axis?** — both normals
+/// square to the axis: a class with a narrow world statement by its coefficients, exactly; a class
+/// with none where the gate recorded it sectioning the cylinder along the axis
+/// ([`crate::planes::WorkingCyl::sections_along`]), the one proof of its direction there is. A
+/// `Wide` name says neither. The statement [`Judge::line_meet`] takes as `along_axis` — the interval
+/// road cannot see that parallelism from the planes.
+pub(crate) fn line_along_axis(
+    jd: &Judge<'_, WorkingPlane>,
+    cy: &crate::planes::WorkingCyl,
+    p: usize,
+    q: usize,
+) -> bool {
+    let m = cy.def.dir();
+    let square = |c: usize| match jd.world_rat(c) {
+        Some(w) => nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &m) == nacre_exact::Orient::Zero,
+        None => cy.sections_along(c),
+    };
+    square(p) && square(q)
+}

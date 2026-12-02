@@ -581,31 +581,25 @@ fn lateral_crossings(
     jd: &Judge<'_, WorkingPlane>,
     wc: usize,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    cy: &crate::planes::WorkingCyl,
     sg: &MergedSeg,
     on_a_shared_line: bool,
     pieces: impl FnOnce() -> Vec<crate::planes::Footprint>,
 ) -> Result<Option<Vec<LateralCrossing>>, BoolError> {
     use crate::combinatorics::QuadRoot;
     use nacre_judge::cylinder::LineMeet;
-    let Some(v) = jd.world_rat(sg.wall) else {
+    let def = &cy.def;
+    if jd.world_rat(sg.wall).is_none() {
         return Ok(None);
-    };
-    let m = def.dir();
-    // **The line runs along the axis when both normals are perpendicular to it.** The wall's is
-    // stated exactly; so is `wc`'s where it has a narrow world name. A class with no world statement
-    // here sections the cylinder — it carries rulings, so the gate found it along the axis
-    // (`Silence::Sectioned`). A `Wide` name says neither, and the exact road refuses it for its
-    // width. Along the axis the line crosses no ruling: it misses the surface, or lies on it, which
-    // no record states here. The interval road cannot see that parallelism from the planes.
-    let perpendicular = |w: &[Rat; 4]| {
-        nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &m) == nacre_exact::Orient::Zero
-    };
-    let along_axis = perpendicular(&v)
-        && match jd.planes[wc].world {
-            Err(_) => true,
-            Ok(_) => jd.world_rat(wc).is_some_and(|w| perpendicular(&w)),
-        };
+    }
+    // A class with no world statement here sections the cylinder — it carries rulings, so the gate
+    // found it along the axis — which is what `line_along_axis` reads of it. Along the axis the line
+    // crosses no ruling: it misses the surface, or lies on it, which no record states here.
+    debug_assert!(
+        jd.planes[wc].world.is_ok() || cy.sections_along(wc),
+        "a class with no world statement carrying rulings sections the cylinder along its axis"
+    );
+    let along_axis = combinatorics::line_along_axis(jd, cy, wc, sg.wall);
     let undecided = || reject(RejectReason::CylinderGateUndecided);
     let crossing = |root: QuadRoot, at: combinatorics::PiercePoint| {
         (combinatorics::NodeId::pierce(wc, sg.wall, cyl, root), at)
@@ -860,8 +854,7 @@ pub(super) fn split_rulings(
                     .or_reject()?
                     .is_some_and(|l| l.cyl == cyl);
             let pieces = || crate::planes::lateral_pieces(faces, plane_ix, cyl);
-            let Some(xs) = lateral_crossings(jd, wc, cyl, &cyls[cyl].def, sg, shared, pieces)?
-            else {
+            let Some(xs) = lateral_crossings(jd, wc, cyl, &cyls[cyl], sg, shared, pieces)? else {
                 return Err(reject(combinatorics::undecided_reason(cyls, &[wc])));
             };
             Ok(xs.into_iter().map(|(n, meet)| (n, Some(meet))).collect())
