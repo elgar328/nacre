@@ -267,8 +267,9 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
   (`crossings`)에서 먼저 거절된다.
 - 게이트 안의 checked 산술이 «통과 못 함»으로 접히는 곳(`laterals_clear_plane`·`lateral_reach`) — 넘침이
   `ObliqueCylinderCut` 으로 나갈 수 있다(잰 인구 0).
-- 좁은 이름이라도 계수가 큰 비스듬한 평면은 게이트를 지난 뒤 분할의 선 만남(`circle_crossings` 의 `LineMeet::Overflow`, checked
-  `i128`)에서 `WitnessNotRational` 이다 — `wide_datum_cost.rs` 의 좁은 판이 기둥을 자르는 배치.
+- 좁은 이름이라도 계수가 큰 비스듬한 평면은 게이트를 지난 뒤 링 감김이 호의 극점을 읽는 만남(`arc_extremum_winding`, checked
+  `i128`)에서 `WitnessNotRational` 이다 — `wide_datum_cost.rs` 의 좁은 판이 기둥을 자르는 배치. 그 앞의 선 만남(`circle_crossings`)은
+  모양만 읽으므로 넘쳐도 답한다(`line_meet_exact`).
 - 접선의 발(게이트가 쌍마다 한 번 짓는다)과 접선 행을 읽는 checked 산술(선 위 면의 관통 판독, 옆면의 생성선 판독)의 넘침은
   `WitnessNotRational` 이다(잰 인구 0).
   행 안에서 구간을 교차하고 잇는 넘침(`meet_unions`·`joined`)과 증인 좌표의 넘침, 그리고 게이트가 `shared_rulings` 의 `None` 을

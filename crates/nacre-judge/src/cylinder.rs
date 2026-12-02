@@ -775,7 +775,8 @@ pub enum LineMeet {
     /// A stated plane with no narrow rational description (a `Wide` name). The interval road does
     /// not answer for it.
     Wide,
-    /// The exact solve left `Rat`.
+    /// The exact meet is a shape that carries values — a crossing pair, a tangency, a ruling — and
+    /// its values left `Rat`. A shape that carries none is answered at any width.
     Overflow,
 }
 
@@ -824,9 +825,10 @@ impl Roots {
 
 impl<W: PlaneWitness> Judge<'_, W> {
     /// **How the line `p ∩ q` meets cylinder `def`.** Both planes stated in the world: the exact meet
-    /// ([`nacre_exact::quad::plane_plane_cylinder`] on their narrow coefficients — [`LineMeet::Wide`]
-    /// where they have none, [`LineMeet::Overflow`] where it overflows), which reads every shape itself and ignores
-    /// `along_axis`. A plane with no world statement: the interval road, which cannot see from the
+    /// ([`nacre_exact::quad::line_meet_exact`] on their narrow coefficients — [`LineMeet::Wide`]
+    /// where they have none), which reads every shape itself and ignores `along_axis`. A shape is a
+    /// sign question and is answered at any width; [`LineMeet::Overflow`] is a shape whose values
+    /// `Rat` cannot carry. A plane with no world statement: the interval road, which cannot see from the
     /// planes alone that their line runs along the axis — `along_axis` is the caller stating that
     /// it does (both normals perpendicular to the axis: stated exactly, or for a plane with no world
     /// statement proved by the gate's section), and then the line is off the surface or not said;
@@ -861,10 +863,32 @@ impl<W: PlaneWitness> Judge<'_, W> {
         let (Some(w), Some(v)) = (self.world_rat(p), self.world_rat(q)) else {
             return LineMeet::Wide;
         };
-        let Some(meet) =
-            nacre_exact::quad::plane_plane_cylinder(&w, &v, &def.origin(), &def.dir(), def.r2())
-        else {
-            return LineMeet::Overflow;
+        use nacre_exact::quad::LineShape;
+        let exact = nacre_exact::quad::line_meet_exact(&w, &v, def);
+        debug_assert!(
+            !along_axis
+                || matches!(
+                    exact.as_ref().map_or_else(|s| *s, LineShape::of),
+                    LineShape::OnRuling
+                        | LineShape::AxisParallelMiss
+                        | LineShape::ParallelPlanes
+                        | LineShape::CoincidentPlanes
+                ),
+            "a line stated along the axis does not run along it"
+        );
+        let meet = match exact {
+            Ok(meet) => meet,
+            Err(shape) => {
+                return match shape {
+                    LineShape::CoincidentPlanes => LineMeet::CoincidentPlanes,
+                    LineShape::ParallelPlanes => LineMeet::ParallelPlanes,
+                    LineShape::AxisParallelMiss => LineMeet::AxisParallelMiss,
+                    LineShape::Miss => LineMeet::Miss,
+                    LineShape::OnRuling | LineShape::Tangent | LineShape::Pair => {
+                        LineMeet::Overflow
+                    }
+                };
+            }
         };
         // **The interval road reads the shape the exact road does**, checked wherever both answer:
         // a convention that differed (a line direction, a root order) would show here on the first
@@ -883,17 +907,6 @@ impl<W: PlaneWitness> Judge<'_, W> {
                 ),
                 _ => {}
             }
-            debug_assert!(
-                !along_axis
-                    || matches!(
-                        meet,
-                        CylinderMeet::OnRuling(_)
-                            | CylinderMeet::AxisParallelMiss(_)
-                            | CylinderMeet::ParallelPlanes
-                            | CylinderMeet::CoincidentPlanes
-                    ),
-                "a line stated along the axis does not run along it"
-            );
         }
         match meet {
             CylinderMeet::CoincidentPlanes => LineMeet::CoincidentPlanes,

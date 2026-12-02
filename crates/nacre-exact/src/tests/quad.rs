@@ -1803,3 +1803,109 @@ fn two_statements_of_one_cylinder_are_one_surface() {
         "a parallel axis one off, as far along"
     );
 }
+
+/// **The shape of a meet is one answer on both roads.** Over a grid of cylinders (axes along `z`,
+/// `(1, 1, 0)` and `(1, 2, 2)`, radii² 4, 2 and 25, origins at two lattice points) and every pair of
+/// planes from normals off, across and along each axis at offsets −3 to 3, the checked meet's arm
+/// ([`plane_plane_cylinder`]) and the exact shape ([`line_meet_shape`]) agree — and every shape
+/// occurs, the two along-the-axis ones (a ruling, a line off the surface) and the one-plane-along
+/// ones among them.
+#[test]
+fn the_shape_of_a_meet_is_one_answer_on_both_roads() {
+    use std::collections::HashSet;
+    let normals: [[i128; 3]; 10] = [
+        [1, 0, 0],
+        [0, 1, 0],
+        [0, 0, 1],
+        [1, 1, 0],
+        [1, -1, 0],
+        [1, 0, 1],
+        [0, 1, 1],
+        [1, 1, 1],
+        [2, -2, 1],
+        [3, 4, 0],
+    ];
+    let planes: Vec<[Rat; 4]> = normals
+        .iter()
+        .flat_map(|n| (-3..=3).map(move |d| [ri(n[0]), ri(n[1]), ri(n[2]), ri(d)]))
+        .collect();
+    let mut seen = HashSet::new();
+    for (m, e) in [
+        ([0, 0, 1], [1, 0, 0]),
+        ([1, 1, 0], [0, 0, 1]),
+        ([1, 2, 2], [0, 1, -1]),
+    ] {
+        for r2 in [4, 2, 25] {
+            for o in [[0, 0, 0], [1, -1, 2]] {
+                let def = crate::CylinderDef::new(o.map(ri), m.map(ri), e.map(ri), big(r2))
+                    .expect("a cylinder");
+                for p in &planes {
+                    for q in &planes {
+                        let meet = plane_plane_cylinder(p, q, &def.origin(), &def.dir(), def.r2())
+                            .expect("small integers fit");
+                        let shape = line_meet_shape(p, q, &def);
+                        assert_eq!(LineShape::of(&meet), shape, "{p:?} ∩ {q:?} on {def:?}");
+                        seen.insert(format!("{shape:?}"));
+                    }
+                }
+            }
+        }
+    }
+    assert_eq!(seen.len(), 7, "every shape occurs: {seen:?}");
+}
+
+/// **A meet past `Rat` keeps its shape.** A cube of side `2.0000000000000003e-7` bored by a cylinder
+/// of radius `5e-8` about `(h, h)`, `h` half the side, all full-digit decimals: the checked meet of
+/// its faces' planes runs out of `Rat`, and the shape is still answered — a vertical edge's line
+/// misses along the axis, a top edge's line misses, a line over the bore crosses it, the plane
+/// `h + r` touches it and its line through `y = h` is a ruling. Two opposite faces are parallel on
+/// either road: the checked road asks no more than one product of them.
+#[test]
+fn a_meet_past_rat_keeps_its_shape() {
+    let d = |x: f64| Rat::from_decimal(x).expect("a decimal");
+    let s = 2.0000000000000003e-7;
+    let h = s / 2.0;
+    let rr = d(5e-8);
+    let def = crate::CylinderDef::new(
+        [d(h), d(h), d(-h)],
+        [ri(0), ri(0), ri(1)],
+        [ri(0), ri(-1), ri(0)],
+        crate::BigRat::from(rr.checked_mul(rr).expect("fits")),
+    )
+    .expect("a cylinder");
+    let neg = |x: Rat| ri(0).checked_sub(x).expect("fits");
+    let x_at = |x: Rat| [ri(1), ri(0), ri(0), neg(x)];
+    let y_at = |y: Rat| [ri(0), ri(1), ri(0), neg(y)];
+    let z_at = |z: Rat| [ri(0), ri(0), ri(1), neg(z)];
+    let rim = d(h).checked_add(rr).expect("fits");
+    for (what, p, q, want) in [
+        (
+            "a vertical edge",
+            x_at(ri(0)),
+            y_at(ri(0)),
+            LineShape::AxisParallelMiss,
+        ),
+        ("a top edge", y_at(ri(0)), z_at(d(s)), LineShape::Miss),
+        ("over the bore", y_at(d(h)), z_at(d(s)), LineShape::Pair),
+        (
+            "touching the bore",
+            x_at(rim),
+            z_at(d(s)),
+            LineShape::Tangent,
+        ),
+        ("on the bore", x_at(rim), y_at(d(h)), LineShape::OnRuling),
+    ] {
+        assert!(
+            plane_plane_cylinder(&p, &q, &def.origin(), &def.dir(), def.r2()).is_none(),
+            "{what}: the checked meet runs out"
+        );
+        assert_eq!(line_meet_shape(&p, &q, &def), want, "{what}");
+        assert_eq!(line_meet_exact(&p, &q, &def).err(), Some(want), "{what}");
+    }
+    let (p, q) = (x_at(ri(0)), x_at(d(s)));
+    assert_eq!(line_meet_shape(&p, &q, &def), LineShape::ParallelPlanes);
+    assert!(matches!(
+        line_meet_exact(&p, &q, &def),
+        Ok(CylinderMeet::ParallelPlanes)
+    ));
+}

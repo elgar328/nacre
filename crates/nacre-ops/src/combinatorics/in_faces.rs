@@ -815,7 +815,7 @@ pub(crate) fn loop_parity(
 /// every root and every graze — and the loops also read a panel, a chain rim or a hole, where the
 /// span has nothing to say.
 ///
-/// `None` is checked-`Rat` arithmetic that could not answer — an honest decline, never a guess.
+/// `None` is a crossing pair whose roots `Rat` cannot carry — an honest decline, never a guess.
 pub(crate) fn lateral_face_crossings(
     jd: &Judge<'_, WorkingPlane>,
     line: [&[nacre_exact::Rat; 4]; 2],
@@ -824,21 +824,31 @@ pub(crate) fn lateral_face_crossings(
     half: &[nacre_exact::Rat; 4],
 ) -> Option<CurvedHit> {
     use nacre_exact::Orient;
-    use nacre_exact::quad::{CylinderMeet, QuadVal};
-    let (o, m, r2) = (def.origin(), def.dir(), def.r2());
-    let (meet, roots): (_, [QuadVal; 2]) =
-        match nacre_exact::quad::plane_plane_cylinder(line[0], line[1], &o, &m, r2)? {
-            CylinderMeet::Pair { line, s } => (line, s),
-            CylinderMeet::Tangent { .. } | CylinderMeet::OnRuling(_) => {
-                return Some(CurvedHit::Graze);
-            }
-            CylinderMeet::AxisParallelMiss(_) | CylinderMeet::Miss(_) => {
-                return Some(CurvedHit::Counted(0));
-            }
-            CylinderMeet::CoincidentPlanes | CylinderMeet::ParallelPlanes => {
-                return Some(CurvedHit::Graze);
-            }
-        };
+    use nacre_exact::quad::{CylinderMeet, LineShape, QuadVal};
+    // A shape that carries no value is answered past `Rat`'s width; a crossing pair needs its roots.
+    let meet = match nacre_exact::quad::line_meet_exact(line[0], line[1], def) {
+        Ok(meet) => meet,
+        Err(LineShape::AxisParallelMiss | LineShape::Miss) => return Some(CurvedHit::Counted(0)),
+        Err(
+            LineShape::Tangent
+            | LineShape::OnRuling
+            | LineShape::CoincidentPlanes
+            | LineShape::ParallelPlanes,
+        ) => return Some(CurvedHit::Graze),
+        Err(LineShape::Pair) => return None,
+    };
+    let (meet, roots): (_, [QuadVal; 2]) = match meet {
+        CylinderMeet::Pair { line, s } => (line, s),
+        CylinderMeet::Tangent { .. } | CylinderMeet::OnRuling(_) => {
+            return Some(CurvedHit::Graze);
+        }
+        CylinderMeet::AxisParallelMiss(_) | CylinderMeet::Miss(_) => {
+            return Some(CurvedHit::Counted(0));
+        }
+        CylinderMeet::CoincidentPlanes | CylinderMeet::ParallelPlanes => {
+            return Some(CurvedHit::Graze);
+        }
+    };
     // A meet with roots is no line along the axis, so one of its two planes is not along it either.
     let Some(section) = crate::planes::section_plane([*line[0], *line[1]], def) else {
         return Some(CurvedHit::Graze);

@@ -329,6 +329,46 @@ fn the_line_meets_the_cylinder_in_one_vocabulary() {
     assert!(matches!(shape(5, 1, false), LineMeet::Undecided));
 }
 
+/// **A meet past `Rat` answers its shape and declines its values.** The same planes about a
+/// cylinder whose axis stands `10⁻³⁰` off `x = 0`: every product the checked meet forms against the
+/// axis point runs out, so the shapes that carry no value — a miss, a line along the axis off the
+/// surface, parallel caps — are answered exactly, and the ones that carry values — two crossings,
+/// a tangency — are [`LineMeet::Overflow`].
+#[test]
+fn a_meet_past_rat_answers_its_shape_and_declines_its_values() {
+    let r = |n| Rat::from_int(n);
+    let def = CylinderDef::new(
+        [Rat::new(1, 10i128.pow(30)).expect("fits"), r(0), r(0)],
+        [r(0), r(0), r(1)],
+        [r(1), r(0), r(0)],
+        nacre_exact::BigRat::from_rat(r(4)),
+    )
+    .expect("a cylinder");
+    let ps = planes(true);
+    let j = jd(&ps);
+    let shape = |p, q| j.line_meet(p, q, &def, false);
+    let wide = |p: usize, q: usize| {
+        nacre_exact::quad::plane_plane_cylinder(
+            &j.world_rat(p).expect("stated"),
+            &j.world_rat(q).expect("stated"),
+            &def.origin(),
+            &def.dir(),
+            def.r2(),
+        )
+        .is_none()
+    };
+    assert!(
+        wide(4, 1) && wide(0, 2) && wide(0, 1),
+        "the checked meet runs out"
+    );
+    assert!(matches!(shape(4, 1), LineMeet::Miss));
+    assert!(matches!(shape(0, 2), LineMeet::AxisParallelMiss));
+    assert!(matches!(shape(5, 2), LineMeet::AxisParallelMiss));
+    assert!(matches!(shape(1, 3), LineMeet::ParallelPlanes));
+    assert!(matches!(shape(0, 1), LineMeet::Overflow));
+    assert!(matches!(shape(5, 1), LineMeet::Overflow));
+}
+
 /// The wall `x = 1`, the cap `z = 3` and the plane `y = 0`, stated or not, each **facing either
 /// way**: bit 0 turns the wall's stored coefficients against its triangle (`frame_sign = −1`, and a
 /// stated name faces against them), bit 1 the cap's, bit 2 winds the plane `y = 0`'s triangle the

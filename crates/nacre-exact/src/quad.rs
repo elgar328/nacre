@@ -954,7 +954,8 @@ pub enum SectionMeet {
 
 /// **Where two plane sections of a cylinder meet** — the generators the line of their planes
 /// pierces the cylinder along: none, one (a touch) or two. Exact; `None` only for a plane along
-/// the axis, whose section is no graph over θ.
+/// the axis, whose section is no graph over θ — the section readers lean on that `None`, and the
+/// shape of the line of any two planes is [`line_meet_shape`]'s.
 pub fn section_meet(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderDef) -> Option<SectionMeet> {
     let sp = SectionPair::of(p, q, def)?;
     Some(meet_of(&sp.nr, &sp.r_o, &sp.o_den, def))
@@ -1032,6 +1033,135 @@ fn meet_of(
         core::cmp::Ordering::Less => SectionMeet::Cross,
         core::cmp::Ordering::Equal => SectionMeet::Touch,
         core::cmp::Ordering::Greater => SectionMeet::Apart,
+    }
+}
+
+/// **How the line of two planes meets a cylinder's lateral surface, as a shape** — the
+/// [`CylinderMeet`] arms without their values. A shape is a sign question, so it is answered at
+/// any width ([`line_meet_shape`]); the values (the line's base point, the roots) are carried only
+/// where checked `Rat` holds them ([`line_meet_exact`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LineShape {
+    /// [`CylinderMeet::CoincidentPlanes`].
+    CoincidentPlanes,
+    /// [`CylinderMeet::ParallelPlanes`].
+    ParallelPlanes,
+    /// [`CylinderMeet::OnRuling`].
+    OnRuling,
+    /// [`CylinderMeet::AxisParallelMiss`].
+    AxisParallelMiss,
+    /// [`CylinderMeet::Miss`].
+    Miss,
+    /// [`CylinderMeet::Tangent`].
+    Tangent,
+    /// [`CylinderMeet::Pair`].
+    Pair,
+}
+
+impl LineShape {
+    /// The shape of a meet the checked road stated.
+    pub fn of(meet: &CylinderMeet) -> LineShape {
+        match meet {
+            CylinderMeet::CoincidentPlanes => LineShape::CoincidentPlanes,
+            CylinderMeet::ParallelPlanes => LineShape::ParallelPlanes,
+            CylinderMeet::OnRuling(_) => LineShape::OnRuling,
+            CylinderMeet::AxisParallelMiss(_) => LineShape::AxisParallelMiss,
+            CylinderMeet::Miss(_) => LineShape::Miss,
+            CylinderMeet::Tangent { .. } => LineShape::Tangent,
+            CylinderMeet::Pair { .. } => LineShape::Pair,
+        }
+    }
+}
+
+/// **How the line `p ∩ q` meets cylinder `def`, as a shape, exact at any width.**
+///
+/// The question [`section_meet`] answers for two planes off the axis, taken over every pair: the
+/// line lies in a plane `R` that runs along the axis — the [`SectionPair`]'s `R` where neither
+/// plane does, the plane itself where one does — and `R` cuts the cylinder in two rulings, touches
+/// it along one or misses it ([`meet_of`]); a line in `R` not along the axis crosses each ruling
+/// once. Where both planes run along the axis the line does too, and it is on the surface exactly
+/// when its distance to the axis is the radius. Parallel normals are one plane or no line. All in
+/// `BigInt` — [`plane_plane_cylinder`] is the checked filter in front of it
+/// ([`line_meet_exact`]).
+pub fn line_meet_shape(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderDef) -> LineShape {
+    let zero = BigInt::from(0);
+    let (pi, qi, mi) = (int_scaled(p), int_scaled(q), int_scaled(&def.dir()));
+    let (o, o_den) = int_scaled_with(&def.origin());
+    let dot = |a: &[BigInt], b: &[BigInt]| -> BigInt { (0..3).map(|k| &a[k] * &b[k]).sum() };
+    let cross = |a: &[BigInt], b: &[BigInt]| -> [BigInt; 3] {
+        [
+            &a[1] * &b[2] - &a[2] * &b[1],
+            &a[2] * &b[0] - &a[0] * &b[2],
+            &a[0] * &b[1] - &a[1] * &b[0],
+        ]
+    };
+    let l = cross(&pi, &qi);
+    if l.iter().all(|c| *c == zero) {
+        // Parallel normals: one plane iff the full 4-vectors are proportional, cross-multiplied
+        // against a nonzero normal component (a plane's contract).
+        let i = (0..3)
+            .find(|&k| pi[k] != zero)
+            .expect("a plane has a nonzero normal");
+        return if &pi[3] * &qi[i] == &qi[3] * &pi[i] {
+            LineShape::CoincidentPlanes
+        } else {
+            LineShape::ParallelPlanes
+        };
+    }
+    let (pm, qm) = (dot(&pi, &mi), dot(&qi, &mi));
+    let r: [BigInt; 4] = match (pm == zero, qm == zero) {
+        (false, false) => core::array::from_fn(|k| &pm * &qi[k] - &qm * &pi[k]),
+        (true, false) => pi.clone(),
+        (false, true) => qi.clone(),
+        (true, true) => {
+            // The line runs along the axis. Its point nearest the origin is
+            // `X = (−d_p·(n_q × ℓ) − d_q·(ℓ × n_p)) / |ℓ|²`; with `w = X − o` over the common
+            // denominator `|ℓ|²·o_den`, it is on the surface iff `|w × m|² = r²·|m|²`.
+            let (a, b) = (cross(&qi, &l), cross(&l, &pi));
+            let ll = dot(&l, &l);
+            let w: [BigInt; 3] =
+                core::array::from_fn(|k| (-&pi[3] * &a[k] - &qi[3] * &b[k]) * &o_den - &o[k] * &ll);
+            let wm = cross(&w, &mi);
+            let den = &ll * &o_den;
+            let (r2n, r2d) = (def.r2().numer(), def.r2().denom());
+            return if dot(&wm, &wm) * r2d == r2n * dot(&mi, &mi) * &den * &den {
+                LineShape::OnRuling
+            } else {
+                LineShape::AxisParallelMiss
+            };
+        }
+    };
+    let nr = [r[0].clone(), r[1].clone(), r[2].clone()];
+    let r_o = dot(&nr, &o) + &r[3] * &o_den;
+    match meet_of(&nr, &r_o, &o_den, def) {
+        SectionMeet::Cross => LineShape::Pair,
+        SectionMeet::Touch => LineShape::Tangent,
+        SectionMeet::Apart => LineShape::Miss,
+        // `R`'s normal is nonzero: `pm·n_q − qm·n_p` with the normals not parallel, or a plane's.
+        SectionMeet::Same => unreachable!("a plane holding the line has a nonzero normal"),
+    }
+}
+
+/// **The exact meet of the line `p ∩ q` with cylinder `def`** — [`plane_plane_cylinder`] where
+/// checked `Rat` holds its values, and where it does not, the meet's shape alone
+/// ([`line_meet_shape`]), which a reader that needs no value answers from. The checked road is the
+/// filter and the `BigInt` shape runs behind it only; debug builds check that the two give one
+/// shape wherever the checked road answers.
+pub fn line_meet_exact(
+    p: &[Rat; 4],
+    q: &[Rat; 4],
+    def: &crate::CylinderDef,
+) -> Result<CylinderMeet, LineShape> {
+    match plane_plane_cylinder(p, q, &def.origin(), &def.dir(), def.r2()) {
+        Some(meet) => {
+            debug_assert_eq!(
+                LineShape::of(&meet),
+                line_meet_shape(p, q, def),
+                "the checked meet and the exact shape disagree"
+            );
+            Ok(meet)
+        }
+        None => Err(line_meet_shape(p, q, def)),
     }
 }
 

@@ -3473,3 +3473,59 @@ fn a_restatement_reads_a_cutting_plane_with_no_world_statement() {
         }
     }
 }
+
+/// **A ray's line past `Rat` is still counted where its shape needs no value.** The cylinder of a
+/// cube of side `2.0000000000000003e-7` bored at radius `5e-8`, every coordinate a full-digit
+/// decimal: the checked meet of a ray's two planes runs out of `Rat`, yet a line along the axis off
+/// the surface and a line that misses cross no lateral face — counted 0, the loops never asked —
+/// while a line over the bore, whose two roots are values, declines.
+#[test]
+fn a_ray_past_rat_counts_a_miss_and_declines_a_crossing() {
+    use crate::combinatorics::{CurvedHit, lateral_face_crossings};
+    use nacre_exact::Rat;
+    let d = |x: f64| Rat::from_decimal(x).expect("a decimal");
+    let ri = Rat::from_int;
+    let s = 2.0000000000000003e-7;
+    let h = s / 2.0;
+    let rr = d(5e-8);
+    let def = nacre_topo::CylinderDef::new(
+        [d(h), d(h), d(-h)],
+        [ri(0), ri(0), ri(1)],
+        [ri(0), ri(-1), ri(0)],
+        nacre_exact::BigRat::from(rr.checked_mul(rr).expect("fits")),
+    )
+    .expect("a cylinder");
+    let neg = |x: Rat| ri(0).checked_sub(x).expect("fits");
+    let x_at = |x: Rat| [ri(1), ri(0), ri(0), neg(x)];
+    let y_at = |y: Rat| [ri(0), ri(1), ri(0), neg(y)];
+    let z_at = |z: Rat| [ri(0), ri(0), ri(1), neg(z)];
+    let planes: Vec<WorkingPlane> = Vec::new();
+    let jd = crate::planes::test_judge(&planes);
+    let half = x_at(d(h));
+    for (what, p, q, want) in [
+        (
+            "along the axis",
+            x_at(ri(0)),
+            y_at(ri(0)),
+            Some(CurvedHit::Counted(0)),
+        ),
+        (
+            "a miss",
+            y_at(ri(0)),
+            z_at(d(s)),
+            Some(CurvedHit::Counted(0)),
+        ),
+        ("over the bore", y_at(d(h)), z_at(d(s)), None),
+    ] {
+        assert!(
+            nacre_exact::quad::plane_plane_cylinder(&p, &q, &def.origin(), &def.dir(), def.r2())
+                .is_none(),
+            "{what}: the checked meet runs out"
+        );
+        assert_eq!(
+            lateral_face_crossings(&jd, [&p, &q], &def, &[], &half),
+            want,
+            "{what}"
+        );
+    }
+}

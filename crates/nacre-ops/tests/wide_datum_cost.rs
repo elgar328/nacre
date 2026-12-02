@@ -526,8 +526,8 @@ fn a_second_generation_boolean_on_world_names_never_climbs() {
 /// placement — wherever the column stands. The narrow slice is the control: with the column far
 /// off the slice, the gate reads its plane's geometry and the cut builds, so a gate that refused
 /// everything here by the width name would fail. With the column standing inside the slice the
-/// narrow one reaches the arrangement and is refused for width there: its segments' line against
-/// the column overflows checked arithmetic (`LineMeet::Overflow`).
+/// narrow one reaches the arrangement and is refused for width there: a ring's winding reads its
+/// arc's lowest point, whose meet overflows checked arithmetic (`arc_extremum_winding`).
 #[test]
 fn a_wide_datum_beside_a_cylinder_is_refused_for_its_width() {
     let _line = one_at_a_time();
