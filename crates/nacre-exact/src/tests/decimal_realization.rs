@@ -351,6 +351,41 @@ fn a_perfect_square_has_its_root_at_any_width() {
     }
 }
 
+/// An upper root exists for every non-negative `Rat`, never below `√x` and above it by less than
+/// one part in `2⁵²`: the integers 1 to 100, the squared radii of 0.3, 0.6 and 2.34 and others a
+/// cylinder road met (`481/25`, `4/9`, `1/36`), and the two ends of `Rat`. A root with few bits
+/// comes back exactly. Two rows are there for the ceilings alone: `x·4ᵏ` rounded down is a
+/// perfect square for `i128::MAX/(i128::MAX − 1)` (`k ≥ 0`) and `2¹²⁶ + 1` (`k < 0`), so rounding
+/// it down instead of up puts the root below `√x` — the other rows cannot tell the two apart.
+#[test]
+fn an_upper_root_exists_at_any_width_and_is_near() {
+    let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
+    // `(1 + 2⁻⁵²)²`: `u < √x·(1 + 2⁻⁵²)` asked of the squares.
+    let near = Rat::new(((1 << 52) + 1) * ((1 << 52) + 1), 1 << 104).unwrap();
+    let xs = (1..=100).map(Rat::from_int).chain([
+        q(9, 100),
+        q(9, 25),
+        q(13689, 2500),
+        q(481, 25),
+        q(4, 9),
+        q(1, 36),
+        q(1, i128::MAX),
+        Rat::from_int(i128::MAX),
+        q(i128::MAX - 1, i128::MAX),
+        q(i128::MAX, i128::MAX - 1),
+        Rat::from_int((1 << 126) + 1),
+    ]);
+    for x in xs {
+        let u = sqrt_upper_rat(x).unwrap_or_else(|| panic!("{x:?} has an upper root"));
+        let (u2, x) = (BigRat::square_of(u), BigRat::from(x));
+        assert!(u2 >= x, "{u:?} is below the root of {x:?}");
+        assert!(u2 < x.mul_rat(near), "{u:?} is far above the root of {x:?}");
+    }
+    assert_eq!(sqrt_upper_rat(q(9, 4)), Some(q(3, 2)));
+    assert_eq!(sqrt_upper_rat(Rat::from_int(0)), Some(Rat::from_int(0)));
+    assert_eq!(sqrt_upper_rat(Rat::from_int(-1)), None);
+}
+
 /// A sweep for the carry and tie cases the hand-picked table cannot reach.
 #[test]
 fn the_big_road_agrees_with_the_rat_oracle_under_sweep() {

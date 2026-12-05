@@ -161,7 +161,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 
 | 철자 | 뜻 | 예 |
 |---|---|---|
-| `_rat` | 정확한 `Rat`. 무리수이거나 넘칠 수 있으면 `Option`, 독자가 그 둘을 가르면 `Result` | `cos_sin_rat`·`sqrt_rat`·`chain_point_rat` |
+| `_rat` | 정확한 `Rat`. 무리수이거나 넘칠 수 있으면 `Option`, 독자가 그 둘을 가르면 `Result`. 앞의 낱말이 약속을 바꾸면 그 낱말이 말한다 — `sqrt_upper_rat` 은 그 근 이상인 `Rat` | `cos_sin_rat`·`sqrt_rat`·`chain_point_rat`·`sqrt_upper_rat` |
 | `_hp` | 호출자의 `prec` 에서의 `HpBounded` — 값과 건전한 반지름 | `cos_sin_hp`·`inv_sqrt_hp`·`quad_hp`·`coord_hp` |
 | `_iv` | f64 구간 `Bounded` — 값과 증명된 반지름 | `orient3d_iv`·`det3_iv`·`coord_iv` |
 | `_f64` | 참값의 최근접 `f64`(규칙 4), 또는 반올림 없이 정확한 `f64`. `nacre-exact` 의 근사 실현(`cos_sin_f64`·`inv_sqrt_f64`·`sqrt_f64`·`unit_vector_f64`)은 값이 정해질 때까지 사다리(`ladder_f64`)를 오르고, 0 이 아닌 값의 최근접 `f64` 가 정상수가 아니면(정상 범위 밖) `NaN` 이다 — 정확 갈래도 같다(`nearest_normal_f64`). ops 의 `Realization::to_f64` 는 이 규칙 밖이다(정확 갈래는 subnormal 을 통과시키고 근사 갈래는 `+0.0` — 그 doc). 앞의 낱말이 약속을 바꾸면 그 낱말이 말한다 — `upper_f64` 는 그 경계 이상인 `f64` | `cos_sin_f64`·`sqrt_f64`·`unit_vector_f64`·`Rat::to_f64`·`Mag::upper_f64` |
@@ -2705,6 +2705,8 @@ M7 은 열린 연구다. M6 까지가 «확실히 되는» 영역이고, M7 은 
 | 증인점에 «좌표가 f64 로 정확하다»를 전제로 받는 생성자(`WitnessPoint::exact`) | 그 전제는 어떤 호출자도 검사할 수 없고, 반올림된 캐시를 건네면 다른 점을 tol 0 으로 이름 붙인다 — 그렇게 깬 호출처가 있었다. 표현 가능한 점에서는 `at` 이 같은 tol 0 을 말하고 그 밖에서도 정직하다 | `76449d63` |
 | 면의 감김을 외곽 루프의 세 점(가장 넓은 모서리)으로 읽기 | 현 위에 공선 점이 넷인 반타원에서 세 점은 반올림(`4.4e-16`)만 펼쳐 `> 0` 문을 넘고, 돌려준 방향이 평면과 90° 어긋나 유효한 몸에서 디버그 패닉이 났다. 루프 전체의 넓이 벡터(현의 Newell + 호의 활꼴)는 한 모서리에 속지 않는다 — `outer_area` | — |
 | 불리언 입구에서 피연산자의 `Ceiling` 꼭짓점 캐시를 정련해(`refine_caches_of`) 게이트가 상자를 읽게 하기 | 거절된 불리언은 모델을 그대로 둔다(`boolean` doc 의 «Transactional»). 로그 중간의 정련은 뒤 불리언의 답도 바꿀 수 있다 — seam 표가 기대는 평면 캐시가 바뀐다(`refine_caches` doc). 그 정련으로 잰 여섯 칸은 짧은 이력 형제의 부피로 섰다 — 같은 실현을 연산 하나 동안만 든다(`PaidVertices`) | planes: a vertex past the cheap road's cost is read on the cache a paid realization holds |
+| 상자 끝 `a ± √q` 의 근을 유리수면 정확한 근으로 | 작은 보어의 끝 넘침 12 는 연다 — 십진 원점 `10000000000000001/10²³` 과 근 `1/(2·10⁷)` 은 들어간다. 그러나 끝값의 분모가 긴 2의 거듭제곱이면 십진 근이 새로 넘친다: 원점 `(2¹⁰⁰+1)/2¹⁰⁰`, r = 0.30000000000000004 에서 정수 근의 올림은 들어가고 정확한 근은 lcm `2¹⁰⁰·5¹⁷` 로 넘친다(파이썬 모형). 근의 분모를 더해질 항과 무관하게 고르는 한 넘침은 옮겨 갈 뿐이다 — todo 「원통 도로의 경계 사슬은 checked `Rat` 이다」 | exact, ops: an upper square root is the ceiling of an integer root |
+| 상자·띠의 끝 `a ± √q` 를 그 자리에서 한 번 바깥 `Rat` 으로 반올림하기 | 값의 53 유효 비트 격자로 짓는 `QuadVal` 의 아래·위 경계다. 끝은 폭으로 실패하지 않지만 바뀐 띠 끝이 아래의 checked 고리(`lateral_reach`·`restated_in`·`Corner::reaches`·`reaches_apart`)에서 새로 넘치고, 격자가 근이 아니라 값의 크기를 따라 조임을 잃는다 — `1000000.1 − √2` 의 아래 끝이 참값에서 3.4e-11(정수 근의 올림은 9.7e-17)이고, 격자가 정수보다 거칠면 `Rat` 위 끝에서 `None` 이다(파이썬 모형). 사슬 전체가 checked 라 한 고리의 반올림은 넘침을 옮길 뿐이다 | exact, ops: an upper square root is the ceiling of an integer root |
 
 ### 타입·진실
 

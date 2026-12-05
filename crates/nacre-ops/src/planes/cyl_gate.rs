@@ -2654,8 +2654,9 @@ fn faces_apart(
 /// as wide on each axis — wide enough that a plane passing the quarter at a distance cuts the box
 /// (a 37° rib beside the fillet plate's corner, worked by hand: the circle's box reached 1.4 past
 /// the rib's wall plane where the quarter's box cleared it by 1.6). A reach end carries one radical,
-/// `lo − √ρ²` or `hi + √ρ²`; it is rounded outward to a rational by [`sqrt_at_least`], so the box
-/// can only be wider than the face, never narrower. `None` is an overflow or a face with no span.
+/// `lo − √ρ²` or `hi + √ρ²`; it is rounded outward to a rational by
+/// [`nacre_exact::sqrt_upper_rat`], so the box can only be wider than the face, never narrower.
+/// `None` is an overflow or a face with no span.
 pub(crate) fn lateral_box(
     def: &nacre_topo::CylinderDef,
     fp: &Footprint,
@@ -2668,34 +2669,14 @@ pub(crate) fn lateral_box(
         let mut d = [zero; 3];
         d[k] = Rat::from_int(1);
         let reach = lateral_reach(def, fp, &d)?;
-        lo[k] = reach.lo.checked_sub(sqrt_at_least(reach.rho2_lo)?)?;
-        hi[k] = reach.hi.checked_add(sqrt_at_least(reach.rho2_hi)?)?;
+        lo[k] = reach
+            .lo
+            .checked_sub(nacre_exact::sqrt_upper_rat(reach.rho2_lo)?)?;
+        hi[k] = reach
+            .hi
+            .checked_add(nacre_exact::sqrt_upper_rat(reach.rho2_hi)?)?;
     }
     Some([lo, hi])
-}
-
-/// A rational `u ≥ √x`, near it — the `f64` root, then checked exactly (`u² ≥ x`) and widened
-/// until the check holds. `None` for a negative `x` or an overflow.
-pub(crate) fn sqrt_at_least(x: nacre_exact::Rat) -> Option<nacre_exact::Rat> {
-    use nacre_exact::Rat;
-    let zero = Rat::from_int(0);
-    if x == zero {
-        return Some(zero);
-    }
-    if x < zero {
-        return None;
-    }
-    let mut u = Rat::try_from_f64(x.to_f64().sqrt())?;
-    // One part in 2³⁰ above: the `f64` root is within an ulp, so one widening settles it, and the
-    // loop is only the proof.
-    let widen = Rat::new((1 << 30) + 1, 1 << 30)?;
-    for _ in 0..8 {
-        if u.checked_mul(u)? >= x {
-            return Some(u);
-        }
-        u = u.checked_mul(widen)?;
-    }
-    None
 }
 
 impl WorkingCyl {

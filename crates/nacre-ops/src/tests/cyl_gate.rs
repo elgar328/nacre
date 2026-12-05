@@ -321,6 +321,46 @@ fn a_lateral_faces_reach_and_what_clears_it() {
     assert_eq!(whole(&along_arc), (z(0), z(2), z(0)));
 }
 
+/// **A lateral face's box is stated at an everyday radius** — 0.3, 0.6 and 2.34 on the `z` axis
+/// over `z ∈ [0, 2]`: the box exists and holds the circle, `±r` or wider across the axis and the
+/// span along it. Each radius's root is irrational or has a long binary expansion, so the box's
+/// side is a rational root rounded outward ([`nacre_exact::sqrt_upper_rat`]).
+#[test]
+fn a_lateral_faces_box_is_stated_at_an_everyday_radius() {
+    let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
+    let z = |v: i128| Rat::from_int(v);
+    for r2 in [q(9, 100), q(9, 25), q(13689, 2500)] {
+        let def = nacre_topo::CylinderDef::new(
+            [z(0); 3],
+            [z(0), z(0), z(1)],
+            [z(1), z(0), z(0)],
+            nacre_exact::BigRat::from(r2),
+        )
+        .unwrap();
+        let fp = Footprint {
+            span: Some([z(0), z(2)]),
+            theta: Theta::Whole,
+        };
+        let [lo, hi] = lateral_box(&def, &fp).unwrap_or_else(|| panic!("r² = {r2:?} has a box"));
+        for k in 0..2 {
+            assert_eq!(
+                z(0).checked_sub(hi[k]),
+                Some(lo[k]),
+                "r² = {r2:?}: the box is centred on the axis"
+            );
+            assert!(
+                nacre_exact::BigRat::square_of(hi[k]) >= nacre_exact::BigRat::from(r2),
+                "r² = {r2:?}: the box holds the circle"
+            );
+        }
+        assert_eq!(
+            (lo[2], hi[2]),
+            (z(0), z(2)),
+            "r² = {r2:?}: along the axis, the span"
+        );
+    }
+}
+
 /// **The tangency is *stated*** — and every field of that
 /// statement is asserted here, because the verdict downstream is only as good as this row.
 ///

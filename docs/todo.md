@@ -345,13 +345,6 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 면도 읽지 않는다. 간선의 주인 면이 그 벽 위면 `tangent_hand` 가 한 점을 접선 판정의 몫으로 읽는 근거가 있는데도 묻지 않는다.
 스위트에서 7 검사 9번 들고, 모두 다른 증인이 자기접촉을 증명하는 창 시험(`a_window_held_by_the_tangent_walls_builds`) 안이다.
 
-### `sqrt_at_least` 는 `f64` 근이 아래로 반올림되면 넘친다
-
-`planes::sqrt_at_least` 는 `f64` 근 `u` 가 `u² < x` 이면 `(2³⁰+1)/2³⁰` 을 곱해 넓히는데, 넓힌 `u` 의 분자가 대개 80비트를 넘어 다음
-`u²` 이 `i128` 밖이라 `None` 이다 — 정수 1..100 가운데 42, 반지름 0.3 의 `r²` 도. 그러면 `lateral_box` 가 `None` 이라 게이트는 그
-원통의 상자를 비우고(`cylinder_gate` 의 `unwrap_or_default` — `clear_of` 는 `None`, `piece_inside` 는 `false`), `trace_band` 도
-`None` 이다. 불리언의 답이나 거절 이름이 바뀌는지는 재지 않았다.
-
 ### 못 읽은 구멍을 뺀 접선 행이 `SelfTouchingResult` 에 닿는다
 
 `line_runs_through_face` 는 읽지 못한 구멍 루프를 빼고 읽는다 — 그 doc 의 논증은 «면이 커지기만 하니 답은 접촉 쪽으로 기운다»다.
@@ -368,6 +361,14 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 
 validate 의 `VertexOffSurface` 는 `EPS_CONSTRUCTED + surface.distance_eps(점)` 으로 재고, 같은 캐시 거리(정점의 담체는 그 면들의
 곡면이다)를 재는 `VertexOffDefinition` 은 `EPS_CONSTRUCTED` 만 쓴다 — 좌표가 큰 모델에서 한쪽만 울릴 수 있다. 인구는 재지 않았다.
+
+### 원통 도로의 경계 사슬은 checked `Rat` 이다
+
+옆면의 도달(`lateral_reach`), 단면의 띠(`trace_band`), 상자의 끝(`lateral_box` 의 `lo − √ρ²`·`hi + √ρ²`)은 checked 합이고 근은 따로
+올린다(`nacre_exact::sqrt_upper_rat`) — 근의 분모가 더해질 항을 몰라 lcm 이 넘치면 `None` 이다. 순차 스위트에서 끝 12(반지름
+5·10⁻⁸ 보어, 원점 `10000000000000001/10²³`)이고, 모두 `arc_box_rat` 의 «모든 것을 담는 상자»라 답은 같다; 게이트 상자와
+`lateral_axial_reach` 에서는 거절이 될 수 있다. 반올림 자리만 바꾸면 넘침이 옮겨 간다(design 「가지 말 것」). 여는 길은 사슬을
+`BigRat` 으로 짓고 checked 소비자(`restated_in`·`Corner::reaches`·`reaches_apart`) 앞에서 한 번 좁히는 것이다.
 
 ## 다음 — 내부 정비: 사용자가 보는 답을 바꾸지 않는 것
 
@@ -440,6 +441,12 @@ doc). 그래서 스크립트의 모든 중간값이 끝까지 살아 있고, 살
 
 `rulings::cycle_on_wall` 은 접하는 클래스의 룰링에 옆면 경계가 닿는 점을 그 선의 꼭짓점으로 낸다 — 림, 호 안, 호 끝. 호 끝 갈래는 꺼도
 스위트가 초록이고, 반쪽 막대 둘(상자 쪽·반대쪽, 각 56 꼴)을 `tangent_junction.rs` 의 접합에 넣어도 답이 같다. 무는 꼴을 찾지 못했다.
+
+### 2,000줄을 넘는 단위 시험 파일 넷
+
+`nacre-ops` 의 `src/tests/arrangement/curved.rs`·`src/tests/tolerant.rs`·`src/tests/cyl_gate.rs` 와 `nacre-tess` 의 `src/tests/lib.rs` 는
+2,000줄을 넘는다 — 각각 주제별 폴더로 나눈다. 옮길 때 볼 것은 overview 「작업 스타일」의 «테스트의 자리»·«파일 경로에 기대는
+테스트» 문단이다.
 
 ## 보류 — 인구가 생기면
 

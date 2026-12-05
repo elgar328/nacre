@@ -99,6 +99,48 @@ pub fn sqrt_rat(v: Rat) -> Option<Rat> {
     Rat::new(root(num)?, root(den)?)
 }
 
+/// A rational at or above `√x`, about as near as an `f64` root — `None` only when `x < 0`.
+///
+/// The result has about 53 significant bits: it is never below `√x` and exceeds it by less than
+/// one part in `2⁵²`. Where `√x` itself has that few bits it is the root exactly
+/// (`√(9/4) = 3/2`). Every non-negative `Rat` has one.
+pub fn sqrt_upper_rat(x: Rat) -> Option<Rat> {
+    use num_bigint::BigInt;
+    use num_integer::Integer;
+    let (n, d) = (BigInt::from(*x.0.numer()), BigInt::from(*x.0.denom()));
+    if n.sign() == num_bigint::Sign::Minus {
+        return None;
+    }
+    if n.sign() == num_bigint::Sign::NoSign {
+        return Some(x);
+    }
+    // `u = ⌈√(x·4ᵏ)⌉ / 2ᵏ`, with `k` set from the root's binary exponent so that the integer
+    // root has 53 to 54 bits; `u² ≥ ⌈x·4ᵏ⌉ / 4ᵏ ≥ x` by the ceilings alone, with no check. Its
+    // parts stay within `2⁶⁴` and `2¹¹⁶` over the whole range of `Rat`. Widening an `f64` root
+    // until an `i128` square proves it is the rejected alternative: the widened numerator passes
+    // 80 bits and the square overflows for 42 of the integers 1 to 100 (measured).
+    let b = n.bits() as i64 - d.bits() as i64;
+    let k = 53 - b.div_euclid(2);
+    let shift = |v: BigInt, by: i64| {
+        v << usize::try_from(by).expect("each shift is a non-negative count of bits")
+    };
+    let m = if k >= 0 {
+        shift(n, 2 * k).div_ceil(&d)
+    } else {
+        n.div_ceil(&shift(d, -2 * k))
+    };
+    let mut r = m.sqrt();
+    if &r * &r < m {
+        r += 1;
+    }
+    let u = if k >= 0 {
+        Ratio::new(r, shift(BigInt::from(1), k))
+    } else {
+        Ratio::from_integer(shift(r, -k))
+    };
+    BigRat(u).narrow()
+}
+
 /// The exact `1/√v` of a positive rational, or `None` when it is irrational.
 ///
 /// `1/√v = √(1/v)`, so this is [`sqrt_rat`] of the reciprocal — and the test is symmetric
