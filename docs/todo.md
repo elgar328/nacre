@@ -345,6 +345,30 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 면도 읽지 않는다. 간선의 주인 면이 그 벽 위면 `tangent_hand` 가 한 점을 접선 판정의 몫으로 읽는 근거가 있는데도 묻지 않는다.
 스위트에서 7 검사 9번 들고, 모두 다른 증인이 자기접촉을 증명하는 창 시험(`a_window_held_by_the_tangent_walls_builds`) 안이다.
 
+### `sqrt_at_least` 는 `f64` 근이 아래로 반올림되면 넘친다
+
+`planes::sqrt_at_least` 는 `f64` 근 `u` 가 `u² < x` 이면 `(2³⁰+1)/2³⁰` 을 곱해 넓히는데, 넓힌 `u` 의 분자가 대개 80비트를 넘어 다음
+`u²` 이 `i128` 밖이라 `None` 이다 — 정수 1..100 가운데 42, 반지름 0.3 의 `r²` 도. 그러면 `lateral_box` 가 `None` 이라 게이트는 그
+원통의 상자를 비우고(`cylinder_gate` 의 `unwrap_or_default` — `clear_of` 는 `None`, `piece_inside` 는 `false`), `trace_band` 도
+`None` 이다. 불리언의 답이나 거절 이름이 바뀌는지는 재지 않았다.
+
+### 못 읽은 구멍을 뺀 접선 행이 `SelfTouchingResult` 에 닿는다
+
+`line_runs_through_face` 는 읽지 못한 구멍 루프를 빼고 읽는다 — 그 doc 의 논증은 «면이 커지기만 하니 답은 접촉 쪽으로 기운다»다.
+그러나 접촉은 거절 쪽이 아니다: 행의 `through` 가 구멍 위까지 들면 `tangency_reject` 가 `SelfTouchingResult`(`Impossible` — 유효한
+솔리드가 없다는 진술)를 낼 수 있고, `tangency_reject` 의 doc 은 구멍을 읽는다고 적는다. 구멍만 못 읽는 입력은 지어 보지 않았다.
+
+### `RejectReason::class()` 가 제 doc 과 어긋나는 이름
+
+`CircleCrossesRuling` 은 doc 이 백스톱이자 «kernel defect worth reporting» 이라 하는데 `NotSupported` 다. `CoplanarMerge` 의 doc(병합의
+방어 가드가 울렸거나 병합했어야 할 간선이 남음)도 결함을 말한다. `VertexNamesAbsentSurface` 는 결과 검사인데 그 짝
+`EdgeCarrierMismatch`(`SuspectedDefect`)와 클래스가 갈린다. 클래스를 바꾸면 kit 의 `class_sentence` 문장이 따라 바뀐다.
+
+### `VertexOffDefinition` 은 거리 계산의 반올림을 허용하지 않는다
+
+validate 의 `VertexOffSurface` 는 `EPS_CONSTRUCTED + surface.distance_eps(점)` 으로 재고, 같은 캐시 거리(정점의 담체는 그 면들의
+곡면이다)를 재는 `VertexOffDefinition` 은 `EPS_CONSTRUCTED` 만 쓴다 — 좌표가 큰 모델에서 한쪽만 울릴 수 있다. 인구는 재지 않았다.
+
 ## 다음 — 내부 정비: 사용자가 보는 답을 바꾸지 않는 것
 
 잠금 공백·API·성능·구조. 순서는 없다.
@@ -609,8 +633,30 @@ census 를 재고 움직인다. 인구(문에 들어온 이름 없는 `Through` 
 ### 지수 없는 BigFloat 의 경계 0
 
 `Mag::above` 는 지수가 없는 BigFloat(무한대·NaN)에 `Mag::ZERO` — 정확하다는 경계 — 를 준다(`bigfloat_upper_f64` 는 ∞ — 그 doc).
-제품에서 그런 값이 나는 자리는 보이지 않는다(0 으로 나누기는 막혀 있고 지수 범위는 2³¹). `Mag::above` 가 유한을 단언할지는
-단언을 걸고 스위트·census 로 잰 뒤 정한다.
+`Mag::scaled`·`Mag::of` 도 무한대·NaN 인 `f64` 에 같은 0 을 준다. 제품에서 그런 값이 나는 자리는 보이지 않는다(0 으로 나누기는
+막혀 있고 지수 범위는 2³¹). 유한을 단언할지는 단언을 걸고 스위트·census 로 잰 뒤 정한다.
+
+### `f64` 끝 너머의 STEP 불확도
+
+`HpBounded::abs_upper_f64` 는 먼 끝이 `f64::MAX` 로 반올림되면 doc 의 `None` 대신 `Some(∞)` 다. STEP 불확도의 `step_up` 은 ∞ 를
+NaN 으로 올리고 `Gaps::gap` 의 `f64::max` 가 NaN 을 버려, `NotProven::Undecided` 여야 할 파일에 `Proven` 을 적을 수 있다. 진술
+좌표가 `i128` 분수라 제품에서 닿는 값은 보이지 않는다(논증).
+
+### 실현 메모는 비우지 않는다
+
+`nacre-exact` 의 `thread_local!` 메모 다섯(`TRIG`·`F64_ERR`·`F64_TRIG`·`INV_SQRT`·`F64_INV_SQRT`)은 넣기만 해서, 한 프로세스가
+만난 서로 다른 각도·값의 수만큼 자란다(긴 playground 세션). 크기는 재지 않았다.
+
+### 공개 `indirect_*` 는 필터의 정수 전제를 말하지 않는다
+
+`nacre_predicates::indirect_cmp_coord`·`indirect_plane_side` 는 임의의 `f64` 를 받고 먼저 필터를 부르는데, 필터는 입력이 정수라
+언더플로가 없다고 전제한다 — 아주 작은 입력에서 필터의 경계가 0 으로 내려가 증명 안 된 부호를 낼 수 있다(논증). 둘의 제품 호출은
+0 이다(판정은 필터만 부른다; `ray_triangle_cross`·`segment_triangle_cross` 도 0).
+
+### `mass_props`·`centroid` 는 빈 셸·빈 루프에서 패닉한다
+
+`PropsError::UnsupportedBoundary` 의 doc 은 빈 루프를 거절한다고 하지만 둘은 `faces[0]`·`half_edges[0]` 를 바로 색인한다
+(`bounds` 는 거절한다). 비어 있지 않음은 `push_shell`·`push_face` 의 `debug_assert` 뿐이다. 제품 생산자 0.
 
 ### 다른 바이너리의 계측은 아직 「자랐나」만 묻는다
 
@@ -711,8 +757,9 @@ append-only 에서 undo 는 연산별 (store 길이, 루트) 체크포인트로 
 ### NURBS 생성자가 길이 0 의 정의역을 받는다
 
 `NurbsCurve::new`·`NurbsSurface::new` 는 매듭이 줄지 않는지만 본다 — `knots[degree] == knots[n + 1]`(예: 매듭이
-전부 0)도 통과하고, 그 곡선의 `point_at` 은 `NaN` 을 돌려준다. doc 의 «validating all invariants» 와 어긋난다.
-제품 생산자가 0 이라(geom 과 그 테스트뿐) 보류한다. 고칠 것은 생성자의 조건 하나(정의역 길이 > 0)다.
+전부 0)도 통과하고, 그 곡선의 `point_at` 은 `NaN` 을 돌려준다. 가중치는 양수인지만 봐 무한대를 받는다. doc 의 «validating all
+invariants» 와 어긋난다. 제품 생산자가 0 이라(geom 과 그 테스트뿐) 보류한다. 고칠 것은 생성자의 조건 둘(정의역 길이 > 0, 가중치
+유한)이다.
 
 ### v2 로 미룬 것
 
