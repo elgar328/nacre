@@ -489,14 +489,11 @@ const CORPUS: [Fixture; 14] = [
         name: "cylinder-wide-axis",
         // The same population spelled with long decimals. The **gate** answers it (its questions
         // are total), and past the gate the input meets the **value** path: the circle nesting
-        // projects the ring's corners into the class's rational chart.
+        // reads the cap's ring, a polygon of rational corners, in its plane's own coordinates
+        // (`combinatorics::plane_polygon_side`), which form nothing a long decimal could push
+        // past `Rat`.
         //
-        // **It builds.** The chart's second axis is `n x e1`, which squares the normal, and the
-        // plane-name canonicalisation divides the content out of **four** coefficients while the
-        // chart reads three — on `z = s` with a long decimal `s`, the factor left in the normal is
-        // `s`'s denominator, and a sub-micron model at full f64 precision would leave `Rat` there
-        // (measured). `combinatorics::primitive_normal` divides it out without turning the axes,
-        // and this cut is exact: one solid, `validate` clean, volume matching `s^3 - pi r^2 s`. The
+        // **It builds**: one solid, `validate` clean, volume matching `s^3 - pi r^2 s`. The
         // fixture is coverage — a model three orders of magnitude below anything else here.
         //
         // No fixture here surfaces `WitnessNotRational`: the name raises inside the engine and the

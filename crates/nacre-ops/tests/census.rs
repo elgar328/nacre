@@ -1065,7 +1065,7 @@ fn measure_census() {
         }
         // ── **A bored plate, then a straddling boss**: the second boolean's nesting reads a bitten
         // top ring — pierce corners and an arc step — so the containment parity runs the mixed road
-        // instead of the rational chart. The first boolean is fixed (`cut` the through-bore); the
+        // instead of the polygon road. The first boolean is fixed (`cut` the through-bore); the
         // second varies by kind.
         for (kn, k) in KINDS {
             let mut m = Model::new();

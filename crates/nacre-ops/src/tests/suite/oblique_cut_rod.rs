@@ -48,6 +48,11 @@ pub(crate) fn prism(m: &mut Model, k: f64) -> Handle<Solid> {
 
 /// A polygon `(z, x)` in the world `zx` frame (`u = z`, `v = x`) extruded along `+y` over `[0, 6]`.
 pub(super) fn zx_prism(m: &mut Model, pts: &[(f64, f64)]) -> Handle<Solid> {
+    zx_prism_over(m, pts, 6.0)
+}
+
+/// [`zx_prism`] extruded over `[0, dist]`.
+fn zx_prism_over(m: &mut Model, pts: &[(f64, f64)], dist: f64) -> Handle<Solid> {
     let pts = pts
         .iter()
         .map(|&(u, v)| nacre_math::Point2::from_array([u, v]))
@@ -62,7 +67,7 @@ pub(super) fn zx_prism(m: &mut Model, pts: &[(f64, f64)]) -> Handle<Solid> {
         &Operation::Extrude {
             frame,
             profile,
-            dist: 6.0,
+            dist,
         },
     ) else {
         panic!("the prism extrudes")
@@ -916,4 +921,64 @@ fn a_turned_box_beside_the_cut_rod_is_refused_by_the_gates_name() {
             }
         }
     }
+}
+
+/// **A rod cut obliquely at sizes of seventeen digits builds** — every kind in both orders, at the
+/// derived volumes. The rod and the cut of [`cut_rod`] scaled by `s`, but for the radius, `s/4`.
+/// The prism's corners carry seventeen-digit coordinates, so a polygon on its oblique
+/// wall `z = 5s + k·x` has corners whose class-chart coordinates leave `Rat` — asserted per cell,
+/// the premise — and it is read in the plane's own coordinates
+/// ([`crate::combinatorics::plane_polygon_side`]).
+#[test]
+fn a_rod_cut_obliquely_at_seventeen_digits_builds_every_kind() {
+    crate::ledger::owned(|| {
+        for (s, k) in [(7.314159265358979_f64, 0.5), (23.718281828459045, 2.0)] {
+            let rr = s / 4.0;
+            let top = roof(k) * s;
+            let rod_v = PI * rr * rr * 10.0 * s;
+            let tool_v = 6.0 * s * 6.0 * s * (top - 5.0 * s);
+            let common = PI * rr * rr * 5.0 * s;
+            for swap in [false, true] {
+                for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
+                    let at = format!("s = {s}, k = {k}: {kind:?} swap={swap}");
+                    let mut m = Model::new();
+                    let rod = crate::fixtures::cylinder_with_seam(
+                        &mut m,
+                        Point3::from_array([0.0, 3.0 * s, 0.0]),
+                        Vector3::from_array([0.0, 0.0, 1.0]),
+                        Vector3::from_array([1.0, 0.0, 0.0]),
+                        rr,
+                        10.0 * s,
+                    )
+                    .solid;
+                    let tool = zx_prism_over(
+                        &mut m,
+                        &[
+                            (5.0 * s - 3.0 * k * s, -3.0 * s),
+                            (5.0 * s + 3.0 * k * s, 3.0 * s),
+                            (top, 3.0 * s),
+                            (top, -3.0 * s),
+                        ],
+                        6.0 * s,
+                    );
+                    let chartless = crate::combinatorics::polygon_probe::chartless_mine();
+                    let (x, y) = if swap { (tool, rod) } else { (rod, tool) };
+                    let out = crate::boolean(&mut m, kind, x, y)
+                        .unwrap_or_else(|e| panic!("{at}: {e:?}"));
+                    let got = built_volume(&m, &out, 1, &at);
+                    let derived = match (kind, swap) {
+                        (BoolKind::Fuse, _) => rod_v + tool_v - common,
+                        (BoolKind::Cut, false) => rod_v - common,
+                        (BoolKind::Cut, true) => tool_v - common,
+                        (BoolKind::Common, _) => common,
+                    };
+                    assert!(close(got, derived, 1e-9), "{at}: {got} vs {derived}");
+                    assert!(
+                        crate::combinatorics::polygon_probe::chartless_mine() > chartless,
+                        "{at}: a polygon reading the class chart could not have formed"
+                    );
+                }
+            }
+        }
+    });
 }

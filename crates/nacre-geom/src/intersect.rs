@@ -116,12 +116,12 @@ pub fn ray_step_crossing(ya: Orient, yb: Orient, side: Orient) -> Option<bool> {
 // ---------------------------------------------------------------------------
 // The ring predicates, on the rational truth.
 //
-// A profile's truth is the rational the author's decimal spelled (`Rat::from_decimal`), and the
-// f64 realization can carry a *different sign*: three points collinear in decimal land a hair off
-// the line in binary. `Profile2d::check` and `sketch::from_rings` therefore judge the truth, through
-// `mixed`'s arc-bearing ports of these. `point_in_ring_2d_rat` serves `combinatorics::in_faces`;
-// all three are what `mixed` is held to (`tests/mixed.rs`). Every sign is the total
-// `nacre_exact::orient2d_rat` and every comparison `Rat`'s exact `Ord`.
+// A profile's truth is the rational the author's decimal spelled (`Rat::from_decimal`), and the f64
+// realization can carry a *different sign*: three points collinear in decimal land a hair off the
+// line in binary. `Profile2d::check` and `sketch::from_rings` therefore judge the truth, through
+// `mixed`'s arc-bearing ports of these. `point_in_ring_2d_rat` serves
+// `combinatorics::plane_polygon_side`; all three are what `mixed` is held to (`tests/mixed.rs`).
+// Every sign is the total `nacre_exact::orient2d_rat` and every comparison `Rat`'s exact `Ord`.
 // ---------------------------------------------------------------------------
 
 /// Whether `p` is inside `ring`, decided by **exact** signs only, never by a tolerance.

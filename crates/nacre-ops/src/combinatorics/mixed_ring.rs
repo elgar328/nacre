@@ -1,6 +1,6 @@
 use super::*;
-/// A ring the rational chart road cannot name by its shape: a pierce corner (no rational
-/// coordinates) or an arc step (no straight chart image). Such a ring takes
+/// A ring the polygon road cannot name by its shape: a pierce corner (no rational coordinates) or
+/// an arc step (no straight image). Such a ring takes
 /// [`point_in_mixed_ring`], which walks it step by step in quadratic radicals; the one coordinate
 /// reading of a ring ([`rational_ring_side`]) forks on this, and on a three-plane corner no exact
 /// meet spells.
@@ -170,9 +170,10 @@ fn interval_orient(v: &nacre_exact::HpBounded) -> Option<nacre_exact::Orient> {
 #[path = "../tests/mixed_ring.rs"]
 mod tests;
 
-/// **Parity of a rational point against a ring the rational chart road cannot name** — pierce
-/// corners, arc steps, or three-plane corners with no exact meet — the sibling of the chart road,
-/// asked only when `node_coords_rat` cannot name every corner or a step is an arc.
+/// **Parity of a rational point against a ring the polygon road cannot name** — pierce corners, arc
+/// steps, or three-plane corners with no exact meet — the sibling of the polygon road
+/// ([`plane_polygon_side`]), asked only when `node_coords_rat` cannot name every corner or a step
+/// is an arc.
 ///
 /// The ray runs along the chart's own first axis (`Chart2dRat::axes` — one decision rule, not a
 /// second basis spelling): in chart coordinates it is `{ y = q.y, x > q.x }`. Each ring step
@@ -210,13 +211,17 @@ mod tests;
 /// cylinder's or a half bore's flat edge, in the world frame, sends every probe of a component
 /// along such a ray, and the boolean would have no witness (`tests/coverage/edge_on_a_ruling.rs`).
 ///
-/// `None` is an honest abstention — the probe *on* the ring (at a corner, on a step along or
-/// across the ray, at an arc root inside the arc's closed span), a sign an interval could not
-/// prove, an arc end with no exact meet, checked-`Rat` overflow, among them — and its one reader
-/// takes it as
-/// one: the coordinate reading of a ring ([`rational_ring_side`]) as what it cannot say, named
-/// by why the ring's corners are not exact ([`Said::Abstain`] where they all are). A root
-/// on the seam is none of them: the seam point is the cyclic order's first ([`arc_span`]).
+/// **The chart and the probe's place in it are the caller's** ([`Chart2dRat::with_point`]): its
+/// one reader forms them once, and names a chart or a probe past `Rat` itself — a value that could
+/// not be formed, not an abstention. `chart` is the chart of `wc_coeffs`' plane, which the arc
+/// arm reads for its meets; a debug build checks that both axes lie in that plane.
+///
+/// `None` is an honest abstention — the probe *on* the ring (at a corner, on a step along or across
+/// the ray, at an arc root inside the arc's closed span), a sign an interval could not prove, an
+/// arc end with no exact meet, checked-`Rat` overflow, among them — and its one reader takes it as
+/// one: the coordinate reading of a ring ([`rational_ring_side`]) as what it cannot say, named by
+/// why the ring's corners are not exact ([`Said::Abstain`] where they all are). A root on the seam
+/// is none of them: the seam point is the cyclic order's first ([`arc_span`]).
 ///
 /// **A radical mismatch is not among them**, and nothing here can reach one: every value two
 /// corners are combined into goes through the line step's orientation above, which asks
@@ -226,17 +231,22 @@ pub(crate) fn point_in_mixed_ring(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     wc_coeffs: &[nacre_exact::Rat; 4],
-    probe: &[nacre_exact::Rat; 3],
+    chart: &Chart2dRat,
+    q: [nacre_exact::Rat; 2],
     ring: &[RingEdge],
 ) -> Option<bool> {
     use nacre_exact::Orient;
     use nacre_exact::Rat;
     use nacre_exact::quad::{CylinderMeet, MeetLine, QuadVal};
     use nacre_geom::intersect::{ray_step_crossing, ray_straddle};
-    let n = [wc_coeffs[0], wc_coeffs[1], wc_coeffs[2]];
-    let chart = Chart2dRat::of_normal(&n)?;
     let (e1, e2) = chart.axes();
-    let q = chart.project(probe)?;
+    debug_assert!(
+        [e1, e2].iter().all(|e| {
+            let n = [wc_coeffs[0], wc_coeffs[1], wc_coeffs[2]];
+            nacre_exact::dot3_rat(&n, e).is_none_or(|v| v == Rat::from_int(0))
+        }),
+        "the chart is the chart of the plane the walk reads"
+    );
     let (qx, qy) = (q[0], q[1]);
     // The ring's cylinders, for evaluating pierce corners — an arc or a ruling both carry theirs.
     // The class table is the identity's source; a chord-bounded ring carries no cylinder of its

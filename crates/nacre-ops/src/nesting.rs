@@ -182,8 +182,9 @@ impl Said {
 /// arrangement drops is the *node*: an uncut circle carries no `NodeId`, which is why the corner
 /// supply finds nothing and why this rebuilds the point from the statement instead of reading it.
 ///
-/// **Four, and no pair is droppable.** The parity ray runs along the class chart's `e₁`, and a
-/// rim point shares the centre's ray line exactly when `û ∥ e₁`. `û₁ ⊥ û₂` span the plane ⊥ the
+/// **Four, and no pair is droppable.** The walk's parity ray runs along the class chart's `e₁` (a
+/// polygon of rational corners abstains nowhere off its boundary, so only the walk can graze), and
+/// a rim point shares the centre's ray line exactly when `û ∥ e₁`. `û₁ ⊥ û₂` span the plane ⊥ the
 /// axis, so **at most one** of the two pairs can lie on that line — which also means at least one
 /// pair always leaves it. Dropping either pair would leave a class with no fresh ray. (The next
 /// rung, if four ever graze, is a Pythagorean direction — `((a²−b²)û₁ + 2ab·û₂)/(a²+b²)` is exact

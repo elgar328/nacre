@@ -271,12 +271,15 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
   `ObliqueCylinderCut` 으로 나갈 수 있다(잰 인구 0).
 - 좁은 이름이라도 계수가 큰 비스듬한 평면은 게이트를 지난 뒤 링 감김이 호의 극점을 읽는 만남(`arc_extremum_winding`, checked
   `i128`)에서 `WitnessNotRational` 이다 — `wide_datum_cost.rs` 의 좁은 판이 기둥을 자르는 배치. 그 앞의 선 만남(`circle_crossings`)은
-  모양만 읽으므로 넘쳐도 답한다(`line_meet_exact`).
+  빗나감만 넓게 답하고(`line_meet_exact`) 두 점 만남은 넘치면 거절한다 — 17자리 막대를 축을 지나는 벽으로 반쪽
+  자르면 180 칸 중 156 이 여기서 거절하고, 모양만 읽게 고치면 룰링 분할(`lateral_crossings`)이 값을
+  묻는다(스파이크).
 - 자기접촉 옆면 팔은 값이 `Rat` 을 넘는 만남(두 점·접함·룰링 — 그 모양은 `line_meet_exact` 가 답한다)의 간선을
   `WitnessNotRational` 로 든다(잰 인구 0 — 그 꼴을 겨냥해 지은 보어 위 막대는 배열이 같은 이름으로 먼저 거절한다).
 - 선의 만남을 모양만 읽는 자리 가운데 `line_meet_exact` 를 거치지 않는 둘 — 섞인 링 걸음의 광선 대 호(`point_in_mixed_ring`)와
   게이트의 공유 룰링 기록(`shared_rulings`) — 은 빗나감을 답으로 쓰면서 checked 산술이 넘치면 기권하거나 `None` 으로 접는다.
-  인구는 재지 않았다.
+  인구는 재지 않았다. 그 걸음은 차트 축(원시 법선 약 2⁶³ 넘음)이나 점의 차트 좌표가 `Rat` 밖이면 `Unformed` 이고, 증인
+  후보(`ring_interior_candidates`)는 축이 밖이면 중심까지 내지 않는다.
 - 접선의 발(게이트가 쌍마다 한 번 짓는다)과 접선 행을 읽는 checked 산술(선 위 면의 관통 판독, 옆면의 생성선 판독)의 넘침은
   `WitnessNotRational` 이다(잰 인구 0).
   행 안에서 구간을 교차하고 잇는 넘침(`meet_unions`·`joined`)과 증인 좌표의 넘침, 그리고 게이트가 `shared_rulings` 의 `None` 을
@@ -290,9 +293,6 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
   이진값(`Rat::try_from_f64(25.7)`, 분모 2⁴⁸)으로 준 것뿐이다 — 구멍 난 판에서 `through_block` 홈을 판 몸을 그렇게
   옮겨 fuse 하면 3-4-5 벽과 이진 이동량의 계수가 넘친다. 같은 이동을 십진(`Rat::from_decimal` — kit 이 읽는 철자)으로
   주면 빌드된다.
-- 평면 판정의 차트 패리티(`Chart2dRat::of_normal`)는 원시 법선(`primitive_normal`)이 약 2⁶³ 을 넘으면 `None` 이고
-  불리언은 `WitnessNotRational` 이다 — 여유는 약 6비트, 코퍼스에 그런 법선은 없다. 총함수 답은 끝 질문(패리티 =
-  부호)을 `BigInt` 로 올리는 것이다(게이트의 술어가 이미 그렇다).
 - 클래스 표는 넓은 이름을 움직였는지로 가른다: 움직이지 않은 넓은 이름의 클래스는 세계 이름이 있어 게이트가
   `WitnessNotRational` 로 거절하고(`class_meet`), 접히는 사슬이 옮긴 넓은 이름은 `WorldName::of` 가 `Err` 라
   이름 없는 클래스의 길(`nameless_stance`)로 가서 설 수 있다(논증 — 그 꼴은 지어 보지 않았다). 원인은 같은 폭이다(`world_narrow` 는

@@ -1469,10 +1469,9 @@ fn a_straight_edge_between_rational_corners_names_its_own_midpoint() {
 ///
 /// A bore through a cube is the least exotic input this kernel has, and it must not be
 /// **refused** (`WitnessNotRational`) because a coordinate needs a long decimal at a small scale.
-/// With a chart normal the four-coefficient canonicalisation leaves non-primitive, the plane
-/// offset's denominator passes `sqrt(i128)` between `1/3·1e-3` and `1/3·1e-4` (measured), with
-/// nothing about the geometry changing across that line; the chart reads a primitive normal
-/// ([`crate::combinatorics`]'s `primitive_normal`).
+/// Its nesting reads polygons of rational corners — the caps' rings — and reads them in their
+/// planes' own coordinates ([`crate::combinatorics`]'s `plane_polygon_side`), which form nothing
+/// a long decimal could push past `Rat`.
 ///
 /// The sizes below span **seven orders of magnitude**, each with a full 17-digit mantissa so the
 /// denominators are as bad as f64 can make them; the last two are the regression half. The oracle

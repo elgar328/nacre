@@ -3,6 +3,21 @@
 
 use super::*;
 
+/// The walk ([`combinatorics::point_in_mixed_ring`]) of `p` against `ring` on the plane `coeffs`,
+/// with the chart formed as its one reader forms it. A chart or a probe past `Rat` fails the test:
+/// a fixture here asks the walk, and an abstention it asserts must be the walk's.
+fn walk(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    coeffs: &[nacre_exact::Rat; 4],
+    p: &[nacre_exact::Rat; 3],
+    ring: &[combinatorics::RingEdge],
+) -> Option<bool> {
+    let (chart, q) = combinatorics::Chart2dRat::with_point(&[coeffs[0], coeffs[1], coeffs[2]], p)
+        .expect("the chart forms");
+    combinatorics::point_in_mixed_ring(jd, cyls, coeffs, &chart, q, ring)
+}
+
 /// **The production path, run on a cylinder-bearing model.**
 ///
 /// A `.plane()` call on the production road with cylinder rows flowing into it —
@@ -524,13 +539,7 @@ fn a_ray_through_a_closed_arcs_node_crosses_it_once() {
                 ([40, 10, 20], false),
             ] {
                 assert_eq!(
-                    combinatorics::point_in_mixed_ring(
-                        &jd,
-                        &setup.cyls,
-                        &coeffs,
-                        &probe.map(ri),
-                        &ring
-                    ),
+                    walk(&jd, &setup.cyls, &coeffs, &probe.map(ri), &ring),
                     Some(want),
                     "{root:?} ccw = {ccw}, probe {probe:?}"
                 );
@@ -1755,7 +1764,7 @@ fn the_mixed_parity_reads_a_bitten_ring() {
             ]
         };
         let ask = |ring: &[combinatorics::RingEdge], p: [nacre_exact::Rat; 3]| {
-            combinatorics::point_in_mixed_ring(jd, cyls, &coeffs, &p, ring)
+            walk(jd, cyls, &coeffs, &p, ring)
         };
         assert_eq!(ask(big, rat(12, 12)), Some(true), "plain interior");
         assert_eq!(
@@ -1842,7 +1851,7 @@ fn the_mixed_parity_agrees_with_the_digon_it_bounds() {
                     if radial == Orient::Negative && wall == Rat::from_int(0) {
                         for (ring, who) in [(bite, "bite"), (overhang, "overhang")] {
                             assert_eq!(
-                                combinatorics::point_in_mixed_ring(jd, cyls, &coeffs, &p, ring),
+                                walk(jd, cyls, &coeffs, &p, ring),
                                 None,
                                 "{who} must abstain on its own chord at {p:?}"
                             );
@@ -1860,7 +1869,7 @@ fn the_mixed_parity_agrees_with_the_digon_it_bounds() {
                     // Every answer is the truth, and an abstention off the boundary is counted
                     // and must be none (below): a ray through a ring corner is decided by the
                     // half-open rule, and a ray touching the circle by its touch.
-                    match combinatorics::point_in_mixed_ring(jd, cyls, &coeffs, &p, ring) {
+                    match walk(jd, cyls, &coeffs, &p, ring) {
                         Some(got) => {
                             assert_eq!(got, want, "{who} at {p:?}");
                             swept += 1;
@@ -2086,7 +2095,7 @@ fn a_root_at_an_arc_end_is_a_corner_on_the_ray() {
                             boundary += 1;
                             for (ring, who) in [(bite, "bite"), (overhang, "overhang")] {
                                 assert_eq!(
-                                    combinatorics::point_in_mixed_ring(jd, cyls, &coeffs, &p, ring),
+                                    walk(jd, cyls, &coeffs, &p, ring),
                                     None,
                                     "{who} must abstain on its chord at {p:?}"
                                 );
@@ -2105,8 +2114,7 @@ fn a_root_at_an_arc_end_is_a_corner_on_the_ray() {
                                 (bite, on_bite_arc, "bite"),
                                 (overhang, !on_bite_arc, "overhang"),
                             ] {
-                                let got =
-                                    combinatorics::point_in_mixed_ring(jd, cyls, &coeffs, &p, ring);
+                                let got = walk(jd, cyls, &coeffs, &p, ring);
                                 if own {
                                     assert_eq!(got, None, "{who} must abstain on its arc at {p:?}");
                                 } else {
@@ -2128,7 +2136,7 @@ fn a_root_at_an_arc_end_is_a_corner_on_the_ray() {
                         .into_iter()
                         .enumerate()
                         {
-                            match combinatorics::point_in_mixed_ring(jd, cyls, &coeffs, &p, ring) {
+                            match walk(jd, cyls, &coeffs, &p, ring) {
                                 Some(got) => {
                                     assert_eq!(got, want, "{who} at {p:?}");
                                     swept += 1;
@@ -2222,8 +2230,7 @@ fn a_tangent_ray_at_an_arc_end_counts_the_side_the_arc_bends_to() {
                         .enumerate()
                         {
                             let decided0 = combinatorics::tie_probe::arc_end_decisions_mine();
-                            let got =
-                                combinatorics::point_in_mixed_ring(jd, cyls, &coeffs, &p, ring);
+                            let got = walk(jd, cyls, &coeffs, &p, ring);
                             if on_chord || (on_circle && own_arc) {
                                 boundary += 1;
                                 assert_eq!(
@@ -2265,19 +2272,19 @@ fn a_tangent_ray_at_an_arc_end_counts_the_side_the_arc_bends_to() {
     }
 }
 
-/// **On a ring whose every corner is rational, the mixed road and the chart road are one
-/// rule**: `point_in_ring_2d_rat` says Inside/Outside/OnBoundary and
-/// `point_in_mixed_ring` `Some(true)`/`Some(false)`/`None`, and the pairs match at every
-/// lattice point of every bounded ring of every class of two overlapping plates — squares
-/// and L-shapes with reflex corners. A lattice at half steps shares a row with every corner
-/// and every horizontal step, so every corner-on-the-ray configuration the half-open rule
-/// distinguishes (both steps up, both down, one each, a step along the ray, the probe at
-/// the corner) is on the sweep. A mixed road that abstained at such a corner would do so where
-/// the chart road answers (measured over the whole suite's rational rings: 5 such corners, 0
-/// disagreements); a whole-suite shadow of the two roads costs 61 % of the serial sweep and is
-/// not kept — this lattice is the lock.
+/// **On a ring whose every corner is rational, the polygon road, the class chart and the mixed road
+/// are one rule**: `plane_polygon_side` (the plane's own coordinates) and `point_in_ring_2d_rat` in
+/// the chart say Inside/Outside/OnBoundary alike, and `point_in_mixed_ring`
+/// `Some(true)`/`Some(false)`/`None` with them, at every lattice point of every bounded ring of
+/// every class of two overlapping plates — squares and L-shapes with reflex corners. A lattice at
+/// half steps shares a row with every corner and every horizontal step, so every corner-on-the-ray
+/// configuration the half-open rule distinguishes (both steps up, both down, one each, a step along
+/// the ray, the probe at the corner) is on the sweep. A mixed road that abstained at such a corner
+/// would do so where the chart's polygon reading answers (measured over the whole suite's rational
+/// rings: 5 such corners, 0 disagreements); a whole-suite shadow of the two roads costs 61 % of the
+/// serial sweep and is not kept — this lattice is the lock.
 #[test]
-fn the_two_roads_agree_on_every_rational_ring() {
+fn the_three_readings_agree_on_every_rational_ring() {
     use nacre_exact::Rat;
     use nacre_geom::intersect::{RingSide, point_in_ring_2d_rat};
     let mut m = Model::new();
@@ -2340,7 +2347,11 @@ fn the_two_roads_agree_on_every_rational_ring() {
                 c.half_edges.iter().map(|&he| edges.edge_at(he)).collect();
             assert!(!combinatorics::ring_is_mixed(&ring), "a planar fixture");
             let nodes: Vec<NodeId> = ring.iter().map(|e| e.node).collect();
-            let ring2 = chart.ring(&jd, &nodes).expect("rational corners");
+            let corners: Vec<[Rat; 3]> = nodes
+                .iter()
+                .map(|&n| combinatorics::node_coords_rat(&jd, n).expect("rational corners"))
+                .collect();
+            let ring2: Vec<[Rat; 2]> = corners.iter().map(|c| chart.project(c).unwrap()).collect();
             if ring2.len() > 4 {
                 reflex += 1;
             }
@@ -2365,8 +2376,19 @@ fn the_two_roads_agree_on_every_rational_ring() {
                         "the lift is the chart's inverse"
                     );
                     let plane = point_in_ring_2d_rat(q, &ring2);
-                    let mixed =
-                        combinatorics::point_in_mixed_ring(&jd, &setup.cyls, &coeffs, &p, &ring);
+                    assert_eq!(
+                        combinatorics::plane_polygon_side(&coeffs, &p, &corners),
+                        Some(plane),
+                        "the plane's own coordinates read what the chart reads"
+                    );
+                    let mixed = combinatorics::point_in_mixed_ring(
+                        &jd,
+                        &setup.cyls,
+                        &coeffs,
+                        &chart,
+                        q,
+                        &ring,
+                    );
                     match (plane, mixed) {
                         (RingSide::Inside, Some(true)) => inside += 1,
                         (RingSide::Outside, Some(false)) => {}

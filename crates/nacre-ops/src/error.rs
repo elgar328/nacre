@@ -665,9 +665,9 @@ pub enum RejectReason {
     RingHasNoWitness,
     // Raised where the cylinder work needs a number rather than a sign: a plane's axis parameter
     // against a cylinder (`planes::axis_param_of_plane`, read by the band pass and the
-    // transversal-circle test), the rational chart the circle nesting projects a ring into
-    // (`nesting::cell_inside`'s coordinate road), the order of two points on a meet line when one
-    // of them has no exact description (`combinatorics::order_on`, and
+    // transversal-circle test), the rational chart the circle nesting walks a ring with an arc or a
+    // pierce corner in (`nesting::cell_inside`'s coordinate road), the order of two points on a
+    // meet line when one of them has no exact description (`combinatorics::order_on`, and
     // `combinatorics::order_located` in the interval overlay), the arrangement's split passes and
     // the cylinder chart's stations, orders and ruling sides, where a point's own description — its
     // `(line, s)` or its `dir_sign` — could not be formed, and a ring's winding
@@ -678,11 +678,13 @@ pub enum RejectReason {
     // means there is the honest cause — a description past `Rat` — and not a shape the road cannot
     // spell. A chained cylinder operand does not stop here.
     //
-    // **The chart half of that wall is closed**: the chart reads a **primitive** normal, so a plain
-    // sub-millimetre model does not meet the width of its plane offset's denominator squared by the
-    // chart's second axis. What is left under this name on that road is a **primitive** normal past
-    // ~2⁶³, and the corpus has none. It has raises but no frozen *surfacing* fixture;
-    // `reject-trace` is what keeps it visible.
+    // **A polygon of rational corners does not meet that wall**: it is read in its plane's own
+    // coordinates (`combinatorics::plane_polygon_side`), which form nothing. The chart is the
+    // walk's, and it reads a **primitive** normal, so a plain sub-millimetre model does not meet
+    // the width of its plane offset's denominator squared by the chart's second axis. What is left
+    // under this name on that road is a ring the walk reads whose chart axis (a **primitive**
+    // normal past ~2⁶³) or point is past `Rat`, and the corpus has none. It has raises but no
+    // frozen *surfacing* fixture; `reject-trace` is what keeps it visible.
     //
     // The gate's signs over world-stated descriptions are total (they clear denominators and answer
     // in `BigInt`); a class with no world statement is sided by the judge's filter, which proves or

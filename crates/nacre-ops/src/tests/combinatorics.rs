@@ -113,8 +113,9 @@ fn the_two_variants_are_told_apart_and_ordered() {
 ///
 /// **The expected axes are written out by hand from `e1 = ê_k × n`, `e2 = n × e1`, never by calling
 /// `of_normal` a second time.** Comparing `of_normal(K·n)` against `of_normal(n)` would let a chart
-/// that ignores magnitude entirely (dropping a coordinate) pass on both sides while regressing the
-/// census by nine rows (measured). An oracle has to come from the inputs.
+/// that ignores magnitude entirely (dropping a coordinate — which the walk and the cap witnesses
+/// cannot take, nine census rows measured) pass on both sides. An oracle has to come from the
+/// inputs.
 ///
 /// Cross-check on `e2`: `n × (ê₀ × n) = |n|²ê₀ − n₀n = 14(1,0,0) − (1,2,3) = (13, −2, −3)`,
 /// the same vector the cross product gives — two derivations, one answer.
@@ -146,6 +147,106 @@ fn the_chart_is_an_orthogonal_in_plane_frame_along_the_normals_own_directions() 
         Orient::Zero,
         "the frame is orthogonal (not orthonormal), which is what makes `axes`' sentence — \
              the parity walks its ray along e1 — true of the world and not just of the chart"
+    );
+}
+
+/// **A polygon on a plane no chart stands on is read** — the plane's own coordinates
+/// ([`plane_polygon_side`]) form nothing that could leave `Rat`. The normal `n = (a, 0, c)` with
+/// `a = 2⁶⁴ + 1` and `c = 2⁶⁴ + 13` (coprime, so already primitive) has `e₂ = n × (ê₀ × n) =
+/// (c², 0, −ac)` past `i128`, so [`Chart2dRat::of_normal`] is `None` there. The ring is the square
+/// `[0, 2]²` in plane coordinates `(u, v)`, the corner `u·(c, 0, −a) + v·(0, 1, 0)` on the plane
+/// through the origin; the expected sides are read off `(u, v)`: inside, outside, on a side, on a
+/// corner, level with two corners on either side of the square, and past a corner. The same
+/// square on the plane `(3, 0, 5)`, where the chart stands, answers alike.
+#[test]
+fn a_polygon_on_a_plane_with_a_wide_normal_is_read() {
+    use nacre_exact::Rat;
+    use nacre_geom::intersect::RingSide::{Inside, OnBoundary, Outside};
+    let cases = [
+        ([1, 1], Inside),
+        ([3, 1], Outside),
+        ([2, 1], OnBoundary),
+        ([2, 2], OnBoundary),
+        ([2, -1], Outside),
+        ([2, 3], Outside),
+        ([0, 3], Outside),
+    ];
+    for (a, c, wide) in [((1i128 << 64) + 1, (1i128 << 64) + 13, true), (3, 5, false)] {
+        let q = Rat::from_int;
+        let plane = [q(a), q(0), q(c), q(0)];
+        assert_eq!(
+            Chart2dRat::of_normal(&[plane[0], plane[1], plane[2]]).is_none(),
+            wide,
+            "a = {a}: whether the chart stands"
+        );
+        let at = |[u, v]: [i128; 2]| [q(u * c), q(v), q(-u * a)];
+        let corners: Vec<_> = [[0, 0], [2, 0], [2, 2], [0, 2]].map(at).into();
+        for (uv, want) in cases {
+            assert_eq!(
+                plane_polygon_side(&plane, &at(uv), &corners),
+                Some(want),
+                "a = {a}, (u, v) = {uv:?}"
+            );
+        }
+    }
+}
+
+/// **A polygon reads alike in its plane's own coordinates and in the class chart** — inside,
+/// outside and on the boundary are invariant under any injective linear map of the plane, and
+/// dropping a coordinate whose normal component is nonzero is one. Six normals take the dropped
+/// coordinate through `k = 0, 1, 2` and put a zero component in each place; on each, a square and
+/// an L with a reflex corner are built along the chart's own axes, so that every row of a
+/// half-step lattice meets corners on the chart's ray, and every lattice point is asked both ways.
+#[test]
+fn a_polygon_reads_alike_in_its_plane_and_in_the_chart() {
+    use nacre_exact::Rat;
+    use nacre_geom::intersect::point_in_ring_2d_rat;
+    let q = Rat::from_int;
+    let mut seen = [0usize; 3];
+    for n in [
+        [q(0), q(0), q(1)],
+        [q(0), q(2), q(3)],
+        [q(1), q(2), q(0)],
+        [q(2), q(0), q(5)],
+        [q(1), q(2), q(3)],
+        [q(-3), q(4), Rat::new(7, 2).unwrap()],
+    ] {
+        let chart = Chart2dRat::of_normal(&n).expect("a chart");
+        let (e1, e2) = chart.axes();
+        let (e1, e2) = (*e1, *e2);
+        let plane = [n[0], n[1], n[2], q(0)];
+        // The plane through the origin, so every point built on its axes lies on it.
+        let at = |x: Rat, y: Rat| -> [Rat; 3] {
+            core::array::from_fn(|k| {
+                x.checked_mul(e1[k])
+                    .unwrap()
+                    .checked_add(y.checked_mul(e2[k]).unwrap())
+                    .unwrap()
+            })
+        };
+        for ring in [
+            &[[0, 0], [4, 0], [4, 4], [0, 4]][..],
+            &[[0, 0], [4, 0], [4, 2], [2, 2], [2, 4], [0, 4]][..],
+        ] {
+            let corners: Vec<_> = ring.iter().map(|c| at(q(c[0]), q(c[1]))).collect();
+            let ring2: Vec<_> = corners.iter().map(|c| chart.project(c).unwrap()).collect();
+            for i in -2..=10 {
+                for j in -2..=10 {
+                    let p = at(Rat::new(i, 2).unwrap(), Rat::new(j, 2).unwrap());
+                    let in_chart = point_in_ring_2d_rat(chart.project(&p).unwrap(), &ring2);
+                    assert_eq!(
+                        plane_polygon_side(&plane, &p, &corners),
+                        Some(in_chart),
+                        "{n:?} at ({i}, {j})/2"
+                    );
+                    seen[in_chart as usize] += 1;
+                }
+            }
+        }
+    }
+    assert!(
+        seen.iter().all(|&s| s > 0),
+        "every side is on the sweep: {seen:?}"
     );
 }
 
@@ -1962,5 +2063,110 @@ fn a_point_with_no_rational_coordinates_is_read_against_a_mixed_ring() {
         named_point_in_face(&jd, &cyls, n, &rim).expect("no error"),
         crate::combinatorics::RingRead::Cannot(Said::Abstain),
         "a rim placeholder"
+    );
+}
+
+/// **A walked ring abstains where the walk does and is unformed where its chart cannot hold the
+/// point** ([`rational_ring_side`]). The ring is the closed section of the unit cylinder about `z`
+/// on the plane `z − x = 1` — the wedge of `an_arc_on_a_slanted_plane_is_read_on_its_own_plane`
+/// holds that plane and the cap `z = 1` that names its node — so it takes the walk. The chart's
+/// second axis is `(1, 0, 1)`, so the ray through a probe runs along `y` with `x + z` fixed. A probe
+/// on the arc is a root of its own ray — a simple root at `(3/5, 4/5, 8/5)`, a touching one at
+/// `(1, 0, 2)` — and the walk abstains there; `(3/5, 0, 8/5)` and `(1, 1/2, 2)` on the same rays are
+/// answered, so the abstention is the probe on the arc and not another step of the walk failing.
+/// The probe `(2¹²⁶, 0, 2¹²⁶ + 1)` has the chart coordinate `2¹²⁷ + 1`, past `i128` where the chart
+/// itself forms: a value that could not be formed, not an abstention.
+#[test]
+fn a_point_past_the_walks_chart_is_unformed_and_one_on_its_arc_abstains() {
+    use nacre_exact::Rat;
+    use nacre_geom::intersect::RingSide;
+    let cyls = z_cylinder_table(&[1.0]);
+    let mut m = Model::new();
+    let profile = crate::Profile2d::polygon(
+        [(1.0, 0.0), (1.0, 1.0), (2.0, 1.0)]
+            .map(|(u, v)| nacre_math::Point2::from_array([u, v]))
+            .to_vec(),
+    )
+    .expect("a triangle");
+    let frame = crate::SketchFrame::world(&m, nacre_exact::Axis::Y);
+    let crate::OpOutput::Extrude { solid: wedge, .. } = crate::apply(
+        &mut m,
+        &crate::Operation::Extrude {
+            frame,
+            profile,
+            dist: 1.0,
+        },
+    )
+    .expect("the wedge extrudes") else {
+        unreachable!()
+    };
+    let rows = crate::planes::collect_planes(&m, wedge).expect("the wedge's face table");
+    let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
+    let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
+    let jd = crate::planes::test_judge(&planes);
+    let ri = Rat::from_int;
+    let q = |n: i128, d: i128| Rat::new(n, d).expect("a fraction");
+    let class = |n: [i128; 3], d: i128| -> usize {
+        (0..planes.len())
+            .find(|&c| {
+                let w = jd.world_rat(c).expect("a named class");
+                let i = (0..3).find(|&i| n[i] != 0).expect("a normal");
+                (0..3).all(|j| w[j].checked_mul(ri(n[i])) == w[i].checked_mul(ri(n[j])))
+                    && w[3].checked_mul(ri(n[i])) == w[i].checked_mul(ri(-d))
+            })
+            .expect("the wedge holds that plane")
+    };
+    let (cap, slant) = (class([0, 0, 1], 1), class([-1, 0, 1], 1));
+    let node = NodeId::pierce(slant, cap, 0, QuadRoot::Lo);
+    let ring = [RingEdge {
+        node,
+        to: node,
+        carrier: Carrier::Arc(Box::new(ArcCarrier {
+            cyl: 0,
+            def: cyls[0].def.clone(),
+            plane: slant,
+            ccw: true,
+        })),
+        from_h: EndPin::Cylinder,
+        to_h: EndPin::Cylinder,
+    }];
+    let read = |p: [Rat; 3]| rational_ring_side(&jd, &cyls, slant, &p, &ring).expect("no error");
+    for (p, want, what) in [
+        (
+            [q(3, 5), q(4, 5), q(8, 5)],
+            RingRead::Cannot(Said::Abstain),
+            "on the arc, a simple root of its ray",
+        ),
+        (
+            [q(3, 5), ri(0), q(8, 5)],
+            RingRead::At(RingSide::Inside),
+            "inside, on that ray",
+        ),
+        (
+            [ri(1), ri(0), ri(2)],
+            RingRead::Cannot(Said::Abstain),
+            "on the arc, where its ray touches it",
+        ),
+        (
+            [ri(1), q(1, 2), ri(2)],
+            RingRead::At(RingSide::Outside),
+            "outside, on that ray",
+        ),
+    ] {
+        assert_eq!(read(p), want, "{what}");
+    }
+    let w = jd.world_rat(slant).expect("a named class");
+    let normal = [w[0], w[1], w[2]];
+    let big = 1i128 << 126;
+    let far = [ri(big), ri(0), ri(big + 1)];
+    assert!(Chart2dRat::of_normal(&normal).is_some(), "the chart forms");
+    assert!(
+        Chart2dRat::with_point(&normal, &far).is_none(),
+        "the probe's chart coordinate is past `Rat`"
+    );
+    assert_eq!(
+        read(far),
+        RingRead::Cannot(Said::Unformed),
+        "past the chart"
     );
 }

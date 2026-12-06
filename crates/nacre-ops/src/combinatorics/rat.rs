@@ -958,22 +958,28 @@ fn primitive_normal(n: &[nacre_exact::Rat; 3]) -> [nacre_exact::Rat; 3] {
     core::array::from_fn(|k| nacre_exact::Rat::from_int(n[k].numer() / g))
 }
 
-/// **A rational 2D chart of a plane**, for running a parity test in it.
+/// **A rational 2D chart of a plane**, for the walk over a ring with an arc or a corner that is not
+/// rational ([`point_in_mixed_ring`]) and for the in-plane steps that mint cap witnesses
+/// (`witnesses::ring_interior_candidates`). A polygon of rational corners is not read here: it
+/// needs neither, and reads its plane's own coordinates ([`plane_polygon_side`]).
 ///
 /// `e₁ = ê_k × n` for the first basis axis giving a nonzero cross, `e₂ = n × e₁`. The chart is
 /// deliberately **not** orthonormal: crossing parity is invariant under any affine isomorphism of
 /// the plane, and demanding unit vectors would need square roots that leave the rationals. One
-/// copy of this rule, because a second spelling of it is how two consumers start disagreeing
-/// about which side of a ring a point is on.
+/// copy of this rule for its two readers, because the walk abstains where a corner sits on its ray,
+/// and a second frame moves which corners do.
 ///
 /// **"Not orthonormal" is not "not orthogonal", and three cheaper charts die on the
 /// difference.** `e₁·e₂ = e₁·(n × e₁) = 0`, so this is an **orthogonal, non-unit frame
 /// of the plane** — and that is what makes [`Self::axes`]'s sentence ("the parity walks its ray
 /// along `e₁`") a true statement about the *world*: in a skew frame the direction of "y fixed, x
 /// increasing" is not `e₁`. Measured refutations, so the next reader does not re-derive them:
-/// - **Drop a coordinate** (`e₁ = ê_i`, `e₂ = ê_j`, zero arithmetic): census **398 → 389 rows**,
-///   `arcwalls rrect-box` and `roundplate` falling to `NoClearRay`. Parity is affine-invariant but
-///   the **degeneracy pattern is not**, and a corner on the ray is what the census is made of.
+/// - **Drop a coordinate** (`e₁ = ê_i`, `e₂ = ê_j`, zero arithmetic) for every reader, the polygon
+///   too: census **398 → 389 rows**, `arcwalls rrect-box` and `roundplate` — rings the walk reads —
+///   falling to `NoClearRay`. Parity is affine-invariant but the walk's **abstentions are not**,
+///   and the dropped axes leave a tilted plane as directions. With only the polygon dropping
+///   ([`plane_polygon_side`]) the census is unchanged, so those rows are the walk's and the
+///   witnesses'.
 /// - **`e₂ = ê_k`** (zero arithmetic, `e₁` untouched, and on the plane `p·e₂_old = |n|²p_k + n_k·d`
 ///   is a *positive affine* image of `p_k`, so every comparison and `orient2d` sign is identical):
 ///   refuted because `witnesses::ring_interior_candidates` walks these axes as **3-D directions in
@@ -1014,6 +1020,17 @@ impl Chart2dRat {
         Some(Chart2dRat { e1, e2 })
     }
 
+    /// The chart of the plane with normal `n` and `p`'s coordinates in it — `None` where either
+    /// leaves `Rat` (or `n` is zero).
+    pub(crate) fn with_point(
+        n: &[nacre_exact::Rat; 3],
+        p: &[nacre_exact::Rat; 3],
+    ) -> Option<(Self, [nacre_exact::Rat; 2])> {
+        let chart = Self::of_normal(n)?;
+        let q = chart.project(p)?;
+        Some((chart, q))
+    }
+
     /// A point's chart coordinates.
     pub(crate) fn project(&self, p: &[nacre_exact::Rat; 3]) -> Option<[nacre_exact::Rat; 2]> {
         Some([
@@ -1027,15 +1044,42 @@ impl Chart2dRat {
     pub(crate) fn axes(&self) -> (&[nacre_exact::Rat; 3], &[nacre_exact::Rat; 3]) {
         (&self.e1, &self.e2)
     }
+}
 
-    /// A ring of nodes in chart coordinates.
-    pub(crate) fn ring(
-        &self,
-        jd: &Judge<'_, WorkingPlane>,
-        ring: &[NodeId],
-    ) -> Option<Vec<[nacre_exact::Rat; 2]>> {
-        ring.iter()
-            .map(|&n| self.project(&node_coords_rat(jd, n)?))
-            .collect()
-    }
+/// **Where `p` is against the polygon of rational `corners` on the plane `plane`** — inside,
+/// outside or on it, read in the plane's **own coordinates**: the first coordinate `k` whose normal
+/// component is nonzero is dropped, and the other two go to
+/// [`nacre_geom::intersect::point_in_ring_2d_rat`]. `None` only for a zero normal.
+///
+/// **Why a dropped coordinate and not [`Chart2dRat`]**: inside, outside and on the boundary are
+/// invariant under any injective linear map of the plane, and dropping `k` is one where `n_k ≠ 0`
+/// (its kernel `ê_k` leaves the plane). The polygon reading abstains nowhere — a corner on the ray
+/// is decided by the half-open rule — so the frame cannot move an answer, as it moves the walk's
+/// abstentions. The coordinates are the stored ones, so nothing is formed that could leave `Rat`,
+/// and every sign is [`nacre_exact::orient2d_rat`]'s, which is total.
+///
+/// **`p` and the corners lie on the plane.** Off it the two projections differ (the chart's is
+/// orthogonal, this one runs along `ê_k`); every caller asks of a point on the class it reads, and
+/// a debug build checks each one whose residual `Rat` can form.
+pub(crate) fn plane_polygon_side(
+    plane: &[nacre_exact::Rat; 4],
+    p: &[nacre_exact::Rat; 3],
+    corners: &[[nacre_exact::Rat; 3]],
+) -> Option<nacre_geom::intersect::RingSide> {
+    let zero = nacre_exact::Rat::from_int(0);
+    let n = [plane[0], plane[1], plane[2]];
+    let k = (0..3).find(|&k| n[k] != zero)?;
+    debug_assert!(
+        core::iter::once(p).chain(corners).all(|x| {
+            nacre_exact::dot3_rat(&n, x)
+                .and_then(|v| v.checked_add(plane[3]))
+                .is_none_or(|r| r == zero)
+        }),
+        "a polygon is read of points on its plane"
+    );
+    #[cfg(test)]
+    super::polygon_probe::note(&n, p, corners);
+    let drop = |x: &[nacre_exact::Rat; 3]| [x[(k + 1) % 3], x[(k + 2) % 3]];
+    let ring: Vec<_> = corners.iter().map(drop).collect();
+    Some(nacre_geom::intersect::point_in_ring_2d_rat(drop(p), &ring))
 }

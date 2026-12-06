@@ -42,6 +42,9 @@ mod incidence_order;
 mod loops;
 mod mixed_ring;
 mod names;
+#[cfg(test)]
+#[path = "../tests/probes/polygon_probe.rs"]
+pub(crate) mod polygon_probe;
 mod rat;
 mod rays;
 mod ring_walk;
