@@ -443,9 +443,9 @@ doc). 그래서 스크립트의 모든 중간값이 끝까지 살아 있고, 살
 `rulings::cycle_on_wall` 은 접하는 클래스의 룰링에 옆면 경계가 닿는 점을 그 선의 꼭짓점으로 낸다 — 림, 호 안, 호 끝. 호 끝 갈래는 꺼도
 스위트가 초록이고, 반쪽 막대 둘(상자 쪽·반대쪽, 각 56 꼴)을 `tangent_junction.rs` 의 접합에 넣어도 답이 같다. 무는 꼴을 찾지 못했다.
 
-### 2,000줄을 넘는 단위 시험 파일 넷
+### 2,000줄을 넘는 단위 시험 파일 셋
 
-`nacre-ops` 의 `src/tests/arrangement/curved.rs`·`src/tests/tolerant.rs`·`src/tests/cyl_gate.rs` 와 `nacre-tess` 의 `src/tests/lib.rs` 는
+`nacre-ops` 의 `src/tests/arrangement/curved.rs`·`src/tests/tolerant.rs` 와 `nacre-tess` 의 `src/tests/lib.rs` 는
 2,000줄을 넘는다 — 각각 주제별 폴더로 나눈다. 옮길 때 볼 것은 overview 「작업 스타일」의 «테스트의 자리»·«파일 경로에 기대는
 테스트» 문단이다.
 

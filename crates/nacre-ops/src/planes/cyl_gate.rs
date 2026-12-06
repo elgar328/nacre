@@ -3646,5 +3646,5 @@ fn cross_sections_clear(
 }
 
 #[cfg(test)]
-#[path = "../tests/cyl_gate.rs"]
+#[path = "../tests/cyl_gate/mod.rs"]
 mod tests;
