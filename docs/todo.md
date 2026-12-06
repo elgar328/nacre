@@ -163,11 +163,13 @@ validate 는 `rank` 를 재지 않는다 — 다른 교점도 담체 셋 위에 
   두 이름(`{캡, W, 옆벽}` 과 필렛 접점의 관통 이름 `Double`)을 구간 포함 판정(`closed_contains`)으로 가르지 못한다. 같은 불리언에서 그 클래스의 룰링 읽기(`rulings::cycle_on_wall`)도 호와
   룰링이 만나는 각도 순서(`theta_place`)를 이름 없는 클래스에서 정하지 못해 `Ruling` 으로 기권한다 — 앞의 거절에 묻혀 있다(세 연산
   모두). 인구는 재지 않았다.
-- **철자 없는 꼭짓점은 상자로만 읽힌다** — 이름 있는 면이 이름 없는 클래스를 부르는 꼭짓점(돌린 상자와 합친 벽)은 실현이
-  증명한 상자로 읽힌다(`Corner::Bounded`). 상자는 떨어짐만 증명하므로, 접선 행이 선 위나 그 근처의 그런 꼭짓점을 읽어야 하면
-  원인의 이름으로 거절한다(`a_line_through_a_boxed_corner_does_not_read_the_face`). 그 거절이 답을 정하는 불리언은 지은 꼴에도
-  없다 — 상자가 접선 위에 걸치거나 그 둘레로 돈 꼴은 이름 없는 클래스 자신의 물음이나 단면 클래스의 교선 정산이 먼저
-  거절한다. 인구 0(스위트·census·무시 스윕·kit).
+- **철자 없는 꼭짓점은 상자로만 읽힌다** — 이름 있는 면이 이름 없는 클래스를 부르는 꼭짓점(돌린 상자·슬롯이 벽에 남긴)은
+  실현이 증명한 상자로 읽힌다(`Corner::Bounded`). 접선 판독이 그 상자를 읽는 길은 `line_runs_through_face` 의 doc 이다(점수판
+  `a_line_through_a_boxed_corner_does_not_read_the_face`·`a_boss_in_a_turned_hole_is_no_pinch`). 구간이 스팬에 닿아 거절이
+  답을 정하는 불리언은 지어 보지 않았다. 쪽이 증명된 꼭짓점이 없는 루프의 묶음 갈래는 무는 시험이 없다 — 패닉을 심어도
+  스위트·무시 스윕·census·kit 가 초록이고, 둘 이상 변의 루프에서 꼭짓점마다 상자가 선에 걸치거나 읽히지 않아야 닿는다.
+- **떨어진 두 성분의 깊이** — 결과가 떨어진 두 솔리드이고 이름 없는 클래스가 끼면 성분 깊이(`assembly::grouping`)의 증인이
+  모두 기권해 거절한다(`a_boss_in_a_turned_hole_is_no_pinch` 의 합집합). 인구는 안 쟀다.
 - **접선을 다른 기록이 품는다** — 원통 축 둘레로 돌린 벽이 원통에 접하고(돌리기 전에 증명된다), 그 접선을 단면 클래스가
   아닌 기록(절단·접선)이 품으면 게이트가 거절한다. 그 꼴(`x = y` 프리즘 × 반원기둥 × 45° 돌린 상자)은 거절을 끄면 두 순서
   모두 유도 부피로 서고, 거절의 물음이 그것이 막는 해보다 넓다 — 부피와 논증은
@@ -309,6 +311,11 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
   pad·pocket 도 거절이다.
 - 원통이 낀 입력에서는 클래스 reuse(닿을 수 없는 평면 건너뛰기)가 꺼진다 — 밴드 소속 판정의 재설계가 필요하다(design
   「상대가 닿을 수 없는 평면은 소식을 나르지 않는다」).
+- 원통의 footprint 판독(`face_clears_footprint`)은 정확히 못 읽는 조각이 있는 면을 통째로 그 원인으로 거절한다 — 물린 판처럼
+  물림이 원통의 상자에서 멀어도 `CurvedOperandBoundary`(`an_unread_wall_face_refuses_through_its_tangency_row`). 접선 판독
+  (`line_runs_through_face`)은 그런 조각을 증명된 경계로 읽는다 — 같은 읽기를 footprint 에 들이면 그 가족이 열린다. 경계가
+  없는 조각(원판이 없는 비스듬한 단면의 한 변 루프)은 접선 판독에서도 외곽 안의 모든 구간을 거절한다
+  (`a_loop_with_no_bound_is_decided_only_by_another_loop`). 인구는 안 쟀다.
 
 ## 알려진 결함과 절벽
 
@@ -344,12 +351,6 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 룰링을 따라 옆면에 닿는 간선은 두 끝이 접선 행의 벽 평면 위면 든다(`self_touch_reject`) — 행의 `through` 조각도, 간선을 덮는
 면도 읽지 않는다. 간선의 주인 면이 그 벽 위면 `tangent_hand` 가 한 점을 접선 판정의 몫으로 읽는 근거가 있는데도 묻지 않는다.
 스위트에서 7 검사 9번 들고, 모두 다른 증인이 자기접촉을 증명하는 창 시험(`a_window_held_by_the_tangent_walls_builds`) 안이다.
-
-### 못 읽은 구멍을 뺀 접선 행이 `SelfTouchingResult` 에 닿는다
-
-`line_runs_through_face` 는 읽지 못한 구멍 루프를 빼고 읽는다 — 그 doc 의 논증은 «면이 커지기만 하니 답은 접촉 쪽으로 기운다»다.
-그러나 접촉은 거절 쪽이 아니다: 행의 `through` 가 구멍 위까지 들면 `tangency_reject` 가 `SelfTouchingResult`(`Impossible` — 유효한
-솔리드가 없다는 진술)를 낼 수 있고, `tangency_reject` 의 doc 은 구멍을 읽는다고 적는다. 구멍만 못 읽는 입력은 지어 보지 않았다.
 
 ### `RejectReason::class()` 가 제 doc 과 어긋나는 이름
 

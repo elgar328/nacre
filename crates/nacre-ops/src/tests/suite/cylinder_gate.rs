@@ -1155,3 +1155,241 @@ fn an_unread_wall_face_refuses_through_its_tangency_row() {
     let refused = [Want::Refused(RejectReason::CurvedOperandBoundary); 3];
     every_kind(d_rod_on_a_bitten_slab, [refused, refused]);
 }
+
+/// The block `[0, 6] × [−6, 6] × [0, top]` with a slot cut along `x` right through it — `8` wide
+/// and `2·hz` tall, turned `deg` about `x` and centred at height `cz` — which leaves its faces
+/// `x = 0` and `x = 6` a hole where the slot stays inside them, or a notch where it runs out at
+/// the top or the floor. Off the quarter turns the slot's walls have no world name, so the corners they make
+/// on `x = 0` are known only as boxes and a step between two of them has no exact crossing with a
+/// line on that face.
+pub(crate) fn block_with_a_turned_slot(
+    m: &mut Model,
+    deg: i128,
+    top: f64,
+    hz: f64,
+    cz: f64,
+) -> Handle<Solid> {
+    use nacre_exact::{Angle, Isometry, Rat, Rotation};
+    let block = crate::fixtures::cuboid(m, [0.0, -6.0, 0.0], [6.0, 6.0, top]);
+    let slot = crate::fixtures::cuboid(m, [-1.0, -4.0, -hz], [7.0, 4.0, hz]);
+    let slot = transform(
+        m,
+        slot,
+        &Isometry::rotation(Rotation {
+            axis: Axis::X,
+            pivot: [Rat::from_int(0); 3],
+            angle: Angle::from_deg(Rat::from_int(deg)).expect("an angle"),
+        }),
+    )
+    .expect("the slot turns");
+    let lift = [0.0, 0.0, cz].map(|x| Rat::try_from_f64(x).expect("a dyadic height"));
+    let slot = transform(m, slot, &Isometry::translation(lift)).expect("the slot moves");
+    boolean(m, BoolKind::Cut, block, slot).expect("the slot")[0]
+}
+
+/// The boss `r = 5/2` about `(5/2, 0)` along `+z` over `[z0, z0 + h]` — tangent to the plane
+/// `x = 0` along `(0, 0)`.
+fn boss_on_the_wall(m: &mut Model, z0: f64, h: f64) -> Handle<Solid> {
+    crate::fixtures::cylinder_with_seam(
+        m,
+        Point3::from_array([2.5, 0.0, z0]),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+        Vector3::from_array([0.0, -1.0, 0.0]),
+        2.5,
+        h,
+    )
+    .solid
+}
+
+/// **A boss standing in a turned hole is no pinch.** The slot of [`block_with_a_turned_slot`]
+/// (`hz = 1` about `z = 2`) leaves `x = 0` a hole that holds the line `(0, 0)` over the boss's
+/// `z ∈ [3/2, 5/2]`, and the boss stands wholly in the slot's void — it meets the block nowhere.
+/// The hole's corners are boxes and its steps across the line have no exact crossing, so where
+/// the line enters and leaves the hole is a range each: read as that, the boss's height lies
+/// between them, inside the hole, and the face meets the line nowhere there. A reader that drops
+/// the hole sees the wall face run through the line and convicts `block − boss` of a pinch
+/// (`SelfTouchingResult`, a claim that no valid solid exists). At 8° and 10° the corners' own
+/// heights already reach the boss's: only the crossing, bounded through the two boxes, lies clear.
+///
+/// The oracle is the inputs': the block is `432 − 6·16 = 336` (the slot's section is `8 × 2` at any
+/// turn and stays inside the block), the boss `(5/2)²π`, and they are apart. The union is refused
+/// apart from the line: grouping cannot place the two components against each other
+/// (`assembly::grouping`, `CylinderGateUndecided` with no place).
+#[test]
+fn a_boss_in_a_turned_hole_is_no_pinch() {
+    let block = 336.0;
+    let boss = 6.25 * std::f64::consts::PI;
+    for deg in [7, 8, 10] {
+        let undecided = Want::Refused(RejectReason::CylinderGateUndecided);
+        every_kind(
+            |m| {
+                let a = block_with_a_turned_slot(m, deg, 6.0, 1.0, 2.0);
+                (a, boss_on_the_wall(m, 1.5, 1.0))
+            },
+            [
+                [undecided, Want::Built(1, block), Want::Built(0, 0.0)],
+                [undecided, Want::Built(1, boss), Want::Built(0, 0.0)],
+            ],
+        );
+    }
+}
+
+/// **A turned hole below the boss leaves the wall's own answer.** The same block, the boss over
+/// `z ∈ [4, 5]` on the solid face above the hole: the line runs through the face there, so
+/// `block − boss` leaves two wedges meeting along it — the pinch, as with no slot at all — and
+/// every other cell builds. The hole's ranges lie below the boss and change sides twice, so they
+/// leave the face's parity there alone; a reader that refuses any face it cannot place exactly
+/// refuses all six.
+#[test]
+fn a_turned_hole_below_the_boss_leaves_the_walls_answer() {
+    let block = 336.0;
+    let boss = 6.25 * std::f64::consts::PI;
+    for deg in [7, 8, 10] {
+        every_kind(
+            |m| {
+                let a = block_with_a_turned_slot(m, deg, 6.0, 1.0, 2.0);
+                (a, boss_on_the_wall(m, 4.0, 1.0))
+            },
+            [
+                [
+                    Want::Built(1, block),
+                    Want::Refused(RejectReason::SelfTouchingResult),
+                    Want::Built(1, boss),
+                ],
+                [
+                    Want::Built(1, block),
+                    Want::Built(0, 0.0),
+                    Want::Built(1, boss),
+                ],
+            ],
+        );
+    }
+}
+
+/// **A turned slot through the floor is read off its crossing, not its corners.** Turned 15°, the
+/// slot of [`block_with_a_turned_slot`] (`hz = 1` about `z = 2`) reaches `h = 4 sin θ + cos θ − 2`
+/// past `z = 2 ± 2`: below the floor, so its hole on `x = 0` joins the outline, and above the boss's
+/// foot `z = 4` with its top corner. The two corners of the top wall's step across the line
+/// `(0, 0)` are boxes whose heights span the boss's foot; where the step crosses the line,
+/// bounded through those boxes, is `z = 2 + 1/cos θ`, below it. So the face runs through the line
+/// over the boss, and the answers are the solid wall's: the pinch for `block − boss`, every other
+/// cell built. A reader that bounds the crossing by its ends' heights alone cannot read the face
+/// over the boss.
+///
+/// The block is `336 + 6·h²/sin 2θ`: the slot's corner below the floor is a right triangle with
+/// legs `h/sin θ` and `h/cos θ`, which the slot leaves uncut.
+#[test]
+fn a_turned_slot_through_the_floor_is_read_off_its_crossing() {
+    let theta = 15f64.to_radians();
+    let h = 4.0 * theta.sin() + theta.cos() - 2.0;
+    let block = 336.0 + 6.0 * h * h / (2.0 * theta).sin();
+    let boss = 6.25 * std::f64::consts::PI;
+    every_kind(
+        |m| {
+            let a = block_with_a_turned_slot(m, 15, 6.0, 1.0, 2.0);
+            (a, boss_on_the_wall(m, 4.0, 1.0))
+        },
+        [
+            [
+                Want::Built(1, block),
+                Want::Refused(RejectReason::SelfTouchingResult),
+                Want::Built(1, boss),
+            ],
+            [
+                Want::Built(1, block),
+                Want::Built(0, 0.0),
+                Want::Built(1, boss),
+            ],
+        ],
+    );
+}
+
+/// **A boss in a turned notch is read off the face's outline.** The slot (`hz = 3/2` about
+/// `z = 5/2`) runs out at the top of a block `2` high, so `x = 0` is a U whose outline crosses the
+/// line `(0, 0)` on the turned walls; the boss over `z ∈ [7/5, 19/10]` stands wholly in the notch.
+/// The outline's crossings are ranges, as a hole's are, and the boss's height lies inside the
+/// notch: every cell builds, the two solids apart.
+///
+/// The block is `144 − 6·(12 − 4/cos θ)`: the slot's section below `z = 2` is `∫ (3/2 + t(s)) ds`
+/// over its width `8`, with `t(s) = (−1/2 − s·sin θ)/cos θ` the height at which `z = 2` cuts it.
+#[test]
+fn a_boss_in_a_turned_notch_is_read_off_the_outline() {
+    let boss = 6.25 * std::f64::consts::PI * 0.5;
+    for deg in [7, 8] {
+        let block = 72.0 + 24.0 / (deg as f64).to_radians().cos();
+        every_kind(
+            |m| {
+                let a = block_with_a_turned_slot(m, deg, 2.0, 1.5, 2.5);
+                (a, boss_on_the_wall(m, 1.4, 0.5))
+            },
+            [
+                [
+                    Want::Built(2, block + boss),
+                    Want::Built(1, block),
+                    Want::Built(0, 0.0),
+                ],
+                [
+                    Want::Built(2, block + boss),
+                    Want::Built(1, boss),
+                    Want::Built(0, 0.0),
+                ],
+            ],
+        );
+    }
+}
+
+/// The block `[0, 6] × [−6, 6] × [0, 6]` with a D-shaped hole through it along `x`: the slot
+/// `y ∈ [−2, 2]`, `z ∈ [1/2, 3/2]` and a bore about `(y, z) = (0, 2)`, `r = 1`, which meets the
+/// slot's top at `y = ±√3/2` — the arc's ends are irrational, so the corner reader cannot spell it.
+fn block_with_a_d_hole(m: &mut Model) -> Handle<Solid> {
+    let block = crate::fixtures::cuboid(m, [0.0, -6.0, 0.0], [6.0, 6.0, 6.0]);
+    let slot = crate::fixtures::cuboid(m, [-1.0, -2.0, 0.5], [7.0, 2.0, 1.5]);
+    let a = boolean(m, BoolKind::Cut, block, slot).expect("the slot")[0];
+    let bore = axis_cylinder(m, [-1.0, 0.0, 2.0], [1.0, 0.0, 0.0], 1.0, 8.0);
+    boolean(m, BoolKind::Cut, a, bore).expect("the bore")[0]
+}
+
+/// **A hole's arc the reader cannot spell still counts as a change of side.** The D-shaped hole
+/// of [`block_with_a_d_hole`] meets the line `(0, 0)` at the slot's floor `z = 1/2` and on the arc,
+/// whose ends lie on opposite sides of the line, so the arc changes sides an odd number of times
+/// somewhere in its disk `z ∈ [1, 3]`. Under the boss over `z ∈ [4, 5]` both changes lie below,
+/// the face is there, and the answers are the solid wall's: the pinch for `block − boss`, every
+/// other cell built. An arc read as changing nothing would put the boss's height inside the hole
+/// and build the pinch.
+///
+/// The block is `432 − 24 − 6·(π − (π/3 − √3/4))`: the slot, and the bore's disk less its segment
+/// below `z = 3/2`.
+#[test]
+fn an_arc_the_reader_cannot_spell_still_changes_sides() {
+    let block = 408.0 - 4.0 * std::f64::consts::PI - 1.5 * 3f64.sqrt();
+    let boss = 6.25 * std::f64::consts::PI;
+    every_kind(
+        |m| {
+            let a = block_with_a_d_hole(m);
+            (a, boss_on_the_wall(m, 4.0, 1.0))
+        },
+        [
+            [
+                Want::Built(1, block),
+                Want::Refused(RejectReason::SelfTouchingResult),
+                Want::Built(1, boss),
+            ],
+            [
+                Want::Built(1, block),
+                Want::Built(0, 0.0),
+                Want::Built(1, boss),
+            ],
+        ],
+    );
+}
+
+/// The block `[0, 6] × [−6, 6] × [0, 6]` with a hole along `x` whose straight edges all lie at
+/// `y ≥ 1/2` while its arc alone crosses `y = 0`: the slot `y ∈ [1/2, 2]`, `z ∈ [1/2, 3/2]` and a
+/// bore about `(y, z) = (1, 2)`, `r = 6/5`, which meets the slot's sides at irrational heights.
+pub(crate) fn block_with_a_hole_whose_arc_alone_crosses(m: &mut Model) -> Handle<Solid> {
+    let block = crate::fixtures::cuboid(m, [0.0, -6.0, 0.0], [6.0, 6.0, 6.0]);
+    let slot = crate::fixtures::cuboid(m, [-1.0, 0.5, 0.5], [7.0, 2.0, 1.5]);
+    let a = boolean(m, BoolKind::Cut, block, slot).expect("the slot")[0];
+    let bore = axis_cylinder(m, [-1.0, 1.0, 2.0], [1.0, 0.0, 0.0], 1.2, 8.0);
+    boolean(m, BoolKind::Cut, a, bore).expect("the bore")[0]
+}

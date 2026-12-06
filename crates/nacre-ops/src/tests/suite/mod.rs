@@ -1281,7 +1281,11 @@ mod motion;
 mod naming;
 mod oblique_cut_rod;
 mod oblique_sections;
-pub(crate) use cylinder_gate::{d_rod_on_a_bitten_slab, d_rod_on_a_split_bitten_slab};
+pub(crate) use common_kind::tilted_rod;
+pub(crate) use cylinder_gate::{
+    block_with_a_hole_whose_arc_alone_crosses, block_with_a_turned_slot, d_rod_on_a_bitten_slab,
+    d_rod_on_a_split_bitten_slab,
+};
 pub(crate) use oblique_sections::{SUNK, gusset};
 pub(crate) use unstated_classes::{moved_past_the_cost_cap, named_wall_with_unspelled_corners};
 mod one_sided_notch;

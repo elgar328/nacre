@@ -396,42 +396,77 @@ pub(crate) fn rat_box_reach(b: Option<[[nacre_exact::Rat; 3]; 2]>) -> CacheReach
     }
 }
 
-/// **[`cache_reach`] in rationals, its ends moved outward** — `None` where the reach is not finite
-/// or an end's magnitude is past `Rat`.
-///
-/// An end is its exact value when `Rat` holds it. What `Rat` cannot hold of a finite `f64` is
-/// either too large, which no outward move fixes, or below `2⁻⁷⁴` in magnitude — the exact value
-/// fails only past a denominator of `2¹²⁶`, and a significand has at most 53 bits — so such an end
-/// moves out to `±2⁻⁶⁴` or `0`, whichever is outward. The floor [`round_slack`] adds puts every
-/// exactly-zero coordinate there.
+/// **[`cache_reach`] in rationals, its ends moved outward** ([`outward_rat`]) — `None` where the
+/// reach is not finite or an end's magnitude is past `Rat`. The floor [`round_slack`] adds puts
+/// every exactly-zero coordinate below what `Rat` holds, so its ends move out to `±2⁻⁶⁴`.
 ///
 /// A cache alone: a `Ceiling` has no box here. A reader that needs a model vertex's box asks
 /// [`vertex_reach_rat`], which reads it as the paid realization holds it.
 fn cache_reach_rat(
     cache: &nacre_topo::PointCache,
 ) -> Option<([nacre_exact::Rat; 3], [nacre_exact::Rat; 3])> {
-    use nacre_exact::Rat;
     let (lo, hi) = cache_reach(cache);
-    let tiny = Rat::new(1, 1i128 << 64)?;
-    let zero = Rat::from_int(0);
-    let outward = |x: f64, up: bool| -> Option<Rat> {
-        if let Some(r) = Rat::try_from_f64(x) {
-            return Some(r);
-        }
-        if !(x.is_finite() && x.abs() < 1.0) {
-            return None;
-        }
-        Some(match (up, x > 0.0) {
-            (true, true) => tiny,
-            (false, false) => zero.checked_sub(tiny)?,
-            _ => zero,
-        })
-    };
+    let zero = nacre_exact::Rat::from_int(0);
     let mut out = ([zero; 3], [zero; 3]);
     for k in 0..3 {
-        out.0[k] = outward(lo[k], false)?;
-        out.1[k] = outward(hi[k], true)?;
+        out.0[k] = outward_rat(lo[k], false)?;
+        out.1[k] = outward_rat(hi[k], true)?;
     }
+    Some(out)
+}
+
+/// **An end `x` of a range as a `Rat` at or past it** — towards `+∞` when `up`, else towards `−∞`;
+/// `None` where `x` is not finite or its magnitude is past `Rat`.
+///
+/// An end is its exact value when `Rat` holds it. What `Rat` cannot hold of a finite `f64` is
+/// either too large, which no outward move fixes, or below `2⁻⁷⁴` in magnitude — the exact value
+/// fails only past a denominator of `2¹²⁶`, and a significand has at most 53 bits — so such an end
+/// moves out to `±2⁻⁶⁴` or `0`, whichever is outward.
+pub(super) fn outward_rat(x: f64, up: bool) -> Option<nacre_exact::Rat> {
+    use nacre_exact::Rat;
+    if let Some(r) = Rat::try_from_f64(x) {
+        return Some(r);
+    }
+    if !(x.is_finite() && x.abs() < 1.0) {
+        return None;
+    }
+    let tiny = Rat::new(1, 1i128 << 64)?;
+    let zero = Rat::from_int(0);
+    Some(match (up, x > 0.0) {
+        (true, true) => tiny,
+        (false, false) => zero.checked_sub(tiny)?,
+        _ => zero,
+    })
+}
+
+/// **An end `x` of a range moved outward onto the `f64` grid** — [`outward_rat`]'s, from a `Rat`.
+///
+/// For an end that is only **compared** afterwards: the grid keeps the denominators of a later
+/// difference within `Rat`, which a bound's own arithmetic does not. An end that feeds a checked
+/// chain is not rounded so — the overflow only moves down the chain (design's rejected approaches,
+/// the box and band ends `a ± √q`).
+///
+/// An end that is an `f64` is kept (an exact `0` stays `0` rather than stepping to a subnormal
+/// `Rat` cannot hold); any other steps once past its nearest `f64` — `Rat::to_f64` is correctly
+/// rounded, so one step puts it outside.
+pub(super) fn grid_outward_rat(x: nacre_exact::Rat, up: bool) -> Option<nacre_exact::Rat> {
+    if x.as_f64().is_some() {
+        return Some(x);
+    }
+    // The next `f64` from the nearest, towards `+∞` when `up`. A nonzero `Rat` lies within
+    // `[2⁻¹²⁷, 2¹²⁷]` in magnitude, so its nearest is a nonzero normal number.
+    let near = x.to_f64();
+    let bits = near.to_bits();
+    let next = f64::from_bits(if (near > 0.0) == up {
+        bits + 1
+    } else {
+        bits - 1
+    });
+    let out = outward_rat(next, up)?;
+    debug_assert!(
+        if up { out > x } else { out < x },
+        "one step past the nearest is outside"
+    );
     Some(out)
 }
 
@@ -764,10 +799,13 @@ pub(crate) fn arc_ends_along(
 /// carries, or an axis not perpendicular to the plane — that last one traces an **ellipse**, and
 /// this piece would be claiming to know a shape it does not. The plane's and the cylinder's world
 /// statements, and the arithmetic of the centre, fail by their own causes.
-fn disk_of(model: &Model, face: &Face, he: &nacre_topo::HalfEdge) -> Result<Corner, CornerFail> {
+pub(super) fn disk_of(
+    model: &Model,
+    face: &Face,
+    he: &nacre_topo::HalfEdge,
+) -> Result<Corner, CornerFail> {
     // Asked of the **truth**, like the `world_plane_name` on the very next line: a face's
-    // kind is a fact about what it *is*, and the cache is a rounded copy of that. Before, this
-    // one function asked the cache what kind it was and then the truth what it said.
+    // kind is a fact about what it *is*, and the cache is a rounded copy of that.
     if !matches!(
         model.surface(face.surface),
         nacre_topo::Surface::Plane { .. }

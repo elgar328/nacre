@@ -1911,10 +1911,12 @@ fn rod_against(
 }
 
 /// **The line reader names what stopped it.** On the bitten slab's face `x = 1` the corner reader
-/// cannot spell the bite's irrational arc ends, and the line reader refuses by the very name the
-/// footprint reader gives that face (`CurvedOperandBoundary`, its boundary running along a
-/// cylinder); on the rod's own flat, readable, an axis direction whose squared length leaves `Rat`
-/// stops it for its width.
+/// cannot spell the bite's irrational arc ends, so the arc stands as its circle's disk (`z ∈ [0, 2]`
+/// about `y = 9/2`, `r = 1`): a line through that disk (`y = 19/5`) cannot be read over the rod's
+/// span, and the line reader refuses by the very name the footprint reader gives that face
+/// (`CurvedOperandBoundary`, its boundary running along a cylinder), while past the disk it reads;
+/// the rod's own line `y = 0` passes clear of the disk and reads. On the rod's own flat, readable, an axis direction whose
+/// squared length leaves `Rat` stops it for its width.
 #[test]
 fn the_line_reader_names_what_stopped_it() {
     let z = Rat::from_int;
@@ -1962,16 +1964,30 @@ fn the_line_reader_names_what_stopped_it() {
             at: None,
         })
     ));
-    let got = line_runs_through_face(
-        &PaidVertices::default(),
-        &m,
-        bitten,
-        &coeffs,
-        &foot,
-        &def.dir(),
-        [z(0), z(2)],
+    let read_at = |y: Rat, span: [Rat; 2]| {
+        line_runs_through_face(
+            &PaidVertices::default(),
+            &m,
+            bitten,
+            &coeffs,
+            &[foot[0], y, foot[2]],
+            &def.dir(),
+            span,
+        )
+    };
+    let through_bite = Rat::new(19, 5).expect("a value");
+    assert!(
+        read_at(foot[1], [z(0), z(2)]).is_ok(),
+        "the rod's line passes clear of the bite"
     );
-    assert_eq!(got.err(), Some(RejectReason::CurvedOperandBoundary));
+    assert_eq!(
+        read_at(through_bite, [z(0), z(2)]).err(),
+        Some(RejectReason::CurvedOperandBoundary)
+    );
+    assert!(
+        read_at(through_bite, [z(6), z(8)]).is_ok(),
+        "past the disk the line through the bite reads"
+    );
     let big = Rat::from_int(1 << 64);
     let flat = m.face(face_of(false));
     assert!(
@@ -2116,4 +2132,241 @@ fn pieces_are_covered_only_where_every_end_is_placed() {
         vec![[v(1, p), v(1, 1)]],
         &[[v(1, q), v(1, 1)]]
     ));
+}
+
+/// The face of `solid` on the coordinate plane through the origin normal to axis `k`, with its
+/// plane's coefficients.
+fn face_on_axis_plane(m: &Model, solid: Handle<Solid>, k: usize) -> (&nacre_topo::Face, [Rat; 4]) {
+    let z = Rat::from_int(0);
+    m.shell(m.solid(solid).outer)
+        .faces
+        .iter()
+        .find_map(|&fh| {
+            let face = m.face(fh);
+            let w = world_narrow(m, face.surface).ok()?;
+            (0..4).all(|j| (w[j] == z) != (j == k)).then_some((face, w))
+        })
+        .expect("a face on the coordinate plane")
+}
+
+/// **A turned hole is read through the ranges its crossings are proven to lie in.** The face
+/// `x = 0` of [`crate::tests::block_with_a_turned_slot`] has a hole whose corners are boxes and
+/// whose steps across the line `(0, 0)` along `z` have no exact crossing. Over `z ∈ [3/2, 5/2]`,
+/// between the hole's two crossing ranges, the face meets the line nowhere; over `z ∈ [4, 5]`, above
+/// the hole, it runs through it. At 8° the hole's corners already stand above `z = 3/2`: the range
+/// a crossing is bounded to through its two ends' boxes is what lies clear of the span, not the
+/// ends' own heights.
+#[test]
+fn a_turned_hole_is_read_through_its_crossing_ranges() {
+    let z = Rat::from_int;
+    for deg in [7, 8] {
+        let mut m = Model::new();
+        let block = crate::tests::block_with_a_turned_slot(&mut m, deg, 6.0, 1.0, 2.0);
+        let (face, coeffs) = face_on_axis_plane(&m, block, 0);
+        let read = |span: [Rat; 2]| {
+            line_runs_through_face(
+                &PaidVertices::default(),
+                &m,
+                face,
+                &coeffs,
+                &[z(0); 3],
+                &[z(0), z(0), z(1)],
+                span,
+            )
+            .unwrap_or_else(|e| panic!("{deg}°: {e:?}"))
+        };
+        let inside = read([
+            Rat::new(3, 2).expect("a value"),
+            Rat::new(5, 2).expect("a value"),
+        ]);
+        assert!(inside.contact.is_empty(), "{deg}°: {inside:?}");
+        let above = read([z(4), z(5)]);
+        assert!(above.runs_through(), "{deg}°: {above:?}");
+    }
+}
+
+/// **A loop is clear of the line only if every piece is — an arc the reader cannot spell included,
+/// as its disk.** The hole of [`crate::tests::block_with_a_hole_whose_arc_alone_crosses`] has every
+/// straight corner at `y ≥ 1/2`, and its arc — ends irrational, so unspelled — alone crosses
+/// `y = 0`. Read on the corners alone the hole would be clear and the face whole along the line;
+/// read on the arc's disk (`z ∈ [4/5, 16/5]`) it reaches the span `z ∈ [3/2, 5/2]`, which is not
+/// decided, and the reader refuses by the arc's cause. Over `z ∈ [4, 5]` the disk lies below and
+/// the face runs through the line.
+#[test]
+fn an_unspelled_arc_keeps_its_loop_from_clearing_the_line() {
+    let z = Rat::from_int;
+    let mut m = Model::new();
+    let block = crate::tests::block_with_a_hole_whose_arc_alone_crosses(&mut m);
+    let (face, coeffs) = face_on_axis_plane(&m, block, 0);
+    let read = |span: [Rat; 2]| {
+        line_runs_through_face(
+            &PaidVertices::default(),
+            &m,
+            face,
+            &coeffs,
+            &[z(0); 3],
+            &[z(0), z(0), z(1)],
+            span,
+        )
+    };
+    let span = [
+        Rat::new(3, 2).expect("a value"),
+        Rat::new(5, 2).expect("a value"),
+    ];
+    assert_eq!(read(span).err(), Some(RejectReason::CylinderGateUndecided));
+    assert!(read([z(4), z(5)]).expect("above the disk").runs_through());
+}
+
+/// **Pieces past a corner whose side is not proven count together, by the proven ends around
+/// them.** The line along `z` through the cached `y` of the turned hole's outermost corner (the
+/// least `y`, on `x = 0` of [`crate::tests::block_with_a_turned_slot`]) passes within that corner's
+/// box, so its side is unproven; the two steps at it run from it to corners on the line's `+w`
+/// side, so the run they make changes sides an even number of times, somewhere between their
+/// ends' heights. Above the hole the face runs through the line, as it does with no hole; a span
+/// the run's range reaches is not read, by the boxed corner's cause.
+#[test]
+fn pieces_past_an_unproven_corner_count_by_the_proven_ends() {
+    let z = Rat::from_int;
+    let mut m = Model::new();
+    let block = crate::tests::block_with_a_turned_slot(&mut m, 7, 6.0, 1.0, 2.0);
+    let (face, coeffs) = face_on_axis_plane(&m, block, 0);
+    let hole = face.inner.first().expect("the slot's hole");
+    let y = hole
+        .half_edges
+        .iter()
+        .map(|he| m.vertex_cache(m.he_start(*he)).coord().as_array()[1])
+        .fold(f64::INFINITY, f64::min);
+    let foot = [
+        z(0),
+        Rat::try_from_f64(y).expect("a cached coordinate"),
+        z(0),
+    ];
+    let read = |span: [Rat; 2]| {
+        line_runs_through_face(
+            &PaidVertices::default(),
+            &m,
+            face,
+            &coeffs,
+            &foot,
+            &[z(0), z(0), z(1)],
+            span,
+        )
+    };
+    let above = read([z(4), z(5)]).expect("above the run");
+    assert!(above.runs_through(), "{above:?}");
+    assert_eq!(
+        read([z(2), z(3)]).err(),
+        Some(RejectReason::CylinderGateUndecided)
+    );
+}
+
+/// **A loop with no bound leaves every stretch to the other loops.** The floor `z = 0` of the box
+/// `[0, 4]² × [0, 2]` less [`crate::tests::tilted_rod`] has a hole that is one ellipse — the rod's
+/// axis is not along the floor's normal, so the hole is no disk and the reader neither spells it
+/// nor bounds it. Along the line `y = 14/5` in `x`, the stretch `x ∈ [1/2, 3/2]` lies over the
+/// hole: a reader that drops the hole reads the face there, and this one refuses by the hole's
+/// cause. The stretch `x ∈ [5, 6]` lies past the outline, which decides it whatever the hole leaves
+/// open. With no bound the hole reaches every stretch inside the outline, so `x ∈ [1, 2]` along
+/// `y = 1`, clear of the ellipse, is refused too — the limit, not a safety property.
+#[test]
+fn a_loop_with_no_bound_is_decided_only_by_another_loop() {
+    let z = Rat::from_int;
+    let q = |n, d| Rat::new(n, d).expect("a value");
+    let mut m = Model::new();
+    let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [4.0, 4.0, 2.0]);
+    let rod = crate::tests::tilted_rod(&mut m, [0.4, 3.2, -0.5], 0.5, 5.0);
+    let block = crate::boolean(&mut m, crate::BoolKind::Cut, a, rod).expect("the bore")[0];
+    let (face, coeffs) = face_on_axis_plane(&m, block, 2);
+    assert!(
+        matches!(face.inner.as_slice(), [hole] if hole.half_edges.len() == 1),
+        "the floor's hole is one edge"
+    );
+    let read = |y: Rat, span: [Rat; 2]| {
+        line_runs_through_face(
+            &PaidVertices::default(),
+            &m,
+            face,
+            &coeffs,
+            &[z(0), y, z(0)],
+            &[z(1), z(0), z(0)],
+            span,
+        )
+    };
+    assert_eq!(
+        read(q(14, 5), [q(1, 2), q(3, 2)]).err(),
+        Some(RejectReason::CylinderGateUndecided),
+        "over the hole"
+    );
+    let past = read(q(14, 5), [z(5), z(6)]).expect("past the outline");
+    assert!(past.contact.is_empty(), "{past:?}");
+    assert_eq!(
+        read(z(1), [z(1), z(2)]).err(),
+        Some(RejectReason::CylinderGateUndecided),
+        "the limit: a loop with no bound reaches every stretch inside the outline"
+    );
+}
+
+/// **A stored pierce name its own meet does not offer refuses the face, whatever the stretch.** The
+/// hole of [`crate::tests::block_with_a_hole_whose_arc_alone_crosses`] on `x = 0`, one of its pierce
+/// corners restated with a rank its meet has no crossing at (`CornerFail::Inconsistent`): the model
+/// disagrees with itself, as a misfit does, and the reader does not read past it even over
+/// `z ∈ [7, 8]`, which the outline alone proves outside the face. The same stretch of the face as
+/// built reads, with no contact.
+#[test]
+fn a_stored_pierce_name_its_meet_does_not_offer_refuses_the_face() {
+    let z = Rat::from_int;
+    let mut m = Model::new();
+    let block = crate::tests::block_with_a_hole_whose_arc_alone_crosses(&mut m);
+    let (face, coeffs) = face_on_axis_plane(&m, block, 0);
+    let face = face.clone();
+    let hole = face.inner.first().expect("the hole");
+    let (old, planes, cylinder) = hole
+        .half_edges
+        .iter()
+        .find_map(|he| {
+            let vh = m.he_start(*he);
+            match *m.vertex(vh) {
+                nacre_topo::Vertex::Pierce {
+                    planes, cylinder, ..
+                } => Some((vh, planes, cylinder)),
+                _ => None,
+            }
+        })
+        .expect("a pierce corner on the hole");
+    let cache = *m.vertex_cache(old);
+    let bad = m.push_vertex(
+        nacre_topo::Vertex::Pierce {
+            planes,
+            cylinder,
+            rank: 7,
+        },
+        cache,
+    );
+    let mut restated = face.clone();
+    for he in &mut restated.inner[0].half_edges {
+        let edge = *m.edge(he.edge);
+        if !edge.vertices.contains(&old) {
+            continue;
+        }
+        let vertices = edge.vertices.map(|v| if v == old { bad } else { v });
+        he.edge = m
+            .push_edge(edge.surfaces, vertices, |_| nacre_topo::EdgeGiven::NONE)
+            .expect("the edge on the restated corner");
+    }
+    let read = |f: &nacre_topo::Face| {
+        line_runs_through_face(
+            &PaidVertices::default(),
+            &m,
+            f,
+            &coeffs,
+            &[z(0); 3],
+            &[z(0), z(0), z(1)],
+            [z(7), z(8)],
+        )
+    };
+    assert!(read(&face).expect("the face as built").contact.is_empty());
+    assert_eq!(
+        read(&restated).err(),
+        Some(RejectReason::CylinderStagesDisagree)
+    );
 }

@@ -385,7 +385,7 @@ fn every_kind_with_an_oblique_cylinder_builds() {
 
 /// A cylinder of radius `r` and length `h` on [`pythagorean_frame`] at `base` — its axis
 /// `(0.64, −0.48, 0.6)`.
-fn tilted_rod(m: &mut Model, base: [f64; 3], r: f64, h: f64) -> Handle<Solid> {
+pub(crate) fn tilted_rod(m: &mut Model, base: [f64; 3], r: f64, h: f64) -> Handle<Solid> {
     let frame = pythagorean_frame(m, Point3::from_array(base));
     let profile = stated(vec![circle(nacre_math::Point2::from_array([0.0, 0.0]), r)])
         .unwrap()

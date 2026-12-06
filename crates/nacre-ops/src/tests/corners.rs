@@ -342,6 +342,54 @@ fn a_rational_cache_reach_moves_an_unheld_end_outward() {
     }
 }
 
+/// **A range end moves outward onto the `f64` grid, and only an end off it moves.** An end that is
+/// an `f64` stays — `0` included, which one step would take to a subnormal `Rat` cannot hold. Any
+/// other steps once past its nearest `f64`: `1/3` either way, and `1 − 2⁻⁶⁰` — whose nearest is `1`,
+/// the binade's edge — to `1 + 2⁻⁵²` above and `1 − 2⁻⁵³` below, a step each side of the edge. An end whose next `f64` is below what `Rat` holds moves
+/// out to `±2⁻⁶⁴` or `0` as a cache's reach does, all four ways; one past `Rat`'s range has none.
+#[test]
+fn a_range_end_moves_outward_onto_the_f64_grid() {
+    let zero = Rat::from_int(0);
+    let tiny = q(1, 1i128 << 64);
+    let minus_tiny = zero.checked_sub(tiny).expect("a rational");
+    for x in [zero, q(1, 2), q(-3, 4)] {
+        for up in [false, true] {
+            assert_eq!(grid_outward_rat(x, up), Some(x), "{x:?} is on the grid");
+        }
+    }
+    let third = q(1, 3);
+    let (lo, hi) = (
+        grid_outward_rat(third, false).expect("below"),
+        grid_outward_rat(third, true).expect("above"),
+    );
+    assert!(lo < third && third < hi, "{lo:?} < 1/3 < {hi:?}");
+    assert!(
+        lo.as_f64().is_some() && hi.as_f64().is_some(),
+        "both on the grid"
+    );
+    let edge = q((1i128 << 60) - 1, 1i128 << 60);
+    assert_eq!(
+        grid_outward_rat(edge, true),
+        Some(q((1i128 << 52) + 1, 1i128 << 52))
+    );
+    assert_eq!(
+        grid_outward_rat(edge, false),
+        Some(q((1i128 << 53) - 1, 1i128 << 53))
+    );
+    let small = q(1, 3i128 << 100);
+    let minus_small = zero.checked_sub(small).expect("a rational");
+    assert_eq!(grid_outward_rat(small, true), Some(tiny));
+    assert_eq!(grid_outward_rat(small, false), Some(zero));
+    assert_eq!(grid_outward_rat(minus_small, true), Some(zero));
+    assert_eq!(grid_outward_rat(minus_small, false), Some(minus_tiny));
+    let largest = Rat::from_int(i128::MAX);
+    assert_eq!(grid_outward_rat(largest, true), None, "past `Rat`");
+    assert!(
+        grid_outward_rat(largest, false).is_some_and(|r| r < largest),
+        "below the largest is held"
+    );
+}
+
 /// The faces of `solid` whose plane's world name is `coeffs`.
 fn faces_on(m: &Model, solid: Handle<nacre_topo::Solid>, coeffs: &[Rat; 4]) -> Vec<Handle<Face>> {
     let s = m.solid(solid);

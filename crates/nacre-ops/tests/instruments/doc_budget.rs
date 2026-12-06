@@ -84,7 +84,7 @@ const PARTS: &[Part] = &[
         file: "docs/todo.md",
         from: None,
         to: Some(PARKED),
-        ceiling: 26_500,
+        ceiling: 26_800,
         floored: false,
         first_column: false,
     },

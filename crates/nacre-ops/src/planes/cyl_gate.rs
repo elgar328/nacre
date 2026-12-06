@@ -1865,9 +1865,32 @@ pub(crate) fn pieces_cover(
 enum LoopOnLine {
     /// The loop's pieces all lie strictly on one side: its region meets the line nowhere.
     Clear,
-    /// The values where its boundary changes sides of the line, under each of the two half-open
-    /// readings — `[0]` counts a piece on the line as below it, `[1]` as above.
-    Crossings([Vec<nacre_exact::QuadVal>; 2]),
+    /// Where its boundary changes sides of the line.
+    Changes(Vec<SideChange>),
+}
+
+/// **Where a loop's boundary changes sides of the tangent line** — once, exactly at a point, or an
+/// odd or even number of times somewhere in a proven range.
+#[derive(Clone, Copy, Debug)]
+struct SideChange {
+    /// Per half-open reading — `[0]` counts a piece on the line as below it, `[1]` as above —
+    /// whether the boundary changes sides an odd number of times here.
+    odd: [bool; 2],
+    /// The closed range of the line holding those changes, in the axis parameter: `[v, v]` for an
+    /// exact one, `None` where nothing bounds them.
+    at: Option<[nacre_exact::QuadVal; 2]>,
+    /// Why they are not placed exactly; `None` for an exact change.
+    cause: Option<RejectReason>,
+}
+
+impl SideChange {
+    fn exact(v: nacre_exact::QuadVal, odd: [bool; 2]) -> Self {
+        Self {
+            odd,
+            at: Some([v, v]),
+            cause: None,
+        }
+    }
 }
 
 /// **Where does the tangent line run through a face whose plane holds it, over one stretch of the
@@ -1889,11 +1912,11 @@ enum LoopOnLine {
 /// reads it.
 ///
 /// **It is point-in-region with the line itself as the ray.** Every loop — the outer and every
-/// hole — is read through [`corner_of`] (each half-edge's piece, and the point an arc starts at),
-/// and the parity of the boundary's changes of side below a point says whether the point is in that
-/// loop's region; the face's region is inside the outer and outside every hole. **A point of the
-/// line counts once where the boundary is on different sides of the line just before and just after
-/// it**, under the one half-open rule the ring walks read
+/// hole — is read through [`corner_of`] (each half-edge's piece) and [`start_corner`] (the point it
+/// starts at), and the parity of the boundary's changes of side below a point says whether the
+/// point is in that loop's region; the face's region is inside the outer and outside every hole.
+/// **A point of the line counts once where the boundary is on different sides of the line just
+/// before and just after it**, under the one half-open rule the ring walks read
 /// ([`nacre_geom::intersect::ray_straddle`]): a piece *on* the line is «not above». Asked twice —
 /// once as is, once with the sides swapped — it reads the face along the line pushed off to either
 /// side, and a stretch is **interior** exactly when both readings put it inside: a face that ends
@@ -1912,18 +1935,31 @@ enum LoopOnLine {
 /// that end is above. Roots of different circles are only compared, never combined, and
 /// [`nacre_exact::quad::QuadVal::cmp_value`] compares across radicals.
 ///
-/// `Err` is «could not read the face», by its cause, as the gate names everything it forms: a value
-/// `Rat` does not hold — an overflow, a `Wide` corner or radius — is width
-/// ([`RejectReason::WitnessNotRational`]); an outer piece [`corner_of`] cannot read fails by its
-/// cause ([`CornerFail::reason_on`] — the very name [`face_clears_footprint`] gives it), so does
-/// a boxed corner whose side or value a step needs and the box cannot prove ([`Corner::refusal`]),
-/// and so does a neighbour whose statement it cannot read ([`world_narrow`],
-/// [`world_cylinder`]); a piece off the class's plane, an edge its face's surface does not carry,
-/// or a step that runs along the line yet crosses it is two descriptions of the face disagreeing —
-/// the misfit `face_clears_footprint` refuses on, [`RejectReason::CylinderGateUndecided`]; any
-/// other shape this does not spell is [`unreadable_reason`]'s. The caller never reads it as a
-/// silent acquittal. A **hole** that cannot be read is left out instead: the face only grows, so
-/// the answer can only lean towards a contact.
+/// **A piece it cannot place still has a parity, and a range.** Under the half-open rule a piece
+/// changes sides an odd number of times exactly when its two ends' states — above, or not — differ:
+/// so a step whose crossing has no exact value (a neighbour with no world statement, a box at an
+/// end) and an arc the round reader cannot spell (irrational ends) count by their ends' states,
+/// somewhere in a range proven to hold the change — the crossing bounded through the two ends'
+/// boxes, the arc's circle's disk. Where an end's own side is not proven (a box across the line),
+/// the pieces up to the next proven end count together, by those two ends. A stretch is decided
+/// where no such range reaches into it, by the changes wholly below it; a loop is clear of the line
+/// only where every piece is, an arc unspelled standing as its disk. The face is read in three
+/// values — inside the outer, outside every hole, a loop proven to leave the stretch out deciding
+/// it whatever another leaves open — and a stretch left open in either reading is not read.
+///
+/// `Err` is «could not read the face», by its cause, as the gate names everything it forms: a
+/// stretch of the span left open refuses by the cause of the piece whose range reaches into it — a
+/// piece [`corner_of`] cannot read by [`CornerFail::reason_on`] (the very name
+/// [`face_clears_footprint`] gives it), a boxed corner by [`Corner::refusal`], a neighbour whose
+/// statement it cannot read by [`world_narrow`]'s or [`world_cylinder`]'s, a value `Rat` does not
+/// hold by width ([`RejectReason::WitnessNotRational`]), any other shape by [`unreadable_reason`];
+/// two places that cannot be ordered are width at once. A piece off the class's plane, an edge
+/// its face's surface does not carry, or a step that runs along the line yet crosses it is two
+/// descriptions of the face disagreeing — the misfit `face_clears_footprint` refuses on,
+/// [`RejectReason::CylinderGateUndecided`] — and refuses the face whatever the stretch. So does a
+/// stored pierce name its own meet does not offer ([`CornerFail::Inconsistent`]): the model
+/// disagreeing with itself, not a piece this road cannot spell, refusing by its own name; where
+/// both stand, the one met first names it. The caller never reads it as a silent acquittal.
 #[allow(clippy::too_many_arguments)]
 fn line_runs_through_face(
     paid: &PaidVertices,
@@ -1936,7 +1972,7 @@ fn line_runs_through_face(
 ) -> Result<LineContact, RejectReason> {
     use super::corners::Corner;
     use core::cmp::Ordering;
-    use nacre_exact::{BigRat, Orient, QuadVal, Rat, StripSide, cross3_rat, dot3_rat};
+    use nacre_exact::{BigRat, QuadVal, Rat, StripSide, cross3_rat, dot3_rat};
     debug_assert!(
         nacre_exact::point_on_plane_exact(coeffs, &nacre_exact::MeetPoint::Narrow(*foot)),
         "the line lies on the face's plane"
@@ -1978,242 +2014,575 @@ fn line_runs_through_face(
             Corner::Round { .. } | Corner::Bounded { .. } => Err(c.refusal(model, face)),
         }
     };
+    // Why a piece was not placed exactly: the face's two descriptions disagree, and then the loop
+    // is not read at all; or the reader cannot spell the piece, and it stands as its bound.
+    #[derive(Clone, Copy)]
+    enum Fail {
+        Misfit,
+        Unread(RejectReason),
+    }
     // The direction of the straight edge `he`, `a → b` being its two ends' pieces.
-    let step_dir =
-        |he: &nacre_topo::HalfEdge, a: &Corner, b: &Corner| -> Result<[Rat; 3], RejectReason> {
-            if let (Corner::Rational(pa), Corner::Rational(pb)) = (a, b)
-                && let (Some(pa), Some(pb)) = (pa.narrow(), pb.narrow())
-            {
-                let mut d = [zero; 3];
-                for k in 0..3 {
-                    d[k] = pb[k].checked_sub(pa[k]).ok_or(width)?;
-                }
-                return Ok(d);
+    let step_dir = |he: &nacre_topo::HalfEdge, a: &Corner, b: &Corner| -> Result<[Rat; 3], Fail> {
+        if let (Corner::Rational(pa), Corner::Rational(pb)) = (a, b)
+            && let (Some(pa), Some(pb)) = (pa.narrow(), pb.narrow())
+        {
+            let mut d = [zero; 3];
+            for k in 0..3 {
+                d[k] = pb[k].checked_sub(pa[k]).ok_or(Fail::Unread(width))?;
             }
-            let [s0, s1] = model.edge(he.edge).surfaces;
-            let other = match (s0 == face.surface, s1 == face.surface) {
-                (true, false) => s1,
-                (false, true) => s0,
-                _ => return Err(misfit),
-            };
-            let stated = |f: CornerFail| f.reason_on(model, face);
-            match model.surface(other) {
-                nacre_topo::Surface::Plane { .. } => {
-                    let q = world_narrow(model, other).map_err(stated)?;
-                    cross3_rat(&n, &[q[0], q[1], q[2]]).ok_or(width)
-                }
-                nacre_topo::Surface::Cylinder { .. } => {
-                    Ok(world_cylinder(model, other).map_err(stated)?.dir())
-                }
+            return Ok(d);
+        }
+        let [s0, s1] = model.edge(he.edge).surfaces;
+        let other = match (s0 == face.surface, s1 == face.surface) {
+            (true, false) => s1,
+            (false, true) => s0,
+            _ => return Err(Fail::Misfit),
+        };
+        let stated = |f: CornerFail| Fail::Unread(f.reason_on(model, face));
+        match model.surface(other) {
+            nacre_topo::Surface::Plane { .. } => {
+                let q = world_narrow(model, other).map_err(stated)?;
+                cross3_rat(&n, &[q[0], q[1], q[2]]).ok_or(Fail::Unread(width))
+            }
+            nacre_topo::Surface::Cylinder { .. } => {
+                Ok(world_cylinder(model, other).map_err(stated)?.dir())
+            }
+        }
+    };
+    // Where the straight edge `he` from `a` to `b` meets `u = 0`: from an end `(u, v)` along its
+    // direction `d`, `v − u·(d·m)/((d·w)(m·m))`.
+    let crossing = |he: &nacre_topo::HalfEdge, a: &Corner, b: &Corner| -> Result<QuadVal, Fail> {
+        let d = step_dir(he, a, b)?;
+        let dw = dot3_rat(&d, &w).ok_or(Fail::Unread(width))?;
+        if dw == zero {
+            return Err(Fail::Misfit);
+        }
+        let kk = dot3_rat(&d, m)
+            .and_then(|dm| dm.checked_mul(Rat::new(dw.denom(), dw.numer())?))
+            .and_then(|x| x.checked_mul(inv_mm))
+            .ok_or(Fail::Unread(width))?;
+        let (u, v) = point_uv(a).or_else(|_| point_uv(b)).map_err(Fail::Unread)?;
+        u.checked_mul_rat(kk)
+            .and_then(|uk| v.checked_sub(&uk))
+            .ok_or(Fail::Unread(width))
+    };
+    // **Bounds, for a piece the reader cannot place exactly.** `1/|m|` and `|w|` from above turn a
+    // point's reach in space into its reach along the line (`v` is `rel·m/(m·m)`) and across it
+    // (`u` is `rel·w`); a box's `rho` is at least its Euclidean radius.
+    let reach_v = nacre_exact::sqrt_upper_rat(inv_mm);
+    let reach_u = dot3_rat(&w, &w).and_then(nacre_exact::sqrt_upper_rat);
+    // A range's ends moved outward onto the `f64` grid: the range is only compared afterwards.
+    let outward = |[lo, hi]: [Rat; 2]| -> Option<[Rat; 2]> {
+        Some([
+            super::corners::grid_outward_rat(lo, false)?,
+            super::corners::grid_outward_rat(hi, true)?,
+        ])
+    };
+    // A corner's `[u, v]` as closed rational ranges — a rational corner's a point, a box's its
+    // reach; `None` for a pierce corner (its value is quadratic) or where `Rat` overflows.
+    let rat_box = |c: &Corner| -> Option<[[Rat; 2]; 2]> {
+        let (centre, rho) = match c {
+            Corner::Rational(p) => (*p.narrow()?, zero),
+            Corner::Bounded { centre, rho, .. } => (*centre, *rho),
+            _ => return None,
+        };
+        let (u, v) = uv(&centre, &[zero; 3], QuadVal::from_rat(zero)).ok()?;
+        let (u, v) = (u.as_rat()?, v.as_rat()?);
+        let (du, dv) = if rho == zero {
+            (zero, zero)
+        } else {
+            (rho.checked_mul(reach_u?)?, rho.checked_mul(reach_v?)?)
+        };
+        Some([
+            [u.checked_sub(du)?, u.checked_add(du)?],
+            [v.checked_sub(dv)?, v.checked_add(dv)?],
+        ])
+    };
+    // A corner's range along the line, a pierce corner's exact value included.
+    let v_range = |c: &Corner| -> Option<[QuadVal; 2]> {
+        if let Some([_, v]) = rat_box(c) {
+            let v = if v[0] == v[1] { v } else { outward(v)? };
+            return Some(v.map(QuadVal::from_rat));
+        }
+        match c {
+            Corner::Pierce(..) => point_uv(c).ok().map(|(_, v)| [v, v]),
+            _ => None,
+        }
+    };
+    // A disk's range along the line: its centre's `v`, give or take its radius from above.
+    let disk_range = |c: &Corner| -> Option<[QuadVal; 2]> {
+        let Corner::Round { centre, rho2, .. } = c else {
+            return None;
+        };
+        let (_, v) = uv(centre, &[zero; 3], QuadVal::from_rat(zero)).ok()?;
+        let v = v.as_rat()?;
+        let dv = nacre_exact::sqrt_upper_rat(rho2.narrow()?)?.checked_mul(reach_v?)?;
+        Some(outward([v.checked_sub(dv)?, v.checked_add(dv)?])?.map(QuadVal::from_rat))
+    };
+    // The smallest closed range holding both; `None` absorbs.
+    let hull = |a: Option<[QuadVal; 2]>, b: Option<[QuadVal; 2]>| -> Option<[QuadVal; 2]> {
+        let ([a0, a1], [b0, b1]) = (a?, b?);
+        let lo = if a0.cmp_value(&b0)? == Ordering::Greater {
+            b0
+        } else {
+            a0
+        };
+        let hi = if a1.cmp_value(&b1)? == Ordering::Less {
+            b1
+        } else {
+            a1
+        };
+        Some([lo, hi])
+    };
+    // **Where a straight step crosses, bounded through its ends' boxes**, for ends strictly on
+    // opposite sides. With `p = |u_a|`, `q = |u_b|` the crossing is `v_a + t·(v_b − v_a)`,
+    // `t = p/(p + q)`, which grows with `p` and shrinks with `q`; the crossing `(1 − t)·v_a + t·v_b`
+    // increases with `v_a` and `v_b` and is linear in `t` — so over the boxes its least stands at
+    // the low ends of `v` and its greatest at the high, each at an end of `t`'s range. Much
+    // narrower than the ends' hull on a long step; `None` where an end is no rational box or `Rat`
+    // overflows.
+    let crossing_range = |a: &Corner, b: &Corner| -> Option<[QuadVal; 2]> {
+        let ([ua, va], [ub, vb]) = (rat_box(a)?, rat_box(b)?);
+        let size = |r: [Rat; 2]| -> Option<[Rat; 2]> {
+            if r[0] > zero {
+                Some(r)
+            } else if r[1] < zero {
+                Some([zero.checked_sub(r[1])?, zero.checked_sub(r[0])?])
+            } else {
+                None
             }
         };
-    // Each loop's meeting with the line; `Err` is a loop that could not be read. The rule for an
-    // arc is the one `nacre_geom::mixed` reads on rational 2-D rings; it is not shared, because a
-    // tilted wall has no rational orthonormal frame to put its loops in 2-D, and the answer here is
-    // stretches of the line rather than one point's side.
-    let read_loop = |lp: &nacre_topo::Loop| -> Result<LoopOnLine, RejectReason> {
-        // Per half-edge, the point it starts at and, for an arc, its round piece — both through
-        // `corner_of`'s readers. A whole circle has no end.
-        let mut starts: Vec<Option<Corner>> = Vec::with_capacity(lp.half_edges.len());
-        let mut rounds: Vec<Option<Corner>> = Vec::with_capacity(lp.half_edges.len());
-        for he in &lp.half_edges {
-            let piece =
-                corner_of(paid, model, face, lp, he).map_err(|f| f.reason_on(model, face))?;
-            let (start, round) = match piece {
-                Corner::Round {
-                    theta: Theta::Whole,
-                    ..
-                } => (None, Some(piece)),
-                Corner::Round { .. } => (
-                    Some(start_corner(paid, model, he).map_err(|f| f.reason_on(model, face))?),
-                    Some(piece),
-                ),
-                _ => (Some(piece), None),
-            };
-            starts.push(start);
-            rounds.push(round);
+        let (p, q) = (size(ua)?, size(ub)?);
+        let share = |p: Rat, q: Rat| -> Option<Rat> {
+            let s = p.checked_add(q)?;
+            p.checked_mul(Rat::new(s.denom(), s.numer())?)
+        };
+        let at = |t: Rat, x: Rat, y: Rat| x.checked_add(t.checked_mul(y.checked_sub(x)?)?);
+        let mut range: Option<[Rat; 2]> = None;
+        for t in [share(p[0], q[1])?, share(p[1], q[0])?] {
+            let (lo, hi) = (at(t, va[0], vb[0])?, at(t, va[1], vb[1])?);
+            range = Some(range.map_or([lo, hi], |[l, h]| [l.min(lo), h.max(hi)]));
         }
+        Some(outward(range?)?.map(QuadVal::from_rat))
+    };
+    // Both proven ranges hold the crossing, so their meet does.
+    let narrowest = |a: Option<[QuadVal; 2]>, b: Option<[QuadVal; 2]>| -> Option<[QuadVal; 2]> {
+        match (a, b) {
+            (Some([a0, a1]), Some([b0, b1])) => {
+                let lo = match a0.cmp_value(&b0) {
+                    Some(Ordering::Less) => b0,
+                    Some(_) => a0,
+                    None => return Some([a0, a1]),
+                };
+                let hi = match a1.cmp_value(&b1) {
+                    Some(Ordering::Greater) => b1,
+                    Some(_) => a1,
+                    None => return Some([a0, a1]),
+                };
+                Some([lo, hi])
+            }
+            (a, None) => a,
+            (None, b) => b,
+        }
+    };
+    let side_of = |c: &Corner| c.strip_side(coeffs, foot, m, &line_r2);
+    // A point's state under each reading — above the line or not, `+w` being above in reading `0`
+    // and `−w` in reading `1`; an exact point on the line is above in neither. `None` where its
+    // side is not proven.
+    let state = |c: &Corner| -> Option<[bool; 2]> {
+        match side_of(c)? {
+            StripSide::Plus => Some([true, false]),
+            StripSide::Minus => Some([false, true]),
+            StripSide::Inside => Some([false, false]),
+            StripSide::Crosses => None,
+        }
+    };
+    // **One arc read exactly** — its changes of side, or why it could not be read. `start` and
+    // `end` are its two ends' corners, `None` for a whole circle. The rule for an arc is the one
+    // `nacre_geom::mixed` reads on rational 2-D rings; it is not shared, because a tilted wall has
+    // no rational orthonormal frame to put its loops in 2-D, and the answer here is stretches of the
+    // line rather than one point's side.
+    let read_arc = |he: &nacre_topo::HalfEdge,
+                    round: &Corner,
+                    start: Option<&Corner>,
+                    end: Option<&Corner>|
+     -> Result<Vec<SideChange>, RejectReason> {
+        let Corner::Round {
+            centre,
+            rho2,
+            axis,
+            theta,
+        } = round
+        else {
+            return Err(unreadable());
+        };
+        let mut out: Vec<SideChange> = Vec::new();
+        // The circle's roots on the line: its centre's `(u, v)`, and the half-chord `h` in the axis
+        // scale, `h² = (ρ² − d²)/(m·m)` with `d² = u²/(w·w)`. A tangent circle has one root.
+        let (u, v) = uv(centre, &[zero; 3], QuadVal::from_rat(zero))?;
+        let (u, v) = (
+            u.as_rat().ok_or_else(unreadable)?,
+            v.as_rat().ok_or_else(unreadable)?,
+        );
+        let roots = (|| {
+            let ww = dot3_rat(&w, &w)?;
+            let d2 = u
+                .checked_mul(u)?
+                .checked_mul(Rat::new(ww.denom(), ww.numer())?)?;
+            let h2 = rho2.narrow()?.checked_sub(d2)?.checked_mul(inv_mm)?;
+            Some(match h2.cmp(&zero) {
+                Ordering::Less => Vec::new(),
+                Ordering::Equal => vec![(QuadVal::from_rat(v), true)],
+                Ordering::Greater => vec![
+                    (QuadVal::new(v, Rat::from_int(-1), h2)?, false),
+                    (QuadVal::new(v, Rat::from_int(1), h2)?, false),
+                ],
+            })
+        })()
+        .ok_or(width)?;
+        // **An end on the line** counts where the arc lies above it beside that end — the straight
+        // step's half-open rule, read on a curve: the end is «not above», so the boundary changes
+        // sides there exactly when the arc's side next to it is «above». The neighbouring step
+        // reads the same end by its state, so each change is counted once.
+        let mut ends_on_line: Vec<QuadVal> = Vec::new();
+        if let Theta::Arc(rim) = theta {
+            // `rim` runs counter-clockwise about `axis` in the edge's stored order; the half-edge
+            // travels it that way when it is forward.
+            let ccw = he.forward;
+            let (r_start, r_end) = if ccw {
+                (rim.from, rim.to)
+            } else {
+                (rim.to, rim.from)
+            };
+            let start = start.ok_or_else(unreadable)?;
+            let end = end.ok_or_else(unreadable)?;
+            for (corner, radial, leaving) in [(start, r_start, true), (end, r_end, false)] {
+                match side_of(corner) {
+                    Some(StripSide::Plus | StripSide::Minus) => continue,
+                    Some(StripSide::Inside | StripSide::Crosses) => {}
+                    None => return Err(corner.refusal(model, face)),
+                }
+                // The arc beside the end: along its tangent there, the way it leaves the start or
+                // comes into the end — or, where that tangent runs along the line (the end is the
+                // circle's extreme point across it), towards the centre, the way the circle bends.
+                let beside = (|| {
+                    let t = cross3_rat(axis, &radial)?;
+                    let along = dot3_rat(&t, &w)?;
+                    let along = if ccw == leaving {
+                        along
+                    } else {
+                        zero.checked_sub(along)?
+                    };
+                    if along != zero {
+                        return Some(along > zero);
+                    }
+                    Some(dot3_rat(&radial, &w)? < zero)
+                })()
+                .ok_or(width)?;
+                let (_, v) = point_uv(corner)?;
+                // `beside` is the `+w` side, «above» in reading `0`; reading `1` swaps.
+                out.push(SideChange::exact(v, [beside, !beside]));
+                ends_on_line.push(v);
+            }
+        }
+        // **A root inside the arc** crosses the line — both readings change sides there — unless
+        // the circle only touches it, where the arc stays on one side. A root at an end on the line
+        // is that end, read above; an end off the line is another point, whatever its `v`.
+        for (v, tangent) in roots {
+            let mut at_end = false;
+            for e in &ends_on_line {
+                at_end |= v.cmp_value(e).ok_or(width)? == Ordering::Equal;
+            }
+            if at_end || tangent {
+                continue;
+            }
+            let on_arc = match theta {
+                Theta::Whole => true,
+                Theta::Arc(rim) => {
+                    let mut x = [QuadVal::from_rat(zero); 3];
+                    for c in 0..3 {
+                        x[c] = QuadVal::from_rat(foot[c].checked_sub(centre[c]).ok_or(width)?)
+                            .checked_add(&v.checked_mul_rat(m[c]).ok_or(width)?)
+                            .ok_or(width)?;
+                    }
+                    arc_contains(rim, &x, axis).ok_or(width)?
+                }
+                Theta::At(_) => return Err(unreadable()),
+            };
+            if on_arc {
+                out.push(SideChange::exact(v, [true, true]));
+            }
+        }
+        Ok(out)
+    };
+    // **Each loop's changes of side, one entry per change placed exactly and one per run of pieces
+    // that could not be**; `Err` only where the face's descriptions disagree (`misfit`, or a stored
+    // pierce name its meet does not offer).
+    let read_loop = |lp: &nacre_topo::Loop| -> Result<LoopOnLine, RejectReason> {
+        let k = lp.half_edges.len();
+        // Per half-edge, the point it starts at (none for a whole circle) and, for a curved edge,
+        // its round piece — each read on its own, so an arc the round reader cannot spell still
+        // has the end the step before it needs. A piece that could not be read keeps its cause;
+        // a stored name its meet does not offer refuses the face.
+        let read = |r: Result<Corner, CornerFail>| match r {
+            Err(f @ CornerFail::Inconsistent) => Err(f.reason_on(model, face)),
+            r => Ok(r.map_err(|f| f.reason_on(model, face))),
+        };
+        let mut starts: Vec<Option<Result<Corner, RejectReason>>> = Vec::with_capacity(k);
+        let mut rounds: Vec<Option<Result<Corner, RejectReason>>> = Vec::with_capacity(k);
+        for he in &lp.half_edges {
+            if matches!(model.edge_curve(he.edge), nacre_geom::Curve::Line(_)) {
+                starts.push(Some(read(corner_of(paid, model, face, lp, he))?));
+                rounds.push(None);
+            } else {
+                starts.push(
+                    (k > 1)
+                        .then(|| read(start_corner(paid, model, he)))
+                        .transpose()?,
+                );
+                rounds.push(Some(read(corner_of(paid, model, face, lp, he))?));
+            }
+        }
+        // A round piece the reader could not spell, bounded by its circle's whole disk.
+        let disks: Vec<Option<Corner>> = lp
+            .half_edges
+            .iter()
+            .zip(&rounds)
+            .map(|(he, r)| match r {
+                Some(Err(_)) => disk_of(model, face, he).ok(),
+                _ => None,
+            })
+            .collect();
         // The strip test's precondition: a piece off the class's plane is judged against a
         // distance that is not its own — the two-descriptions hazard `face_clears_footprint`
         // refuses on. Unread, not guessed.
-        let pieces = || starts.iter().chain(rounds.iter()).flatten();
-        if !pieces().all(|c| c.on_plane(coeffs)) {
+        let read_pieces = || {
+            starts
+                .iter()
+                .chain(rounds.iter())
+                .flatten()
+                .filter_map(|r| r.as_ref().ok())
+                .chain(disks.iter().flatten())
+        };
+        if !read_pieces().all(|c| c.on_plane(coeffs)) {
             return Err(misfit);
         }
-        let side_of = |c: &Corner| c.strip_side(coeffs, foot, m, &line_r2);
-        if pieces().all(|c| side_of(c) == Some(StripSide::Plus))
-            || pieces().all(|c| side_of(c) == Some(StripSide::Minus))
+        // **Clear**: every piece strictly on one side — a round piece not spelled standing as its
+        // disk, and a piece with neither on no side, so it never clears.
+        let piece_sides = || {
+            let starts = starts
+                .iter()
+                .flatten()
+                .map(|r| r.as_ref().ok().and_then(side_of));
+            let rounds = rounds.iter().zip(&disks).filter_map(|(r, d)| match r {
+                None => None,
+                Some(Ok(c)) => Some(side_of(c)),
+                Some(Err(_)) => Some(d.as_ref().and_then(side_of)),
+            });
+            starts.chain(rounds)
+        };
+        if piece_sides().all(|s| s == Some(StripSide::Plus))
+            || piece_sides().all(|s| s == Some(StripSide::Minus))
         {
             return Ok(LoopOnLine::Clear);
         }
-        let k = lp.half_edges.len();
-        let mut out: [Vec<QuadVal>; 2] = [Vec::new(), Vec::new()];
-        for i in 0..k {
-            let he = &lp.half_edges[i];
-            let next = || starts[(i + 1) % k].as_ref().ok_or_else(unreadable);
-            match (&starts[i], &rounds[i]) {
-                (Some(a), None) => {
-                    let b = next()?;
-                    // An exact end's `Inside` is that end **on** the line, which the half-open rule
-                    // reads; an end whose side is not proven is not on the line, nor off it.
-                    let (sa, sb) = (
-                        side_of(a).ok_or_else(|| a.refusal(model, face))?,
-                        side_of(b).ok_or_else(|| b.refusal(model, face))?,
-                    );
-                    let orient = |s: StripSide, flip: bool| match (s, flip) {
-                        (StripSide::Plus, false) | (StripSide::Minus, true) => Orient::Positive,
-                        (StripSide::Minus, false) | (StripSide::Plus, true) => Orient::Negative,
-                        _ => Orient::Zero,
+        // Each vertex's state, where its side is proven.
+        let states: Vec<Option<[bool; 2]>> = starts
+            .iter()
+            .map(|s| s.as_ref()?.as_ref().ok().and_then(state))
+            .collect();
+        let corner_at = |i: usize| starts[i % k].as_ref().and_then(|r| r.as_ref().ok());
+        let cause_at = |i: usize| -> RejectReason {
+            match starts[i % k].as_ref() {
+                Some(Ok(c)) => c.refusal(model, face),
+                Some(Err(e)) => *e,
+                None => unreadable(),
+            }
+        };
+        // **Each piece's changes**: `Placed` where both its ends' states are proven — its changes
+        // placed exactly or within a proven range, their parity known either way — or `Unplaced`
+        // with the range bounding it, for a run to join.
+        enum Piece {
+            Placed(Vec<SideChange>),
+            Unplaced(Box<(Option<[QuadVal; 2]>, RejectReason)>),
+        }
+        let mut pieces: Vec<Piece> = Vec::with_capacity(k);
+        for (i, he) in lp.half_edges.iter().enumerate() {
+            let ends = (states[i], states[(i + 1) % k]);
+            let piece = match &rounds[i] {
+                None => {
+                    let (a, b) = (corner_at(i), corner_at(i + 1));
+                    let bound = || hull(a.and_then(v_range), b.and_then(v_range));
+                    match (a, b, ends) {
+                        (Some(a), Some(b), (Some(sa), Some(sb))) => {
+                            let odd = [sa[0] != sb[0], sa[1] != sb[1]];
+                            if !odd[0] && !odd[1] {
+                                Piece::Placed(Vec::new())
+                            } else {
+                                match crossing(he, a, b) {
+                                    Ok(v) => Piece::Placed(vec![SideChange::exact(v, odd)]),
+                                    Err(Fail::Misfit) => return Err(misfit),
+                                    Err(Fail::Unread(cause)) => Piece::Placed(vec![SideChange {
+                                        odd,
+                                        at: narrowest(bound(), crossing_range(a, b)),
+                                        cause: Some(cause),
+                                    }]),
+                                }
+                            }
+                        }
+                        _ => {
+                            let cause = if states[i].is_none() {
+                                cause_at(i)
+                            } else {
+                                cause_at(i + 1)
+                            };
+                            Piece::Unplaced(Box::new((bound(), cause)))
+                        }
+                    }
+                }
+                Some(round) => {
+                    let exact = match round {
+                        Ok(r) => read_arc(he, r, corner_at(i), corner_at(i + 1)),
+                        Err(e) => Err(*e),
                     };
-                    let crosses: [bool; 2] = core::array::from_fn(|r| {
-                        nacre_geom::intersect::ray_straddle(orient(sa, r == 1), orient(sb, r == 1))
-                            .is_some()
-                    });
-                    if !crosses[0] && !crosses[1] {
+                    match exact {
+                        Ok(changes) => {
+                            // A round piece read means `arc_of` already read both ends' exact
+                            // points, so both ends are exact corners, and an exact corner's side is
+                            // proven (never `Crosses`; with no side `read_arc` refuses). The run walk
+                            // leans on this: an exact arc at an unproven end would start a run there,
+                            // or sit inside an open run that counts its changes a second time.
+                            debug_assert!(
+                                {
+                                    let mut odd = [false; 2];
+                                    for c in &changes {
+                                        odd[0] ^= c.odd[0];
+                                        odd[1] ^= c.odd[1];
+                                    }
+                                    match (k, ends) {
+                                        (1, _) => odd == [false; 2],
+                                        (_, (Some(sa), Some(sb))) => {
+                                            odd == [sa[0] != sb[0], sa[1] != sb[1]]
+                                        }
+                                        _ => false,
+                                    }
+                                },
+                                "an arc read exactly has both ends' states proven, and changes \
+                                 sides as often as they differ"
+                            );
+                            Piece::Placed(changes)
+                        }
+                        Err(cause) => {
+                            // Bounded by its circle's disk: the spelled piece read whole, else the
+                            // disk the round reader's failure left.
+                            let whole;
+                            let disk = match round {
+                                Ok(Corner::Round {
+                                    centre, rho2, axis, ..
+                                }) => {
+                                    whole = Corner::Round {
+                                        centre: *centre,
+                                        rho2: rho2.clone(),
+                                        axis: *axis,
+                                        theta: Theta::Whole,
+                                    };
+                                    Some(&whole)
+                                }
+                                _ => disks[i].as_ref(),
+                            };
+                            let clear = disk
+                                .and_then(side_of)
+                                .is_some_and(|s| matches!(s, StripSide::Plus | StripSide::Minus));
+                            let at = disk.and_then(disk_range);
+                            match (k, ends) {
+                                // A single piece is its whole loop, and a disk clear of the line
+                                // has already read that loop as `Clear`.
+                                (1, _) => Piece::Placed(vec![SideChange {
+                                    odd: [false; 2],
+                                    at,
+                                    cause: Some(cause),
+                                }]),
+                                (_, (Some(sa), Some(sb))) => {
+                                    let odd = [sa[0] != sb[0], sa[1] != sb[1]];
+                                    debug_assert!(
+                                        !clear || odd == [false; 2],
+                                        "an arc clear of the line has its ends on one side"
+                                    );
+                                    if clear {
+                                        Piece::Placed(Vec::new())
+                                    } else {
+                                        Piece::Placed(vec![SideChange {
+                                            odd,
+                                            at,
+                                            cause: Some(cause),
+                                        }])
+                                    }
+                                }
+                                _ => Piece::Unplaced(Box::new((at, cause))),
+                            }
+                        }
+                    }
+                }
+            };
+            pieces.push(piece);
+        }
+        // **Runs**: from a vertex whose state is proven, the unplaced pieces up to the next such
+        // vertex change sides as often as those two states differ, somewhere in their ranges' hull.
+        // With no proven vertex the whole loop is one run, from a state back to itself.
+        let mut changes: Vec<SideChange> = Vec::new();
+        let Some(first) = (0..k).find(|&i| states[i].is_some()) else {
+            let mut at = Some([QuadVal::from_rat(zero); 2]);
+            let mut cause = None;
+            let mut seeded = false;
+            for p in pieces {
+                let (range, why) = match p {
+                    Piece::Placed(cs) => {
+                        changes.extend(cs);
                         continue;
                     }
-                    // Where the step meets `u = 0`: from an end `(u, v)` along `d`,
-                    // `v − u·(d·m)/((d·w)(m·m))`.
-                    let value = (|| {
-                        let d = step_dir(he, a, b)?;
-                        let dw = dot3_rat(&d, &w).ok_or(width)?;
-                        if dw == zero {
-                            return Err(misfit);
-                        }
-                        let kk = dot3_rat(&d, m)
-                            .and_then(|dm| dm.checked_mul(Rat::new(dw.denom(), dw.numer())?))
-                            .and_then(|x| x.checked_mul(inv_mm))
-                            .ok_or(width)?;
-                        let (u, v) = point_uv(a).or_else(|_| point_uv(b))?;
-                        u.checked_mul_rat(kk)
-                            .and_then(|uk| v.checked_sub(&uk))
-                            .ok_or(width)
-                    })()?;
-                    for r in 0..2 {
-                        if crosses[r] {
-                            out[r].push(value);
-                        }
-                    }
+                    Piece::Unplaced(run) => *run,
+                };
+                at = if seeded { hull(at, range) } else { range };
+                seeded = true;
+                cause.get_or_insert(why);
+            }
+            if let Some(cause) = cause {
+                changes.push(SideChange {
+                    odd: [false; 2],
+                    at,
+                    cause: Some(cause),
+                });
+            }
+            return Ok(LoopOnLine::Changes(changes));
+        };
+        let mut pieces: Vec<Option<Piece>> = pieces.into_iter().map(Some).collect();
+        let mut run: Option<([bool; 2], Option<[QuadVal; 2]>, RejectReason)> = None;
+        for j in first..first + k {
+            match pieces[j % k].take().expect("each piece is walked once") {
+                Piece::Placed(cs) => changes.extend(cs),
+                Piece::Unplaced(piece) => {
+                    let (range, why) = *piece;
+                    run = Some(match run {
+                        None => (
+                            states[j % k].expect("a run starts where a state is proven"),
+                            range,
+                            why,
+                        ),
+                        Some((from, at, cause)) => (from, hull(at, range), cause),
+                    });
                 }
-                (
-                    start,
-                    Some(Corner::Round {
-                        centre,
-                        rho2,
-                        axis,
-                        theta,
-                    }),
-                ) => {
-                    // The circle's roots on the line: its centre's `(u, v)`, and the half-chord
-                    // `h` in the axis scale, `h² = (ρ² − d²)/(m·m)` with `d² = u²/(w·w)`. A
-                    // tangent circle has one root.
-                    let (u, v) = uv(centre, &[zero; 3], QuadVal::from_rat(zero))?;
-                    let (u, v) = (
-                        u.as_rat().ok_or_else(unreadable)?,
-                        v.as_rat().ok_or_else(unreadable)?,
-                    );
-                    let roots = (|| {
-                        let ww = dot3_rat(&w, &w)?;
-                        let d2 = u
-                            .checked_mul(u)?
-                            .checked_mul(Rat::new(ww.denom(), ww.numer())?)?;
-                        let h2 = rho2.narrow()?.checked_sub(d2)?.checked_mul(inv_mm)?;
-                        Some(match h2.cmp(&zero) {
-                            Ordering::Less => Vec::new(),
-                            Ordering::Equal => vec![(QuadVal::from_rat(v), true)],
-                            Ordering::Greater => vec![
-                                (QuadVal::new(v, Rat::from_int(-1), h2)?, false),
-                                (QuadVal::new(v, Rat::from_int(1), h2)?, false),
-                            ],
-                        })
-                    })()
-                    .ok_or(width)?;
-                    // **An end on the line** counts where the arc lies above it beside that end —
-                    // the straight step's half-open rule, read on a curve: the end is «not above»,
-                    // so the boundary changes sides there exactly when the arc's side next to it
-                    // is «above». The neighbouring step reads the same end with
-                    // `ray_straddle`, so each change is counted once.
-                    let mut ends_on_line: Vec<QuadVal> = Vec::new();
-                    if let Theta::Arc(rim) = theta {
-                        // `rim` runs counter-clockwise about `axis` in the edge's stored order;
-                        // the half-edge travels it that way when it is forward.
-                        let ccw = he.forward;
-                        let (r_start, r_end) = if ccw {
-                            (rim.from, rim.to)
-                        } else {
-                            (rim.to, rim.from)
-                        };
-                        let end = next()?;
-                        let start = start.as_ref().ok_or_else(unreadable)?;
-                        for (corner, radial, leaving) in
-                            [(start, r_start, true), (end, r_end, false)]
-                        {
-                            match side_of(corner) {
-                                Some(StripSide::Plus | StripSide::Minus) => continue,
-                                Some(StripSide::Inside | StripSide::Crosses) => {}
-                                None => return Err(corner.refusal(model, face)),
-                            }
-                            // The arc beside the end: along its tangent there, the way it leaves
-                            // the start or comes into the end — or, where that tangent runs along
-                            // the line (the end is the circle's extreme point across it), towards
-                            // the centre, the way the circle bends.
-                            let beside = (|| {
-                                let t = cross3_rat(axis, &radial)?;
-                                let along = dot3_rat(&t, &w)?;
-                                let along = if ccw == leaving {
-                                    along
-                                } else {
-                                    zero.checked_sub(along)?
-                                };
-                                if along != zero {
-                                    return Some(along > zero);
-                                }
-                                Some(dot3_rat(&radial, &w)? < zero)
-                            })()
-                            .ok_or(width)?;
-                            let (_, v) = point_uv(corner)?;
-                            // `beside` is the `+w` side, «above» in reading `0`; reading `1` swaps.
-                            out[if beside { 0 } else { 1 }].push(v);
-                            ends_on_line.push(v);
-                        }
-                    }
-                    // **A root inside the arc** crosses the line — both readings change sides
-                    // there — unless the circle only touches it, where the arc stays on one side.
-                    // A root at an end on the line is that end, read above; an end off the line
-                    // is another point, whatever its `v`.
-                    for (v, tangent) in roots {
-                        let mut at_end = false;
-                        for e in &ends_on_line {
-                            at_end |= v.cmp_value(e).ok_or(width)? == Ordering::Equal;
-                        }
-                        if at_end || tangent {
-                            continue;
-                        }
-                        let on_arc = match theta {
-                            Theta::Whole => true,
-                            Theta::Arc(rim) => {
-                                let mut x = [QuadVal::from_rat(zero); 3];
-                                for c in 0..3 {
-                                    x[c] = QuadVal::from_rat(
-                                        foot[c].checked_sub(centre[c]).ok_or(width)?,
-                                    )
-                                    .checked_add(&v.checked_mul_rat(m[c]).ok_or(width)?)
-                                    .ok_or(width)?;
-                                }
-                                arc_contains(rim, &x, axis).ok_or(width)?
-                            }
-                            Theta::At(_) => return Err(unreadable()),
-                        };
-                        if on_arc {
-                            out[0].push(v);
-                            out[1].push(v);
-                        }
-                    }
-                }
-                _ => return Err(unreadable()),
+            }
+            if let (Some(to), Some((from, at, cause))) = (states[(j + 1) % k], run) {
+                changes.push(SideChange {
+                    odd: [from[0] != to[0], from[1] != to[1]],
+                    at,
+                    cause: Some(cause),
+                });
+                run = None;
             }
         }
-        Ok(LoopOnLine::Crossings(out))
+        debug_assert!(run.is_none(), "every run ends at a proven vertex");
+        Ok(LoopOnLine::Changes(changes))
     };
     let outer = read_loop(&face.outer)?;
     if matches!(outer, LoopOnLine::Clear) {
@@ -2222,17 +2591,12 @@ fn line_runs_through_face(
             sides: Vec::new(),
         });
     }
-    let holes: Vec<LoopOnLine> = face
-        .inner
-        .iter()
-        .filter_map(|lp| read_loop(lp).ok())
-        .collect();
-    // The breakpoints along the line, in order: every crossing, and the span's ends.
+    let holes: Vec<LoopOnLine> = face.inner.iter().map(read_loop).collect::<Result<_, _>>()?;
+    // The breakpoints along the line, in order: every change's place and range, and the span's ends.
     let mut points: Vec<QuadVal> = vec![QuadVal::from_rat(span[0]), QuadVal::from_rat(span[1])];
     for l in core::iter::once(&outer).chain(holes.iter()) {
-        match l {
-            LoopOnLine::Clear => {}
-            LoopOnLine::Crossings(c) => points.extend(c[0].iter().chain(c[1].iter()).copied()),
+        if let LoopOnLine::Changes(cs) = l {
+            points.extend(cs.iter().filter_map(|c| c.at).flatten());
         }
     }
     let mut sorted: Vec<QuadVal> = Vec::with_capacity(points.len());
@@ -2255,20 +2619,33 @@ fn line_runs_through_face(
             sorted.insert(at, p);
         }
     }
-    // Is the gap just above `lo` inside the loop's region, under reading `r`?
-    let inside = |l: &LoopOnLine, lo: QuadVal, r: usize| -> Result<bool, RejectReason> {
-        Ok(match l {
-            LoopOnLine::Clear => false,
-            LoopOnLine::Crossings(c) => {
-                let mut below = 0usize;
-                for x in &c[r] {
-                    if x.cmp_value(&lo).ok_or(width)? != Ordering::Greater {
-                        below += 1;
+    // Is the gap `(lo, hi)` inside the loop's region under reading `r`? The parity of the changes
+    // wholly below it; `Err` with the cause of a change whose range reaches into it.
+    let inside = |l: &LoopOnLine,
+                  lo: QuadVal,
+                  hi: QuadVal,
+                  r: usize|
+     -> Result<Result<bool, RejectReason>, RejectReason> {
+        let LoopOnLine::Changes(cs) = l else {
+            return Ok(Ok(false));
+        };
+        let mut odd = false;
+        for c in cs {
+            let reaches = match c.at {
+                Some([a, b]) => {
+                    if b.cmp_value(&lo).ok_or(width)? != Ordering::Greater {
+                        odd ^= c.odd[r];
+                        continue;
                     }
+                    a.cmp_value(&hi).ok_or(width)? == Ordering::Less
                 }
-                below % 2 == 1
+                None => true,
+            };
+            if reaches {
+                return Ok(Err(c.cause.unwrap_or_else(unreadable)));
             }
-        })
+        }
+        Ok(Ok(odd))
     };
     let (s0, s1) = (QuadVal::from_rat(span[0]), QuadVal::from_rat(span[1]));
     let mut out = LineContact {
@@ -2282,13 +2659,19 @@ fn line_runs_through_face(
         {
             continue;
         }
+        // The face is inside the outer loop and outside every hole: a gap one loop proves outside
+        // is outside whatever the others leave open.
         let mut reading = [false; 2];
         for (r, slot) in reading.iter_mut().enumerate() {
-            let mut inn = inside(&outer, lo, r)?;
+            let mut known = inside(&outer, lo, hi, r)?;
             for h in &holes {
-                inn = inn && !inside(h, lo, r)?;
+                known = match (known, inside(h, lo, hi, r)?) {
+                    (Ok(false), _) | (_, Ok(true)) => Ok(false),
+                    (Err(e), _) | (_, Err(e)) => Err(e),
+                    (Ok(true), Ok(false)) => Ok(true),
+                };
             }
-            *slot = inn;
+            *slot = known?;
         }
         if reading[0] || reading[1] {
             out.contact.push([lo, hi]);
