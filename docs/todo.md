@@ -366,10 +366,19 @@ validate 의 `VertexOffSurface` 는 `EPS_CONSTRUCTED + surface.distance_eps(점)
 ### 원통 도로의 경계 사슬은 checked `Rat` 이다
 
 옆면의 도달(`lateral_reach`), 단면의 띠(`trace_band`), 상자의 끝(`lateral_box` 의 `lo − √ρ²`·`hi + √ρ²`)은 checked 합이고 근은 따로
-올린다(`nacre_exact::sqrt_upper_rat`) — 근의 분모가 더해질 항을 몰라 lcm 이 넘치면 `None` 이다. 순차 스위트에서 끝 12(반지름
-5·10⁻⁸ 보어, 원점 `10000000000000001/10²³`)이고, 모두 `arc_box_rat` 의 «모든 것을 담는 상자»라 답은 같다; 게이트 상자와
-`lateral_axial_reach` 에서는 거절이 될 수 있다. 반올림 자리만 바꾸면 넘침이 옮겨 간다(design 「가지 말 것」). 여는 길은 사슬을
-`BigRat` 으로 짓고 checked 소비자(`restated_in`·`Corner::reaches`·`reaches_apart`) 앞에서 한 번 좁히는 것이다.
+올린다(`nacre_exact::sqrt_upper_rat`). 스위트·census·무시 스윕·kit 에서 넘치는 고리는(넘침을 겨눈 단위 시험 둘 말고) 상자의 끝 하나다 — 순차 스위트 12(반지름
+5·10⁻⁸ 보어 둘, 원점은 17자리 십진수), 모두 `arc_box_rat` 의 «모든 것을 담는 상자»라 답은 같다; 띠·도달·옮김
+(`restated_in`)·`reaches_apart`·`Corner::reaches` 는 0 이다. 17자리 크기로 비스듬히 자른 막대에서는 띠와 평면의 도달
+(`laterals_clear_plane`)도 넘치지만, 그 평면은 옆면을 실제로 자르고 띠가 빈 칸도 빌드되어 답이 같다.
+
+게이트 상자에서는 거짓 거절이다: 그 보어 큐브(`a_bored_cube_builds_at_any_size_and_its_volume_is_right` 의 첫 칸)에서 위
+`z = 1.5s` 에 떨어져 놓인, z 둘레로 37° 돈 한 변 `s/4` 상자를 빼면 상자가 비어 `CylinderGateUndecided` 다 — 같은 꼴을 `s ≈ 3.3·10⁻⁵`
+로 지으면, 그리고 끝을 바깥쪽 f64 로 대신한 계측에서는 보어 큐브 그대로가 선다(`validate` 깨끗, 부피 같음).
+
+넘치는 것은 중간값이 아니라 **끝값**이다 — 근의 분모(2ᵏ)와 십진 끝의 분모의 lcm 이라 `Rat` 에 없다. 그래서 사슬을 `BigRat` 으로
+지어 소비자 앞에서 좁혀도 같은 자리에서 멈춘다. 여는 길은 상자를 읽는 쪽(`clear_of`·`faces_apart`·`piece_inside`, `arc_box_rat`
+의 독자)이 넓은 끝을 읽는 것이고(끝에서 반올림하는 길은 design 「가지 말 것」), 원통 도로가 좁은 `Rat` 을 읽는 다른 자리
+(「`Wide` 이름 평면 곁의 원통」)와 한 규칙으로 연다.
 
 ## 다음 — 내부 정비: 사용자가 보는 답을 바꾸지 않는 것
 
