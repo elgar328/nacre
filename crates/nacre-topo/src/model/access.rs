@@ -114,24 +114,21 @@ impl Model {
     /// **Anything derived from this surface's cache is now stale** — a rim's frame is its
     /// cylinder cache's — so the caller re-derives the edges ([`Model::rebuild_edge_cache`]).
     ///
+    /// A realized `cache` carries the proven bound of each of its numbers, its own kind's.
+    ///
     /// # Panics
     ///
-    /// If `surface` is not the kind of surface `h` is.
-    pub fn refine_surface_cache(
-        &mut self,
-        h: Handle<Surface>,
-        surface: nacre_geom::Surface,
-        standing: CacheStanding,
-    ) {
+    /// If `cache` is not the kind of surface `h` is.
+    pub fn refine_surface_cache(&mut self, h: Handle<Surface>, cache: SurfaceKindCache) {
         #[cfg(debug_assertions)]
         Self::debug_guard(&self.surfaces, h);
         let slot = &mut self.surface_cache[h.index() as usize];
         debug_assert!(
-            slot.standing() < CacheStanding::Realized && standing >= slot.standing(),
-            "a surface cache only comes to know more: {:?} -> {standing:?}",
+            slot.standing() < CacheStanding::Realized && cache.standing() >= slot.standing(),
+            "a surface cache only comes to know more: {:?} -> {cache:?}",
             slot.standing()
         );
-        slot.refigure(surface, standing);
+        slot.refigure(cache);
     }
 
     /// How many surfaces the arena holds — live and superseded alike. Handle-validity checks

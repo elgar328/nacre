@@ -126,7 +126,8 @@ fn plane_digest(m: &Model, s: Handle<Solid>) -> (usize, u64) {
     for &sh in std::iter::once(&src.outer).chain(src.cavities.iter()) {
         for &fh in &m.shell(sh).faces {
             match m.surface_cache(m.face(fh).surface) {
-                nacre_topo::SurfaceCache::Plane { plane: pl, .. } => {
+                nacre_topo::SurfaceCache::Plane { cache: pl, .. } => {
+                    let pl = pl.value();
                     let (o, n) = (pl.origin().as_array(), pl.normal().as_array());
                     bits.push([o[0], o[1], o[2], n[0], n[1], n[2]].map(f64::to_bits));
                 }
@@ -187,9 +188,16 @@ static ZERO_BY_COINCIDENCE: std::sync::atomic::AtomicUsize = std::sync::atomic::
 static SURFACES: [std::sync::atomic::AtomicUsize; 3] =
     [const { std::sync::atomic::AtomicUsize::new(0) }; 3];
 
+/// Realized surfaces by what holding their bound to the truth came to — `[held, unheld]`
+/// (`nacre_ops::audit_surface_bound`'s `Some(true)` and `None`; a `Some(false)` is a failure).
+static SURFACE_BOUNDS: [std::sync::atomic::AtomicUsize; 2] =
+    [const { std::sync::atomic::AtomicUsize::new(0) }; 2];
+
 /// **The surface lock**: every live surface's cache and its standing are what the push funnel
 /// answers when asked again (`nacre_ops::realize_surface_cache`) — the vertex lock's shape, for
-/// surfaces. A surface with no road must say `Unrealized`. Returns the tags of those that differ.
+/// surfaces. A surface with no road must say `Unrealized`. A realized cache's bound is held to its
+/// truth one-sidedly (`nacre_ops::audit_surface_bound`): not equality with the funnel's bound,
+/// which differs from the push door's where both are sound. Returns the tags of those that fail.
 fn surface_audit(m: &Model) -> Vec<String> {
     // Bit for bit — `f64`'s `==` takes `-0.0` for `+0.0`.
     let bits = |s: &nacre_geom::Surface| -> Vec<u64> {
@@ -231,6 +239,16 @@ fn surface_audit(m: &Model) -> Vec<String> {
         };
         if !agrees {
             off.push(format!("s{} {standing:?}", h.index()));
+        }
+        if standing == nacre_topo::CacheStanding::Realized {
+            match nacre_ops::audit_surface_bound(m, h) {
+                Some(true) => SURFACE_BOUNDS[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                None => SURFACE_BOUNDS[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed),
+                Some(false) => {
+                    off.push(format!("s{} bound", h.index()));
+                    0
+                }
+            };
         }
     }
     off
@@ -2641,6 +2659,11 @@ fn measure_census() {
     println!("stat surfaces_realized {realized}");
     println!("stat surfaces_ceiling {ceiling}");
     println!("stat surfaces_unrealized {unrealized}");
+    let [held, unheld] = SURFACE_BOUNDS
+        .each_ref()
+        .map(|a| a.load(std::sync::atomic::Ordering::Relaxed));
+    println!("stat surface_bounds_held {held}");
+    println!("stat surface_bounds_unheld {unheld}");
     println!("stat rims_stated {stated}");
     println!("stat rims_unstated {unstated}");
     println!("stat rims_unstated_undecided {undecided}");

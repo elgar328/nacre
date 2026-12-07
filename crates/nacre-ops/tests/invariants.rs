@@ -1,6 +1,7 @@
 //! Invariants that hold on every production path: replay determinism, the ops -> validate -> step/tess
 //! pipeline, edge carriers, recorded plane points, sketch frames, datum planes, vertex realization,
-//! one plane held as two handles, the topology layer's doors and live set on a product box.
+//! one plane held as two handles, realized surface bounds against their truth, the topology layer's
+//! doors and live set on a product box.
 
 // Fixtures build models through the cache write doors directly (see clippy.toml).
 #![allow(clippy::disallowed_methods)]
@@ -30,5 +31,7 @@ mod replay;
 mod sketch_frame;
 #[path = "invariants/sketch_frame_contract.rs"]
 mod sketch_frame_contract;
+#[path = "invariants/surface_bound.rs"]
+mod surface_bound;
 #[path = "invariants/topo_model.rs"]
 mod topo_model;

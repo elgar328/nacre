@@ -301,8 +301,11 @@ fn no_triangle_leaves_the_cylinder() {
 fn chart_of(t: &Tessellation, m: &Model, cfg: &TessConfig, fh: Handle<Face>) -> Chart {
     let face = m.face(fh);
     match m.surface_cache(face.surface) {
-        nacre_topo::SurfaceCache::Plane { plane: p, .. } => planar_chart(t, face, p).unwrap(),
-        nacre_topo::SurfaceCache::Cylinder { cylinder: c, .. } => {
+        nacre_topo::SurfaceCache::Plane { cache: p, .. } => {
+            planar_chart(t, face, p.value()).unwrap()
+        }
+        nacre_topo::SurfaceCache::Cylinder { cache: c } => {
+            let c = c.value();
             let thetas = FaceThetas::of_face(cfg, m, face, c).expect("within the finest");
             cylinder_chart(
                 t,
@@ -1749,12 +1752,12 @@ fn drawn_right(m: &Model, name: &str) -> Tessellation {
     assert!(faults.is_empty(), "{name}: {faults:?}");
     let mut slack = 0.0;
     for &fh in t.by_face.keys() {
-        if let nacre_topo::SurfaceCache::Cylinder { cylinder: cyl, .. } =
+        if let nacre_topo::SurfaceCache::Cylinder { cache: cyl } =
             m.surface_cache(m.face(fh).surface)
         {
             let area = nacre_props::face_props(m, fh).expect("a face's props").area;
             let turn = (cfg.max_angle_deg.to_radians() / 2.0).cos();
-            slack += area.abs() * cfg.tol.min(cyl.radius() * (1.0 - turn));
+            slack += area.abs() * cfg.tol.min(cyl.value().radius() * (1.0 - turn));
         }
     }
     let solids: f64 = m

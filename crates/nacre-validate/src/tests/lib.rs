@@ -336,7 +336,6 @@ fn push_tetra(m: &mut Model, t: [f64; 3], opts: &TetraOpts) -> Vec<Handle<Face>>
             };
             let (h, _) = m.push_plane(
                 Plane::through_points(corner(tri[0]), corner(tri[1]), corner(tri[2])).unwrap(),
-                nacre_topo::CacheStanding::Unrealized,
                 [
                     lift(corner(tri[0])),
                     lift(corner(tri[1])),
@@ -375,7 +374,6 @@ fn push_tetra(m: &mut Model, t: [f64; 3], opts: &TetraOpts) -> Vec<Handle<Face>>
                 let (foreign, _) = m.push_plane(
                     Plane::from_point_normal(corner(i), Vector3::from_array([1.0, 1.0, 1.0]))
                         .unwrap(),
-                    nacre_topo::CacheStanding::Unrealized,
                     pts,
                     None,
                     nacre_topo::Orientation::Forward,
@@ -606,7 +604,6 @@ fn edge_carrier_mismatch_is_flagged() {
                  sense: nacre_topo::Orientation| {
         m.push_plane(
             Plane::from_point_normal(Point3::origin(), Vector3::from_array(n)).unwrap(),
-            nacre_topo::CacheStanding::Unrealized,
             pts.map(|p| p.map(r)),
             None,
             sense,
@@ -750,7 +747,6 @@ fn same_surface_users_check_membership_not_equality() {
                      sense: nacre_topo::Orientation| {
             m.push_plane(
                 Plane::from_point_normal(Point3::origin(), Vector3::from_array(n)).unwrap(),
-                nacre_topo::CacheStanding::Unrealized,
                 pts.map(|p| p.map(r)),
                 None,
                 sense,
@@ -911,7 +907,6 @@ fn a_vertex_whose_planes_meet_in_no_point_is_flagged() {
     let plane = |m: &mut Model, pts: [[Rat; 3]; 3], n: [f64; 3]| {
         m.push_plane(
             Plane::from_point_normal(Point3::origin(), Vector3::from_array(n)).unwrap(),
-            nacre_topo::CacheStanding::Unrealized,
             pts,
             None,
             Orientation::Forward,
@@ -1070,7 +1065,7 @@ fn a_lying_cylinder_def_is_caught() {
         .find(|&&fh| matches!(m.surface(m.face(fh).surface), Surface::Cylinder { .. }))
         .expect("the lateral face");
     let cache = match m.surface_cache(m.face(victim).surface) {
-        nacre_topo::SurfaceCache::Cylinder { cylinder: c, .. } => *c,
+        nacre_topo::SurfaceCache::Cylinder { cache: c } => *c.value(),
         _ => unreachable!(),
     };
     let r = |x: f64| nacre_exact::Rat::from_decimal(x).expect("decimal");

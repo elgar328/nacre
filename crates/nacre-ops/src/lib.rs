@@ -77,8 +77,8 @@ pub use realize::{
 /// The edge-cache doors the census and the invariant tests hold the push to.
 #[cfg(any(test, feature = "test-util"))]
 pub use realize::{
-    RimCentreAudit, audit_rim_centre, line_direction_from_endpoints, realize_surface_cache,
-    rebuild_edges_cheap, rebuild_edges_paid,
+    RimCentreAudit, audit_rim_centre, audit_surface_bound, line_direction_from_endpoints,
+    realize_surface_cache, rebuild_edges_cheap, rebuild_edges_paid,
 };
 /// The vertex-cache lock, for the census and the invariant tests.
 #[cfg(any(test, feature = "test-util"))]

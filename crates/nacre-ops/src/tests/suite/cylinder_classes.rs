@@ -387,7 +387,8 @@ fn a_bores_lateral_with_a_hole_takes_a_second_cylinder() {
             .iter()
             .map(|&f| m.face(f))
             .find(|f| match m.surface_cache(f.surface) {
-                nacre_topo::SurfaceCache::Plane { plane: p, .. } => {
+                nacre_topo::SurfaceCache::Plane { cache: p, .. } => {
+                    let p = p.value();
                     (p.normal() * f64::from(f.orientation.sign())).as_array() == [0.0, 0.0, 1.0]
                 }
                 _ => false,

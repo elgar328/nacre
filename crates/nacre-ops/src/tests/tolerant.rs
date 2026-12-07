@@ -269,7 +269,7 @@ fn planes_coplanar_guards_degeneracy_and_survives_rotation() {
         let shell = m.shell(m.solid(s).outer).clone();
         let first = m.face(shell.faces[0]).clone();
         let cache = match m.surface_cache(first.surface) {
-            nacre_topo::SurfaceCache::Plane { plane: p, .. } => *p,
+            nacre_topo::SurfaceCache::Plane { cache: p, .. } => *p.value(),
             nacre_topo::SurfaceCache::Cylinder { .. } => unreachable!("a cuboid is all planes"),
         };
         let line = m.push_plane_unregistered(

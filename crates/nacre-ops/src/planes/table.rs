@@ -10,7 +10,7 @@ pub(crate) fn collect_planes(
         for &fh in &model.shell(sh).faces {
             let face = model.face(fh);
             let plane = match model.surface_cache(face.surface) {
-                nacre_topo::SurfaceCache::Plane { plane: p, .. } => *p,
+                nacre_topo::SurfaceCache::Plane { cache: p, .. } => *p.value(),
                 // A cylinder face sits in the table — its row keeps the shared facts
                 // (surface, face, stated outward sign, motion leaf) and none of the plane
                 // vocabulary. Whether it may *flow* is the population gate's question, asked

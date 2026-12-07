@@ -360,8 +360,9 @@ impl Model {
                 self.line_direction_cache(surfaces)
                     .or_else(|| given(self).direction),
             ),
-            (SurfaceCache::Plane { plane: p, .. }, SurfaceCache::Cylinder { cylinder: c, .. })
-            | (SurfaceCache::Cylinder { cylinder: c, .. }, SurfaceCache::Plane { plane: p, .. }) => {
+            (SurfaceCache::Plane { cache: p, .. }, SurfaceCache::Cylinder { cache: c })
+            | (SurfaceCache::Cylinder { cache: c }, SurfaceCache::Plane { cache: p, .. }) => {
+                let (p, c) = (p.value(), c.value());
                 let (plane, cyl) = match self.surface_cache(surfaces[0]) {
                     SurfaceCache::Plane { .. } => (surfaces[0], surfaces[1]),
                     SurfaceCache::Cylinder { .. } => (surfaces[1], surfaces[0]),
@@ -411,7 +412,8 @@ impl Model {
             // Two cylinders whose axes are parallel meet on rulings — straight lines along the
             // axis, like the `Along` arm above: the exact relation decides the kind, the cache gives
             // the direction.
-            (SurfaceCache::Cylinder { cylinder: c, .. }, SurfaceCache::Cylinder { .. }) => {
+            (SurfaceCache::Cylinder { cache: c }, SurfaceCache::Cylinder { .. }) => {
+                let c = c.value();
                 if surfaces[0] == surfaces[1] {
                     return Err(EdgeDecline::TwoCylinders);
                 }

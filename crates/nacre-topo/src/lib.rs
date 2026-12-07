@@ -877,9 +877,10 @@ impl EdgeGiven {
 }
 
 /// One surface's cache — the f64 answer to what [`Model::surface`] states exactly, read through
-/// [`Model::surface_cache`]. One arm per kind of surface, each holding what that kind's cache
-/// knows: its realized geometry, the [`CacheStanding`] of that geometry, and for a plane its
-/// canonical name.
+/// [`Model::surface_cache`]. One arm per kind of surface, each holding that kind's [`Cache`] — its
+/// realized geometry with what is known of it, the proven bound of each number when realized — and
+/// for a plane its canonical name. The bound is its own kind's, so a plane's cache cannot carry a
+/// cylinder's.
 ///
 /// The geometry's own questions (`distance`, `normal_at`, …) are [`nacre_geom::Surface`]'s; ask
 /// them of [`SurfaceCache::to_geom`].
@@ -887,25 +888,19 @@ impl EdgeGiven {
 pub enum SurfaceCache {
     /// A plane's cache.
     Plane {
-        /// The plane realized: an anchor and a unit normal facing the way the truth's sense says.
-        plane: nacre_geom::Plane,
+        /// The plane realized — an anchor and a unit normal facing the way the truth's sense says
+        /// — and what is known of it.
+        cache: PlaneCache,
         /// The plane's canonical name — primitive integer coefficients with a fixed sign, the same
         /// for every statement of one plane ([`nacre_exact::PlaneName`]), stated in the frame the
         /// plane's truth is written in (the world for an unmoved plane, the frame before its motion
         /// for a moved one). `None` for a plane through three vertices that no one frame places —
         /// vertices on parts moved differently.
         name: Option<nacre_exact::PlaneName>,
-        /// What `plane` knows about its value.
-        standing: CacheStanding,
     },
-    /// A cylinder's cache.
-    Cylinder {
-        /// The cylinder realized: a point and unit direction of its axis, a unit `ref_dir` across
-        /// it, and its radius.
-        cylinder: nacre_geom::Cylinder,
-        /// What `cylinder` knows about its value.
-        standing: CacheStanding,
-    },
+    /// A cylinder's cache: a point and unit direction of its axis, a unit `ref_dir` across it, and
+    /// its radius, and what is known of them.
+    Cylinder { cache: CylinderCache },
 }
 
 impl SurfaceCache {
@@ -913,7 +908,7 @@ impl SurfaceCache {
     #[inline]
     pub fn plane(&self) -> Option<&nacre_geom::Plane> {
         match self {
-            SurfaceCache::Plane { plane, .. } => Some(plane),
+            SurfaceCache::Plane { cache, .. } => Some(cache.value()),
             SurfaceCache::Cylinder { .. } => None,
         }
     }
@@ -922,7 +917,7 @@ impl SurfaceCache {
     #[inline]
     pub fn cylinder(&self) -> Option<&nacre_geom::Cylinder> {
         match self {
-            SurfaceCache::Cylinder { cylinder, .. } => Some(cylinder),
+            SurfaceCache::Cylinder { cache } => Some(cache.value()),
             SurfaceCache::Plane { .. } => None,
         }
     }
@@ -940,9 +935,8 @@ impl SurfaceCache {
     #[inline]
     pub fn standing(&self) -> CacheStanding {
         match self {
-            SurfaceCache::Plane { standing, .. } | SurfaceCache::Cylinder { standing, .. } => {
-                *standing
-            }
+            SurfaceCache::Plane { cache, .. } => cache.standing(),
+            SurfaceCache::Cylinder { cache } => cache.standing(),
         }
     }
 
@@ -951,57 +945,98 @@ impl SurfaceCache {
     #[inline]
     pub fn to_geom(&self) -> nacre_geom::Surface {
         match self {
-            SurfaceCache::Plane { plane, .. } => nacre_geom::Surface::Plane(*plane),
-            SurfaceCache::Cylinder { cylinder, .. } => nacre_geom::Surface::Cylinder(*cylinder),
+            SurfaceCache::Plane { cache, .. } => nacre_geom::Surface::Plane(*cache.value()),
+            SurfaceCache::Cylinder { cache } => nacre_geom::Surface::Cylinder(*cache.value()),
         }
     }
 
-    /// **Replace the geometry and its standing in place** — the writers that hold a
-    /// `nacre_geom::Surface` (a realization, a derivation) come through here, so a rewrite of the
-    /// geometry cannot drop the plane's name: the name is not a parameter.
+    /// **Replace the geometry and what is known of it, in place** — the writers that hold a
+    /// realization or a derivation come through here, so a rewrite of the geometry cannot drop the
+    /// plane's name: the name is not a parameter.
     ///
     /// # Panics
     ///
-    /// If `figure` is not the kind of surface this cache is — a surface's cache keeps its kind,
-    /// as its truth does.
-    pub(crate) fn refigure(&mut self, figure: nacre_geom::Surface, standing: CacheStanding) {
-        match (self, figure) {
-            (
-                SurfaceCache::Plane {
-                    plane,
-                    standing: was,
-                    ..
-                },
-                nacre_geom::Surface::Plane(p),
-            ) => {
-                *plane = p;
-                *was = standing;
-            }
-            (
-                SurfaceCache::Cylinder {
-                    cylinder,
-                    standing: was,
-                },
-                nacre_geom::Surface::Cylinder(c),
-            ) => {
-                *cylinder = c;
-                *was = standing;
-            }
-            (cache, figure) => panic!("a surface's cache keeps its kind: {cache:?} <- {figure:?}"),
+    /// If `cache` is not the kind of surface this cache is — a surface's cache keeps its kind, as
+    /// its truth does.
+    pub(crate) fn refigure(&mut self, cache: SurfaceKindCache) {
+        match (self, cache) {
+            (SurfaceCache::Plane { cache: slot, .. }, SurfaceKindCache::Plane(c)) => *slot = c,
+            (SurfaceCache::Cylinder { cache: slot }, SurfaceKindCache::Cylinder(c)) => *slot = c,
+            (slot, cache) => panic!("a surface's cache keeps its kind: {slot:?} <- {cache:?}"),
         }
     }
 }
 
-/// **What a cache knows, as a tag** — [`Cache`]'s three variants without their value and bound
-/// ([`Cache::standing`]). A surface's cache, which carries no bound, holds it as its standing; read
-/// through [`Model::surface_cache_standing`].
+/// **One kind of surface's [`Cache`], without a plane's name** — what a writer of the surface cache
+/// hands over ([`Model::refine_surface_cache`]): the name is the truth's and stays where it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SurfaceKindCache {
+    Plane(PlaneCache),
+    Cylinder(CylinderCache),
+}
+
+impl SurfaceKindCache {
+    /// The geometry, as [`SurfaceCache::to_geom`] reads it.
+    #[inline]
+    pub fn to_geom(&self) -> nacre_geom::Surface {
+        match self {
+            SurfaceKindCache::Plane(c) => nacre_geom::Surface::Plane(*c.value()),
+            SurfaceKindCache::Cylinder(c) => nacre_geom::Surface::Cylinder(*c.value()),
+        }
+    }
+
+    /// What is known of the geometry ([`CacheStanding`]).
+    #[inline]
+    pub fn standing(&self) -> CacheStanding {
+        match self {
+            SurfaceKindCache::Plane(c) => c.standing(),
+            SurfaceKindCache::Cylinder(c) => c.standing(),
+        }
+    }
+}
+
+/// A plane's cache: the realized plane, its bound when realized ([`PlaneBound`]).
+pub type PlaneCache = Cache<nacre_geom::Plane, PlaneBound>;
+
+/// A cylinder's cache: the realized cylinder, its bound when realized ([`CylinderBound`]).
+pub type CylinderCache = Cache<nacre_geom::Cylinder, CylinderBound>;
+
+/// **How far each number of a realized plane cache sits from the truth's** — a proven bound per
+/// component, the plane's twin of [`PointCache`]'s per-axis bound. The truth's anchor lies on the
+/// true plane, and its normal is a unit vector.
 ///
-/// The order is knowledge, and a cache only moves up it ([`Model::refine_surface_cache`]):
-/// `Unrealized` — nothing has realized it, the pusher's own figure stands (the road was not asked,
-/// or there is none: a chain that cannot be read); `Ceiling` — the
-/// cheap road stopped (a history deeper than the cache's cost cap, or undecided on its rungs) and
-/// a paid realization can still answer, so part or all of it is the figure; `Realized` — every
-/// part is the truth's nearest `f64`.
+/// Each number is a correct rounding of the truth's, so its bound is at least half an ulp of it
+/// ([`nacre_exact::half_ulp`]), and more where the truth is too near `0` to round and reads `+0.0`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlaneBound {
+    /// The anchor point's, per axis.
+    pub anchor: [Mag; 3],
+    /// The unit normal's, per component.
+    pub normal: [Mag; 3],
+}
+
+/// **How far each number of a realized cylinder cache sits from the truth's** — as
+/// [`PlaneBound`]. The truth's origin lies on the true axis, and its axis is a unit vector. The
+/// `ref_dir` has no bound: no distance from the surface depends on it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct CylinderBound {
+    /// The axis point's, per axis.
+    pub origin: [Mag; 3],
+    /// The unit axis direction's, per component.
+    pub axis: [Mag; 3],
+    /// The radius's.
+    pub radius: Mag,
+}
+
+/// **What a cache knows, as a tag** — [`Cache`]'s three variants without their value and bound
+/// ([`Cache::standing`]). A surface's is read through [`Model::surface_cache_standing`].
+///
+/// The order is knowledge, and a cache only moves up it ([`Model::refine_vertex_cache`],
+/// [`Model::refine_surface_cache`]). For a surface: `Unrealized` — nothing has realized it, the
+/// pusher's own figure stands (the road was not asked, or there is none: a chain that cannot be
+/// read); `Ceiling` — the cheap road stopped (a history deeper than the cache's cost cap, or
+/// undecided on its rungs) and a paid realization can still answer, so part or all of it is the
+/// figure; `Realized` — every part is a correct rounding of the truth's, within its proven bound.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CacheStanding {
     Unrealized,

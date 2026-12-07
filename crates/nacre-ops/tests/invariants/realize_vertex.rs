@@ -2644,7 +2644,8 @@ fn a_vertex_on_planes_oblique_to_the_axis_realizes_where_its_definition_says() {
         };
         match m.surface_cache(h) {
             nacre_topo::SurfaceCache::Cylinder { .. } => bore = Some(h),
-            nacre_topo::SurfaceCache::Plane { plane, .. } => {
+            nacre_topo::SurfaceCache::Plane { cache: plane, .. } => {
+                let plane = plane.value();
                 let o = plane.origin().as_array();
                 let n = plane.normal().as_array();
                 if n[0] == 0.0 && n[1] == 0.0 && (o[2] - 4.0).abs() < 1e-12 {

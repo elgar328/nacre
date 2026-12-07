@@ -68,7 +68,8 @@ fn which_surface_caches_two_anchors_leave_disagreeing() {
         (0..m.surface_count() as u32)
             .filter_map(|i| m.surface_handle_at(i))
             .map(|h| match m.surface_cache(h) {
-                nacre_topo::SurfaceCache::Plane { plane: p, .. } => {
+                nacre_topo::SurfaceCache::Plane { cache: p, .. } => {
+                    let p = p.value();
                     let o = p.origin().as_array();
                     let n = p.normal().as_array();
                     [
@@ -84,7 +85,8 @@ fn which_surface_caches_two_anchors_leave_disagreeing() {
                         0,
                     ]
                 }
-                nacre_topo::SurfaceCache::Cylinder { cylinder: cy, .. } => {
+                nacre_topo::SurfaceCache::Cylinder { cache: cy } => {
+                    let cy = cy.value();
                     let o = cy.axis().origin().as_array();
                     let d = cy.axis().direction().as_array();
                     let r = cy.ref_dir().as_array();
@@ -345,7 +347,6 @@ fn wf_model(pre_state_at: Option<Point3>) -> Model {
     if let Some(anchor) = pre_state_at {
         let (_h, flipped) = m.push_plane(
             Plane::from_point_normal(anchor, -sp.normal()).expect("nonzero normal"),
-            nacre_topo::CacheStanding::Unrealized,
             wf_points(),
             None,
             // The datum convention: points span `+normal`, the cache faces `−normal`.
@@ -515,7 +516,7 @@ fn a_pre_pushed_plane_does_not_move_the_model() {
 fn plain_base_anchor(m: &Model) -> Point3 {
     let f = m.shell(m.solid(m.live_solids()[0]).outer).faces[0];
     match m.surface_cache(m.face(f).surface) {
-        nacre_topo::SurfaceCache::Plane { plane: p, .. } => p.origin(),
+        nacre_topo::SurfaceCache::Plane { cache: p, .. } => p.value().origin(),
         nacre_topo::SurfaceCache::Cylinder { .. } => unreachable!("the wf base cap is planar"),
     }
 }

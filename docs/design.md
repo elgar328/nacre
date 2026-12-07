@@ -113,7 +113,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
    반올림으로는 어느 정밀도에서도 정해지지 않는다). 문턱의 크기는 점 자신의 것이라 모델 크기를 넘지 않으므로
    규칙 5 의 모델 크기 문턱보다 엄격한 쪽이다. 반올림보다 먼저 물으므로 어느 단에서 결정해도 답이 같다.
    캐시는 값과 함께 «무엇이 증명됐나»를 든다 — 정점은 `PointCache`(`Realized` 만 축별
-   경계), 곡면은 `CacheStanding`; 저장된 tol 은 없다(`PointCache` doc). **f64 좌표는 즉석에서 다시 풀지
+   경계), 곡면은 `PlaneCache`·`CylinderCache`(같은 `Cache` — `Realized` 는 수마다 경계); 저장된 tol 은 없다(`PointCache` doc). **f64 좌표는 즉석에서 다시 풀지
    않는다 — 표에서 읽는다**(판정마다 정의를 다시 지으면 회전 불리언 시간의 77% — `plane_def` doc,
    「가지 말 것」). 메시가 곡선 위에 새로 찍는 샘플점은 이 통로 밖이다 — 보기의 수라 libm 으로 짓는다.
    최근접 f64 는 STEP 의 약속이고, STEP 은 원을 곡선으로 내보내 샘플을 쓰지 않는다.
@@ -175,7 +175,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 **바닥.** 다음 자리는 `f64` 로 읽은 오차 경계를, 0 이 아니면 `f64::MIN_POSITIVE`(가장 작은 정상수) 아래로 내리지
 않는다: `Mag::upper_f64`·`bigfloat_upper_f64`(둘이 `pow2_upper_f64` 를 나눠 쓰고 정확한 0 은 0 으로 읽는다),
 `Bounded::round_off`(0 도 내지 않는다 — 반올림이 정확했는지 아는 호출자가 0 을 준다), `corners::round_slack`,
-`Realization::to_f64` 의 `half_ulp`, STEP 불확도의 `half_ulp`, 계측 `audit_rim_centre`. 비정규수 구역의 반올림 오차는
+`nacre_exact::half_ulp`(정점·곡면 캐시의 수), STEP 불확도의 `half_ulp`, 계측 `audit_rim_centre`. 비정규수 구역의 반올림 오차는
 값에 비례하지 않고 고정된 반 칸(`2⁻¹⁰⁷⁵`)이라 상대 오차로 쓴 식이 거기서 성립하지 않기 때문이다: `|x|·ε/2` 는 0 이
 되고(정확하다는 거짓) `× (1 + kε)` 는 대개 값을 키우지 못한다.
 
@@ -238,7 +238,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
   조각의 지름길: `surface_cache_standing`·`surface_name`·`vertex_point`·`edge_curve`·`line_direction_cache`.
 - **세계 진술** — 진술된 프레임에서 세계로, 모션 사슬을 접어 정확히: `world_plane_name`·`chain_plane_coeffs`·
   `chain_point_rat`·`chain_dir_rat`. 없으면 원인을 돌려준다(`WorldFail` — 기하가 먼저, 폭은 그다음).
-- **쓰기 문** — `push_*`(곡면은 진실을 진술하며 들어온다 — 그림과 그것이 아는 것을 함께; `push_motion` 은 intern),
+- **쓰기 문** — `push_*`(곡면은 진실을 진술하며 들어온다 — 생산자의 그림은 «아직 묻지 않음»으로 곁에; `push_motion` 은 intern),
   캐시의 둘째 쓰기 문 `refine_vertex_cache`·`refine_surface_cache`(오르기만 한다 — 정점은 `Ceiling` 을 `Realized` 로),
   통째 재생 `rebuild_edge_cache`.
 
@@ -1234,18 +1234,24 @@ pub type PointCache = Cache<Point3, [Mag; 3]>;   // 정점의 캐시 — 경계�
 //   입력이라 캐시(`PointCache`)와 «같은 것»이 아니다 — 이 차이가 진실/캐시 경계 그 자체다.
 //   그래서 이것은 캐시로 접지 않는다(접으면 경계가 지워진다). 정의는 「판정」 절.
 
-// ── 곡면의 캐시 — 종류마다 팔 하나, 그 종류의 캐시가 아는 것만 든다. `PointCache` 와 같은 모양이다. ──
+// ── 곡면의 캐시 — 종류마다 팔 하나, 그 종류의 `Cache` ──
 pub enum SurfaceCache {
-    Plane    { plane: nacre_geom::Plane, name: Option<PlaneName>, standing: CacheStanding },
-    Cylinder { cylinder: nacre_geom::Cylinder, standing: CacheStanding },
+    Plane    { cache: PlaneCache, name: Option<PlaneName> },
+    Cylinder { cache: CylinderCache },
 }   // .plane() · .cylinder() · .name() · .standing() · .to_geom() -> nacre_geom::Surface
-pub enum CacheStanding { Unrealized, Ceiling, Realized }          // 캐시가 값에 대해 아는 것 — 순서가 앎이고, 오르기만 한다
-//   팔마다 제 종류의 조각을 든다 — geom 의 `Surface` 를 통째로 들면 평면 팔에 원통이 들어갈 수 있다. 기하의
+pub type PlaneCache = Cache<nacre_geom::Plane, PlaneBound>;        // { anchor, normal }
+pub type CylinderCache = Cache<nacre_geom::Cylinder, CylinderBound>;  // { origin, axis, radius }
+pub enum SurfaceKindCache { Plane(PlaneCache), Cylinder(CylinderCache) }  // 쓰는 문의 값, 이름 없이
+pub enum CacheStanding { Unrealized, Ceiling, Realized }  // 표지 — 순서가 앎, 오르기만 한다
+//   팔마다 제 종류의 조각을 든다 — geom 의 `Surface` 를 통째로 들면 평면 팔에 원통이 들어갈 수 있다(경계도
+//   팔의 `Cache` 안이다). 기하의
 //   메서드(`distance`·`normal_at`·`translated` …)는 `nacre_geom::Surface` 에 남고, 다형 질의는 `to_geom()` 이
 //   그 조각에서 새로 짓는 값에 묻는다(문이 geom 의 값을 돌려주지 않는 것은 그것이 힙을 쓰는 변종의 자리를
-//   두려고 `Copy` 가 아니어서다). 표지는 `PointCache` 의 세 변종과 같은 말이다(경계를 들 것이 없어 표지만):
+//   두려고 `Copy` 가 아니어서다). 세 변종은 `PointCache` 와 같은 말이고, `Realized` 는 수마다 증명된 경계를 든다:
 //   `Unrealized` 는 아무도 실현하지 않았다(안 물었거나 도로가 없다 — 읽을 수 없는 사슬), `Ceiling` 은 싼 도로가 멈췄다(비용 한계를 넘는 사슬·두 단에서 미결정 — 값을 치르는 문이 올린다),
-//   `Realized` 는 모든 부분이 진실의 최근접 f64 다. 둘째 쓰기 문 `refine_surface_cache` 는 표지를 내리지 못한다.
+//   `Realized` 는 모든 부분이 진실의 정확 반올림이고 그 거리를 수마다 경계로 든다(`PlaneBound`·`CylinderBound` doc). 잠금은
+//   `nacre_ops::audit_surface_bound`(그 doc 이 왜 같음이 아니라 한쪽 대조인지 든다). 생산자의 push 문은 표지를 받지
+//   않는다 — `Realized` 는 유도만 준다. 둘째 쓰기 문 `refine_surface_cache` 는 표지를 내리지 못한다.
 //   평면의 f64 실현은 문이 진실에서 유도한다(`derive_surface_cache`) — 세계 이름이 있으면 단위 법선은 이름 ×
 //   향의 정확 반올림(`nacre_exact::unit_vector_f64`, 참 0 성분은 `+0.0`), 앵커는 진실의 첫 점(`Through` 는
 //   꼭짓점들이 만나는 프레임의 첫 만남을 평면의 사슬로 옮긴 점; 진실이 그 점을 유리수로 못 놓는 넘침·넓은 만남은
@@ -1286,8 +1292,8 @@ pub struct EdgeCache     { curve: Curve }                          // 평가 가
 //   직선의 방향, 세계 진술 없는 원통의 림 중심). ops 의 답은 담체 쌍마다 `given_by_pair` 에 남아 같은 쌍의
 //   다음 간선이 읽고, 재생은 그것도 버려 다시 묻는다.
 // **캐시는 «실현값 (+ 필요하면 그 오차)»** 다: 캐시가 드는 오차는 증명된 경계뿐이고
-//   (`PointCache::Realized{value, bound}`), 오차 필드는 «소비자가 있으면» 붙지 대칭으로 붙지 않는다 —
-//   `EdgeCache`·`SurfaceCache` 에는 오차 필드가 없다.
+//   (`PointCache::Realized{value, bound}`, 곡면은 같은 `Cache::Realized` 의 `PlaneBound`·`CylinderBound`), 오차 필드는
+//   «소비자가 있으면» 붙지 대칭으로 붙지 않는다 — `EdgeCache` 에는 오차 필드가 없다.
 ```
 
 **두 «오차»를 섞지 말 것.**
@@ -1313,7 +1319,7 @@ f64 는 둘이고 둘은 만나지 않는다 — 모델의 캐시(표시·tess·
 | | 모델 캐시 (`PointCache`·`SurfaceCache`·`EdgeCache`) | 실현 (`WitnessPoint.coord_iv`·`WorkingCyl.realized`) |
 |---|---|---|
 | 누가 만드나 | 정점: push 깔때기가 **정의에서** 실현한다(실현이 거절하면 구성 자리가 계산한 f64 가 선다). 평면: 세계 이름이 있으면 문이 진실에서 앵커와 단위 법선(정확 반올림)을 유도하고, 문이 유도하지 못한 반쪽은 ops 깔때기가 push 한 뒤 진실에서 실현해 올린다. 답하지 않는 반쪽엔 생산자가 계산한 f64 가 서고, 표지(`CacheStanding`)가 그것을 말한다. 원통: 세계에 진술되면 문이 진술에서, 사슬이 안 접히면 ops 깔때기가 사슬에서 원점·단위 축·단위 `ref_dir`·반지름을 정확 반올림한다(비용 한계를 넘는 사슬은 생산자 값에 `Ceiling`). 간선: 담체·끝점에서 유도 — 원은 원통 캐시의 프레임을 비트 그대로 싣고, 중심은 진술된 원통이면 진실의 만남(정확 반올림), 아니면 ops 깔때기가 사슬로 재생한 축과 캡 평면의 만남을 실현한 것(그 길이 답하지 않을 때만 캐시끼리의 f64 만남); 직선은 시작 정점을 지나 세계 이름 있는 두 평면이면 이름 법선의 정확한 외적의 최근접 단위, seam·룰링이면 원통 캐시의 축, 평면 하나라도 세계 이름이 없으면 ops 깔때기가 두 평면의 계수(세계 이름, 아니면 증인 삼각형 — `PlaneMemo`)의 외적을 실현한 최근접 단위를 따르고, 그 길이 답하지 않을 때만(비용 한계를 넘는 사슬·증인 없는 평면) 끝점의 차를 따른다 | 판정이 **정의에서** 정밀도를 불러 만든다 |
-| 오차 | 정점만 축별 경계 셋(`Realized` 변종일 때). 곡면·간선엔 없다 | 축별 경계 셋 — «참값 ∈ 값 ± 경계» 증명됨 |
+| 오차 | 정점·곡면은 `Realized` 일 때 수마다 경계. 간선엔 없다 | 축별 경계 셋 — «참값 ∈ 값 ± 경계» 증명됨 |
 | 누가 읽나 | 테셀레이션·STEP·물성·validate · ops 판정 표의 seam 표 — 실현 도로가 없는 점의 구성 수치 · 원통 게이트의 꼭짓점 상자(`Ceiling` 은 연산이 치른 실현 — `PaidVertices`) | 판정 1단(f64 필터) → 2단 정수 → 3단 상승 |
 | 수명 | 모델과 함께 | **연산 하나** |
 | 판정 경로에 | `nacre-judge` 는 읽을 수 없다. 정확 지름길은 평면의 이름을 읽는다(「판정」의 `WorkingPlane`). ops 의 향 판정도 캐시를 읽지 않는다(`sense`·`WorldName`·`face_facing`) — 판정 표가 평면 캐시를 읽는 것은 seam 표에서 실현 도로가 없는 점의 구성 수치뿐이다 | 그 자체 |

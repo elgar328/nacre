@@ -38,7 +38,8 @@ fn brep_digest(m: &Model, s: Handle<Solid>) -> BrepDigest {
         for fh in m.shell(sh).faces.clone() {
             let face = m.face(fh);
             match m.surface_cache(face.surface) {
-                nacre_topo::SurfaceCache::Plane { plane: pl, .. } => {
+                nacre_topo::SurfaceCache::Plane { cache: pl, .. } => {
+                    let pl = pl.value();
                     let (o, n) = (pl.origin().as_array(), pl.normal().as_array());
                     plane_bits.push([o[0], o[1], o[2], n[0], n[1], n[2]].map(f64::to_bits))
                 }

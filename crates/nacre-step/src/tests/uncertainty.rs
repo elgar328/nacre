@@ -229,7 +229,8 @@ fn vertex_gaps_beyond(m: &Model, s: Handle<Solid>, u: f64) -> Vec<String> {
                         let foot: B3 = core::array::from_fn(|k| &p[k] * &dd + &t * &d[k]);
                         let scaled = |x: &B3| -> B3 { core::array::from_fn(|k| &x[k] * &dd) };
                         match m.surface_cache(face.surface) {
-                            SurfaceCache::Plane { plane, .. } => {
+                            SurfaceCache::Plane { cache: plane, .. } => {
+                                let plane = plane.value();
                                 let (o, n) =
                                     (b3(plane.origin().as_array()), b3(plane.normal().as_array()));
                                 let h = bdot(&n, &bsub(&foot, &scaled(&o)));
@@ -240,7 +241,8 @@ fn vertex_gaps_beyond(m: &Model, s: Handle<Solid>, u: f64) -> Vec<String> {
                                     ));
                                 }
                             }
-                            SurfaceCache::Cylinder { cylinder, .. } => {
+                            SurfaceCache::Cylinder { cache: cylinder } => {
+                                let cylinder = cylinder.value();
                                 let (a0, a) = (
                                     b3(cylinder.axis().origin().as_array()),
                                     b3(cylinder.axis().direction().as_array()),
@@ -259,7 +261,8 @@ fn vertex_gaps_beyond(m: &Model, s: Handle<Solid>, u: f64) -> Vec<String> {
                     for vh in [v0, v1] {
                         let v = b3(m.vertex_point(vh).as_array());
                         match m.surface_cache(face.surface) {
-                            SurfaceCache::Plane { plane, .. } => {
+                            SurfaceCache::Plane { cache: plane, .. } => {
+                                let plane = plane.value();
                                 let (o, n) =
                                     (b3(plane.origin().as_array()), b3(plane.normal().as_array()));
                                 let h = bdot(&n, &bsub(&v, &o));
@@ -267,7 +270,8 @@ fn vertex_gaps_beyond(m: &Model, s: Handle<Solid>, u: f64) -> Vec<String> {
                                     bad.push(format!("v{} off its plane", vh.index()));
                                 }
                             }
-                            SurfaceCache::Cylinder { cylinder, .. } => {
+                            SurfaceCache::Cylinder { cache: cylinder } => {
+                                let cylinder = cylinder.value();
                                 let (a0, a) = (
                                     b3(cylinder.axis().origin().as_array()),
                                     b3(cylinder.axis().direction().as_array()),

@@ -697,7 +697,7 @@ fn a_non_pythagorean_arc_is_stated_and_extruded() {
         .filter_map(|i| m.face_handle_at(i))
         .map(|h| (h, m.face(h)))
         .filter_map(|(_, f)| match m.surface_cache(f.surface) {
-            nacre_topo::SurfaceCache::Cylinder { cylinder: c, .. } => Some(c.radius()),
+            nacre_topo::SurfaceCache::Cylinder { cache: c } => Some(c.value().radius()),
             _ => None,
         })
         .collect();

@@ -32,7 +32,6 @@ impl Model {
     pub fn push_plane(
         &mut self,
         figure: nacre_geom::Plane,
-        standing: CacheStanding,
         points: [[nacre_exact::Rat; 3]; 3],
         motion: Option<Handle<MotionNode>>,
         sense: Orientation,
@@ -47,7 +46,6 @@ impl Model {
             motion,
             sense,
             figure,
-            standing,
         })
     }
 
@@ -167,21 +165,19 @@ impl Model {
                 motion,
                 sense,
                 figure,
-                standing,
             } => {
                 // One clone per push — the name is derived once here, never on a judging loop.
                 let name = match &key {
                     Some(SurfaceKey::Name(n, _)) => Some(n.clone()),
                     _ => None,
                 };
-                self.push_plane_raw(points, motion, sense, name, figure, standing)
+                self.push_plane_raw(points, motion, sense, name, figure)
             }
             Stated::Cylinder {
                 def,
                 motion,
                 figure,
-                standing,
-            } => self.push_cylinder_raw(def, motion, figure, standing, true),
+            } => self.push_cylinder_raw(def, motion, figure, true),
         };
         if let Some(k) = key {
             self.interned.insert(k, h);
@@ -330,7 +326,6 @@ impl Model {
     pub fn push_plane_through(
         &mut self,
         figure: nacre_geom::Plane,
-        standing: CacheStanding,
         vertices: [Handle<Vertex>; 3],
         motion: Option<Handle<MotionNode>>,
         sense: Orientation,
@@ -344,7 +339,6 @@ impl Model {
             motion,
             sense,
             figure,
-            standing,
         })
     }
 
@@ -556,7 +550,6 @@ impl Model {
     pub fn push_cylinder(
         &mut self,
         figure: nacre_geom::Cylinder,
-        standing: CacheStanding,
         def: CylinderDef,
         motion: Option<Handle<MotionNode>>,
     ) -> Handle<Surface> {
@@ -564,7 +557,6 @@ impl Model {
             def,
             motion,
             figure,
-            standing,
         })
         .0
     }
@@ -579,12 +571,10 @@ enum Stated {
         motion: Option<Handle<MotionNode>>,
         sense: Orientation,
         figure: nacre_geom::Plane,
-        standing: CacheStanding,
     },
     Cylinder {
         def: CylinderDef,
         motion: Option<Handle<MotionNode>>,
         figure: nacre_geom::Cylinder,
-        standing: CacheStanding,
     },
 }

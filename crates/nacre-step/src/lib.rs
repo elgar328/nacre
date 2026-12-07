@@ -209,16 +209,21 @@ fn build_shell_faces<W: Write>(
         // (sphere, NURBS) must be handled here (else compile error).
         let surface = match model.surface_cache(face.surface) {
             // ref_dir is cosmetic for a bounded planar face — any perpendicular.
-            SurfaceCache::Plane { plane: p, .. } => StepSurface::Plane(frame(
-                p.origin(),
-                p.normal(),
-                p.normal()
+            SurfaceCache::Plane { cache: p, .. } => StepSurface::Plane(frame(
+                p.value().origin(),
+                p.value().normal(),
+                p.value()
+                    .normal()
                     .any_perpendicular()
                     .expect("unit normal has a perpendicular"),
             )),
-            SurfaceCache::Cylinder { cylinder: c, .. } => StepSurface::Cylinder {
-                frame: frame(c.axis().origin(), c.axis().direction(), c.ref_dir()),
-                radius: c.radius(),
+            SurfaceCache::Cylinder { cache: c } => StepSurface::Cylinder {
+                frame: frame(
+                    c.value().axis().origin(),
+                    c.value().axis().direction(),
+                    c.value().ref_dir(),
+                ),
+                radius: c.value().radius(),
             },
         };
         let orientation = step_orientation(face.orientation);

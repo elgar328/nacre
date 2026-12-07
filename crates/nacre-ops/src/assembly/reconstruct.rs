@@ -128,7 +128,7 @@ pub(crate) fn reconstruct(
                 // own point there, lifted along the axis onto the plane.
                 let realized = cyls[k].realized;
                 let cap = match model.surface_cache(plane) {
-                    nacre_topo::SurfaceCache::Plane { plane: p, .. } => p,
+                    nacre_topo::SurfaceCache::Plane { cache: p, .. } => p.value(),
                     // **Spelled out rather than `_`, so a third surface kind is a compile
                     // error here.**
                     //

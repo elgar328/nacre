@@ -831,7 +831,7 @@ fn shell_signed_volume(m: &Model, shell: Handle<Shell>) -> Option<f64> {
     for &fh in faces {
         let face = m.face(fh);
         let plane = match m.surface_cache(face.surface) {
-            nacre_topo::SurfaceCache::Plane { plane, .. } => plane,
+            nacre_topo::SurfaceCache::Plane { cache: plane, .. } => plane.value(),
             // Only a planar shell is checked; a curved one is not. An arm rather than an
             // `else`, so a third surface kind is a compile error here and its author decides
             // whether its flux can be summed.
@@ -940,7 +940,7 @@ fn check_face_orientation(m: &Model, reach: &Reachable, out: &mut Vec<Violation>
             continue;
         }
         let plane = match m.surface_cache(face.surface) {
-            nacre_topo::SurfaceCache::Plane { plane, .. } => plane,
+            nacre_topo::SurfaceCache::Plane { cache: plane, .. } => plane.value(),
             // A cylinder's lateral normal changes from point to point, so "the face's normal" is
             // not a question. An arm rather than an `else`, so a third surface kind is a compile
             // error here and its author decides whether it can be asked.
@@ -1024,7 +1024,7 @@ fn check_cylinder_truth(m: &Model, reach: &Reachable, out: &mut Vec<Violation>) 
             continue;
         }
         let cy = match m.surface_cache(face.surface) {
-            nacre_topo::SurfaceCache::Cylinder { cylinder: cy, .. } => cy,
+            nacre_topo::SurfaceCache::Cylinder { cache: cy } => cy.value(),
             // A plane has no truth-versus-cache residual to check here: its truth is exact
             // points, and its orientation is `check_face_orientation`'s question. An arm
             // rather than an `else`, so a third surface kind is a compile error here and its

@@ -19,14 +19,7 @@ impl Model {
         points: [[nacre_exact::Rat; 3]; 3],
         sense: Orientation,
     ) -> Handle<Surface> {
-        self.push_plane_raw(
-            PlanePoints::Known(points),
-            None,
-            sense,
-            None,
-            figure,
-            CacheStanding::Unrealized,
-        )
+        self.push_plane_raw(PlanePoints::Known(points), None, sense, None, figure)
     }
 
     /// **Set a plane's stored name outright** — test-only: the door a fixture uses to plant a name
@@ -54,7 +47,7 @@ impl Model {
         def: CylinderDef,
         motion: Option<Handle<MotionNode>>,
     ) -> Handle<Surface> {
-        self.push_cylinder_raw(def, motion, figure, CacheStanding::Unrealized, false)
+        self.push_cylinder_raw(def, motion, figure, false)
     }
 
     /// A new shell whose faces are copies of `src`'s with their outward normals

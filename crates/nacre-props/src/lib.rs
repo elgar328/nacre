@@ -140,7 +140,8 @@ pub fn face_props(model: &Model, face: Handle<Face>) -> Result<FaceProps, PropsE
     // evaluated numerically, and an exact normal would be rounded into the same product a line
     // later. Kind questions go to the truth; this one's answer is a number.
     match model.surface_cache(face.surface) {
-        SurfaceCache::Plane { plane, .. } => {
+        SurfaceCache::Plane { cache: plane, .. } => {
+            let plane = plane.value();
             let (area, centroid) = planar_region(model, face)?;
             Ok(FaceProps {
                 area,
@@ -148,7 +149,8 @@ pub fn face_props(model: &Model, face: Handle<Face>) -> Result<FaceProps, PropsE
                 normal: Some(plane.normal() * sign),
             })
         }
-        SurfaceCache::Cylinder { cylinder: cyl, .. } => {
+        SurfaceCache::Cylinder { cache: cyl } => {
+            let cyl = cyl.value();
             let m = lateral_moments(model, face, cyl)?;
             // The mean of `p = a₀ + z·axis + r·n̂(θ)` over the region: the axis point at the
             // mean axial station, plus `r·∬n̂ / ∬1` radially (exactly zero for a full band, whose
@@ -263,7 +265,8 @@ fn face_integrals(
     // The cache, for the same reason as `face_props`: the divergence theorem is being
     // evaluated in `f64`, so the realization is the right description to read.
     match model.surface_cache(face.surface) {
-        SurfaceCache::Plane { plane, .. } => {
+        SurfaceCache::Plane { cache: plane, .. } => {
+            let plane = plane.value();
             // Outer boundary, minus each inner loop (a hole): area and first
             // moment are additive, so both the area and the flux subtract the
             // hole's contribution (divergence theorem, n̂ constant on a plane).
@@ -273,7 +276,8 @@ fn face_integrals(
             let flux = normal.dot(arm) * area;
             Ok((area, flux, arm * (0.75 * (flux / 3.0))))
         }
-        SurfaceCache::Cylinder { cylinder: cyl, .. } => {
+        SurfaceCache::Cylinder { cache: cyl } => {
+            let cyl = cyl.value();
             // With `p = a₀ + z·axis + r·n̂(θ)` and outward `sign·n̂`, `(p−R)·n̂ = r + (a₀−R)·n̂`
             // (the axial term drops: `axis·n̂ = 0`), so over the region
             //   ∮(p−R)·n̂_out dA = sign·r·( r·∬1 + (a₀−R)·∬n̂ ).

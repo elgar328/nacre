@@ -92,7 +92,7 @@ fn a_free_cylinders_wall_faces_away_from_its_axis() {
         "a curved face has no single normal — that is why the point door exists"
     );
     let cyl = match m.surface_cache(m.face(wall).surface) {
-        nacre_topo::SurfaceCache::Cylinder { cylinder: c, .. } => *c,
+        nacre_topo::SurfaceCache::Cylinder { cache: c } => *c.value(),
         _ => unreachable!(),
     };
     for k in 0..8 {

@@ -12,8 +12,8 @@ impl Model {
     /// here**: this door calls [`Model::apply_derivation`], so wherever the plane has a world name
     /// its cache is the truth's realization — anchor and unit normal — and `figure`, the value the
     /// pusher brought, stands only where the derivation declines (no world name: a chain that does
-    /// not fold, a mixed-frame `Through`), with what the pusher says it knows (`standing`).
-    /// `nacre-ops` pushes the producer's figure as not yet asked and then raises what the truth
+    /// not fold, a mixed-frame `Through`), as not yet asked (`Unrealized`).
+    /// `nacre-ops` then raises what the truth
     /// answers ([`Model::refine_surface_cache`]); a test build's `surface_derive_counts` counts
     /// this door's declines, not what the pusher brought.
     ///
@@ -51,7 +51,6 @@ impl Model {
         sense: Orientation,
         name: Option<nacre_exact::PlaneName>,
         figure: nacre_geom::Plane,
-        standing: CacheStanding,
     ) -> Handle<Surface> {
         let h = self.surfaces.push(Surface::Plane {
             points,
@@ -59,9 +58,8 @@ impl Model {
             sense,
         });
         self.surface_cache.push(SurfaceCache::Plane {
-            plane: figure,
+            cache: Cache::Unrealized { value: figure },
             name,
-            standing,
         });
         debug_assert_eq!(
             self.surface_cache.len(),
@@ -110,9 +108,15 @@ impl Model {
             return false;
         };
         let turn = (0..3).map(|k| w[k] * n[k]).sum::<f64>() * f64::from(sense.sign()) < 0.0;
+        // Only a figure no realization stands behind is turned: the door comes here where the
+        // derivation declined, so the cache is the pusher's, unrealized.
         if turn {
-            if let SurfaceCache::Plane { plane, .. } = &mut self.surface_cache[h.index() as usize] {
-                *plane = cache.reversed();
+            if let SurfaceCache::Plane {
+                cache: Cache::Unrealized { value },
+                ..
+            } = &mut self.surface_cache[h.index() as usize]
+            {
+                *value = cache.reversed();
             }
         }
         turn
@@ -132,16 +136,10 @@ impl Model {
     fn apply_derivation(&mut self, h: Handle<Surface>) -> bool {
         let derived = self.derive_surface_cache(h);
         #[cfg(any(test, feature = "test-util"))]
-        self.count_derivation(h, derived.as_ref().map(|(s, _)| s));
+        self.count_derivation(h, derived.as_ref().map(SurfaceKindCache::to_geom).as_ref());
         match derived {
-            Some((surface, whole)) => {
-                // A plane whose anchor the truth cannot place keeps the pusher's anchor, and with
-                // it the pusher's word on what the cache knows.
-                let standing = match whole {
-                    true => CacheStanding::Realized,
-                    false => self.surface_cache_standing(h),
-                };
-                self.surface_cache[h.index() as usize].refigure(surface, standing);
+            Some(cache) => {
+                self.surface_cache[h.index() as usize].refigure(cache);
                 true
             }
             None => false,
@@ -168,13 +166,11 @@ impl Model {
         def: CylinderDef,
         motion: Option<Handle<MotionNode>>,
         figure: nacre_geom::Cylinder,
-        standing: CacheStanding,
         derive: bool,
     ) -> Handle<Surface> {
         let h = self.surfaces.push(Surface::Cylinder { def, motion });
         self.surface_cache.push(SurfaceCache::Cylinder {
-            cylinder: figure,
-            standing,
+            cache: Cache::Unrealized { value: figure },
         });
         debug_assert_eq!(
             self.surface_cache.len(),
@@ -182,16 +178,16 @@ impl Model {
             "the truth and its cache enter together or not at all"
         );
         if derive {
-            let derived = self.derive_surface_cache(h).map(|(s, _)| s);
+            let derived = self.derive_surface_cache(h);
             #[cfg(any(test, feature = "test-util"))]
-            self.count_derivation(h, derived.as_ref());
-            if let Some(surface) = derived {
+            self.count_derivation(h, derived.as_ref().map(SurfaceKindCache::to_geom).as_ref());
+            if let Some(cache) = derived {
                 debug_assert!(
-                    matches!(&surface, nacre_geom::Surface::Cylinder(d) if cylinders_agree(&figure, d)),
+                    matches!(&cache, SurfaceKindCache::Cylinder(d) if cylinders_agree(&figure, d.value())),
                     "the producer's cylinder figure strays from its statement: {figure:?} vs \
-                     {surface:?}"
+                     {cache:?}"
                 );
-                self.surface_cache[h.index() as usize].refigure(surface, CacheStanding::Realized);
+                self.surface_cache[h.index() as usize].refigure(cache);
             }
         }
         h
@@ -246,34 +242,53 @@ impl Model {
     /// truth and its cache to disagree, and it is a test build's door (`test-util`): every call
     /// site is a fixture that wants one geometric plane held as two handles.
     ///
-    /// The `bool` says whether every part is the truth's — `false` where the anchor is the pusher's.
-    pub(crate) fn derive_surface_cache(
-        &self,
-        h: Handle<Surface>,
-    ) -> Option<(nacre_geom::Surface, bool)> {
+    /// Realized, with the proven bound of every part, where every part is the truth's — each a
+    /// correct rounding, so each number's bound is [`nacre_exact::half_ulp`] of it. A plane whose
+    /// anchor the truth cannot place keeps the pusher's anchor, which no bound covers, so its cache
+    /// is unrealized.
+    pub(crate) fn derive_surface_cache(&self, h: Handle<Surface>) -> Option<SurfaceKindCache> {
         let rat3 = |v: [Rat; 3]| [v[0].to_f64(), v[1].to_f64(), v[2].to_f64()];
+        let ulps = |v: [f64; 3]| v.map(nacre_exact::half_ulp);
         match self.surface(h) {
             Surface::Plane { points, motion, .. } => {
                 let stated = *self.surface_cache(h).plane()?;
                 let normal = self.world_unit_normal_f64(h)?;
                 let anchor = self.world_anchor_f64(points, *motion);
-                let whole = anchor.is_some();
-                let anchor = anchor.map_or(stated.origin(), Point3::from_array);
-                Some((
-                    nacre_geom::Surface::Plane(Plane::from_point_unit_normal(anchor, normal)),
-                    whole,
-                ))
+                let plane = |at: Point3| Plane::from_point_unit_normal(at, normal);
+                Some(SurfaceKindCache::Plane(match anchor {
+                    Some(a) => Cache::Realized {
+                        value: plane(Point3::from_array(a)),
+                        bound: PlaneBound {
+                            anchor: ulps(a),
+                            normal: ulps(normal.as_array()),
+                        },
+                    },
+                    None => Cache::Unrealized {
+                        value: plane(stated.origin()),
+                    },
+                }))
             }
             Surface::Cylinder { .. } => {
                 let def = self.world_cylinder_def_unchecked(h).ok()?;
                 let (axis, ref_dir) = nacre_exact::cyl_unit_frame_f64(&def.dir(), &def.ref_dir())?;
+                let origin = rat3(def.origin());
+                let radius = def.radius_f64();
                 Cylinder::from_unit_frame(
-                    Point3::from_array(rat3(def.origin())),
+                    Point3::from_array(origin),
                     Vector3::from_array(axis),
                     Vector3::from_array(ref_dir),
-                    def.radius_f64(),
+                    radius,
                 )
-                .map(|c| (nacre_geom::Surface::Cylinder(c), true))
+                .map(|c| {
+                    SurfaceKindCache::Cylinder(Cache::Realized {
+                        value: c,
+                        bound: CylinderBound {
+                            origin: ulps(origin),
+                            axis: ulps(axis),
+                            radius: nacre_exact::half_ulp(radius),
+                        },
+                    })
+                })
             }
         }
     }

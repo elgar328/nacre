@@ -34,8 +34,8 @@ use nacre_judge::WitnessPoint;
 use nacre_math::Point3;
 use nacre_store::Handle;
 use nacre_topo::{
-    CacheStanding, Edge, EdgeGiven, Model, NamedMeet, PointCache, PrefixKey, Solid, Surface,
-    SurfaceCache, Vertex,
+    Cache, CacheStanding, CylinderBound, Edge, EdgeGiven, Model, NamedMeet, PlaneBound, PointCache,
+    PrefixKey, Solid, Surface, SurfaceCache, SurfaceKindCache, Vertex,
 };
 use num_bigint::BigInt;
 
@@ -192,14 +192,15 @@ impl Realization {
     /// that decides gives the same answer — asked after, a true `1e-70` would read `0` where
     /// rounding fails and `1e-70` a rung later. An exact arm is not asked: a rational rounds.
     ///
-    /// **A decided coordinate's error is half an ulp, on both arms** (`half_ulp`). The
-    /// realization's own radius bounds its *interval*, not the `f64` read out of it: the truth
-    /// sits within `2⁻¹²⁸` of the interval's middle and still up to half an ulp from the value
-    /// the readout reports. What makes half an ulp *proven* rather than typical is the rounding
-    /// predicate itself — [`nacre_exact::round_to_f64`] answers only when both ends of the
-    /// interval round to the same `f64`, so the truth, which lies between them, rounds there too.
-    /// The ladder radius handed over as the bound instead leaves `value ± bound` short of the
-    /// truth by up to half an ulp (`a_bounded_cache_contains_the_coordinate_its_definition_names`).
+    /// **A decided coordinate's error is half an ulp, on both arms**
+    /// ([`nacre_exact::half_ulp`]). The realization's own radius bounds its *interval*, not the
+    /// `f64` read out of it: the truth sits within `2⁻¹²⁸` of the interval's middle and still up
+    /// to half an ulp from the value the readout reports. What makes half an ulp *proven* rather
+    /// than typical is the rounding predicate itself — [`nacre_exact::round_to_f64`] answers only
+    /// when both ends of the interval round to the same `f64`, so the truth, which lies between
+    /// them, rounds there too. The ladder radius handed over as the bound instead leaves
+    /// `value ± bound` short of the truth by up to half an ulp
+    /// (`a_bounded_cache_contains_the_coordinate_its_definition_names`).
     ///
     /// **The error comes back as [`Mag`], not `f64`.** `nacre-exact`'s own test says why: *"a
     /// radius the ladder actually produces must not become zero. An `f64` cannot hold
@@ -224,7 +225,7 @@ impl Realization {
                     v[k] = val;
                     e[k] = match no_loss {
                         true => Mag::ZERO,
-                        false => half_ulp(val),
+                        false => nacre_exact::half_ulp(val),
                     };
                 }
                 Some((v, e))
@@ -244,7 +245,7 @@ impl Realization {
                         continue;
                     }
                     v[k] = nacre_exact::round_to_f64(&p[k].value, p[k].error)?;
-                    e[k] = half_ulp(v[k]);
+                    e[k] = nacre_exact::half_ulp(v[k]);
                 }
                 Some((v, e))
             }
@@ -290,19 +291,6 @@ impl Realization {
     pub fn is_exact(&self) -> bool {
         matches!(self.0, Arm::Exact(..))
     }
-}
-
-/// **How far a correctly rounded `f64` can sit from the value it rounds** — `|v| · 2⁻⁵³`, which is
-/// at least half an ulp of a normal `v` on either side of a binade edge, floored at the smallest
-/// normal as every rounding bound in this kernel is (`Bounded::round_off`): below the range the
-/// grid is the subnormals', whose half step `2⁻¹⁰⁷⁵` is fixed rather than relative, and a value
-/// rounded to `0.0` would otherwise carry a proven zero. As a [`Mag`], so the bound of a tiny
-/// coordinate cannot vanish on the way out. One rule for both arms of [`Realization::to_f64`]: an
-/// exact rational read once and an interval that decided its `f64` are both a correct rounding.
-fn half_ulp(v: f64) -> Mag {
-    let relative = Mag::of(v).times(Mag::pow2(-53));
-    let floor = Mag::of(f64::MIN_POSITIVE);
-    if relative.lt(floor) { floor } else { relative }
 }
 
 /// Realize one vertex's coordinate from its definition.
@@ -661,7 +649,7 @@ pub(crate) fn push_plane_realized(
     motion: Option<Handle<nacre_topo::MotionNode>>,
     sense: nacre_topo::Orientation,
 ) -> (Handle<Surface>, bool) {
-    let out = model.push_plane(figure, CacheStanding::Unrealized, points, motion, sense);
+    let out = model.push_plane(figure, points, motion, sense);
     raise_surface_cache(model, out.0, Budget::Cheap);
     out
 }
@@ -676,7 +664,7 @@ pub(crate) fn push_plane_through_realized(
     motion: Option<Handle<nacre_topo::MotionNode>>,
     sense: nacre_topo::Orientation,
 ) -> (Handle<Surface>, bool) {
-    let out = model.push_plane_through(figure, CacheStanding::Unrealized, vertices, motion, sense);
+    let out = model.push_plane_through(figure, vertices, motion, sense);
     raise_surface_cache(model, out.0, Budget::Cheap);
     out
 }
@@ -698,7 +686,7 @@ pub(crate) fn push_cylinder_realized(
     def: nacre_topo::CylinderDef,
     motion: Option<Handle<nacre_topo::MotionNode>>,
 ) -> Handle<Surface> {
-    let h = model.push_cylinder(figure, CacheStanding::Unrealized, def, motion);
+    let h = model.push_cylinder(figure, def, motion);
     raise_surface_cache(model, h, Budget::Cheap);
     h
 }
@@ -719,11 +707,25 @@ pub(crate) fn raise_surface_cache(
     if now == CacheStanding::Realized {
         return Some(now);
     }
-    let (cache, standing) = surface_realization(model, h, budget)?;
-    if standing > now || surface_bits(&cache) != surface_bits(&model.surface_cache(h).to_geom()) {
-        model.refine_surface_cache(h, cache, standing.max(now));
+    let realized = surface_realization(model, h, budget)?;
+    let knew = realized.standing();
+    let figure = realized.to_geom();
+    if knew > now || surface_bits(&figure) != surface_bits(&model.surface_cache(h).to_geom()) {
+        // A realization that knows less than the cache keeps the cache's own word on the new
+        // figure. The cache is below `Realized` here, so that word is `Ceiling` over a realization
+        // with no road, and no bound can be carried over to a figure it did not speak of.
+        let cache = match (knew >= now, realized) {
+            (true, realized) => realized,
+            (false, SurfaceKindCache::Plane(c)) => {
+                SurfaceKindCache::Plane(Cache::Ceiling { value: *c.value() })
+            }
+            (false, SurfaceKindCache::Cylinder(c)) => {
+                SurfaceKindCache::Cylinder(Cache::Ceiling { value: *c.value() })
+            }
+        };
+        model.refine_surface_cache(h, cache);
     }
-    Some(standing)
+    Some(knew)
 }
 
 /// A surface cache's bits, for «did it change» — `f64`'s `==` takes `-0.0` for `+0.0`, and a
@@ -744,6 +746,17 @@ fn surface_bits(s: &nacre_geom::Surface) -> Vec<u64> {
     }
 }
 
+/// **One part of a surface realized** — its `f64`, the proven bound of each component, and, in a
+/// test build, the interval it was read out of (`None` where the part was read from a cache, not
+/// realized here) — what `audit_surface_bound` holds a cache's bound to.
+#[derive(Clone)]
+struct Read {
+    value: [f64; 3],
+    bound: [Mag; 3],
+    #[cfg(any(test, feature = "test-util"))]
+    interval: Option<[HpBounded; 3]>,
+}
+
 /// What one half of a surface's realization came to.
 enum Half<T> {
     Got(T),
@@ -759,53 +772,52 @@ impl<T> Half<T> {
     }
 }
 
-/// The standing a set of halves earns: `Realized` when every half answered, `Unrealized` when one
-/// has no road, `Ceiling` otherwise.
-fn standing_of(halves: &[bool; 2], no_road: bool) -> CacheStanding {
-    match (no_road, halves.iter().all(|&g| g)) {
-        (true, _) => CacheStanding::Unrealized,
-        (false, true) => CacheStanding::Realized,
-        (false, false) => CacheStanding::Ceiling,
-    }
-}
-
 /// **A surface's cache realized from its truth on `budget`**, the parts that do not answer kept
-/// from the cache as it stands — with the standing that earns. `None` where nothing can be
-/// realized at all (no road: an unreadable chain, a witness that does not stand).
+/// from the cache as it stands — with the standing that earns, and the bound of every part when
+/// all of them answered. `None` where nothing can be realized at all (no road: an unreadable chain,
+/// a witness that does not stand). A part's bound is the one [`Realization::to_f64`] proves, or a
+/// vertex cache's where the plane's anchor is that vertex (`plane_realization`).
 pub(crate) fn surface_realization(
     model: &Model,
     h: Handle<Surface>,
     budget: Budget,
-) -> Option<(nacre_geom::Surface, CacheStanding)> {
+) -> Option<SurfaceKindCache> {
     match (model.surface(h), model.surface_cache(h)) {
-        (Surface::Plane { .. }, SurfaceCache::Plane { plane: now, .. }) => {
+        (Surface::Plane { .. }, SurfaceCache::Plane { cache: now, .. }) => {
             let (anchor, normal) = plane_realization(model, h, budget)?;
+            let now = now.value();
             let no_road = matches!(anchor, Half::NoRoad) || matches!(normal, Half::NoRoad);
-            let got = [
-                matches!(anchor, Half::Got(_)),
-                matches!(normal, Half::Got(_)),
-            ];
+            let bound = match (&anchor, &normal) {
+                (Half::Got(a), Half::Got(n)) => Some(PlaneBound {
+                    anchor: a.bound,
+                    normal: n.bound,
+                }),
+                _ => None,
+            };
             let anchor = match anchor {
-                Half::Got(a) => Point3::from_array(a),
+                Half::Got(a) => Point3::from_array(a.value),
                 _ => now.origin(),
             };
             let normal = match normal {
-                Half::Got(n) => nacre_math::Vector3::from_array(n),
+                Half::Got(n) => nacre_math::Vector3::from_array(n.value),
                 _ => now.normal(),
             };
-            Some((
-                nacre_geom::Surface::Plane(nacre_geom::Plane::from_point_unit_normal(
-                    anchor, normal,
-                )),
-                standing_of(&got, no_road),
-            ))
+            let value = nacre_geom::Plane::from_point_unit_normal(anchor, normal);
+            Some(SurfaceKindCache::Plane(match bound {
+                Some(bound) => Cache::Realized { value, bound },
+                None if no_road => Cache::Unrealized { value },
+                None => Cache::Ceiling { value },
+            }))
         }
-        (Surface::Cylinder { def, motion }, SurfaceCache::Cylinder { cylinder: now, .. }) => {
+        (Surface::Cylinder { def, motion }, SurfaceCache::Cylinder { cache: now }) => {
             match cylinder_realization(model, def, *motion, budget) {
-                Half::Got(c) => Some((nacre_geom::Surface::Cylinder(c), CacheStanding::Realized)),
-                Half::Stopped => {
-                    Some((nacre_geom::Surface::Cylinder(*now), CacheStanding::Ceiling))
-                }
+                Half::Got(c) => Some(SurfaceKindCache::Cylinder(Cache::Realized {
+                    value: c.cylinder,
+                    bound: c.bound,
+                })),
+                Half::Stopped => Some(SurfaceKindCache::Cylinder(Cache::Ceiling {
+                    value: *now.value(),
+                })),
                 Half::NoRoad => None,
             }
         }
@@ -830,7 +842,86 @@ pub fn realize_surface_cache(
         CacheStanding::Realized => Budget::Paid,
         CacheStanding::Ceiling | CacheStanding::Unrealized => Budget::Cheap,
     };
-    surface_realization(model, h, budget)
+    surface_realization(model, h, budget).map(|c| (c.to_geom(), c.standing()))
+}
+
+/// **Whether a realized surface cache's bound survives its truth** — the lock on [`PlaneBound`]
+/// and [`CylinderBound`]: the surface's road is walked again at 1024 bits, and the cache fails
+/// where a number of it is proven further from that interval than its bound says. `Some(true)` — no number
+/// is; `Some(false)` — one is; `None` — nothing to hold it to (the cache is not realized, the road
+/// does not answer at that rung, or a part was read from a vertex's cache rather than realized).
+///
+/// One-sided, as a violation in `nacre-validate` is: a bound wider than it needs to be passes.
+/// Not equality with the funnel's own bound either — the push door's exact zero bounds to the
+/// smallest normal and the funnel's to its interval's reach, both sound and different.
+#[cfg(any(test, feature = "test-util"))]
+pub fn audit_surface_bound(model: &Model, h: Handle<Surface>) -> Option<bool> {
+    const BITS: usize = LADDER[3];
+    let past = |v: f64, truth: &HpBounded, bound: Mag| -> Option<bool> {
+        let gap = HpBounded::of_f64(v, BITS)?.sub(truth, BITS);
+        Some(gap.abs_lower_f64().is_some_and(|g| bound.lt(Mag::of(g))))
+    };
+    let past3 = |v: [f64; 3], truth: &[HpBounded; 3], bound: &[Mag; 3]| -> Option<bool> {
+        let mut any = false;
+        for k in 0..3 {
+            any |= past(v[k], &truth[k], bound[k])?;
+        }
+        Some(any)
+    };
+    match (model.surface(h), model.surface_cache(h)) {
+        (
+            Surface::Plane { .. },
+            SurfaceCache::Plane {
+                cache:
+                    Cache::Realized {
+                        value: plane,
+                        bound: PlaneBound { anchor, normal },
+                    },
+                ..
+            },
+        ) => {
+            let (Half::Got(a), Half::Got(n)) = plane_realization(model, h, Budget::Audit)? else {
+                return None;
+            };
+            let off = past3(plane.origin().as_array(), a.interval.as_ref()?, anchor)?
+                || past3(plane.normal().as_array(), n.interval.as_ref()?, normal)?;
+            Some(!off)
+        }
+        (
+            Surface::Cylinder { def, motion },
+            SurfaceCache::Cylinder {
+                cache:
+                    Cache::Realized {
+                        value: cylinder,
+                        bound:
+                            CylinderBound {
+                                origin,
+                                axis,
+                                radius,
+                            },
+                    },
+            },
+        ) => {
+            let Half::Got(c) = cylinder_realization(model, def, *motion, Budget::Audit) else {
+                return None;
+            };
+            let (o, d, r) = &c.interval;
+            let off = past3(cylinder.axis().origin().as_array(), o, origin)?
+                || past3(cylinder.axis().direction().as_array(), d, axis)?
+                || past(cylinder.radius(), r, *radius)?;
+            Some(!off)
+        }
+        _ => None,
+    }
+}
+
+/// A cylinder realized: the cache, the proven bound of its parts, and — in a test build, for
+/// `audit_surface_bound` — the intervals of its origin, unit axis and radius.
+struct CylinderRead {
+    cylinder: nacre_geom::Cylinder,
+    bound: CylinderBound,
+    #[cfg(any(test, feature = "test-util"))]
+    interval: ([HpBounded; 3], [HpBounded; 3], HpBounded),
 }
 
 /// The cache [`push_cylinder_realized`] describes, on `budget`'s rungs.
@@ -839,7 +930,7 @@ fn cylinder_realization(
     def: &nacre_topo::CylinderDef,
     motion: Option<Handle<nacre_topo::MotionNode>>,
     budget: Budget,
-) -> Half<nacre_geom::Cylinder> {
+) -> Half<CylinderRead> {
     // No road, read off the statement before any cost is weighed: a reference direction along the
     // axis, or a squared radius wider than `Rat` (`world_cylinder_hp`'s structural refusals).
     if perp_component(&def.ref_dir(), &def.dir()).is_none() || def.r2().narrow().is_none() {
@@ -850,21 +941,41 @@ fn cylinder_realization(
     {
         return Half::Stopped;
     }
-    let read = |v: [HpBounded; 3]| Realization(Arm::Approached(v)).to_f64().map(|(v, _)| v);
+    let read = |v: [HpBounded; 3]| Realization(Arm::Approached(v)).to_f64();
+    // The radius is the statement's (the chain is an isometry), its `f64` a correct rounding.
+    let radius = def.radius_f64();
     for &bits in budget.rungs() {
         let Some(hp) = world_cylinder_hp(model, def, motion, bits) else {
             return Half::NoRoad;
         };
         let frame = (|| {
-            let origin = read(hp.origin)?;
-            let axis = read(unit(hp.axis, bits)?)?;
-            let ref_dir = read(unit(hp.seam, bits)?)?;
-            nacre_geom::Cylinder::from_unit_frame(
+            let unit_axis = unit(hp.axis, bits)?;
+            #[cfg(any(test, feature = "test-util"))]
+            let kept = (hp.origin.clone(), unit_axis.clone());
+            let (origin, origin_bound) = read(hp.origin)?;
+            let (axis, axis_bound) = read(unit_axis)?;
+            let (ref_dir, _) = read(unit(hp.seam, bits)?)?;
+            let cylinder = nacre_geom::Cylinder::from_unit_frame(
                 Point3::from_array(origin),
                 nacre_math::Vector3::from_array(axis),
                 nacre_math::Vector3::from_array(ref_dir),
-                def.radius_f64(),
-            )
+                radius,
+            )?;
+            #[cfg(any(test, feature = "test-util"))]
+            let interval = {
+                let r2 = HpBounded::of_rat(def.r2().narrow()?, bits);
+                (kept.0, kept.1, r2.mul(&r2.inv_sqrt(bits)?, bits))
+            };
+            Some(CylinderRead {
+                cylinder,
+                bound: CylinderBound {
+                    origin: origin_bound,
+                    axis: axis_bound,
+                    radius: nacre_exact::half_ulp(radius),
+                },
+                #[cfg(any(test, feature = "test-util"))]
+                interval,
+            })
         })();
         if let Some(c) = frame {
             return Half::Got(c);
@@ -983,7 +1094,7 @@ fn line_meets_plane_hp(
 }
 
 /// A plane cache's two halves, realized on their own: the anchor, then the unit normal.
-type PlaneHalves = (Half<[f64; 3]>, Half<[f64; 3]>);
+type PlaneHalves = (Half<Read>, Half<Read>);
 
 /// The anchor and normal [`push_plane_realized`] describes, each half on its own — `None` where the
 /// plane has no road at all (its points span nothing, or its chain cannot be read).
@@ -1040,7 +1151,15 @@ fn plane_realization(model: &Model, h: Handle<Surface>, budget: Budget) -> Optio
         // the first vertex's own realization is that point.
         (None, nacre_topo::PlanePoints::Through(vs)) if motion.is_none() => {
             match model.vertex_cache(vs[0]) {
-                PointCache::Realized { value: coord, .. } => Half::Got(coord.as_array()),
+                PointCache::Realized {
+                    value: coord,
+                    bound,
+                } => Half::Got(Read {
+                    value: coord.as_array(),
+                    bound: *bound,
+                    #[cfg(any(test, feature = "test-util"))]
+                    interval: None,
+                }),
                 PointCache::Ceiling { .. } => Half::Stopped,
                 PointCache::Unrealized { .. } => Half::NoRoad,
             }
@@ -1128,7 +1247,7 @@ fn carried_name_normal(
     sense: nacre_topo::Orientation,
     chain: &[nacre_judge::MoveNode],
     rungs: &[usize],
-) -> Half<[f64; 3]> {
+) -> Half<Read> {
     let zero = [nacre_exact::Rat::from_int(0); 3];
     let Some(along) = nacre_exact::name_along_points(name, points.each_ref()) else {
         return Half::NoRoad;
@@ -1160,7 +1279,7 @@ fn spanned_normal(
     tri: &[WitnessPoint; 3],
     sense: nacre_topo::Orientation,
     rungs: &[usize],
-) -> Option<[f64; 3]> {
+) -> Option<Read> {
     let (p1, p2) = if sense.sign() < 0 {
         (&tri[2], &tri[1])
     } else {
@@ -1182,14 +1301,18 @@ fn unit(d: [HpBounded; 3], bits: usize) -> Option<[HpBounded; 3]> {
 /// Read a realization out on `rungs` — each only where the one before does not name an `f64`
 /// ([`Realization::to_f64`]) — the surface cache's copy of the rule [`realize_vertex_cache_accel`]
 /// keeps for vertices ([`Budget::rungs`]).
-fn on_rungs(
-    rungs: &[usize],
-    realize: impl Fn(usize) -> Option<[HpBounded; 3]>,
-) -> Option<[f64; 3]> {
+fn on_rungs(rungs: &[usize], realize: impl Fn(usize) -> Option<[HpBounded; 3]>) -> Option<Read> {
     rungs.iter().find_map(|&bits| {
-        Realization(Arm::Approached(realize(bits)?))
-            .to_f64()
-            .map(|(v, _)| v)
+        let interval = realize(bits)?;
+        #[cfg(any(test, feature = "test-util"))]
+        let kept = interval.clone();
+        let (value, bound) = Realization(Arm::Approached(interval)).to_f64()?;
+        Some(Read {
+            value,
+            bound,
+            #[cfg(any(test, feature = "test-util"))]
+            interval: Some(kept),
+        })
     })
 }
 
@@ -1360,6 +1483,9 @@ pub fn refine_caches_of(model: &mut Model, solids: &[Handle<Solid>]) -> RefineRe
 pub(crate) enum Budget {
     Cheap,
     Paid,
+    /// One rung far above any cache's — the truth [`audit_surface_bound`] holds a bound to.
+    #[cfg(any(test, feature = "test-util"))]
+    Audit,
 }
 
 impl Budget {
@@ -1367,6 +1493,8 @@ impl Budget {
         match self {
             Budget::Cheap => &LADDER[..2],
             Budget::Paid => &LADDER,
+            #[cfg(any(test, feature = "test-util"))]
+            Budget::Audit => &LADDER[3..4],
         }
     }
 }
@@ -1696,8 +1824,8 @@ pub fn audit_rim_centre(model: &Model, e: Handle<Edge>, bits: usize) -> Option<R
     // Half an ulp per coordinate; a coordinate read as `+0.0` stands within the coincidence limit
     // instead (`Realization::to_f64`: `max(1, the point's largest |coordinate|)·2⁻¹⁸⁰`).
     let scale = c.iter().fold(1f64, |m, v| m.max(v.abs()));
-    // Floored at the smallest normal, as `half_ulp` is: from the lowest normal binade down the step
-    // is `2⁻¹⁰⁷⁴`, and halving it in `f64` rounds `2⁻¹⁰⁷⁵` to `0`.
+    // Floored at the smallest normal, as `nacre_exact::half_ulp` is: from the lowest normal binade
+    // down the step is `2⁻¹⁰⁷⁴`, and halving it in `f64` rounds `2⁻¹⁰⁷⁵` to `0`.
     let half = |v: f64| -> f64 {
         if v == 0.0 {
             nacre_judge::coincidence_for(Mag::of(scale)).upper_f64()
@@ -2472,7 +2600,6 @@ mod tests {
                     nacre_math::Vector3::from_array(n),
                 )
                 .unwrap(),
-                CacheStanding::Unrealized,
                 pts,
                 None,
                 nacre_topo::Orientation::Forward,

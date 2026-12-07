@@ -390,7 +390,7 @@ fn finish_polylines(
         let mut grew = false;
         for &(fh, face) in live {
             let plane = match model.surface_cache(face.surface) {
-                nacre_topo::SurfaceCache::Plane { plane, .. } => plane,
+                nacre_topo::SurfaceCache::Plane { cache: plane, .. } => plane.value(),
                 // Crossings are asked on planar charts only — on a cylinder's chart a
                 // circle is level, a ruling upright and an ellipse a graph of θ, so sampling cannot
                 // cross them. An arm rather than an `else`, so a third surface kind is a compile
@@ -2795,8 +2795,9 @@ fn triangulate_face(
         map,
         interior,
     } = match surface {
-        SurfaceCache::Plane { plane, .. } => planar_chart(t, face, plane)?,
-        SurfaceCache::Cylinder { cylinder, .. } => {
+        SurfaceCache::Plane { cache: plane, .. } => planar_chart(t, face, plane.value())?,
+        SurfaceCache::Cylinder { cache: cylinder } => {
+            let cylinder = cylinder.value();
             let thetas = thetas.expect("phase 1 gives every live cylindrical face its θ set");
             cylinder_chart(t, model, face, cylinder, cut, thetas)?
         }

@@ -154,14 +154,14 @@ enum Carrier {
 impl Carrier {
     fn of(gaps: &mut Gaps, cache: &SurfaceCache) -> Option<Carrier> {
         Some(match cache {
-            SurfaceCache::Plane { plane, .. } => Carrier::Plane {
-                origin: gaps.point(plane.origin().as_array())?,
-                normal: v3(plane.normal().as_array())?,
+            SurfaceCache::Plane { cache: plane, .. } => Carrier::Plane {
+                origin: gaps.point(plane.value().origin().as_array())?,
+                normal: v3(plane.value().normal().as_array())?,
             },
-            SurfaceCache::Cylinder { cylinder, .. } => Carrier::Cylinder {
-                origin: gaps.point(cylinder.axis().origin().as_array())?,
-                axis: v3(cylinder.axis().direction().as_array())?,
-                radius: hp(cylinder.radius())?,
+            SurfaceCache::Cylinder { cache: cylinder } => Carrier::Cylinder {
+                origin: gaps.point(cylinder.value().axis().origin().as_array())?,
+                axis: v3(cylinder.value().axis().direction().as_array())?,
+                radius: hp(cylinder.value().radius())?,
             },
         })
     }
