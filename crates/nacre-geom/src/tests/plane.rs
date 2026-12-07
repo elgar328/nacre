@@ -179,3 +179,38 @@ proptest! {
         prop_assert!(pl.signed_distance(q - n) < 0.0);
     }
 }
+
+/// **`distance_eps` bounds what `distance`'s own arithmetic adds** — held to the distance the same
+/// cached numbers give exactly (256-bit intervals), at points up to `10¹⁰` from a tilted plane's
+/// anchor.
+#[test]
+fn distance_eps_bounds_the_rounding_far_from_the_anchor() {
+    use nacre_exact::{HpBounded, dot3_hp};
+    const BITS: usize = 256;
+    let plane = Plane::from_point_normal(
+        Point3::from_array([0.3, -1.7, 2.9]),
+        Vector3::from_array([1.0, 2.0, 3.0]),
+    )
+    .unwrap();
+    let hp = |x: f64| HpBounded::of_f64(x, BITS).unwrap();
+    let origin = plane.origin().as_array().map(hp);
+    let normal = plane.normal().as_array().map(hp);
+    let along = Vector3::from_array([3.0, 0.0, -1.0]);
+    let across = plane.normal().cross(along);
+    let mut worst = 0f64;
+    for k in 0..=200 {
+        let s = 10f64.powf(f64::from(k) / 20.0);
+        let p = plane.origin() + along * s + across * (0.61 * s);
+        let computed = plane.signed_distance(p);
+        let d: [HpBounded; 3] = core::array::from_fn(|i| hp(p.as_array()[i]).sub(&origin[i], BITS));
+        let exact = dot3_hp(&d, &normal, BITS);
+        let gap = hp(computed).sub(&exact, BITS).abs_upper_f64().unwrap();
+        let eps = plane.distance_eps(p);
+        assert!(
+            gap <= eps,
+            "s = {s:e}: the rounding {gap:e} is past {eps:e}"
+        );
+        worst = worst.max(gap / eps);
+    }
+    assert!(worst > 0.0, "no sample rounded at all");
+}

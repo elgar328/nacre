@@ -182,3 +182,42 @@ fn a_point_on_the_axis_has_no_radial_direction() {
     assert!(c.normal_toward(Point3::origin()).is_none());
     assert!(c.normal_toward(c.axis().point_at(9.0)).is_none());
 }
+
+/// **`distance_eps` bounds what `distance`'s own arithmetic adds** — held to the distance the same
+/// cached numbers give exactly (256-bit intervals), at points up to `10¹⁰` along a tilted axis from
+/// its origin: there the cross product's terms are that large and cancel to the radius, so the
+/// rounding follows the point's offset from the origin, not its distance from the axis.
+#[test]
+fn distance_eps_bounds_the_rounding_far_along_a_tilted_axis() {
+    use nacre_exact::{HpBounded, cross3_hp, dot3_hp};
+    const BITS: usize = 256;
+    let c = Cylinder::from_axis(
+        Point3::from_array([0.3, -1.7, 2.9]),
+        Vector3::from_array([1.0, 2.0, 3.0]),
+        Vector3::from_array([3.0, 0.0, -1.0]),
+        0.7,
+    )
+    .unwrap();
+    let hp = |x: f64| HpBounded::of_f64(x, BITS).unwrap();
+    let origin = c.axis().origin().as_array().map(hp);
+    let dir = c.axis().direction().as_array().map(hp);
+    let radius = hp(c.radius());
+    let mut worst = 0f64;
+    for k in 0..=200 {
+        let v = 10f64.powf(f64::from(k) / 20.0);
+        let p = c.point_at(f64::from(k) * 0.37, v);
+        let computed = c.axis().distance(p) - c.radius();
+        let w: [HpBounded; 3] = core::array::from_fn(|i| hp(p.as_array()[i]).sub(&origin[i], BITS));
+        let cross = cross3_hp(&w, &dir, BITS);
+        let nn = dot3_hp(&cross, &cross, BITS);
+        let exact = nn.mul(&nn.inv_sqrt(BITS).unwrap(), BITS).sub(&radius, BITS);
+        let gap = hp(computed).sub(&exact, BITS).abs_upper_f64().unwrap();
+        let eps = c.distance_eps(p);
+        assert!(
+            gap <= eps,
+            "v = {v:e}: the rounding {gap:e} is past {eps:e}"
+        );
+        worst = worst.max(gap / eps);
+    }
+    assert!(worst > 0.0, "no sample rounded at all");
+}

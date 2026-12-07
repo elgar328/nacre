@@ -10,6 +10,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Added
 
+- `topo::SurfaceCache::distance_and_allowance` gives a point's distance from a realized surface cache and how far it may be while the point still lies on the true surface, given the point's proven bound.
 - A realized surface cache carries its proven bound, as a realized vertex cache does: `topo::PlaneCache` and `topo::CylinderCache` are `topo::Cache`s whose `Realized` carries `topo::PlaneBound` (the anchor's and the unit normal's) or `topo::CylinderBound` (the axis point's, the unit axis's and the radius's) — how far each number is proven to sit from the truth's. `exact::half_ulp` is the bound of a correctly rounded `f64`.
 - `topo::Model::he_ends` gives the two vertices a half-edge runs between, in the order its loop walks them (`topo::Model::he_start` is the first), and `topo::HalfEdge::end_slots` says which of its edge's two ends those are.
 - `exact::CylinderDef::same_surface` says whether two cylinder statements are one surface — one axis line and one squared radius — whatever their origins, axis signs and seams.
@@ -44,6 +45,7 @@ While the version is `0.0.z`, every release may break anything.
 ### Changed
 
 - **Breaking:** `topo::PointCache` is `topo::Cache<Point3, [Mag; 3]>` — one type, `topo::Cache`, says what a cache knows about the value it holds: `Realized { value, bound }`, `Ceiling { value }` or `Unrealized { value }`. A vertex cache's field `coord` is `value`, and `PointCache::coord()` is `Cache::value()`, which returns a reference.
+- **Breaking:** `validate` holds a vertex to a surface by what their caches prove: `validate::Violation::VertexOffSurface` and `validate::Violation::VertexOffDefinition` are reported where the vertex's cache and the surface's are realized and their distance is proven past what the bounds they carry allow, the distance's own rounding included (`topo::SurfaceCache::distance_and_allowance`) — `tol` is that allowance. These two no longer flag a correct model far from the origin, and they catch a vertex off a model smaller than `1e-9`. `validate::Violation::VertexOffCurve` keeps the constant `validate::EPS_CONSTRUCTED`, so it can still flag a correct model far from the origin.
 - **Breaking:** `topo::Model::push_plane`, `topo::Model::push_plane_through` and `topo::Model::push_cylinder` no longer take a `topo::CacheStanding`: what a producer brings is never realized yet, and only the cache's derivation from the truth realizes it. `topo::Model::refine_surface_cache` takes a `topo::SurfaceKindCache` — one kind's cache, a realized one with its bound.
 - A face behind a frame node whose plane has a world equation — a face of a part built on a datum plane — sketches in the arbitrary-axis frame of its outward normal in the world (`ops::face_sketch_frame`, `ops::face_plane`), wherever the datum stands; it took the datum's frame carried out to it. A face behind a recorded reflection sketches in a right-handed frame, the one the same face takes when the reflection is carried into its statements; its `+v` ran the other way.
 - A boolean whose result has a straight edge that only plane faces hold, more than two of them, and that no plane of the operands crosses — a half-disk pin fused under its bore through a rod, the diameter's ends on the rod's cylinder — builds, where it was refused as `ops::RejectReason::UnorderedEdges`.
@@ -133,6 +135,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Fixed
 
+- `geom::Cylinder::distance_eps` bounds the rounding of `geom::Cylinder::distance` at points far along a tilted axis from its origin, where it fell short (from 25 along it).
 - A boolean on a solid with a flat face along a line of a cylinder where the solid's side face on that cylinder across the line changes — a block notched by a pin with a shorter rod of the pin fused back into the notch — builds; it was refused with `ops::RejectReason::TraceDeclined`, whatever the other solid, even one far away.
 - A boolean on a solid whose cylindrical side face stops on one of its straight lines over part of its height — a rod notched from one side, or a rod whose side a box buries — with another flat face through that line builds; it was refused with `ops::RejectReason::EdgeOccupancyConflict` or `ops::RejectReason::LabelConflict`.
 - A boolean of two solids with side faces on two parallel cylinders whose axes are written opposite ways no longer passes them as apart where the faces meet: it built the union as two bodies and the intersection as none, and is refused with `ops::RejectReason::CylinderPairContact` as the same pair with like axes is.

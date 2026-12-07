@@ -940,6 +940,75 @@ impl SurfaceCache {
         }
     }
 
+    /// **A point's distance from this cache, and how far it may be while the point is still on the
+    /// true surface** — `(distance, allowance)` for `p` a point's realized cache and `beta` its
+    /// per-axis bound ([`PointCache`]'s). `distance` is [`nacre_geom::Surface::distance`] on the
+    /// cached numbers; `allowance` covers what this cache's bound ([`PlaneBound`],
+    /// [`CylinderBound`]), `beta` and the distance's own `f64` rounding can account for, read as an
+    /// `f64` no smaller than itself. `None` unless the cache is realized: an unrealized one states
+    /// no bound.
+    ///
+    /// One-sided: `distance > allowance` proves the point's truth is not on this surface's truth.
+    /// The converse proves nothing — the allowance can be up to about twice its exact sum. It
+    /// scales with the coordinates and the cache's numbers, so it holds at any size.
+    pub fn distance_and_allowance(&self, p: Point3, beta: &[Mag; 3]) -> Option<(f64, f64)> {
+        // A plane reads `n̂·(p̂ − ô)`, which is `0` on the truth (`n·(p − o)`, its anchor on the
+        // plane): the difference is `n̂·((p̂ − p) − (ô − o)) + (n̂ − n)·(p − o)`, at most
+        // `Σ(|n̂ᵢ| + νᵢ)(βᵢ + ωᵢ) + Σνᵢ(|p̂ᵢ| + |ôᵢ|)` — `ω` the anchor's bound, `ν` the normal's.
+        // A cylinder reads `|(p̂ − â) × d̂| − r̂`, which is `0` on the truth (its unit axis `d`, its
+        // origin on the axis): the cross products differ by `((p̂ − â) − (p − a)) × d̂ + (p − a) ×
+        // (d̂ − d)`, at most `Σ(βᵢ + αᵢ)·‖d̂‖₁ + (‖p̂‖₁ + ‖â‖₁ + Σ(βᵢ + αᵢ))·Σνᵢ`, and the radii by
+        // `ρ` — `α`, `ν`, `ρ` the origin's, axis's and radius's bounds. Every sum rounds up
+        // (`Mag`); the `f64` distance's own rounding is `distance_eps`'s, added last.
+        let sum = |v: [Mag; 3]| v[0].plus(v[1]).plus(v[2]);
+        let abs1 = |v: [f64; 3]| sum(v.map(Mag::of));
+        let c = p.as_array();
+        let bounds = match self {
+            SurfaceCache::Plane {
+                cache:
+                    Cache::Realized {
+                        value: plane,
+                        bound: PlaneBound { anchor, normal },
+                    },
+                ..
+            } => {
+                let (n, o) = (plane.normal().as_array(), plane.origin().as_array());
+                sum(core::array::from_fn(|i| {
+                    Mag::of(n[i])
+                        .plus(normal[i])
+                        .times(beta[i].plus(anchor[i]))
+                        .plus(normal[i].times(Mag::of(c[i]).plus(Mag::of(o[i]))))
+                }))
+            }
+            SurfaceCache::Cylinder {
+                cache:
+                    Cache::Realized {
+                        value: cylinder,
+                        bound:
+                            CylinderBound {
+                                origin,
+                                axis,
+                                radius,
+                            },
+                    },
+            } => {
+                let (a, d) = (
+                    cylinder.axis().origin().as_array(),
+                    cylinder.axis().direction().as_array(),
+                );
+                let moved = sum(core::array::from_fn(|i| beta[i].plus(origin[i])));
+                moved
+                    .times(abs1(d))
+                    .plus(abs1(c).plus(abs1(a)).plus(moved).times(sum(*axis)))
+                    .plus(*radius)
+            }
+            SurfaceCache::Plane { .. } | SurfaceCache::Cylinder { .. } => return None,
+        };
+        let surface = self.to_geom();
+        let allowance = bounds.plus(Mag::of(surface.distance_eps(p))).upper_f64();
+        Some((surface.distance(p), allowance))
+    }
+
     /// The realized geometry as a [`nacre_geom::Surface`] — for its own questions (`distance`,
     /// `normal_at`, …) and for a consumer that takes any surface.
     #[inline]

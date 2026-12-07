@@ -1176,10 +1176,9 @@ fn a_copy_of_a_rotated_solid_answers_like_the_original() {
 }
 
 /// A boolean produces seam vertices at exact axis-aligned intersections. A quadrantal
-/// rotation is realized exactly (an inexact 90° leaves an ~8e-17 f64 residual, which
-/// `VertexOffSurface` catches), so the residual stays 0 and validate is clean — both for a
-/// pure 90° rotation and for a rigid 90°+translation (the offset cancels in
-/// vertex−plane, so it does not reintroduce a residual).
+/// rotation is realized exactly (an inexact 90° would leave an ~8e-17 f64 residual), so the
+/// residual stays 0 and validate is clean — both for a pure 90° rotation and for a rigid
+/// 90°+translation (the offset cancels in vertex−plane, so it does not reintroduce a residual).
 #[test]
 fn boolean_result_rotated_90_validates() {
     use nacre_exact::Axis;

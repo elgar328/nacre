@@ -301,9 +301,11 @@ const TETRA_FACES: [TetraFace; 4] = [
 struct TetraOpts {
     /// (vertex index, coordinate delta) — moves a vertex off its (un-moved) surfaces.
     ///
-    /// No third element (a per-vertex tolerance): nothing stores one — every vertex is held to
-    /// [`EPS_CONSTRUCTED`] — so a per-vertex knob would drive nothing.
+    /// No third element (a per-vertex tolerance): nothing stores one — a vertex is held to what its
+    /// realized cache and its surfaces' prove — so a per-vertex knob would drive nothing.
     nudge: Option<(usize, [f64; 3])>,
+    /// The tetra's edge length (`1` when `None`).
+    scale: Option<f64>,
     drop_face: Option<usize>,
     flip_he: Option<(usize, usize)>, // (face, half-edge position)
     swap_he: Option<(usize, usize, usize)>, // (face, position a, position b)
@@ -315,12 +317,23 @@ struct TetraOpts {
 
 /// Push a standard tetra translated by `t` (with `opts` defects) into `m`;
 /// return its face handles. Curves/planes go through the *un-nudged* corners.
+/// A vertex cache that claims to be its definition's correct rounding — half an ulp on each axis.
+/// The surface checks hold only realized caches, so a fixture whose coordinate is to be held to its
+/// surfaces states one; a nudged coordinate under this claim is the lie the checks catch.
+fn realized(coord: Point3) -> PointCache {
+    PointCache::Realized {
+        value: coord,
+        bound: coord.as_array().map(nacre_exact::half_ulp),
+    }
+}
+
 fn push_tetra(m: &mut Model, t: [f64; 3], opts: &TetraOpts) -> Vec<Handle<Face>> {
+    let s = opts.scale.unwrap_or(1.0);
     let corner = |i: usize| {
         Point3::from_array([
-            TETRA_BASE[i][0] + t[0],
-            TETRA_BASE[i][1] + t[1],
-            TETRA_BASE[i][2] + t[2],
+            TETRA_BASE[i][0] * s + t[0],
+            TETRA_BASE[i][1] * s + t[1],
+            TETRA_BASE[i][2] * s + t[2],
         ])
     };
     // Surfaces first (they need only corners), so a discovered vertex's
@@ -383,7 +396,7 @@ fn push_tetra(m: &mut Model, t: [f64; 3], opts: &TetraOpts) -> Vec<Handle<Face>>
             let coord = Point3::from_array(p);
             m.push_vertex(
                 Vertex::ThreePlane(incident.try_into().expect("a tetra vertex is on 3 faces")),
-                PointCache::Unrealized { value: coord },
+                realized(coord),
             )
         })
         .collect();
@@ -555,7 +568,7 @@ fn negative_genus_two_tetra_one_shell() {
 #[test]
 fn a_built_vertex_off_its_definition_is_caught() {
     let m = tetra_with(TetraOpts {
-        // Held to EPS_CONSTRUCTED like every vertex, nudged well past that epsilon.
+        // Claimed as a correct rounding, nudged far past what that claim allows.
         nudge: Some((0, [0.0, 0.0, 1e-6])),
         ..Default::default()
     });
@@ -563,7 +576,7 @@ fn a_built_vertex_off_its_definition_is_caught() {
     assert!(
         vs.iter().any(|v| matches!(
             v,
-            Violation::VertexOffDefinition { tol, .. } if *tol == EPS_CONSTRUCTED
+            Violation::VertexOffDefinition { residual, tol, .. } if residual > tol && *tol < 1e-12
         )),
         "a built vertex off its own definition must be caught: {vs:?}"
     );
@@ -1129,9 +1142,7 @@ fn a_pierce_vertex_is_held_to_its_cylinder() {
             cylinder: lateral,
             rank: 0,
         },
-        PointCache::Unrealized {
-            value: Point3::from_array([0.0, -2.0, 0.0]),
-        },
+        realized(Point3::from_array([0.0, -2.0, 0.0])),
     );
     assert_eq!(validate(&m), vec![], "a sound pierce statement is clean");
     // The lying coordinate, wired into a reachable face so the off-definition check
@@ -1142,9 +1153,7 @@ fn a_pierce_vertex_is_held_to_its_cylinder() {
             cylinder: lateral,
             rank: 1,
         },
-        PointCache::Unrealized {
-            value: Point3::from_array([0.0, 2.001, 0.0]),
-        },
+        realized(Point3::from_array([0.0, 2.001, 0.0])),
     );
     let anchor = m.push_vertex(
         Vertex::Pierce {
@@ -1152,9 +1161,7 @@ fn a_pierce_vertex_is_held_to_its_cylinder() {
             cylinder: lateral,
             rank: 0,
         },
-        PointCache::Unrealized {
-            value: Point3::from_array([0.0, -2.0, 0.0]),
-        },
+        realized(Point3::from_array([0.0, -2.0, 0.0])),
     );
     let edge = m
         .push_edge([bottom, x0], [anchor, bad], |_| nacre_topo::EdgeGiven::NONE)
@@ -1333,6 +1340,102 @@ fn a_vertex_nudged_off_its_surfaces_flags() {
         v,
         Violation::VertexOffSurface { .. } | Violation::VertexOffCurve { .. }
     )));
+}
+
+/// **A vertex off a model by the same fraction of its size is caught at every size** — a tetra
+/// of edge `s` from `5·10⁻⁸` to `10⁸`, corner 1 (`(s, 0, 0)`, on the tilted face) nudged `REL·s`
+/// off its planes: what the caches allow scales with their numbers, so the one fraction is past
+/// it at every size, where a constant `10⁻⁹` is blind below and false above. Corner 1, not the
+/// origin's corner 0: the origin's planes are the coordinate planes anchored at the origin, where
+/// every term of the allowance scales with the nudge itself and none with `s`.
+#[test]
+fn a_vertex_off_its_surfaces_is_caught_at_every_size() {
+    const REL: f64 = 1e-14;
+    let surface_checks = |vs: Vec<Violation>| -> Vec<Violation> {
+        vs.into_iter()
+            .filter(|v| {
+                matches!(
+                    v,
+                    Violation::VertexOffSurface { .. } | Violation::VertexOffDefinition { .. }
+                )
+            })
+            .collect()
+    };
+    for s in [5e-8, 1.0, 1e8] {
+        let vs = surface_checks(validate(&tetra_with(TetraOpts {
+            scale: Some(s),
+            nudge: Some((1, [0.0, 0.0, REL * s])),
+            ..Default::default()
+        })));
+        for (name, caught) in [
+            (
+                "definition",
+                vs.iter()
+                    .any(|v| matches!(v, Violation::VertexOffDefinition { .. })),
+            ),
+            (
+                "face",
+                vs.iter()
+                    .any(|v| matches!(v, Violation::VertexOffSurface { .. })),
+            ),
+        ] {
+            assert!(caught, "s = {s:e}: off its {name}'s planes: {vs:?}");
+        }
+        let clean = surface_checks(validate(&tetra_with(TetraOpts {
+            scale: Some(s),
+            ..Default::default()
+        })));
+        assert_eq!(clean, vec![], "s = {s:e}: the same tetra, unnudged");
+    }
+}
+
+/// **A correct model far from the origin is not flagged** — an oblique prism fused with a box,
+/// both built at `1.23·10^k` for `k` from 5 to 8: the vertices sit a few ulps of those coordinates
+/// off their planes, past a constant `10⁻⁹` from `k = 7` on, and within what their caches prove.
+/// The curve check keeps a constant (`EPS_CONSTRUCTED`) and is not asked here.
+#[test]
+fn a_correct_model_far_from_the_origin_is_not_off_its_surfaces() {
+    use nacre_math::Point2;
+    use nacre_ops::{BoolKind, OpOutput, Operation, Profile2d, SketchFrame, apply, boolean};
+    let round = |x: f64| -> f64 { format!("{x:.6}").parse().expect("a decimal") };
+    for k in 5..=8 {
+        let o = round(1.234567 * 10f64.powi(k));
+        let mut m = Model::new();
+        let profile = Profile2d::polygon(
+            [[0.0, 0.0], [3.0, 0.4], [2.6, 2.9], [0.3, 1.7]]
+                .iter()
+                .map(|p| Point2::from_array([round(o + p[0]), round(o + p[1])]))
+                .collect(),
+        )
+        .expect("a profile");
+        let frame = SketchFrame::world(&m, nacre_exact::Axis::Z);
+        let Ok(OpOutput::Extrude { solid: prism, .. }) = apply(
+            &mut m,
+            &Operation::Extrude {
+                frame,
+                profile,
+                dist: 1.0,
+            },
+        ) else {
+            panic!("the prism at {o}")
+        };
+        let block = nacre_ops::fixtures::cuboid(
+            &mut m,
+            [round(o + 1.0), round(o + 0.7), 0.5],
+            [round(o + 4.0), round(o + 2.2), 2.0],
+        );
+        boolean(&mut m, BoolKind::Fuse, prism, block).expect("the fuse builds");
+        let off: Vec<_> = validate(&m)
+            .into_iter()
+            .filter(|v| {
+                matches!(
+                    v,
+                    Violation::VertexOffSurface { .. } | Violation::VertexOffDefinition { .. }
+                )
+            })
+            .collect();
+        assert_eq!(off, vec![], "at {o}");
+    }
 }
 
 #[test]

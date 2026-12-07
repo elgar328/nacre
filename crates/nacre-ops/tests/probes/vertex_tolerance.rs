@@ -1,11 +1,11 @@
 //! **A realized vertex sits on the surfaces it is defined by.**
 //!
 //! The coordinate is a cache; the truth is "where these three surfaces meet". A realized cache is
-//! the definition's nearest `f64`, bit for bit, and `nacre-validate` holds it within the
-//! construction epsilon (`EPS_CONSTRUCTED`) of those surfaces. So the distance is measured against
-//! the surfaces the vertex is *defined* by — the result's own, which the assembly **re-names** it
-//! in
-//! wherever four planes concur — not against the triple the arrangement computed the point with.
+//! the definition's nearest `f64`, bit for bit, and `nacre-validate` holds it to those surfaces
+//! within what its bound and theirs allow (`SurfaceCache::distance_and_allowance`). So the
+//! distance is measured against the surfaces the vertex is *defined* by — the result's own, which
+//! the assembly **re-names** it in wherever four planes concur — not against the triple the
+//! arrangement computed the point with.
 //!
 //! On an axis-aligned plane the two agree exactly. A rotated plane passes within an ulp or two, so
 //! a figure measured against the computing triple would bound a distance nobody checks while the
@@ -22,7 +22,6 @@ use nacre_ops::{
 };
 use nacre_store::Handle;
 use nacre_topo::{Model, PointCache, Solid};
-use nacre_validate::EPS_CONSTRUCTED;
 
 fn prism(m: &mut Model, pts: &[[f64; 2]], h: f64) -> Handle<Solid> {
     let profile =
@@ -41,8 +40,9 @@ fn prism(m: &mut Model, pts: &[[f64; 2]], h: f64) -> Handle<Solid> {
     solid
 }
 
-/// **Every realized vertex is its definition's realization, bit for bit, and sits within
-/// `EPS_CONSTRUCTED` of every surface it is defined by** — the proposition `nacre-validate`
+/// **Every realized vertex is its definition's realization, bit for bit, and sits on every
+/// realized surface it is defined by within what the two caches' bounds allow** — the proposition
+/// `nacre-validate`
 /// enforces, asserted here directly so the failure names this file rather than arriving as a
 /// generic "model is invalid".
 ///
@@ -58,13 +58,15 @@ fn every_vertex_matches_its_definition(m: &Model) -> usize {
         i += 1;
         let v = m.vertex(vh);
         // What the cache knows, and the figure it is held to: a realized coordinate to the
-        // realization bit for bit, and to its carriers within the construction epsilon
-        // `nacre-validate` applies to it (its bound speaks of the coordinate, not of the cached
-        // carriers). A coordinate with no realization behind it is skipped — the cache claims
-        // nothing about it, so there is nothing here to hold it to.
-        let tol = match *m.vertex_cache(vh) {
+        // realization bit for bit, and to its carriers within what its bound and theirs allow.
+        // A coordinate with no realization behind it is skipped — the cache claims nothing about
+        // it, so there is nothing here to hold it to.
+        let (coord, bound) = match *m.vertex_cache(vh) {
             PointCache::Unrealized { .. } | PointCache::Ceiling { .. } => continue,
-            PointCache::Realized { value: coord, .. } => {
+            PointCache::Realized {
+                value: coord,
+                bound,
+            } => {
                 let (realized, _) = realize_vertex(m, vh, Precision::NearestF64)
                     .expect("a Realization vertex realizes")
                     .to_f64()
@@ -75,12 +77,15 @@ fn every_vertex_matches_its_definition(m: &Model) -> usize {
                     "vertex {}: the cache is the realization",
                     vh.index()
                 );
-                EPS_CONSTRUCTED
+                (coord, bound)
             }
         };
         measured += 1;
         for sh in v.carriers() {
-            let residual = m.surface_cache(sh).to_geom().distance(m.vertex_point(vh));
+            let (residual, tol) = m
+                .surface_cache(sh)
+                .distance_and_allowance(coord, &bound)
+                .expect("a realized result's carriers are realized");
             assert!(
                 residual <= tol,
                 "vertex {} at {:?} is {residual:e} from surface {} but is held to {tol:e}",

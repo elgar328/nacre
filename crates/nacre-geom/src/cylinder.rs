@@ -176,12 +176,21 @@ impl Cylinder {
     /// What [`distance`](Cylinder::distance) can report for a point exactly on the surface — see
     /// `Plane::distance_eps` for why the term exists at all.
     ///
-    /// A cross product, its norm (a `sqrt`), and the subtraction of the radius. Bounding the lot by
-    /// `4ε` of the magnitudes that enter — the axis distance and the radius — is loose for a
-    /// `sqrt`, which is correctly rounded, and loose is the safe direction here.
+    /// The operations, each rounding by at most `u = ε/2` of its own result: `w = p − o`, the cross
+    /// product `w × d` (two products and a difference per component), its norm (three squares, two
+    /// sums, a root) and the subtraction of the radius. A component of the cross product errs by at
+    /// most `3u` of the two products it subtracts, so the whole vector by `3u·‖w‖₁‖d‖₁` — the
+    /// products are as large as the offset from the origin, not the distance from the axis, and
+    /// cancel to the radius far along a tilted axis. The norm adds `2.5u` of itself and the
+    /// subtraction `u` of its operands: `u(3‖w‖₁‖d‖₁ + 3.5|w × d| + r)` to first order, held here at
+    /// `2ε` of each term — loose, the safe direction.
     #[inline]
     pub fn distance_eps(self, p: Point3) -> f64 {
-        4.0 * f64::EPSILON * (self.axis.distance(p).abs() + self.radius.abs())
+        let w = p - self.axis.origin();
+        let d = self.axis.direction();
+        let w1: f64 = (0..3).map(|i| w[i].abs()).sum();
+        let d1: f64 = (0..3).map(|i| d[i].abs()).sum();
+        2.0 * f64::EPSILON * (w1 * d1 + self.axis.distance(p).abs() + self.radius.abs())
     }
 
     /// Whether `p` lies on the surface within `tol` (a caller-supplied epsilon).

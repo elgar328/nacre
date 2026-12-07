@@ -14,14 +14,18 @@
 use nacre_math::{Point3, Vector3};
 use nacre_store::Handle;
 use nacre_topo::{
-    Adjacency, Edge, Face, Loop, Model, Reachable, Shell, Solid, Surface, SurfaceKey, Vertex,
+    Adjacency, Edge, Face, Loop, Model, PointCache, Reachable, Shell, Solid, Surface, SurfaceKey,
+    Vertex,
 };
 
-/// Residual bound for a vertex lying on its reference curve/surface — every vertex's: no
-/// vertex carries a measured tolerance. Machine epsilon (~2.2e-16) is too tight — a
-/// coordinate is the output of a short floating-point construction chain (corner arithmetic,
-/// line/plane fitting), so its residual against its own fitted geometry is ~magnitude·(a few
-/// ULP) ≈ 1e-13 for coordinates up to ~1e3. `1e-9` sits comfortably above that floor.
+/// **The residual bound of a vertex on its edge's curve** ([`Violation::VertexOffCurve`]) — a
+/// constant, because a curve's cache states no bound on its numbers to derive one from. Machine
+/// epsilon (~2.2e-16) is too tight — a coordinate is the output of a short floating-point
+/// construction chain, so its residual against its own fitted geometry is ~magnitude·(a few ULP)
+/// ≈ 1e-13 for coordinates up to ~1e3. `1e-9` sits comfortably above that floor, and as a constant
+/// it flags a correct model far enough from the origin (a residual of a few ulps exceeds `1e-9`
+/// near 10⁷) and passes a vertex off a model smaller than it. A vertex on a surface is held to its
+/// caches' proven bounds instead (`off_surface`).
 pub const EPS_CONSTRUCTED: f64 = 1e-9;
 
 /// Which reference edge in the topology graph a dangling handle sits on.
@@ -151,7 +155,8 @@ pub enum Violation {
         surface: Handle<Surface>,
     },
 
-    /// A bound vertex does not lie on its edge's curve within tolerance.
+    /// A bound vertex does not lie on its edge's curve within `tol`, which is
+    /// [`EPS_CONSTRUCTED`].
     VertexOffCurve {
         edge: Handle<Edge>,
         vertex: Handle<Vertex>,
@@ -160,7 +165,10 @@ pub enum Violation {
         tol: f64,
     },
 
-    /// A loop vertex does not lie on its face's surface within tolerance.
+    /// A loop vertex is proven off its face's surface: the distance between the two cached
+    /// descriptions (`residual`) is past `tol`, what their proven bounds allow plus the rounding of
+    /// the distance itself — so a correct model passes at any size. Asked only where both caches
+    /// are realized from their truth; a cache that is not states no bound to hold it to.
     VertexOffSurface {
         face: Handle<Face>,
         vertex: Handle<Vertex>,
@@ -169,11 +177,11 @@ pub enum Violation {
         tol: f64,
     },
 
-    /// A vertex does not lie on one of its definition's surfaces within tolerance — the
-    /// definition is the truth, so the cached point must sit within `tol` of every surface it
-    /// is defined as meeting; `tol` is [`EPS_CONSTRUCTED`]. Checked for **every** vertex.
-    /// `surface_index` is type-erased (like [`Self::DanglingReference`]) so the checker never
-    /// names geom's `Surface` (geom stays a dev-dependency).
+    /// A vertex is proven off one of its definition's surfaces — the definition is the truth, so
+    /// the cached point must sit on every surface it is defined as meeting, within `tol` as in
+    /// [`Self::VertexOffSurface`]. Asked of every live vertex whose cache is realized, against
+    /// every realized surface of its definition. `surface_index` is type-erased (like
+    /// [`Self::DanglingReference`]) so the checker never names geom's `Surface`.
     VertexOffDefinition {
         vertex: Handle<Vertex>,
         surface_index: u32,
@@ -328,18 +336,14 @@ pub fn validate(model: &Model) -> Vec<Violation> {
     out
 }
 
-// **There is no per-vertex tolerance to read — every vertex takes the construction
-// epsilon.** The cache stores no measured residual: what it knows is *whether the coordinate was
-// realized* and, if so, a per-axis bound on it. The bound is deliberately not used here. It says
-// how far the **coordinate**
-// is from the truth (half an ulp, or the ladder's radius); this file asks how far the cached point
-// sits from the cached **carriers**, and that distance also carries the carriers' own realization
-// error, which nothing records yet (`SurfaceCache` has no `tol`).
-//
-// **What that costs, stated.** Arrangement-born vertices, whose measured residual is **at most
-// 1.07e-14** over the census corpus, are held to [`EPS_CONSTRUCTED`], five orders looser. What a
-// residual would catch — a re-named definition wearing another triple's tolerance — cannot arise:
-// the cache is the realization of the definition, and the census asserts that vertex by vertex.
+// **No vertex carries a measured tolerance — a vertex on a surface is held to what its caches
+// prove.** The cache stores no residual: what it knows is *whether it was realized* and, if so, a
+// proven bound on each of its numbers — a vertex's coordinate (`PointCache::Realized`) and a
+// surface's anchor, normal, axis and radius (`PlaneBound`, `CylinderBound`). Those bounds say how far each cache
+// is from the truth, and the truth's point lies on the truth's surface, so together they bound
+// how far the cached point can sit from the cached surface
+// (`SurfaceCache::distance_and_allowance`) — at any size, with no constant. A curve's cache states
+// no bound, so the curve check keeps the constant [`EPS_CONSTRUCTED`].
 
 /// **This check walks the whole arena on purpose — superseded cells included.**
 ///
@@ -1101,6 +1105,11 @@ fn check_geometric_incidence(m: &Model, reach: &Reachable, out: &mut Vec<Violati
         }
     }
     // Each loop vertex must lie on its face's surface cache.
+    //
+    // The **cache** is the proposition here, not a shortcut: this asks how far a cached vertex
+    // coordinate sits from its cached carrier — one rounded description against another. The
+    // truth-side question (does the definition match its carriers' kinds) is
+    // `check_vertex_def_carriers`, and it asks the truth.
     let mut i = 0u32;
     while let Some(fh) = m.face_handle_at(i) {
         i += 1;
@@ -1108,23 +1117,10 @@ fn check_geometric_incidence(m: &Model, reach: &Reachable, out: &mut Vec<Violati
         if !reach.faces.contains(&fh) {
             continue;
         }
-        // The **cache** is the proposition here, not a shortcut: this asks how far a cached
-        // vertex coordinate sits from its cached carrier — one rounded description against
-        // another. The truth-side question (does the definition match its carriers' kinds) is
-        // `check_vertex_def_carriers`, and it asks the truth.
-        let surface = m.surface_cache(face.surface).to_geom();
         for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
             for &he in &lp.half_edges {
                 let vh = m.he_start(he);
-                let residual = surface.distance(m.vertex_point(vh));
-                // Plus what the residual's *own* arithmetic can produce. The epsilon says
-                // where the vertex may sit; it says nothing about `Surface::distance`, so a
-                // vertex exactly on the surface can still report a machine-scale residual and
-                // be flagged for it. Measured: without that term, a four-plane concurrency
-                // whose vertex is genuinely on the plane sits at residual *exactly equal* to
-                // `EPS_CONSTRUCTED` and passes only because the comparison is strict.
-                let tol = EPS_CONSTRUCTED + surface.distance_eps(m.vertex_point(vh));
-                if residual > tol {
+                if let Some((residual, tol)) = off_surface(m, vh, face.surface) {
                     out.push(Violation::VertexOffSurface {
                         face: fh,
                         vertex: vh,
@@ -1136,29 +1132,17 @@ fn check_geometric_incidence(m: &Model, reach: &Reachable, out: &mut Vec<Violati
             }
         }
     }
-    // **Every** live vertex must lie within tolerance of every surface its definition claims
-    // it meets (the definition is the truth, the point is a within-tol cache).
-    // Reference integrity ran first, so the definition's surface handles are in bounds.
-    //
-    // This covers every vertex — the definition *is* the vertex — with the one construction
-    // epsilon: no vertex carries a measured tolerance. The doctrine this serves: the surfaces a
-    // vertex is defined by are self-evidently near it, and the real question is whether the
-    // *coordinate* still matches the definition after everything that has happened to it.
+    // **Every** live vertex must lie on every surface its definition claims it meets (the
+    // definition is the truth, the point is a cache of it). Reference integrity ran first, so the
+    // definition's surface handles are in bounds.
     let mut i = 0u32;
     while let Some(vh) = m.vertex_handle_at(i) {
         i += 1;
-        let vertex = m.vertex(vh);
         if !reach.vertices.contains(&vh) {
             continue;
         }
-        let tol = EPS_CONSTRUCTED;
-        for sh in vertex.carriers() {
-            // Cache against cache, deliberately — `vertex_point` is the cached coordinate,
-            // so its residual has to be measured against the cached carrier for the two to be
-            // the same description. Against the truth this would report the realization error
-            // of both, which is a different quantity and has no threshold here.
-            let residual = m.surface_cache(sh).to_geom().distance(m.vertex_point(vh));
-            if residual > tol {
+        for sh in m.vertex(vh).carriers() {
+            if let Some((residual, tol)) = off_surface(m, vh, sh) {
                 out.push(Violation::VertexOffDefinition {
                     vertex: vh,
                     surface_index: sh.index(),
@@ -1169,6 +1153,23 @@ fn check_geometric_incidence(m: &Model, reach: &Reachable, out: &mut Vec<Violati
             }
         }
     }
+}
+
+/// **A vertex's cache proven off a surface's cache** — `(residual, tol)` where the distance
+/// between the two is past what their caches allow
+/// ([`nacre_topo::SurfaceCache::distance_and_allowance`]); `None` where it is not, and where either
+/// cache claims no realization (`Ceiling`, `Unrealized`): such a cache states no bound to derive an
+/// allowance from. One-sided: a violation is proven, never the absence of one.
+fn off_surface(m: &Model, vh: Handle<Vertex>, sh: Handle<Surface>) -> Option<(f64, f64)> {
+    let PointCache::Realized {
+        value: coord,
+        bound,
+    } = *m.vertex_cache(vh)
+    else {
+        return None;
+    };
+    let (residual, tol) = m.surface_cache(sh).distance_and_allowance(coord, &bound)?;
+    (residual > tol).then_some((residual, tol))
 }
 
 #[cfg(test)]
