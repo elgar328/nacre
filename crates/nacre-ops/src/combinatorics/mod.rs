@@ -50,7 +50,7 @@ mod rays;
 mod ring_walk;
 mod sort;
 #[cfg(test)]
-#[path = "../tests/combinatorics.rs"]
+#[path = "../tests/combinatorics/mod.rs"]
 mod tests;
 #[cfg(test)]
 #[path = "../tests/probes/tie_probe.rs"]
