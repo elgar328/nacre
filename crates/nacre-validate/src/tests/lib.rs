@@ -584,12 +584,12 @@ fn a_built_vertex_off_its_definition_is_caught() {
 
 #[test]
 fn vertex_off_surface_when_nudged() {
-    // Vertex 0 moved by 2·EPS_CONSTRUCTED; the planes stay on the un-moved corners, so
+    // Vertex 0 moved by 2·10⁻⁹; the planes stay on the un-moved corners, so
     // the vertex is off them. It is off its lines too: a line edge runs through its start
     // vertex along the direction its two named planes meet in, not through both endpoints,
     // so a vertex that left its planes leaves the line of every edge it does not start.
     let vs = validate(&tetra_with(TetraOpts {
-        nudge: Some((0, [0.0, 0.0, 2.0 * EPS_CONSTRUCTED])),
+        nudge: Some((0, [0.0, 0.0, 2e-9])),
         ..Default::default()
     }));
     assert!(
@@ -1297,11 +1297,10 @@ fn vertex_off_its_rim_circle() {
     // A seam vertex at radius 2 + 1e-3 — off the derived radius-2 rim circle. Its
     // definition is `OnSeam` (the lateral cylinder and its cap), which is what a rim's
     // endpoint always is; the coordinate is the part that lies.
+    // Claimed as a correct rounding: an unrealized coordinate states no bound to hold it to.
     let bad = m.push_vertex(
         Vertex::OnSeam([lateral, cap]),
-        PointCache::Unrealized {
-            value: Point3::from_array([2.001, 0.0, 0.0]),
-        },
+        realized(Point3::from_array([2.001, 0.0, 0.0])),
     );
     let rim = m
         .push_edge([lateral, cap], [bad, bad], |_| nacre_topo::EdgeGiven::NONE)
@@ -1330,6 +1329,95 @@ fn vertex_off_its_rim_circle() {
     );
 }
 
+/// **A seam vertex off its tilted rim is caught at every size, and on it is not** — a rod of radius
+/// `s` about `z` (seam `+x`) and the plane `z = s + x/2` across it, for `s` from `5·10⁻⁸` to `10⁸`:
+/// the rim is the ellipse `z(θ) = s + (s/2) cos θ`, its seam point `(s, 0, 3s/2)`. A seam vertex
+/// claimed there as a correct rounding is clean; moved `REL·s` along `z` it is off the rim's plane
+/// at every size. The rim's numbers are the truth's (its tilt `[s/2, 0]` from the statements), so
+/// the allowance follows `s`, not a constant.
+#[test]
+fn a_vertex_off_its_tilted_rim_is_caught_at_every_size() {
+    use nacre_exact::Rat;
+    const REL: f64 = 1e-13;
+    let rim_check = |s: f64, nudge: f64| -> Vec<Violation> {
+        let mut m = nacre_topo::Model::new();
+        nacre_ops::fixtures::cylinder_with_seam(
+            &mut m,
+            Point3::from_array([0.0, 0.0, 0.0]),
+            Vector3::from_array([0.0, 0.0, 1.0]),
+            Vector3::from_array([1.0, 0.0, 0.0]),
+            s,
+            4.0 * s,
+        );
+        let lateral = (0..m.face_count() as u32)
+            .filter_map(|i| m.face_handle_at(i))
+            .map(|h| m.face(h).surface)
+            .find(|&h| matches!(m.surface(h), Surface::Cylinder { .. }))
+            .expect("the rod's lateral surface");
+        let d = |x: f64| Rat::from_decimal(x).expect("a decimal");
+        let (plane, _) = m.push_plane(
+            Plane::from_point_normal(
+                Point3::from_array([0.0, 0.0, s]),
+                Vector3::from_array([-0.5, 0.0, 1.0]),
+            )
+            .unwrap(),
+            [
+                [d(0.0), d(0.0), d(s)],
+                [d(2.0 * s), d(0.0), d(2.0 * s)],
+                [d(0.0), d(s), d(s)],
+            ],
+            None,
+            Orientation::Forward,
+        );
+        let seam = m.push_vertex(
+            Vertex::OnSeam([lateral, plane]),
+            realized(Point3::from_array([s, 0.0, 1.5 * s + nudge])),
+        );
+        let rim = m
+            .push_edge([lateral, plane], [seam, seam], |_| {
+                nacre_topo::EdgeGiven::NONE
+            })
+            .expect("a tilted rim derives from its carriers");
+        assert!(
+            m.edge_cache(rim).ellipse().and_then(|e| e.tilt()) == Some([0.5 * s, 0.0]),
+            "s = {s:e}: the rim's tilt is the truth's"
+        );
+        assert_eq!(
+            m.edge_cache(rim).standing(),
+            nacre_topo::CacheStanding::Realized,
+            "s = {s:e}"
+        );
+        let face = m.push_face(Face {
+            surface: plane,
+            outer: Loop {
+                half_edges: vec![HalfEdge {
+                    edge: rim,
+                    forward: true,
+                }],
+            },
+            inner: vec![],
+            orientation: Orientation::Forward,
+        });
+        let shell = m.push_shell(Shell { faces: vec![face] });
+        m.push_solid(Solid {
+            outer: shell,
+            cavities: vec![],
+        });
+        validate(&m)
+            .into_iter()
+            .filter(|v| matches!(v, Violation::VertexOffCurve { vertex, .. } if *vertex == seam))
+            .collect()
+    };
+    for s in [5e-8, 1.0, 1e8] {
+        assert_eq!(rim_check(s, 0.0), vec![], "s = {s:e}: on its rim");
+        assert!(
+            !rim_check(s, REL * s).is_empty(),
+            "s = {s:e}: moved {:e} off its rim",
+            REL * s
+        );
+    }
+}
+
 #[test]
 fn a_vertex_nudged_off_its_surfaces_flags() {
     let vs = validate(&tetra_with(TetraOpts {
@@ -1344,8 +1432,9 @@ fn a_vertex_nudged_off_its_surfaces_flags() {
 
 /// **A vertex off a model by the same fraction of its size is caught at every size** — a tetra
 /// of edge `s` from `5·10⁻⁸` to `10⁸`, corner 1 (`(s, 0, 0)`, on the tilted face) nudged `REL·s`
-/// off its planes: what the caches allow scales with their numbers, so the one fraction is past
-/// it at every size, where a constant `10⁻⁹` is blind below and false above. Corner 1, not the
+/// off its planes, and so off the lines they meet in: what the caches allow scales with their
+/// numbers, so the one fraction is past it at every size, where a constant `10⁻⁹` is blind below
+/// and false above. Corner 1, not the
 /// origin's corner 0: the origin's planes are the coordinate planes anchored at the origin, where
 /// every term of the allowance scales with the nudge itself and none with `s`.
 #[test]
@@ -1356,7 +1445,9 @@ fn a_vertex_off_its_surfaces_is_caught_at_every_size() {
             .filter(|v| {
                 matches!(
                     v,
-                    Violation::VertexOffSurface { .. } | Violation::VertexOffDefinition { .. }
+                    Violation::VertexOffSurface { .. }
+                        | Violation::VertexOffDefinition { .. }
+                        | Violation::VertexOffCurve { .. }
                 )
             })
             .collect()
@@ -1378,8 +1469,13 @@ fn a_vertex_off_its_surfaces_is_caught_at_every_size() {
                 vs.iter()
                     .any(|v| matches!(v, Violation::VertexOffSurface { .. })),
             ),
+            (
+                "edges",
+                vs.iter()
+                    .any(|v| matches!(v, Violation::VertexOffCurve { .. })),
+            ),
         ] {
-            assert!(caught, "s = {s:e}: off its {name}'s planes: {vs:?}");
+            assert!(caught, "s = {s:e}: off its {name}: {vs:?}");
         }
         let clean = surface_checks(validate(&tetra_with(TetraOpts {
             scale: Some(s),
@@ -1391,10 +1487,10 @@ fn a_vertex_off_its_surfaces_is_caught_at_every_size() {
 
 /// **A correct model far from the origin is not flagged** — an oblique prism fused with a box,
 /// both built at `1.23·10^k` for `k` from 5 to 8: the vertices sit a few ulps of those coordinates
-/// off their planes, past a constant `10⁻⁹` from `k = 7` on, and within what their caches prove.
-/// The curve check keeps a constant (`EPS_CONSTRUCTED`) and is not asked here.
+/// off their planes and lines, past a constant `10⁻⁹` from `k = 7` on, and within what their caches
+/// prove.
 #[test]
-fn a_correct_model_far_from_the_origin_is_not_off_its_surfaces() {
+fn a_correct_model_far_from_the_origin_is_not_flagged() {
     use nacre_math::Point2;
     use nacre_ops::{BoolKind, OpOutput, Operation, Profile2d, SketchFrame, apply, boolean};
     let round = |x: f64| -> f64 { format!("{x:.6}").parse().expect("a decimal") };
@@ -1430,7 +1526,9 @@ fn a_correct_model_far_from_the_origin_is_not_off_its_surfaces() {
             .filter(|v| {
                 matches!(
                     v,
-                    Violation::VertexOffSurface { .. } | Violation::VertexOffDefinition { .. }
+                    Violation::VertexOffSurface { .. }
+                        | Violation::VertexOffDefinition { .. }
+                        | Violation::VertexOffCurve { .. }
                 )
             })
             .collect();

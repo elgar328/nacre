@@ -18,16 +18,6 @@ use nacre_topo::{
     Vertex,
 };
 
-/// **The residual bound of a vertex on its edge's curve** ([`Violation::VertexOffCurve`]) — a
-/// constant, because a curve's cache states no bound on its numbers to derive one from. Machine
-/// epsilon (~2.2e-16) is too tight — a coordinate is the output of a short floating-point
-/// construction chain, so its residual against its own fitted geometry is ~magnitude·(a few ULP)
-/// ≈ 1e-13 for coordinates up to ~1e3. `1e-9` sits comfortably above that floor, and as a constant
-/// it flags a correct model far enough from the origin (a residual of a few ulps exceeds `1e-9`
-/// near 10⁷) and passes a vertex off a model smaller than it. A vertex on a surface is held to its
-/// caches' proven bounds instead (`off_surface`).
-pub const EPS_CONSTRUCTED: f64 = 1e-9;
-
 /// Which reference edge in the topology graph a dangling handle sits on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RefKind {
@@ -155,8 +145,11 @@ pub enum Violation {
         surface: Handle<Surface>,
     },
 
-    /// A bound vertex does not lie on its edge's curve within `tol`, which is
-    /// [`EPS_CONSTRUCTED`].
+    /// A bound vertex is proven off its edge's curve: of the loci the curve's cache is read as (a
+    /// line; a rim's round surface and its plane), the one whose distance (`residual`) is furthest
+    /// past `tol`, what the two caches' proven bounds allow plus the rounding of the distance
+    /// itself. Asked only where both caches are realized from their truth, as
+    /// [`Self::VertexOffSurface`] is.
     VertexOffCurve {
         edge: Handle<Edge>,
         vertex: Handle<Vertex>,
@@ -336,14 +329,14 @@ pub fn validate(model: &Model) -> Vec<Violation> {
     out
 }
 
-// **No vertex carries a measured tolerance — a vertex on a surface is held to what its caches
-// prove.** The cache stores no residual: what it knows is *whether it was realized* and, if so, a
-// proven bound on each of its numbers — a vertex's coordinate (`PointCache::Realized`) and a
-// surface's anchor, normal, axis and radius (`PlaneBound`, `CylinderBound`). Those bounds say how far each cache
-// is from the truth, and the truth's point lies on the truth's surface, so together they bound
-// how far the cached point can sit from the cached surface
-// (`SurfaceCache::distance_and_allowance`) — at any size, with no constant. A curve's cache states
-// no bound, so the curve check keeps the constant [`EPS_CONSTRUCTED`].
+// **No vertex carries a measured tolerance — a vertex on a surface or a curve is held to what its
+// caches prove.** The cache stores no residual: what it knows is *whether it was realized* and, if
+// so, a proven bound on each of its numbers — a vertex's coordinate (`PointCache::Realized`), a
+// surface's (`PlaneBound`, `CylinderBound`) and a curve's (`LineBound`, `EllipseBound`). Those
+// bounds say how far each cache is from the truth, and the truth's point lies on the truth's
+// surface and curve, so together they bound how far the cached point can sit from the cached
+// surface or curve (`SurfaceCache::distance_and_allowance`, `EdgeCache::distance_and_allowance`) —
+// at any size, with no constant. A cache that is not realized states no bound and is not held.
 
 /// **This check walks the whole arena on purpose — superseded cells included.**
 ///
@@ -1087,13 +1080,8 @@ fn check_geometric_incidence(m: &Model, reach: &Reachable, out: &mut Vec<Violati
         if !reach.edges.contains(&eh) {
             continue;
         }
-        let curve = &m.edge_curve(eh);
         for vh in edge.vertices {
-            let residual = curve.distance(m.vertex_point(vh));
-            // The floor and the vertex term are the same constant: no vertex carries a
-            // measured residual.
-            let tol = EPS_CONSTRUCTED;
-            if residual > tol {
+            if let Some((residual, tol)) = off_curve(m, vh, eh) {
                 out.push(Violation::VertexOffCurve {
                     edge: eh,
                     vertex: vh,
@@ -1169,6 +1157,20 @@ fn off_surface(m: &Model, vh: Handle<Vertex>, sh: Handle<Surface>) -> Option<(f6
         return None;
     };
     let (residual, tol) = m.surface_cache(sh).distance_and_allowance(coord, &bound)?;
+    (residual > tol).then_some((residual, tol))
+}
+
+/// **A vertex's cache proven off a curve's cache** — [`off_surface`]'s twin for an edge's curve
+/// ([`nacre_topo::EdgeCache::distance_and_allowance`]).
+fn off_curve(m: &Model, vh: Handle<Vertex>, eh: Handle<Edge>) -> Option<(f64, f64)> {
+    let PointCache::Realized {
+        value: coord,
+        bound,
+    } = *m.vertex_cache(vh)
+    else {
+        return None;
+    };
+    let (residual, tol) = m.edge_cache(eh).distance_and_allowance(coord, &bound)?;
     (residual > tol).then_some((residual, tol))
 }
 

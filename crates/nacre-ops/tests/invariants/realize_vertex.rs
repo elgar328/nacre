@@ -2219,6 +2219,9 @@ fn oblique_cut_rod(m: &mut Model) -> Handle<Solid> {
 /// * **Against the shallow twin** — the same truth on a chain of two, realized by the cheap road
 ///   at push — every curve has the same bits: the depth changes nothing, which is what the circle
 ///   instrument cannot say alone.
+///
+/// And the door leaves nothing `validate` cannot hold: some vertex or curve cache states no bound
+/// before it, and every one it walked is realized after.
 #[test]
 fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
     let fixtures: [DeepEdges; 9] = [
@@ -2390,8 +2393,32 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
                 "{tag}: every tilted rim is realized before the door — it shows nothing"
             ));
         }
+        // What `validate` cannot hold: a vertex or a curve whose cache states no bound.
+        let unheld = |m: &Model| -> usize {
+            let reach = m.reachable_from(&solids);
+            let realized = nacre_topo::CacheStanding::Realized;
+            reach
+                .vertices
+                .iter()
+                .filter(|&&v| m.vertex_cache(v).standing() != realized)
+                .count()
+                + reach
+                    .edges
+                    .iter()
+                    .filter(|&&e| m.edge_cache(e).standing() != realized)
+                    .count()
+        };
+        if unheld(&m) == 0 {
+            bad.push(format!(
+                "{tag}: every cache is realized before the door — it shows nothing"
+            ));
+        }
         let report = nacre_ops::refine_caches_of(&mut m, &solids);
+        if unheld(&m) != 0 {
+            bad.push(format!("{tag}: the door left caches validate cannot hold"));
+        }
         if report.edges.left_unrealized != 0
+            || report.edges.left_undecided != 0
             || report.vertices.left_undecided != 0
             || report.vertices.left_unrealized != 0
             || report.surfaces.left_undecided != 0
