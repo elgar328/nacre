@@ -177,7 +177,7 @@ fn cylinder_provenance_matches_positions() {
     for (_, tv) in t.vertices.iter() {
         let expected = match tv.origin {
             TessOrigin::OnVertex(v) => m.vertex_point(v),
-            TessOrigin::OnEdge { edge, t: param } => match m.edge_curve(edge) {
+            TessOrigin::OnEdge { edge, t: param } => match &m.edge_curve(edge) {
                 Curve::Ellipse(c) => c.point_at(param),
                 Curve::Line(_) => unreachable!("cylinder rims are circles"),
             },
@@ -224,7 +224,7 @@ fn no_chord_turns_more_than_the_angular_budget() {
         let m = cylinder([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], r, 5.0);
         let t = tessellate(&m, &cfg).unwrap();
         for (&eh, ring) in t.by_edge.iter() {
-            if ring.len() < 3 || matches!(m.edge_curve(eh), Curve::Line(_)) {
+            if ring.len() < 3 || matches!(&m.edge_curve(eh), Curve::Line(_)) {
                 continue; // a straight edge has no turn to measure, however many samples
             }
             // Wrapping is right because every multi-point *curved* polyline here is a
@@ -1960,7 +1960,7 @@ fn a_curves_samples_stand_at_their_columns_numbers() {
             let TessOrigin::OnEdge { edge, t: number } = v.origin else {
                 continue;
             };
-            let Curve::Ellipse(c) = m.edge_curve(edge) else {
+            let Curve::Ellipse(c) = &m.edge_curve(edge) else {
                 panic!("{name}: a sample on a straight edge")
             };
             assert_eq!(
@@ -2127,7 +2127,7 @@ fn a_rim_missing_its_partners_sample_is_named() {
     let (&rim, poly) = t
         .by_edge
         .iter_mut()
-        .filter(|(e, _)| matches!(m.edge_curve(**e), Curve::Ellipse(_)))
+        .filter(|(e, _)| matches!(&m.edge_curve(**e), Curve::Ellipse(_)))
         .max_by_key(|(e, _)| e.index())
         .expect("a rim");
     let gone = poly.remove(7);
@@ -2345,7 +2345,7 @@ fn a_non_positive_angle_asks_nothing_of_the_angle() {
         let rims: Vec<usize> = t
             .by_edge
             .iter()
-            .filter(|(e, _)| matches!(m.edge_curve(**e), Curve::Ellipse(_)))
+            .filter(|(e, _)| matches!(&m.edge_curve(**e), Curve::Ellipse(_)))
             .map(|(_, poly)| poly.len())
             .collect();
         assert_eq!(rims, [23, 23], "the rims at {angle}");
@@ -2369,7 +2369,7 @@ fn a_non_positive_chord_budget_asks_nothing_of_the_chord() {
         let rims: Vec<usize> = t
             .by_edge
             .iter()
-            .filter(|(e, _)| matches!(m.edge_curve(**e), Curve::Ellipse(_)))
+            .filter(|(e, _)| matches!(&m.edge_curve(**e), Curve::Ellipse(_)))
             .map(|(_, poly)| poly.len())
             .collect();
         assert_eq!(rims, [180, 180], "the rims at {tol}");
@@ -2430,7 +2430,7 @@ fn an_ellipse_is_cut_where_it_turns() {
         let rims: Vec<usize> = t
             .by_edge
             .iter()
-            .filter(|(e, _)| matches!(m.edge_curve(**e), Curve::Ellipse(_)))
+            .filter(|(e, _)| matches!(&m.edge_curve(**e), Curve::Ellipse(_)))
             .map(|(_, poly)| poly.len())
             .collect();
         assert_eq!(rims, [samples, samples], "k = {k}, tol = {}", cfg.tol);

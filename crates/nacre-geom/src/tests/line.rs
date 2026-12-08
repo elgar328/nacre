@@ -101,3 +101,40 @@ proptest! {
         prop_assert!((l.distance(moved) - l.distance(p)).abs() <= scale);
     }
 }
+
+/// **At radius `0`, [`Line::offset_distance_eps`] bounds what `distance`'s own arithmetic adds** —
+/// held to the distance the same cached numbers give exactly (256-bit intervals) at points up to
+/// `10¹⁰` along a tilted line and off it by `10⁻⁶` of that: the cross product's terms grow with the
+/// offset from the origin and cancel to the small distance. Dropping the offset term (`w₁d₁`) turns
+/// it red at the first sample.
+#[test]
+fn offset_distance_eps_at_radius_zero_bounds_the_rounding_far_along_a_tilted_line() {
+    use nacre_exact::{HpBounded, cross3_hp, dot3_hp};
+    const BITS: usize = 256;
+    let l = Line::from_point_direction(
+        Point3::from_array([0.3, -1.7, 2.9]),
+        Vector3::from_array([1.0, 2.0, 3.0]),
+    )
+    .unwrap();
+    let hp = |x: f64| HpBounded::of_f64(x, BITS).unwrap();
+    let origin = l.origin().as_array().map(hp);
+    let dir = l.direction().as_array().map(hp);
+    let across = Vector3::from_array([3.0, 0.0, -1.0]);
+    let mut worst = 0f64;
+    for k in 0..=200 {
+        let v = 10f64.powf(f64::from(k) / 20.0);
+        let p = l.point_at(v) + across * (1e-6 * v);
+        let w: [HpBounded; 3] = core::array::from_fn(|i| hp(p.as_array()[i]).sub(&origin[i], BITS));
+        let cross = cross3_hp(&w, &dir, BITS);
+        let nn = dot3_hp(&cross, &cross, BITS);
+        let exact = nn.mul(&nn.inv_sqrt(BITS).unwrap(), BITS);
+        let gap = hp(l.distance(p)).sub(&exact, BITS).abs_upper_f64().unwrap();
+        let eps = l.offset_distance_eps(p, 0.0);
+        assert!(
+            gap <= eps,
+            "v = {v:e}: the rounding {gap:e} is past {eps:e}"
+        );
+        worst = worst.max(gap / eps);
+    }
+    assert!(worst > 0.0, "no sample rounded at all");
+}

@@ -508,7 +508,7 @@ pub(super) fn corner_of(
     lp: &nacre_topo::Loop,
     he: &nacre_topo::HalfEdge,
 ) -> Result<Corner, CornerFail> {
-    match model.edge_curve(he.edge) {
+    match &model.edge_curve(he.edge) {
         nacre_geom::Curve::Line(_) => {}
         // A single circular edge is the whole loop, so the loop is a disk — anything else
         // curved bulges past a hull this road cannot state.

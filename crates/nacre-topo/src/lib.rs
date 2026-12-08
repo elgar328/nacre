@@ -641,9 +641,10 @@ pub struct Model {
     /// carriers and endpoints decide the curve ([`Model::derive_edge_curve`], asking the pusher
     /// for what only a chain replay can realize — [`EdgeGiven`]), and
     /// [`Model::rebuild_edge_cache`] discards and regenerates the lot. Filled eagerly by
-    /// [`Model::push_edge`]; read through [`Model::edge_curve`]. A raw `edges.push` without a
+    /// [`Model::push_edge`]; read through [`Model::edge_cache`] (its curve piece
+    /// [`Model::edge_curve`]). A raw `edges.push` without a
     /// cache entry desyncs the two — the accessor's debug_assert and validate's parallelism
-    /// check watch for that (the store stays `pub`).
+    /// check watch for that.
     edge_cache: Vec<EdgeCache>,
     /// Per-vertex coordinate caches, index-parallel to `vertices` — the coordinate and what
     /// has been proven about it. Filled by [`Model::push_vertex`]; read through
@@ -676,12 +677,15 @@ pub struct Model {
     /// **What pushers realized of an edge's truth, by carrier pair** ([`Edge::carrier_pair`]'s
     /// order) — every piece of [`EdgeGiven`] a pusher answered, kept so the next edge on the same
     /// two carriers reads it instead of realizing it again: the direction two planes meet in, the
-    /// centre where a cylinder's axis crosses a plane. Read through [`Model::line_direction_cache`]
-    /// and the derivation's circle arm.
+    /// centre where a cylinder's axis crosses a plane. Read by the derivation after the world
+    /// statements and before the pusher (`known_piece`, in [`Model::derive_edge_curve`]).
     ///
     /// A cache: each piece is a function of the two carriers' truths alone (correctly rounded, so
     /// whoever realized it, at whatever budget, wrote the same bits), and the truths are
-    /// append-only, so an entry cannot go stale.
+    /// append-only, so an entry cannot go stale. Only realized pieces are kept. A piece's bound is
+    /// half an ulp, or for a coordinate read as `+0.0` its interval's reach at the rung that
+    /// decided — the same for every budget, since every budget climbs the same rungs from the
+    /// bottom.
     ///
     /// **Measured**: a boolean re-mints every edge of its result, and a fold re-mints the
     /// accumulated body's edges each step — 45,888 edges with an unnamed plane over a fold of 80
@@ -757,8 +761,6 @@ pub type PrefixValue = (usize, [HpBounded; 3]);
 /// The order is knowledge ([`CacheStanding`], [`Cache::standing`]), and a cache only moves up it.
 /// A variant that knows no bound has no place for one, and the bound sits in one variant with the
 /// value it bounds, so a value cannot be rewritten under a bound that spoke of another.
-///
-/// [`EdgeCache`] is not this shape: nothing reads a bound on a curve's numbers, so it carries none.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Cache<V, B> {
     /// Realized from the truth: each number of the truth lies within that number of `value` ±
@@ -788,6 +790,29 @@ impl<V, B> Cache<V, B> {
         match self {
             Cache::Realized { bound, .. } => Some(bound),
             Cache::Ceiling { .. } | Cache::Unrealized { .. } => None,
+        }
+    }
+
+    /// The cache built from `value` and what the road to it came to: realized, `bound` bounds it.
+    #[inline]
+    pub fn known(value: V, road: Road<B>) -> Self {
+        match road {
+            Road::Realized(bound) => Cache::Realized { value, bound },
+            Road::Ceiling => Cache::Ceiling { value },
+            Road::Unrealized => Cache::Unrealized { value },
+        }
+    }
+
+    /// What the cache knows of its value, without the value: its bound if realized.
+    #[inline]
+    pub fn road(&self) -> Road<B>
+    where
+        B: Copy,
+    {
+        match self {
+            Cache::Realized { bound, .. } => Road::Realized(*bound),
+            Cache::Ceiling { .. } => Road::Ceiling,
+            Cache::Unrealized { .. } => Road::Unrealized,
         }
     }
 
@@ -835,13 +860,156 @@ impl<V, B> Cache<V, B> {
 /// coordinate more accurate.
 pub type PointCache = Cache<Point3, [Mag; 3]>;
 
-/// One edge's realized curve — a **cache** beside the edge store (index-parallel), derived
-/// from the edge's carriers and endpoints by [`Model::derive_edge_curve`]. Discard and
-/// regenerate with [`Model::rebuild_edge_cache`]; the field is private so the only writers
-/// are the derivation itself.
+/// **One edge's realized curve and what is known of it** — a **cache** beside the edge store
+/// (index-parallel), derived from the edge's carriers and endpoints by
+/// [`Model::derive_edge_curve`], read through [`Model::edge_cache`]. One arm per kind of curve,
+/// each holding that kind's [`Cache`], so a line's cache cannot carry an ellipse's bound. Discard
+/// and regenerate with [`Model::rebuild_edge_cache`]; the derivation is its only writer.
+///
+/// `Realized` means what it means for a vertex and a surface: every number is a correct rounding
+/// of the truth's, within its bound — a part read from a vertex's or a surface's cache brings that
+/// cache's bound and standing, a part the truth answers is half an ulp. The curve knows what its
+/// least-known part knows: a part only the caches' `f64` gave (a line's direction from its two
+/// ends, a rim's centre from the caches' meet) has no bound, and its standing says why — the
+/// pusher's road stopped (`Ceiling`) or there is none (`Unrealized`).
+///
+/// The geometry's own questions are [`Curve`]'s; ask them of [`EdgeCache::to_geom`].
 #[derive(Clone, Debug, PartialEq)]
-pub struct EdgeCache {
-    curve: Curve,
+pub enum EdgeCache {
+    /// A straight edge's cache: a point (its start vertex's) and a unit direction.
+    Line { cache: LineCache },
+    /// A rim's or an arc's cache: the circle or the tilted circle a plane meets a cylinder in.
+    Ellipse { cache: EllipseCache },
+}
+
+impl EdgeCache {
+    /// The realized line, or `None` for an ellipse.
+    #[inline]
+    pub fn line(&self) -> Option<&nacre_geom::Line> {
+        match self {
+            EdgeCache::Line { cache } => Some(cache.value()),
+            EdgeCache::Ellipse { .. } => None,
+        }
+    }
+
+    /// The realized ellipse, or `None` for a line.
+    #[inline]
+    pub fn ellipse(&self) -> Option<&nacre_geom::Ellipse> {
+        match self {
+            EdgeCache::Ellipse { cache } => Some(cache.value()),
+            EdgeCache::Line { .. } => None,
+        }
+    }
+
+    /// What the cache knows about its curve ([`CacheStanding`]).
+    #[inline]
+    pub fn standing(&self) -> CacheStanding {
+        match self {
+            EdgeCache::Line { cache } => cache.standing(),
+            EdgeCache::Ellipse { cache } => cache.standing(),
+        }
+    }
+
+    /// The realized curve as a [`Curve`].
+    #[inline]
+    pub fn to_geom(&self) -> Curve {
+        match self {
+            EdgeCache::Line { cache } => Curve::Line(*cache.value()),
+            EdgeCache::Ellipse { cache } => Curve::Ellipse(*cache.value()),
+        }
+    }
+
+    /// **A point's distance from this curve, and how far it may be while the point is still on the
+    /// true curve** — `(distance, allowance)` for `p` a point's realized cache and `beta` its
+    /// per-axis bound, as [`SurfaceCache::distance_and_allowance`] reads a surface. A curve is
+    /// read as the loci it lies on, each one-sided: a line as the round surface of radius `0`
+    /// about it; a circle as the round surface of its radius about its axis through its centre and
+    /// the plane through its centre across that axis. Of a curve's loci this gives the one whose
+    /// distance is furthest past its allowance. `None` unless the cache is realized.
+    ///
+    /// One-sided: `distance > allowance` proves the point's truth is not on this curve's truth.
+    pub fn distance_and_allowance(&self, p: Point3, beta: &[Mag; 3]) -> Option<(f64, f64)> {
+        match self {
+            EdgeCache::Line {
+                cache: Cache::Realized { value, bound },
+            } => Some(axis_form(
+                *value,
+                0.0,
+                [&bound.point, &bound.direction],
+                Mag::ZERO,
+                p,
+                beta,
+            )),
+            EdgeCache::Ellipse {
+                cache: Cache::Realized { value, bound },
+            } => {
+                let (centre, axis) = (value.center(), value.axis());
+                let round = axis_form(
+                    nacre_geom::Line::from_point_unit_direction(centre, axis),
+                    value.radius(),
+                    [&bound.centre, &bound.axis],
+                    bound.radius,
+                    p,
+                    beta,
+                );
+                let flat = plane_form(
+                    nacre_geom::Plane::from_point_unit_normal(centre, axis),
+                    &PlaneBound {
+                        anchor: bound.centre,
+                        normal: bound.axis,
+                    },
+                    p,
+                    beta,
+                );
+                Some(furthest_past([round, flat]))
+            }
+            EdgeCache::Line { .. } | EdgeCache::Ellipse { .. } => None,
+        }
+    }
+}
+
+/// Of `(distance, allowance)` pairs, the one whose distance is furthest past its allowance. A pair
+/// whose difference is NaN — both infinite, an overflowed reading — says nothing and loses to any
+/// other: under `total_cmp` a positive NaN would beat every number.
+fn furthest_past<const N: usize>(loci: [(f64, f64); N]) -> (f64, f64) {
+    let past = |l: &(f64, f64)| {
+        let k = l.0 - l.1;
+        if k.is_nan() { f64::NEG_INFINITY } else { k }
+    };
+    loci.into_iter()
+        .max_by(|a, b| past(a).total_cmp(&past(b)))
+        .expect("a locus")
+}
+
+/// A straight edge's cache: the realized line, its bound when realized ([`LineBound`]).
+pub type LineCache = Cache<nacre_geom::Line, LineBound>;
+
+/// A rim's cache: the realized circle, its bound when realized ([`EllipseBound`]).
+pub type EllipseCache = Cache<nacre_geom::Ellipse, EllipseBound>;
+
+/// **How far each number of a realized line cache sits from the truth's** — the truth's point lies
+/// on the true line and its direction is a unit vector along it.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LineBound {
+    /// The point's, per axis — its start vertex's bound ([`PointCache`]).
+    pub point: [Mag; 3],
+    /// The unit direction's, per component.
+    pub direction: [Mag; 3],
+}
+
+/// **How far each number of a realized rim cache sits from the truth's** — the truth's centre is
+/// where the true axis meets the true plane, and the frame and radius are the cylinder's
+/// ([`CylinderBound`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EllipseBound {
+    /// The centre's, per axis.
+    pub centre: [Mag; 3],
+    /// The unit axis direction's, per component.
+    pub axis: [Mag; 3],
+    /// The unit `ref_dir`'s, per component.
+    pub ref_dir: [Mag; 3],
+    /// The radius's.
+    pub radius: Mag,
 }
 
 /// **What a pusher realized of an edge's truth that this crate cannot** — asked of the pusher by
@@ -859,20 +1027,21 @@ pub struct EdgeCache {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct EdgeGiven {
     /// The unit direction two planes meet in, for a line one of whose planes has no world name —
-    /// the nearest `f64` of the truth's, unsigned.
-    pub direction: Option<[f64; 3]>,
+    /// the nearest `f64` of the truth's, unsigned, with its bound per component.
+    pub direction: Road<([f64; 3], [Mag; 3])>,
     /// Where a cylinder's axis crosses a plane across it — a rim's centre, the nearest `f64` of the
-    /// truth's — for a cylinder without a world statement or a cap without a narrow world name.
-    pub centre: Option<[f64; 3]>,
+    /// truth's, with its bound per axis — for a cylinder without a world statement or a cap without
+    /// a narrow world name.
+    pub centre: Road<([f64; 3], [Mag; 3])>,
 }
 
 impl EdgeGiven {
     /// Nothing given by this pusher: the derivation answers from what this crate can read — the
     /// truth's names and what earlier pushers gave for the same carrier pair — and where neither
-    /// answers, from the caches.
+    /// answers, from the caches, as `Unrealized` (nobody asked).
     pub const NONE: EdgeGiven = EdgeGiven {
-        direction: None,
-        centre: None,
+        direction: Road::Unrealized,
+        centre: Road::Unrealized,
     };
 }
 
@@ -1189,6 +1358,36 @@ impl<T> Road<T> {
             Road::Realized(_) => CacheStanding::Realized,
             Road::Ceiling => CacheStanding::Ceiling,
             Road::Unrealized => CacheStanding::Unrealized,
+        }
+    }
+
+    /// The realized value mapped; a road that did not answer keeps its reason.
+    #[inline]
+    pub fn map<U>(self, f: impl FnOnce(T) -> U) -> Road<U> {
+        match self {
+            Road::Realized(v) => Road::Realized(f(v)),
+            Road::Ceiling => Road::Ceiling,
+            Road::Unrealized => Road::Unrealized,
+        }
+    }
+
+    /// **Two roads as one** — realized where both are, else the weaker reason (`Unrealized` before
+    /// `Ceiling`): a value built from parts knows what its least-known part does.
+    #[inline]
+    pub fn and<U>(self, other: Road<U>) -> Road<(T, U)> {
+        match (self, other) {
+            (Road::Realized(a), Road::Realized(b)) => Road::Realized((a, b)),
+            (Road::Unrealized, _) | (_, Road::Unrealized) => Road::Unrealized,
+            _ => Road::Ceiling,
+        }
+    }
+
+    /// The realized value, `None` for a road that did not answer.
+    #[inline]
+    pub fn realized(self) -> Option<T> {
+        match self {
+            Road::Realized(v) => Some(v),
+            Road::Ceiling | Road::Unrealized => None,
         }
     }
 }

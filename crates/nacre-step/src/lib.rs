@@ -275,7 +275,7 @@ fn build_edge<W: Write>(
     // (`Model::derive_edge_curve`) — written bit for bit; a circle carries its own frame.
     // A whole rim has v0 == v1, giving a closed STEP circle. Exhaustive like the surface match:
     // a new curve variant is a compile error here.
-    let curve = match model.edge_curve(eh) {
+    let curve = match &model.edge_curve(eh) {
         Curve::Line(l) => StepCurve::LineAlong(l.direction().as_array()),
         Curve::Ellipse(c) => {
             // The numbers the file writes are the curve's own `written` — the one the uncertainty

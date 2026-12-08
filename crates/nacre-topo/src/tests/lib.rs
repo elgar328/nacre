@@ -1519,3 +1519,16 @@ fn a_named_plane_normal_is_its_world_name_correctly_rounded() {
     let (h, _) = m.push_plane_through(handed, vs, None, Orientation::Forward);
     check(&m, h, &handed, "through");
 }
+
+/// **A locus whose reading says nothing does not answer for the curve.** `(∞, ∞)` has no
+/// difference (`∞ − ∞` is NaN); a positive NaN sorts above every number under `total_cmp`, so it
+/// would win the furthest-past choice and hide a locus that proves the point off the curve. On
+/// aarch64 the NaN is positive; on x86 `∞ − ∞` gives a negative one, which already lost.
+#[test]
+fn a_locus_with_no_difference_loses_the_furthest_past_choice() {
+    let (nan, real) = ((f64::INFINITY, f64::INFINITY), (2.0, 1.0));
+    assert_eq!(furthest_past([nan, real]), real);
+    assert_eq!(furthest_past([real, nan]), real);
+    assert_eq!(furthest_past([(-f64::NAN, 0.0), real]), real);
+    assert_eq!(furthest_past([(f64::NAN, 0.0), real]), real);
+}

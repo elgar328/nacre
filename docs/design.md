@@ -43,7 +43,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 
 **의존의 규칙.**
 - 제품 경로에서 `nacre-ops` 는 `nacre-tess`·`nacre-validate`·`nacre-props`·`nacre-step` 에, `nacre-exact` 는 `nacre-predicates` 에 의존하지 않는다 — 시험 전용 dev-dependency 로만 쓴다(발행되는 라이브러리의 의존 표면이 깨끗하게 남는다). 형제 사이의 dev-dependency 를 path 로만 적는 까닭은 루트 `Cargo.toml` 의 주석.
-- 기하는 위상을 모르고(순수 수학), 위상은 기하를 **캐시 값으로** 든다(`SurfaceCache` 의 팔이 geom 의 `Plane`·`Cylinder` 를, `EdgeCache` 가 `Curve` 를). 진실은 topo 자신의 타입이고 geom 은 그 실현이다.
+- 기하는 위상을 모르고(순수 수학), 위상은 기하를 **캐시 값으로** 든다(`SurfaceCache` 의 팔이 geom 의 `Plane`·`Cylinder` 를, `EdgeCache` 의 팔이 `Line`·`Ellipse` 를). 진실은 topo 자신의 타입이고 geom 은 그 실현이다.
 - `Store`/`Handle` 은 최하위 `nacre-store` 에 있어 위의 크레이트가 자유롭게 참조한다. 곡면 아레나가 드는 진실(`Handle<MotionNode>` 를 든 topo 타입)을 topo 아래 크레이트는 이름 지을 수 없으므로 **`nacre-geom` 은 `Handle` 을 갖지 않는다.**
 - `nacre-predicates` 는 어떤 `nacre-*` 에도 의존하지 않는다 — 평면 계수·좌표를 평범한 배열로만 받아, nacre 밖으로 떼어 내 단독으로 공개할 수 있게 둔다(「`nacre-predicates` 는 순수 수치층이다」).
 - **외부 의존.** exact 유리수는 손수 짓지 않는다 — 손수 지은 유리수의 버그는 exactness 목표를 훼손한다. `nacre-exact` 는 `num-rational`(+`num-traits`·`num-bigint`·`num-integer`)과 `astro-float` 를 쓴다(MIT/Apache·순수 Rust; 그 매니페스트의 주석).
@@ -113,7 +113,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
    반올림으로는 어느 정밀도에서도 정해지지 않는다). 문턱의 크기는 점 자신의 것이라 모델 크기를 넘지 않으므로
    규칙 5 의 모델 크기 문턱보다 엄격한 쪽이다. 반올림보다 먼저 물으므로 어느 단에서 결정해도 답이 같다.
    캐시는 값과 함께 «무엇이 증명됐나»를 든다 — 정점은 `PointCache`(`Realized` 만 축별
-   경계), 곡면은 `PlaneCache`·`CylinderCache`(같은 `Cache` — `Realized` 는 수마다 경계); 저장된 tol 은 없다(`PointCache` doc). **f64 좌표는 즉석에서 다시 풀지
+   경계), 곡면은 `PlaneCache`·`CylinderCache`, 간선은 `LineCache`·`EllipseCache`(같은 `Cache` — `Realized` 는 수마다 경계); 저장된 tol 은 없다(`PointCache` doc). **f64 좌표는 즉석에서 다시 풀지
    않는다 — 표에서 읽는다**(판정마다 정의를 다시 지으면 회전 불리언 시간의 77% — `plane_def` doc,
    「가지 말 것」). 메시가 곡선 위에 새로 찍는 샘플점은 이 통로 밖이다 — 보기의 수라 libm 으로 짓는다.
    최근접 f64 는 STEP 의 약속이고, STEP 은 원을 곡선으로 내보내 샘플을 쓰지 않는다.
@@ -175,7 +175,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 **바닥.** 다음 자리는 `f64` 로 읽은 오차 경계를, 0 이 아니면 `f64::MIN_POSITIVE`(가장 작은 정상수) 아래로 내리지
 않는다: `Mag::upper_f64`·`bigfloat_upper_f64`(둘이 `pow2_upper_f64` 를 나눠 쓰고 정확한 0 은 0 으로 읽는다),
 `Bounded::round_off`(0 도 내지 않는다 — 반올림이 정확했는지 아는 호출자가 0 을 준다), `corners::round_slack`,
-`nacre_exact::half_ulp`(정점·곡면 캐시의 수), STEP 불확도의 `half_ulp`, 계측 `audit_rim_centre`. 비정규수 구역의 반올림 오차는
+`nacre_exact::half_ulp`(정점·곡면·간선 캐시의 수), STEP 불확도의 `half_ulp`, 계측 `audit_rim_centre`. 비정규수 구역의 반올림 오차는
 값에 비례하지 않고 고정된 반 칸(`2⁻¹⁰⁷⁵`)이라 상대 오차로 쓴 식이 거기서 성립하지 않기 때문이다: `|x|·ε/2` 는 0 이
 되고(정확하다는 거짓) `× (1 + kε)` 는 대개 값을 키우지 못한다.
 
@@ -234,8 +234,8 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
   `surface_motion`(곡면이 진술된 모션), 루트 `live_solids`, 심은 세계 평면 `seeded_plane`.
 - **개수·핸들 복원** — `x_count()`·`x_handle_at(index) -> Option<Handle<X>>`.
 - **캐시** — `surface_cache(h) -> &SurfaceCache`(종류마다 팔; 조각은 체이닝 — `.plane()`·`.cylinder()`·`.name()`·
-  `.standing()`·`.to_geom()`), `vertex_cache(v) -> &PointCache`(`Realized | Ceiling | Unrealized`; `.value()`·`.bound()`).
-  조각의 지름길: `surface_cache_standing`·`surface_name`·`vertex_point`·`edge_curve`·`line_direction_cache`.
+  `.standing()`·`.to_geom()`), `edge_cache(e) -> &EdgeCache`(같은 꼴), `vertex_cache(v) -> &PointCache`(`Realized | Ceiling | Unrealized`; `.value()`·`.bound()`).
+  조각의 지름길: `surface_cache_standing`·`surface_name`·`vertex_point`·`edge_curve`.
 - **세계 진술** — 진술된 프레임에서 세계로, 모션 사슬을 접어 정확히: `world_plane_name`·`chain_plane_coeffs`·
   `chain_point_rat`·`chain_dir_rat`. 없으면 원인을 돌려준다(`WorldFail` — 기하가 먼저, 폭은 그다음).
 - **쓰기 문** — `push_*`(곡면은 진실을 진술하며 들어온다 — 생산자의 그림은 «아직 묻지 않음»으로 곁에; `push_motion` 은 intern),
@@ -424,7 +424,7 @@ pub enum Curve {
 
 판정 술어는 다시 둘로 나뉜다: **명시 좌표점(f64 격자 위)은 direct 술어**(orient3d 등, 좌표를 직접 받음)로, **교차로 정의된 점은 indirect 술어**(implicit point = "어느 원시 요소들의 교차인지"라는 정의를 받아 좌표를 만들지 않고 부호를 정확히 계산 — Attene 2020)로 판정한다. 이유: 교차점을 f64 좌표로 만드는 순간 오차가 끼고, "정확한 direct 술어 × 부정확한 입력 = 부정확한 답"이 되기 때문. indirect 술어는 그 구멍을 닫는다(정의째 받으므로 부정확한 중간 좌표가 없음). 둘은 같은 확장 산술 바닥(`geometry-predicates`)을 공유하며, indirect 층은 `nacre-predicates`가 그 위에 쌓는다 — `indirect_cmp_coord`·`indirect_plane_side` 가 그것이다. indirect predicate가 작동하려면 점이 "정의를 보유"해야 하므로, **점이 정의를 갖는다**는 결정(위상 층 절)이 그 전제다 — 판정이 필요하면 indirect 술어, 좌표가 필요하면 **정의에서 실현한다**(위 `realize_vertex`; 둘은 대체가 아니라 역할 분담).
 
-**STEP 연결(계획).** STEP 의 `surface_curve`/`intersection_curve`(3D curve + 곡면별 pcurve + master 지정)에 대응하는 것은 `Curve` 의 변종 하나가 아니다 — 그런 변종은 `Handle<Surface>` 를 들어야 하므로 이 크레이트가 표현할 수 없다. 그 내용은 진실/캐시 선을 따라 갈린다: **«어느 두 곡면인가»는 이미 간선의 진실**(`Edge::surfaces`, 담체 두 면)이고, **근사 곡선과 그 오차는 간선의 캐시**(`EdgeCache`, 지금은 `curve` 하나)다. 계획: 마친(marched) 곡면 교차를 실제로 만들 때 `EdgeCache` 를 `{curve, err}` 로 키우고, pcurve 가 갈 자리도 거기다. STEP 쪽 엔티티 묶음의 보존·복원은 그때 검증 대상이 된다(`nacre-step` 의 커버리지는 **평면 + 원통**이고 그 엔티티는 0건).
+**STEP 연결(계획).** STEP 의 `surface_curve`/`intersection_curve`(3D curve + 곡면별 pcurve + master 지정)에 대응하는 것은 `Curve` 의 변종 하나가 아니다 — 그런 변종은 `Handle<Surface>` 를 들어야 하므로 이 크레이트가 표현할 수 없다. 그 내용은 진실/캐시 선을 따라 갈린다: **«어느 두 곡면인가»는 이미 간선의 진실**(`Edge::surfaces`, 담체 두 면)이고, **근사 곡선과 그 오차는 간선의 캐시**(`EdgeCache` — 곡선과 그 증명된 경계)다. 계획: 마친(marched) 곡면 교차는 그 캐시의 새 팔로 들어오고(오차는 그 팔의 경계), pcurve 가 갈 자리도 거기다. STEP 쪽 엔티티 묶음의 보존·복원은 그때 검증 대상이 된다(`nacre-step` 의 커버리지는 **평면 + 원통**이고 그 엔티티는 0건).
 
 ## 위상 층 (`nacre-topo`)
 
@@ -1287,14 +1287,17 @@ pub enum CacheStanding { Unrealized, Ceiling, Realized }  // 표지 — 순서�
 //   raw push 둘뿐이고 다시 쓰는 자리는 제자리에서 고친다(`SurfaceCache::refigure` — 이름이 인자가 아니므로
 //   기하를 고쳐 쓰다 이름을 떨어뜨릴 수 없다).
 
-pub struct EdgeCache     { curve: Curve }                          // 평가 가능한 담체 곡선
+pub enum EdgeCache { Line { cache: LineCache }, Ellipse { cache: EllipseCache } }
+//   .line() · .ellipse() · .standing() · .to_geom() -> Curve · .distance_and_allowance(p, β)
+pub type LineCache = Cache<nacre_geom::Line, LineBound>;
+pub type EllipseCache = Cache<nacre_geom::Ellipse, EllipseBound>;
+//   곡면처럼 종류마다 팔이고 `Realized` 의 뜻도 같다; 곡선은 가장 덜 아는 조각의 표지를 진다(`EdgeCache` doc).
 //   담체와 끝점이 곡선을 정한다(`derive_edge_curve`). `rebuild_edge_cache` 가 통째로 버리고 재생한다.
 //   topo 가 진실에서 못 내는 조각은 유도가 push 하는 쪽에 묻는다(`EdgeGiven` — 세계 이름 없는 평면이 낀
-//   직선의 방향, 세계 진술 없는 원통의 림 중심). ops 의 답은 담체 쌍마다 `given_by_pair` 에 남아 같은 쌍의
-//   다음 간선이 읽고, 재생은 그것도 버려 다시 묻는다.
-// **캐시는 «실현값 (+ 필요하면 그 오차)»** 다: 캐시가 드는 오차는 증명된 경계뿐이고
-//   (`PointCache::Realized{value, bound}`, 곡면은 같은 `Cache::Realized` 의 `PlaneBound`·`CylinderBound`), 오차 필드는
-//   «소비자가 있으면» 붙지 대칭으로 붙지 않는다 — `EdgeCache` 에는 오차 필드가 없다.
+//   직선의 방향, 세계 진술 없는 원통의 림 중심) — 답은 `Road`(경계와 함께 실현, 또는 멈춘 까닭). 실현된
+//   답은 담체 쌍마다 `given_by_pair` 에 남아 같은 쌍의 다음 간선이 읽고, 재생은 그것도 버려 다시 묻는다.
+// **캐시는 «실현값 (+ 필요하면 그 오차)»** 다: 캐시가 드는 오차는 증명된 경계뿐이고(셋 다 `Cache::Realized`),
+//   오차 필드는 «소비자가 있으면» 붙지 대칭으로 붙지 않는다.
 ```
 
 **두 «오차»를 섞지 말 것.**
@@ -1305,7 +1308,7 @@ f64 는 둘이고 둘은 만나지 않는다 — 모델의 캐시(표시·tess·
 | 무엇 | 성질 | 어디 사나 |
 |---|---|---|
 | `Plane::distance_eps(p)` | **이 거리 계산**의 f64 반올림, `3ε·Σ\|pᵢ−oᵢ\|` — `p` 에 의존(두 연산자). 원통판은 `2ε·(‖p−o‖₁‖d‖₁ + 축거리 + 반지름)` — 그 한 철자 `Line::offset_distance_eps`(직선 간선은 반지름 0) | 호출할 때마다 계산, **저장 불가** |
-| `PointCache::Realized.bound`·`PlaneBound`·`CylinderBound` | 실현의 수마다 경계 — 좌표·앵커·법선·축·`ref_dir`·반지름이 참값에서 얼마나(결정된 수는 반 ulp, 일치 정밀도로 0 이 된 수는 그 구간), **잔차가 아니다** | 모델과 같이 |
+| `PointCache::Realized.bound`·`PlaneBound`·`CylinderBound`·`LineBound`·`EllipseBound` | 실현의 수마다 경계 — 좌표·앵커·법선·축·`ref_dir`·반지름·간선의 점·방향·중심이 참값에서 얼마나(결정된 수는 반 ulp, 일치 정밀도로 0 이 된 수는 그 구간), **잔차가 아니다** | 모델과 같이 |
 
 「곡면당 저장하는 tol 은 틀린 양」은 첫째 줄에만 맞다: 거리 계산의 반올림은 `p` 에 달려 있어 곡면의
 성질이 아니다 — 평면 위에 정확히 있는 점도 0이 아닌 잔차를 낼 수 있고, 그 잔차가 주장된 허용오차와
@@ -1320,7 +1323,7 @@ f64 는 둘이고 둘은 만나지 않는다 — 모델의 캐시(표시·tess·
 | | 모델 캐시 (`PointCache`·`SurfaceCache`·`EdgeCache`) | 실현 (`WitnessPoint.coord_iv`·`WorkingCyl.realized`) |
 |---|---|---|
 | 누가 만드나 | 정점: push 깔때기가 **정의에서** 실현한다(실현이 거절하면 구성 자리가 계산한 f64 가 선다). 평면: 세계 이름이 있으면 문이 진실에서 앵커와 단위 법선(정확 반올림)을 유도하고, 문이 유도하지 못한 반쪽은 ops 깔때기가 push 한 뒤 진실에서 실현해 올린다. 답하지 않는 반쪽엔 생산자가 계산한 f64 가 서고, 표지(`CacheStanding`)가 그것을 말한다. 원통: 세계에 진술되면 문이 진술에서, 사슬이 안 접히면 ops 깔때기가 사슬에서 원점·단위 축·단위 `ref_dir`·반지름을 정확 반올림한다(비용 한계를 넘는 사슬은 생산자 값에 `Ceiling`). 간선: 담체·끝점에서 유도 — 원은 원통 캐시의 프레임을 비트 그대로 싣고, 중심은 진술된 원통이면 진실의 만남(정확 반올림), 아니면 ops 깔때기가 사슬로 재생한 축과 캡 평면의 만남을 실현한 것(그 길이 답하지 않을 때만 캐시끼리의 f64 만남); 직선은 시작 정점을 지나 세계 이름 있는 두 평면이면 이름 법선의 정확한 외적의 최근접 단위, seam·룰링이면 원통 캐시의 축, 평면 하나라도 세계 이름이 없으면 ops 깔때기가 두 평면의 계수(세계 이름, 아니면 증인 삼각형 — `PlaneMemo`)의 외적을 실현한 최근접 단위를 따르고, 그 길이 답하지 않을 때만(비용 한계를 넘는 사슬·증인 없는 평면) 끝점의 차를 따른다 | 판정이 **정의에서** 정밀도를 불러 만든다 |
-| 오차 | 정점·곡면은 `Realized` 일 때 수마다 경계. 간선엔 없다 | 축별 경계 셋 — «참값 ∈ 값 ± 경계» 증명됨 |
+| 오차 | `Realized` 일 때 수마다 경계 | 축별 경계 셋 — «참값 ∈ 값 ± 경계» 증명됨 |
 | 누가 읽나 | 테셀레이션·STEP·물성·validate · ops 판정 표의 seam 표 — 실현 도로가 없는 점의 구성 수치 · 원통 게이트의 꼭짓점 상자(`Ceiling` 은 연산이 치른 실현 — `PaidVertices`) | 판정 1단(f64 필터) → 2단 정수 → 3단 상승 |
 | 수명 | 모델과 함께 | **연산 하나** |
 | 판정 경로에 | `nacre-judge` 는 읽을 수 없다. 정확 지름길은 평면의 이름을 읽는다(「판정」의 `WorkingPlane`). ops 의 향 판정도 캐시를 읽지 않는다(`sense`·`WorldName`·`face_facing`) — 판정 표가 평면 캐시를 읽는 것은 seam 표에서 실현 도로가 없는 점의 구성 수치뿐이다 | 그 자체 |
@@ -2620,7 +2623,7 @@ indirect 술어는 틀려도 대부분의 입력에서 맞는 답이 나와 버�
 
 ### STEP 라운드트립(자기 출력 되읽기)
 
-nacre 가 쓴 STEP 을 step-io **리더로 되읽어** 구조를 비교한다. 외부 파일 import 가 아니라 «방금 쓴 것»이므로 healing 이 필요 없다. 교차 곡선은 일반 SSI 단계(M7)에서 처음 생긴다. 계획: 그 자리는 `EdgeCache` 를 `{curve, err}` 로 키우는 쪽이고, 교차 곡선이 검증 대상이 되는 것도 그때다.
+nacre 가 쓴 STEP 을 step-io **리더로 되읽어** 구조를 비교한다. 외부 파일 import 가 아니라 «방금 쓴 것»이므로 healing 이 필요 없다. 교차 곡선은 일반 SSI 단계(M7)에서 처음 생긴다. 계획: 그 자리는 `EdgeCache` 의 새 팔이고, 교차 곡선이 검증 대상이 되는 것도 그때다.
 
 ## 마일스톤 사다리
 

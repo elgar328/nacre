@@ -1360,7 +1360,7 @@ fn tangency_rows(
                     .outer
                     .half_edges
                     .iter()
-                    .filter(|he| !matches!(model.edge_curve(he.edge), nacre_geom::Curve::Line(_)))
+                    .filter(|he| !matches!(&model.edge_curve(he.edge), nacre_geom::Curve::Line(_)))
                     .count();
                 #[allow(clippy::print_stderr)]
                 {
@@ -2331,7 +2331,7 @@ fn line_runs_through_face(
         let mut starts: Vec<Option<Result<Corner, RejectReason>>> = Vec::with_capacity(k);
         let mut rounds: Vec<Option<Result<Corner, RejectReason>>> = Vec::with_capacity(k);
         for he in &lp.half_edges {
-            if matches!(model.edge_curve(he.edge), nacre_geom::Curve::Line(_)) {
+            if matches!(&model.edge_curve(he.edge), nacre_geom::Curve::Line(_)) {
                 starts.push(Some(read(corner_of(paid, model, face, lp, he))?));
                 rounds.push(None);
             } else {

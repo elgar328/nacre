@@ -410,7 +410,7 @@ pub(crate) fn mesh_covers_faces(name: &str, m: &Model, solids: &[Handle<Solid>])
                     edges.sort_unstable();
                     edges.dedup();
                     for e in edges {
-                        if matches!(m.edge_curve(e), nacre_geom::Curve::Line(_)) {
+                        if matches!(&m.edge_curve(e), nacre_geom::Curve::Line(_)) {
                             continue;
                         }
                         let line = mesh.by_edge.get(&e).map(|v| v.as_slice()).unwrap_or(&[]);

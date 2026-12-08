@@ -210,7 +210,7 @@ fn edge_cache_discard_and_regenerate_bit_identical() {
         .into_iter()
         .filter(|&eh| {
             let s = m.edge(eh).surfaces;
-            matches!(m.edge_curve(eh), Curve::Line(_))
+            matches!(&m.edge_curve(eh), Curve::Line(_))
                 && s.iter()
                     .all(|&h| matches!(m.surface(h), Surface::Plane { .. }))
                 && m.world_line_direction_f64(s).is_none()
@@ -225,7 +225,7 @@ fn edge_cache_discard_and_regenerate_bit_identical() {
         .edges
         .into_iter()
         .filter(|&eh| {
-            matches!(m.edge_curve(eh), Curve::Ellipse(_))
+            matches!(&m.edge_curve(eh), Curve::Ellipse(_))
                 && m.edge(eh).surfaces.iter().any(|&h| {
                     matches!(m.surface(h), Surface::Cylinder { .. })
                         && m.world_cylinder_def(h).is_err()
@@ -236,10 +236,11 @@ fn edge_cache_discard_and_regenerate_bit_identical() {
         unstated > 0,
         "the fixture holds no rim on a cylinder without a world statement"
     );
-    let snapshot = |m: &Model| -> Vec<Curve> {
+    // The whole cache — the curve, its bound and its standing — not the curve alone.
+    let snapshot = |m: &Model| -> Vec<nacre_topo::EdgeCache> {
         (0..m.edge_count() as u32)
             .filter_map(|i| m.edge_handle_at(i))
-            .map(|eh| m.edge_curve(eh).clone())
+            .map(|eh| m.edge_cache(eh).clone())
             .collect()
     };
     let before = snapshot(&m);
@@ -297,7 +298,7 @@ fn a_rims_frame_is_its_cylinders_cache() {
         let mut rims = 0;
         for &fh in &m.shell(m.solid(s).outer).faces {
             for he in &m.face(fh).outer.half_edges {
-                let Curve::Ellipse(c) = m.edge_curve(he.edge) else {
+                let Curve::Ellipse(c) = &m.edge_curve(he.edge) else {
                     continue;
                 };
                 let cyl = m
@@ -393,7 +394,7 @@ fn a_stated_rims_centre_is_the_truths_nearest() {
             let mut seen = std::collections::HashSet::new();
             for &fh in &m.shell(m.solid(s).outer).faces {
                 for he in &m.face(fh).outer.half_edges {
-                    let Curve::Ellipse(c) = m.edge_curve(he.edge) else {
+                    let Curve::Ellipse(c) = &m.edge_curve(he.edge) else {
                         continue;
                     };
                     if !seen.insert(he.edge) {
@@ -563,7 +564,7 @@ fn edge_kinds(m: &Model, s: Handle<nacre_topo::Solid>) -> (usize, usize) {
             .flat_map(|l| &l.half_edges)
         {
             if seen.insert(he.edge) {
-                match m.edge_curve(he.edge) {
+                match &m.edge_curve(he.edge) {
                     Curve::Ellipse(_) => circles += 1,
                     Curve::Line(_) => lines += 1,
                 }

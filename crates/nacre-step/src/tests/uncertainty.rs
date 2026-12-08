@@ -222,7 +222,7 @@ fn vertex_gaps_beyond(m: &Model, s: Handle<Solid>, u: f64) -> Vec<String> {
                     // `t = (v1 − p)·d / d·d` — kept whole as `f·dd` (`dd = d·d`), so the
                     // edge's own gap from the face's surface is checked where it peaks for a
                     // plane, and at the end for a round face.
-                    if let nacre_geom::Curve::Line(l) = m.edge_curve(he.edge) {
+                    if let nacre_geom::Curve::Line(l) = &m.edge_curve(he.edge) {
                         let d = b3(l.direction().as_array());
                         let dd = bdot(&d, &d);
                         let t = bdot(&bsub(&b3(m.vertex_point(v1).as_array()), &p), &d);
@@ -283,7 +283,7 @@ fn vertex_gaps_beyond(m: &Model, s: Handle<Solid>, u: f64) -> Vec<String> {
                                 }
                             }
                         }
-                        match m.edge_curve(he.edge) {
+                        match &m.edge_curve(he.edge) {
                             nacre_geom::Curve::Line(l) => {
                                 let d = b3(l.direction().as_array());
                                 let x = bcross(&bsub(&v, &p), &d);

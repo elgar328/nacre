@@ -223,7 +223,7 @@ pub fn bounds(model: &Model, solid: Handle<Solid>) -> Result<(Point3, Point3), P
         let f = model.face(face);
         for lp in std::iter::once(&f.outer).chain(f.inner.iter()) {
             for &he in &lp.half_edges {
-                match edge_curve(model, he) {
+                match &edge_curve(model, he) {
                     Curve::Line(_) => grow(model.vertex_point(model.he_start(he)), [0.0; 3]),
                     Curve::Ellipse(curve) => {
                         // The whole curve's extent, not the arc's span: a bound that errs outward
@@ -328,7 +328,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
     let all_lines = outer
         .half_edges
         .iter()
-        .all(|he| matches!(edge_curve(model, *he), Curve::Line(_)));
+        .all(|he| matches!(&edge_curve(model, *he), Curve::Line(_)));
 
     if all_lines {
         let points = loop_points(model, outer);
@@ -342,7 +342,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
         // half-edges, which lands in the `else` and declines. Written down so the next reader does
         // not "fix" a formula that is not wrong. (A loop *mixing* arcs with lines is the same
         // decline, and `nacre-validate::loop_winding` names it as its own landing site.)
-        match edge_curve(model, outer.half_edges[0]) {
+        match &edge_curve(model, outer.half_edges[0]) {
             Curve::Ellipse(curve) => Ok((curve.area(), curve.center())),
             _ => Err(PropsError::UnsupportedBoundary),
         }
@@ -365,7 +365,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
         let n_ref = outer
             .half_edges
             .iter()
-            .find_map(|&he| match edge_curve(model, he) {
+            .find_map(|&he| match &edge_curve(model, he) {
                 Curve::Ellipse(c) => Some(c.plane_normal()),
                 _ => None,
             })
@@ -381,7 +381,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
             moment += (u + v) * (a / 3.0);
         }
         for he in &outer.half_edges {
-            let Curve::Ellipse(c) = edge_curve(model, *he) else {
+            let Curve::Ellipse(c) = &edge_curve(model, *he) else {
                 continue;
             };
             let [va, vb] = model.edge(he.edge).vertices;
@@ -492,7 +492,7 @@ fn lateral_moments(
     let (mut cc, mut cs, mut ss, mut zc, mut zs) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
         for &he in &lp.half_edges {
-            let Curve::Ellipse(c) = edge_curve(model, he) else {
+            let Curve::Ellipse(c) = &edge_curve(model, he) else {
                 continue; // straight: a ruling, at one θ ⇒ dθ = 0
             };
             let z = axial_of(c.center()) - z0;
@@ -622,7 +622,7 @@ fn loop_points(model: &Model, outer: &Loop) -> Vec<Point3> {
 }
 
 /// The `Curve` carried by a half-edge's edge.
-fn edge_curve(model: &Model, he: nacre_topo::HalfEdge) -> &Curve {
+fn edge_curve(model: &Model, he: nacre_topo::HalfEdge) -> Curve {
     model.edge_curve(he.edge)
 }
 

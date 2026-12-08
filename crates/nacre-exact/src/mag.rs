@@ -430,7 +430,7 @@ impl MagLo {
 /// grid is the subnormals', whose half step `2⁻¹⁰⁷⁵` is fixed rather than relative, and a value
 /// rounded to `0.0` would otherwise carry a proven zero. As a [`Mag`], so the bound of a tiny
 /// number cannot vanish on the way out. The one rule for every cache number that is a correct
-/// rounding: a realized coordinate and each part of a realized surface.
+/// rounding: a realized coordinate and each part of a realized surface or edge.
 pub fn half_ulp(v: f64) -> Mag {
     let relative = Mag::of(v).times(Mag::pow2(-53));
     let floor = Mag::of(f64::MIN_POSITIVE);

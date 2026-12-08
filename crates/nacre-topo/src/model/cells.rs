@@ -98,10 +98,11 @@ impl Model {
         };
     }
 
-    /// An edge's curve — **the one road to a curve from an edge**, read from the
-    /// index-parallel cache [`Model::push_edge`] fills.
+    /// An edge's cache — **the one road to a curve from an edge**, read from the index-parallel
+    /// store [`Model::push_edge`] fills: the realized curve and what is known of it. The curve
+    /// piece is [`Model::edge_curve`].
     #[inline]
-    pub fn edge_curve(&self, e: Handle<Edge>) -> &Curve {
+    pub fn edge_cache(&self, e: Handle<Edge>) -> &EdgeCache {
         #[cfg(debug_assertions)]
         Self::debug_guard(&self.edges, e);
         debug_assert_eq!(
@@ -109,7 +110,13 @@ impl Model {
             self.edges.len(),
             "edge cache out of step with the edge store — push edges through Model::push_edge"
         );
-        &self.edge_cache[e.index() as usize].curve
+        &self.edge_cache[e.index() as usize]
+    }
+
+    /// An edge's realized curve — [`Model::edge_cache`]'s curve piece.
+    #[inline]
+    pub fn edge_curve(&self, e: Handle<Edge>) -> Curve {
+        self.edge_cache(e).to_geom()
     }
 
     /// Push an edge: canonicalize the carrier pair, derive its curve, fill the cache — the one
@@ -129,13 +136,13 @@ impl Model {
     ) -> Result<Handle<Edge>, EdgeDecline> {
         let surfaces = Edge::carrier_pair(surfaces[0], surfaces[1]);
         let mut asked = EdgeGiven::NONE;
-        let curve = self.derive_edge_curve(surfaces, vertices, |m| {
+        let cache = self.derive_edge_cache(surfaces, vertices, |m| {
             asked = given(m);
             asked
         })?;
         self.keep_given(surfaces, asked);
         let h = self.edges.push(Edge { surfaces, vertices });
-        self.edge_cache.push(EdgeCache { curve });
+        self.edge_cache.push(cache);
         Ok(h)
     }
 
@@ -230,14 +237,14 @@ impl Model {
             .map(|(eh, e)| match reach.edges.contains(&eh) {
                 true => {
                     let mut got = EdgeGiven::NONE;
-                    let curve = self
-                        .derive_edge_curve(e.surfaces, e.vertices, |m| {
+                    let cache = self
+                        .derive_edge_cache(e.surfaces, e.vertices, |m| {
                             got = given(m, eh);
                             got
                         })
                         .expect("every live edge derives its curve");
                     asked.push((e.surfaces, got));
-                    EdgeCache { curve }
+                    cache
                 }
                 false => self.edge_cache[eh.index() as usize].clone(),
             })
@@ -329,39 +336,68 @@ impl Model {
         vertices: [Handle<Vertex>; 2],
         given: impl FnOnce(&Model) -> EdgeGiven,
     ) -> Result<Curve, EdgeDecline> {
+        self.derive_edge_cache(surfaces, vertices, given)
+            .map(|c| c.to_geom())
+    }
+
+    /// [`Model::derive_edge_curve`]'s curve with what is known of it ([`EdgeCache`]): each part's
+    /// bound where it is the truth's correct rounding, the weakest part's standing otherwise.
+    fn derive_edge_cache(
+        &self,
+        surfaces: [Handle<Surface>; 2],
+        vertices: [Handle<Vertex>; 2],
+        given: impl FnOnce(&Model) -> EdgeGiven,
+    ) -> Result<EdgeCache, EdgeDecline> {
         // A straight edge runs through its start vertex. Its direction is the truth's where the
-        // truth names one (`exact`, rounded once, turned to run from the start vertex to the end);
-        // otherwise it is the endpoints' own difference.
-        let line = |exact: Option<[f64; 3]>| -> Result<Curve, EdgeDecline> {
-            let p0 = self.vertex_point(vertices[0]);
-            let p1 = self.vertex_point(vertices[1]);
-            let Some(u) = exact else {
-                return Ok(Curve::Line(
-                    Line::through_points(p0, p1).ok_or(EdgeDecline::Coincident)?,
-                ));
+        // truth names one (`exact`, rounded once, turned to run from the start vertex to the end —
+        // `road` its bound); otherwise it is the endpoints' own difference, and `road` says why no
+        // truth gave one.
+        let line =
+            |exact: Option<[f64; 3]>, road: Road<[Mag; 3]>| -> Result<EdgeCache, EdgeDecline> {
+                let p0 = self.vertex_point(vertices[0]);
+                let p1 = self.vertex_point(vertices[1]);
+                let curve = match exact {
+                    None => Line::through_points(p0, p1).ok_or(EdgeDecline::Coincident)?,
+                    Some(u) => {
+                        let d = p1 - p0;
+                        if d.norm_squared() <= 0.0 {
+                            return Err(EdgeDecline::Coincident);
+                        }
+                        let along = Vector3::from_array(u).dot(d);
+                        // `0.0 - c` turns a component exactly and keeps a zero `+0.0`.
+                        let u = if along < 0.0 { u.map(|c| 0.0 - c) } else { u };
+                        Line::from_point_unit_direction(p0, Vector3::from_array(u))
+                    }
+                };
+                let known = self
+                    .vertex_cache(vertices[0])
+                    .road()
+                    .and(road)
+                    .map(|(point, direction)| LineBound { point, direction });
+                Ok(EdgeCache::Line {
+                    cache: Cache::known(curve, known),
+                })
             };
-            let d = p1 - p0;
-            if d.norm_squared() <= 0.0 {
-                return Err(EdgeDecline::Coincident);
-            }
-            let along = Vector3::from_array(u).dot(d);
-            // `0.0 - c` turns a component exactly and keeps a zero `+0.0`.
-            let u = if along < 0.0 { u.map(|c| 0.0 - c) } else { u };
-            Ok(Curve::Line(Line::from_point_unit_direction(
-                p0,
-                Vector3::from_array(u),
-            )))
-        };
+        // A piece the derivation reads off a given road: its value where realized, its reason else.
+        let split =
+            |r: Road<([f64; 3], [Mag; 3])>| (r.realized().map(|(v, _)| v), r.map(|(_, b)| b));
         match (
             self.surface_cache(surfaces[0]),
             self.surface_cache(surfaces[1]),
         ) {
-            (SurfaceCache::Plane { .. }, SurfaceCache::Plane { .. }) => line(
-                self.line_direction_cache(surfaces)
-                    .or_else(|| given(self).direction),
-            ),
+            (SurfaceCache::Plane { .. }, SurfaceCache::Plane { .. }) => {
+                let road = self.known_piece(
+                    surfaces,
+                    self.world_line_direction_f64(surfaces),
+                    |g| g.direction,
+                    || given(self),
+                );
+                let (exact, road) = split(road);
+                line(exact, road)
+            }
             (SurfaceCache::Plane { cache: p, .. }, SurfaceCache::Cylinder { cache: c })
             | (SurfaceCache::Cylinder { cache: c }, SurfaceCache::Plane { cache: p, .. }) => {
+                let cylinder = c.road();
                 let (p, c) = (p.value(), c.value());
                 let (plane, cyl) = match self.surface_cache(surfaces[0]) {
                     SurfaceCache::Plane { .. } => (surfaces[0], surfaces[1]),
@@ -369,7 +405,10 @@ impl Model {
                 };
                 let relation = self.plane_cylinder_relation(plane, cyl);
                 if let Some(nacre_exact::AxisRelation::Along) = relation {
-                    return line(Some(c.axis().direction().as_array()));
+                    return line(
+                        Some(c.axis().direction().as_array()),
+                        cylinder.map(|b| b.axis),
+                    );
                 }
                 let Some(across_or_oblique) = relation else {
                     return Err(EdgeDecline::Unstated);
@@ -381,14 +420,15 @@ impl Model {
                 // here — its chain needs replaying,
                 // which this crate cannot do — so the pusher is asked; only where nobody answers
                 // does the caches' meet stand.
-                let given_centre = || {
-                    self.kept_given(surfaces)
-                        .centre
-                        .or_else(|| given(self).centre)
-                        .map(Point3::from_array)
-                };
-                let center = match self.world_rim_centre_f64(cyl, plane).or_else(given_centre) {
-                    Some(truth) => truth,
+                let road = self.known_piece(
+                    surfaces,
+                    self.world_rim_centre_f64(cyl, plane).map(|c| c.as_array()),
+                    |g| g.centre,
+                    || given(self),
+                );
+                let (exact, centre) = split(road);
+                let center = match exact {
+                    Some(truth) => Point3::from_array(truth),
                     None => nacre_geom::intersect::line_plane(&axis, p)
                         .ok_or(EdgeDecline::Degenerate)?,
                 };
@@ -398,29 +438,44 @@ impl Model {
                     Ellipse::from_unit_frame(center, axis.direction(), c.ref_dir(), c.radius())
                         .ok_or(EdgeDecline::Degenerate)?;
                 match across_or_oblique {
-                    nacre_exact::AxisRelation::Across => Ok(Curve::Ellipse(circle)),
+                    nacre_exact::AxisRelation::Across => {
+                        let known = centre.and(cylinder).map(|(centre, b)| EllipseBound {
+                            centre,
+                            axis: b.axis,
+                            ref_dir: b.ref_dir,
+                            radius: b.radius,
+                        });
+                        Ok(EdgeCache::Ellipse {
+                            cache: Cache::known(circle, known),
+                        })
+                    }
                     // `Oblique` (`Along` returned above): the plane tilts the circle onto itself, the plane cache's
                     // normal giving the tilt; numbers that cannot say the tilt (one along the
-                    // axis, or none at all) are a degenerate curve, not a circle.
-                    _ => Ok(Curve::Ellipse(
-                        circle
-                            .tilted_into(p.normal())
-                            .ok_or(EdgeDecline::Degenerate)?,
-                    )),
+                    // axis, or none at all) are a degenerate curve, not a circle. The tilt is the
+                    // caches' `f64` arithmetic, not the truth's rounding, so nothing is known of it.
+                    _ => Ok(EdgeCache::Ellipse {
+                        cache: Cache::Unrealized {
+                            value: circle
+                                .tilted_into(p.normal())
+                                .ok_or(EdgeDecline::Degenerate)?,
+                        },
+                    }),
                 }
             }
             // Two cylinders whose axes are parallel meet on rulings — straight lines along the
             // axis, like the `Along` arm above: the exact relation decides the kind, the cache gives
             // the direction.
             (SurfaceCache::Cylinder { cache: c }, SurfaceCache::Cylinder { .. }) => {
-                let c = c.value();
                 if surfaces[0] == surfaces[1] {
                     return Err(EdgeDecline::TwoCylinders);
                 }
                 match self.cylinder_pair_relation(surfaces[0], surfaces[1]) {
                     None => Err(EdgeDecline::Unstated),
                     Some(false) => Err(EdgeDecline::TwoCylinders),
-                    Some(true) => line(Some(c.axis().direction().as_array())),
+                    Some(true) => line(
+                        Some(c.value().axis().direction().as_array()),
+                        c.road().map(|b| b.axis),
+                    ),
                 }
             }
         }
@@ -430,20 +485,33 @@ impl Model {
     /// vector of their normals' exact cross product ([`nacre_exact::meet_direction_f64`]), unsigned
     /// (a line edge turns it toward its end vertex). `None` where either is not a plane with a
     /// world name: that direction needs the plane's chain replayed, which a caller that can do it
-    /// hands to [`Model::derive_edge_curve`] as [`EdgeGiven::direction`] — and asks this first, so
-    /// the one spelling of «the names answer» is here.
+    /// hands to [`Model::derive_edge_curve`] as [`EdgeGiven::direction`] — and the derivation asks
+    /// this first ([`Model::known_piece`]), so the one spelling of «the names answer» is here.
     pub fn world_line_direction_f64(&self, surfaces: [Handle<Surface>; 2]) -> Option<[f64; 3]> {
         let a = self.world_plane_name(surfaces[0]).ok()?;
         let b = self.world_plane_name(surfaces[1]).ok()?;
         nacre_exact::meet_direction_f64(&a, &b)
     }
 
-    /// **The direction two planes meet in, wherever the model already knows it** — from their world
-    /// names ([`Model::world_line_direction_f64`]), else as a pusher realized it for an earlier
-    /// edge on the same pair.
-    pub fn line_direction_cache(&self, surfaces: [Handle<Surface>; 2]) -> Option<[f64; 3]> {
-        self.world_line_direction_f64(surfaces)
-            .or_else(|| self.kept_given(surfaces).direction)
+    /// **What is known of one piece of an edge's truth** ([`EdgeGiven`]'s, read by `pick`) — the
+    /// one order every piece is asked in: the world statements' answer (`world`, the nearest `f64`s,
+    /// half an ulp each — why it comes first is [`Model::world_line_direction_f64`]'s), else what a
+    /// pusher realized for this carrier pair before ([`Model::given_by_pair`] — why it comes before
+    /// the pusher), else what the pusher answers now (`ask`).
+    fn known_piece<const N: usize>(
+        &self,
+        surfaces: [Handle<Surface>; 2],
+        world: Option<[f64; N]>,
+        pick: fn(EdgeGiven) -> Piece<N>,
+        ask: impl FnOnce() -> EdgeGiven,
+    ) -> Piece<N> {
+        match world {
+            Some(v) => Road::Realized((v, v.map(nacre_exact::half_ulp))),
+            None => match pick(self.kept_given(surfaces)) {
+                kept @ Road::Realized(_) => kept,
+                _ => pick(ask()),
+            },
+        }
     }
 
     /// What pushers gave for this carrier pair so far ([`EdgeGiven::NONE`] where nothing).
@@ -463,8 +531,8 @@ impl Model {
             .given_by_pair
             .entry(Edge::carrier_pair(surfaces[0], surfaces[1]))
             .or_insert(EdgeGiven::NONE);
-        kept.direction = kept.direction.or(given.direction);
-        kept.centre = kept.centre.or(given.centre);
+        keep(&mut kept.direction, given.direction);
+        keep(&mut kept.centre, given.centre);
     }
 
     /// **A rim's centre, realized from the truth** — the cylinder's world statement meets its
@@ -527,5 +595,17 @@ impl Model {
             }
         }
         r
+    }
+}
+
+/// One piece of an edge's truth as a road came to it: its nearest `f64`s with their bounds.
+type Piece<const N: usize> = Road<([f64; N], [Mag; N])>;
+
+/// File a pusher's piece in its slot: only a realized piece is kept, and never over one already
+/// realized — a road that stopped for this pusher may answer the next, and a realized piece is the
+/// truth's rounding whoever realized it.
+fn keep<T>(slot: &mut Road<T>, piece: Road<T>) {
+    if !matches!(slot, Road::Realized(_)) && matches!(piece, Road::Realized(_)) {
+        *slot = piece;
     }
 }

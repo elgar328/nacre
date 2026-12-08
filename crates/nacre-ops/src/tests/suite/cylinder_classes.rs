@@ -674,7 +674,7 @@ fn named_in_class_space(at: [f64; 3]) -> (Vec<bool>, Vec<i8>) {
         for (i, &node) in nr.triples.iter().enumerate() {
             // The carrier and the corner are independent facts, and both are asserted: a curved
             // wall must be an arc or a ruling of the cylinder its far face is on, never a plane.
-            let straight = matches!(m.edge_curve(hes[i].edge), nacre_geom::Curve::Line(_));
+            let straight = matches!(&m.edge_curve(hes[i].edge), nacre_geom::Curve::Line(_));
             match nr.walls[i] {
                 crate::combinatorics::Wall::Plane(_) => {}
                 crate::combinatorics::Wall::Arc { plane, .. } => {
@@ -812,7 +812,7 @@ fn named_in_class_space(at: [f64; 3]) -> (Vec<bool>, Vec<i8>) {
                 combinatorics::pierce_name(nr.triples[j]).is_some_and(|(pl, _, _)| pl.contains(&c))
             };
             for (i, he) in hes.iter().enumerate() {
-                let straight = matches!(m.edge_curve(he.edge), nacre_geom::Curve::Line(_));
+                let straight = matches!(&m.edge_curve(he.edge), nacre_geom::Curve::Line(_));
                 let (cyl, plane) = match nr.walls[i] {
                     crate::combinatorics::Wall::Plane(_) => {
                         panic!(

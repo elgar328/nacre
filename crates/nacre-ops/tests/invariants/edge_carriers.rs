@@ -110,7 +110,7 @@ fn assert_derived_matches_stored(m: &Model, what: &str, st: &mut DeriveStats) {
                     let derived = m
                         .derive_edge_curve(e.surfaces, e.vertices, |_| nacre_topo::EdgeGiven::NONE)
                         .expect("a live edge's curve must derive");
-                    match (m.edge_curve(he.edge), &derived) {
+                    match (&m.edge_curve(he.edge), &derived) {
                         (Curve::Line(stored), Curve::Line(d)) => {
                             st.lines_total += 1;
                             assert_eq!(

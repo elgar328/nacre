@@ -588,7 +588,7 @@ fn curved_wall(
     end: NodeId,
 ) -> Result<crate::combinatorics::Wall, BoolError> {
     let curved = || reject(RejectReason::CurvedOperandBoundary);
-    match model.edge_curve(he.edge) {
+    match &model.edge_curve(he.edge) {
         nacre_geom::Curve::Ellipse(_) => {
             // `forward` is counter-clockwise about the axis of the handle the edge rides; the wall
             // says which way round the class's.

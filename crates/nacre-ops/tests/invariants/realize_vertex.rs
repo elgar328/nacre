@@ -535,13 +535,13 @@ fn the_edge_cache_is_the_derivation_of_realized_endpoints() {
     let before: Vec<_> = (0..m.edge_count() as u32)
         .filter_map(|i| m.edge_handle_at(i))
         .map(|h| (h, m.edge(h)))
-        .map(|(h, _)| m.edge_curve(h).clone())
+        .map(|(h, _)| m.edge_curve(h))
         .collect();
     nacre_ops::rebuild_edges_cheap(&mut m);
     let after: Vec<_> = (0..m.edge_count() as u32)
         .filter_map(|i| m.edge_handle_at(i))
         .map(|h| (h, m.edge(h)))
-        .map(|(h, _)| m.edge_curve(h).clone())
+        .map(|(h, _)| m.edge_curve(h))
         .collect();
     assert_eq!(before, after);
 }
@@ -1893,7 +1893,15 @@ fn the_refine_door_raises_every_surface_ceiling_onto_its_corners() {
         "a raised plane misses its realized corners by {excess:e} past the roundings"
     );
 
-    // A second call raises nothing and moves no curve.
+    // A second call raises nothing and moves no curve: no cache rises, and every edge cache —
+    // curve, bound and standing — comes back bit for bit.
+    let caches = |m: &Model| -> Vec<nacre_topo::EdgeCache> {
+        (0..m.edge_count() as u32)
+            .filter_map(|i| m.edge_handle_at(i))
+            .map(|h| m.edge_cache(h).clone())
+            .collect()
+    };
+    let first = caches(&m);
     let again = nacre_ops::refine_caches(&mut m);
     assert_eq!(
         (
@@ -1904,6 +1912,7 @@ fn the_refine_door_raises_every_surface_ceiling_onto_its_corners() {
         (0, 0, 0),
         "{again:?}"
     );
+    assert_eq!(first, caches(&m), "a second door moves no edge cache");
 }
 
 /// **Same log, same door, same file — and the door shows in the file.** Two models built by
@@ -2005,27 +2014,34 @@ fn the_refine_door_carries_the_edges_with_it() {
     let before: Vec<_> = (0..m.edge_count() as u32)
         .filter_map(|i| m.edge_handle_at(i))
         .map(|h| (h, m.edge(h)))
-        .map(|(h, _)| m.edge_curve(h).clone())
+        .map(|(h, _)| m.edge_curve(h))
         .collect();
     assert!(nacre_ops::refine_caches(&mut m).vertices.refined > 0);
 
     let after: Vec<_> = (0..m.edge_count() as u32)
         .filter_map(|i| m.edge_handle_at(i))
         .map(|h| (h, m.edge(h)))
-        .map(|(h, _)| m.edge_curve(h).clone())
+        .map(|(h, _)| m.edge_curve(h))
         .collect();
     assert_ne!(
         before, after,
         "if the curves did not move, this fixture proves nothing about carrying them"
     );
 
+    // The whole cache — curve, bound and standing.
+    let caches = |m: &Model| -> Vec<nacre_topo::EdgeCache> {
+        (0..m.edge_count() as u32)
+            .filter_map(|i| m.edge_handle_at(i))
+            .map(|h| m.edge_cache(h).clone())
+            .collect()
+    };
+    let door = caches(&m);
     nacre_ops::rebuild_edges_paid(&mut m);
-    let again: Vec<_> = (0..m.edge_count() as u32)
-        .filter_map(|i| m.edge_handle_at(i))
-        .map(|h| (h, m.edge(h)))
-        .map(|(h, _)| m.edge_curve(h).clone())
-        .collect();
-    assert_eq!(after, again, "the door already re-derived every live curve");
+    assert_eq!(
+        door,
+        caches(&m),
+        "the door already re-derived every live curve"
+    );
 }
 
 /// One population for [`the_refine_door_leaves_every_deep_line_and_circle_nearest`]: a body, the
@@ -2248,7 +2264,7 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
             let cylinder = [s0, s1]
                 .into_iter()
                 .find(|&h| matches!(m.surface(h), Surface::Cylinder { .. }));
-            match m.edge_curve(eh) {
+            match &m.edge_curve(eh) {
                 nacre_geom::Curve::Line(l) => {
                     c.lines += 1;
                     c.rulings += usize::from(cylinder.is_some());

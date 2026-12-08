@@ -71,7 +71,7 @@ pub(crate) fn collect_planes(
             if !outer_loop_turns(model, face) {
                 let curved =
                     face.outer.half_edges.iter().any(|he| {
-                        matches!(model.edge_curve(he.edge), nacre_geom::Curve::Ellipse(_))
+                        matches!(&model.edge_curve(he.edge), nacre_geom::Curve::Ellipse(_))
                     });
                 let stated = matches!(
                     model.surface(face.surface),

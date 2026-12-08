@@ -62,7 +62,7 @@ fn brep_digest(m: &Model, s: Handle<Solid>) -> BrepDigest {
                         let e = m.edge(he.edge);
                         let mut carriers = [kind(e.surfaces[0]), kind(e.surfaces[1])];
                         carriers.sort_unstable();
-                        let curve = match m.edge_curve(he.edge) {
+                        let curve = match &m.edge_curve(he.edge) {
                             nacre_geom::Curve::Line(_) => "line",
                             nacre_geom::Curve::Ellipse(_) => "circle",
                         };

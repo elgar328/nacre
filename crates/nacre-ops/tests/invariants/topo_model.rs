@@ -53,7 +53,7 @@ fn a_foreign_handle_cannot_read_a_cache() {
         let _ = a.vertex_cache(vert);
     });
     refuses("edge_curve", &|| {
-        let _ = a.edge_curve(edge);
+        let _ = &a.edge_curve(edge);
     });
 }
 

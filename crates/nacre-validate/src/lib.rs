@@ -886,7 +886,7 @@ fn shell_signed_volume(m: &Model, shell: Handle<Shell>) -> Option<f64> {
 /// all-line loops.
 fn loop_winding(m: &Model, lp: &Loop) -> Option<Vector3> {
     if let [he] = lp.half_edges[..] {
-        if let nacre_geom::Curve::Ellipse(c) = m.edge_curve(he.edge) {
+        if let nacre_geom::Curve::Ellipse(c) = &m.edge_curve(he.edge) {
             return Some(c.plane_normal() * if he.forward { 1.0 } else { -1.0 });
         }
     }
@@ -895,7 +895,7 @@ fn loop_winding(m: &Model, lp: &Loop) -> Option<Vector3> {
     let arcs: Vec<&nacre_topo::HalfEdge> = lp
         .half_edges
         .iter()
-        .filter(|he| matches!(m.edge_curve(he.edge), nacre_geom::Curve::Ellipse(_)))
+        .filter(|he| matches!(&m.edge_curve(he.edge), nacre_geom::Curve::Ellipse(_)))
         .collect();
     if n < 3 && arcs.is_empty() {
         return None;
@@ -908,7 +908,7 @@ fn loop_winding(m: &Model, lp: &Loop) -> Option<Vector3> {
         acc + (pts[i] - pts[0]).cross(pts[(i + 1) % n] - pts[0])
     });
     let sum = arcs.iter().fold(chords, |acc, he| {
-        let nacre_geom::Curve::Ellipse(c) = m.edge_curve(he.edge) else {
+        let nacre_geom::Curve::Ellipse(c) = &m.edge_curve(he.edge) else {
             unreachable!("filtered above");
         };
         let [va, vb] = m.edge(he.edge).vertices;
@@ -1087,7 +1087,7 @@ fn check_geometric_incidence(m: &Model, reach: &Reachable, out: &mut Vec<Violati
         if !reach.edges.contains(&eh) {
             continue;
         }
-        let curve = m.edge_curve(eh);
+        let curve = &m.edge_curve(eh);
         for vh in edge.vertices {
             let residual = curve.distance(m.vertex_point(vh));
             // The floor and the vertex term are the same constant: no vertex carries a

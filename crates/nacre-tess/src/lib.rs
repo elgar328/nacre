@@ -456,7 +456,7 @@ fn theta_sets<'m>(
         let set = FaceThetas::of_face(cfg, model, face, cyl).ok_or(TessError::OverBudget)?;
         sets.faces.insert(fh, set);
         for he in loops_of(face).flat_map(|lp| &lp.half_edges) {
-            if matches!(model.edge_curve(he.edge), Curve::Ellipse(_)) {
+            if matches!(&model.edge_curve(he.edge), Curve::Ellipse(_)) {
                 sets.of_edge.entry(he.edge).or_insert(fh);
             }
         }
@@ -467,7 +467,7 @@ fn theta_sets<'m>(
         if !reach.edges.contains(&eh) || sets.of_edge.contains_key(&eh) {
             continue;
         }
-        if let Curve::Ellipse(c) = model.edge_curve(eh) {
+        if let Curve::Ellipse(c) = &model.edge_curve(eh) {
             let set =
                 FaceThetas::of_curve(cfg, model, model.edge(eh), c).ok_or(TessError::OverBudget)?;
             sets.own.insert(eh, set);
@@ -525,7 +525,7 @@ fn sample_edges(
         if !reach.edges.contains(&eh) {
             continue;
         }
-        let polyline = match model.edge_curve(eh) {
+        let polyline = match &model.edge_curve(eh) {
             Curve::Line(_) => vec![
                 vertex_of(t, &mut vmap, model, edge.vertices[0]),
                 vertex_of(t, &mut vmap, model, edge.vertices[1]),
@@ -645,7 +645,7 @@ impl FaceThetas {
     fn of_face(cfg: &TessConfig, model: &Model, face: &Face, cyl: &Cylinder) -> Option<FaceThetas> {
         let half_edges = || loops_of(face).flat_map(|lp| &lp.half_edges);
         let curves: Vec<Ellipse> = half_edges()
-            .filter_map(|he| match model.edge_curve(he.edge) {
+            .filter_map(|he| match &model.edge_curve(he.edge) {
                 Curve::Ellipse(c) => Some(*c),
                 Curve::Line(_) => None,
             })
@@ -923,7 +923,7 @@ fn crossing_chords(
     let curved = loops
         .iter()
         .flat_map(|lp| &lp.half_edges)
-        .any(|he| matches!(model.edge_curve(he.edge), Curve::Ellipse(_)));
+        .any(|he| matches!(&model.edge_curve(he.edge), Curve::Ellipse(_)));
     let one_circle = loops.len() == 1 && face.outer.half_edges.len() == 1;
     let chart = planar_chart(t, face, plane).ok()?;
     let scan = {
@@ -1021,7 +1021,7 @@ fn arc_midpoint(
     from: Traced,
     step: Traced,
 ) -> Option<(Handle<Edge>, f64)> {
-    let Curve::Ellipse(c) = model.edge_curve(step.edge) else {
+    let Curve::Ellipse(c) = &model.edge_curve(step.edge) else {
         return None;
     };
     let set = sets.of(step.edge);
@@ -1162,7 +1162,7 @@ pub fn unshared_columns(model: &Model, t: &Tessellation) -> Vec<Unshared> {
         }
         let mut curves: Vec<Samples> = Vec::new();
         for he in loops_of(face).flat_map(|lp| &lp.half_edges) {
-            if !matches!(model.edge_curve(he.edge), Curve::Ellipse(_)) {
+            if !matches!(&model.edge_curve(he.edge), Curve::Ellipse(_)) {
                 continue;
             }
             let poly = &t.by_edge[&he.edge];
@@ -1246,7 +1246,7 @@ pub fn kinked_edges(model: &Model, t: &Tessellation, limit_deg: f64) -> Vec<Kink
     let mut edges: Vec<_> = t.by_edge.iter().collect();
     edges.sort_by_key(|(e, _)| e.index());
     for (&edge, poly) in edges {
-        if !matches!(model.edge_curve(edge), Curve::Ellipse(_)) {
+        if !matches!(&model.edge_curve(edge), Curve::Ellipse(_)) {
             continue;
         }
         let pts: Vec<Point3> = poly.iter().map(|&h| t.vertices.get(h).pos).collect();
@@ -1437,7 +1437,7 @@ pub fn sagging_edges(model: &Model, t: &Tessellation, cfg: &TessConfig) -> Vec<S
     let mut edges: Vec<_> = t.by_edge.iter().collect();
     edges.sort_by_key(|(e, _)| e.index());
     for (&edge, poly) in edges {
-        let Curve::Ellipse(c) = model.edge_curve(edge) else {
+        let Curve::Ellipse(c) = &model.edge_curve(edge) else {
             continue;
         };
         let angles: Vec<f64> = poly
@@ -1911,7 +1911,7 @@ fn cylinder_chart(
             })
     };
     for (e, c) in curves().filter(|(_, c)| c.is_circle()) {
-        let s = station(cyl, c);
+        let s = station(cyl, &c);
         stations.push(s);
         for &h in &t.by_edge[&e] {
             place.insert(h, s);
@@ -1924,7 +1924,7 @@ fn cylinder_chart(
         for &h in &t.by_edge[&e] {
             place
                 .entry(h)
-                .or_insert_with(|| curve_place(cyl, c, t.vertices.get(h).pos));
+                .or_insert_with(|| curve_place(cyl, &c, t.vertices.get(h).pos));
         }
     }
     let unwrapped: Vec<RingTurns> = rings
@@ -2209,7 +2209,7 @@ fn cut_seamless_bands(
                 let (ring, closing) = &traced[a];
                 let arc = |k: usize| {
                     let arriving = ring.get(k + 1).or(closing.as_ref()).unwrap_or(&ring[0]);
-                    matches!(model.edge_curve(arriving.edge), Curve::Ellipse(_))
+                    matches!(&model.edge_curve(arriving.edge), Curve::Ellipse(_))
                 };
                 band_generator(&turns, [a, b], arc)
                     .and_then(|c| band_cut(t, model, cyl, &traced, &turns, [a, b], c))
@@ -2402,7 +2402,7 @@ fn band_cut(
     let number = in_turn(c);
     let mut points: Vec<(usize, Handle<TessVertex>, f64)> = Vec::with_capacity(found.len());
     for (ring, step, wraps) in found {
-        let Curve::Ellipse(circle) = model.edge_curve(step.edge) else {
+        let Curve::Ellipse(circle) = &model.edge_curve(step.edge) else {
             return None;
         };
         let pos = circle.point_at(number);

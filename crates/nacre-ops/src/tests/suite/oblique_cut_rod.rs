@@ -123,7 +123,7 @@ fn a_rods_oblique_end_is_one_whole_ellipse() {
             .reachable_from(&[s])
             .edges
             .iter()
-            .filter_map(|&e| match m.edge_curve(e) {
+            .filter_map(|&e| match &m.edge_curve(e) {
                 nacre_geom::Curve::Ellipse(c) if !c.is_circle() => Some((e, *c)),
                 _ => None,
             })
@@ -883,7 +883,7 @@ fn a_moved_cut_rod_keeps_its_elliptical_rim() {
         .reachable_from(&[s])
         .edges
         .iter()
-        .filter(|&&e| matches!(m.edge_curve(e), nacre_geom::Curve::Ellipse(c) if !c.is_circle()))
+        .filter(|&&e| matches!(&m.edge_curve(e), nacre_geom::Curve::Ellipse(c) if !c.is_circle()))
         .count();
     assert_eq!(ellipses, 1);
     let v = nacre_props::mass_props(&m, s).expect("props").volume;

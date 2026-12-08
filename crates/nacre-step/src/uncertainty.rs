@@ -108,7 +108,7 @@ impl Gaps {
                     let ends = model.edge(he.edge).vertices;
                     let points = ends.map(|v| model.vertex_point(v).as_array());
                     let [v0, v1] = [self.point(points[0])?, self.point(points[1])?];
-                    let curve = Path::of(self, model.edge_curve(he.edge))?;
+                    let curve = Path::of(self, &model.edge_curve(he.edge))?;
                     let far = match met.off_curve.get(&he.edge) {
                         Some(&d) => d,
                         None => {

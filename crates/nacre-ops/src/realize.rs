@@ -771,28 +771,20 @@ pub(crate) fn surface_realization(
         (Surface::Plane { .. }, SurfaceCache::Plane { cache: now, .. }) => {
             let (anchor, normal) = plane_realization(model, h, budget)?;
             let now = now.value();
-            let no_road = matches!(anchor, Road::Unrealized) || matches!(normal, Road::Unrealized);
-            let bound = match (&anchor, &normal) {
-                (Road::Realized(a), Road::Realized(n)) => Some(PlaneBound {
-                    anchor: a.bound,
-                    normal: n.bound,
-                }),
-                _ => None,
-            };
-            let anchor = match anchor {
+            let at = match &anchor {
                 Road::Realized(a) => Point3::from_array(a.value),
                 _ => now.origin(),
             };
-            let normal = match normal {
+            let along = match &normal {
                 Road::Realized(n) => nacre_math::Vector3::from_array(n.value),
                 _ => now.normal(),
             };
-            let value = nacre_geom::Plane::from_point_unit_normal(anchor, normal);
-            Some(SurfaceKindCache::Plane(match bound {
-                Some(bound) => Cache::Realized { value, bound },
-                None if no_road => Cache::Unrealized { value },
-                None => Cache::Ceiling { value },
-            }))
+            let value = nacre_geom::Plane::from_point_unit_normal(at, along);
+            let known = anchor.and(normal).map(|(a, n)| PlaneBound {
+                anchor: a.bound,
+                normal: n.bound,
+            });
+            Some(SurfaceKindCache::Plane(Cache::known(value, known)))
         }
         (Surface::Cylinder { def, motion }, SurfaceCache::Cylinder { cache: now }) => {
             match cylinder_realization(model, def, *motion, budget) {
@@ -1361,12 +1353,8 @@ pub struct Refined {
     pub left_unrealized: usize,
 }
 
-/// What [`refine_caches`] or [`refine_caches_of`] did, per kind of cache, over the cells it walked.
-///
-/// For edges, `refined` counts the walked curves whose bits the paid derivation moved, and
-/// `left_unrealized` the walked edges whose direction or centre only the truth could give and
-/// nothing gave (an unnamed carrier with no road); an edge has no undecided slot of its own — a
-/// piece the ladder could not settle is counted there too, since an edge cache keeps no standing.
+/// What [`refine_caches`] or [`refine_caches_of`] did, per kind of cache, over the cells it walked —
+/// for edges, as for the others, by what the curve's cache knows once the door has passed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct RefineReport {
     pub vertices: Refined,
@@ -1398,9 +1386,9 @@ pub struct RefineReport {
 /// `Ceiling` vertex, and that table refuses two names on one figure (`SeamAlias`) — so after a
 /// mid-log refine such a boolean may answer otherwise. Export is where the precision is wanted.
 ///
-/// Idempotent in effect: a second call raises nothing and moves no curve. It still walks every
-/// live edge on the paid budget — an edge cache keeps no standing to skip by — so its cost is the
-/// first call's edge pass again.
+/// Idempotent in effect: a second call raises nothing and moves no curve. It still re-derives every
+/// live edge on the paid budget — a realized curve's parts are correct roundings, so it comes back
+/// bit for bit — so its cost is the first call's edge pass again.
 ///
 /// Every live solid; [`refine_caches_of`] pays for the ones about to be written only.
 pub fn refine_caches(model: &mut Model) -> RefineReport {
@@ -1487,18 +1475,21 @@ pub fn refine_caches_of(model: &mut Model, solids: &[Handle<Solid>]) -> RefineRe
         }
     }
 
-    let curves = |m: &Model, edges: &[Handle<Edge>]| -> Vec<String> {
-        edges
-            .iter()
-            .map(|&e| format!("{:?}", m.edge_curve(e)))
-            .collect()
+    let standings = |m: &Model, edges: &[Handle<Edge>]| -> Vec<CacheStanding> {
+        edges.iter().map(|&e| m.edge_cache(e).standing()).collect()
     };
     let mut edges: Vec<Handle<Edge>> = reach.edges.iter().copied().collect();
     edges.sort_by_key(|e| e.index());
-    let before = curves(model, &edges);
-    out.edges.left_unrealized = rebuild_edges(model, solids, Budget::Paid);
-    let after = curves(model, &edges);
-    out.edges.refined = before.iter().zip(&after).filter(|(b, a)| b != a).count();
+    let before = standings(model, &edges);
+    rebuild_edges(model, solids, Budget::Paid);
+    for (was, now) in before.into_iter().zip(standings(model, &edges)) {
+        match now {
+            CacheStanding::Realized if was != CacheStanding::Realized => out.edges.refined += 1,
+            CacheStanding::Realized => {}
+            CacheStanding::Ceiling => out.edges.left_undecided += 1,
+            CacheStanding::Unrealized => out.edges.left_unrealized += 1,
+        }
+    }
     out
 }
 
@@ -1530,16 +1521,10 @@ impl Budget {
 }
 
 /// **What an edge's pusher realizes of its truth** ([`EdgeGiven`]) — the pieces `nacre-topo`
-/// cannot, because they sit behind a motion chain only this crate replays.
-///
-/// The line's direction: where one of its two planes has no world name (a turn off the quarters,
-/// a frame), the direction the two planes meet in is the cross product of their normals, read off
-/// the planes' coefficients realized at `bits` — the world name's where the plane has one, else the
-/// plane its witness triangle spans after its chain ([`PlaneMemo`], the seam table's own road and
-/// memo) — scaled to a unit and read out once ([`Realization::to_f64`]), unsigned: the derivation
-/// turns it toward the end vertex. `nacre-topo` asks only where its own roads — the names
-/// ([`Model::world_line_direction_f64`]) and what pushers gave this pair before — do not answer,
-/// so «the names answer» is spelled there alone.
+/// cannot, because they sit behind a motion chain only this crate replays: a line's direction
+/// ([`line_direction`]) and a rim's centre ([`rim_centre`]). `nacre-topo` asks only where its own
+/// roads — the names ([`Model::world_line_direction_f64`]) and what pushers gave this pair
+/// before — do not answer, so «the names answer» is spelled there alone.
 pub(crate) fn edge_given(
     model: &Model,
     surfaces: [Handle<Surface>; 2],
@@ -1554,24 +1539,27 @@ pub(crate) fn edge_given(
 
 /// [`edge_given`]'s circle arm: where the cylinder's axis, replayed through its chain, crosses the
 /// cap's plane (its coefficients as the line arm reads them), at `bits` — the meet a seam point
-/// makes with the seam's line instead ([`line_meets_plane_hp`]). `None` where the pair is not a
-/// cylinder and a plane, a chain cannot be read, the budget does not walk it, or no rung decides.
+/// makes with the seam's line instead ([`line_meets_plane_hp`]), with its bound. `Unrealized` where
+/// the pair is not a cylinder and a plane, the statement's axis tip leaves `Rat` ([`axis_tip`]) or
+/// a chain cannot be read; `Ceiling` where the budget does not walk it or no rung decides.
 fn rim_centre(
     model: &Model,
     s: [Handle<Surface>; 2],
     budget: Budget,
     memo: &mut PlaneMemo,
-) -> Option<[f64; 3]> {
+) -> Road<([f64; 3], [Mag; 3])> {
     let (cyl, cap) = match (model.surface(s[0]), model.surface(s[1])) {
         (Surface::Cylinder { .. }, Surface::Plane { .. }) => (s[0], s[1]),
         (Surface::Plane { .. }, Surface::Cylinder { .. }) => (s[1], s[0]),
-        _ => return None,
+        _ => return Road::Unrealized,
     };
     let Surface::Cylinder { def, motion } = model.surface(cyl) else {
-        return None;
+        return Road::Unrealized;
     };
     // No road, read off the statement before any cost is weighed.
-    let axis_tip = axis_tip(def)?;
+    let Some(axis_tip) = axis_tip(def) else {
+        return Road::Unrealized;
+    };
     let deep = |leaf: Option<Handle<nacre_topo::MotionNode>>| {
         leaf.is_some_and(|leaf| model.chain_deeper_than(leaf, CHEAP_REPLAY_COST_CAP))
     };
@@ -1580,35 +1568,46 @@ fn rim_centre(
             || (crate::planes::world_narrow(model, cap).is_err()
                 && model.plane_replay_depth(cap, CHEAP_REPLAY_COST_CAP) > CHEAP_REPLAY_COST_CAP))
     {
-        return None;
+        return Road::Ceiling;
     }
-    let chain = cylinder_chain(model, *motion)?;
+    let Some(chain) = cylinder_chain(model, *motion) else {
+        return Road::Unrealized;
+    };
     for &bits in budget.rungs() {
-        let (origin, axis) = axis_hp(def, &axis_tip, &chain, bits)?;
-        let plane = plane_coeffs_hp(model, cap, bits, memo).ok()?;
+        let Some((origin, axis)) = axis_hp(def, &axis_tip, &chain, bits) else {
+            return Road::Unrealized;
+        };
+        let Ok(plane) = plane_coeffs_hp(model, cap, bits, memo) else {
+            return Road::Unrealized;
+        };
         let Some(c) = line_meets_plane_hp(&origin, &axis, &plane, bits) else {
             continue;
         };
-        if let Some((v, _)) = Realization(Arm::Approached(c)).to_f64() {
-            return Some(v);
+        if let Some(read) = Realization(Arm::Approached(c)).to_f64() {
+            return Road::Realized(read);
         }
     }
-    None
+    Road::Ceiling
 }
 
-/// [`edge_given`]'s line arm — `None` where a carrier is not a plane, a carrier
-/// has no witness, the budget does not walk the chain, or no rung decides.
+/// [`edge_given`]'s line arm, with its bound: where one of its two planes has no world name (a turn
+/// off the quarters, a frame), the direction the two planes meet in is the cross product of their
+/// normals, read off the planes' coefficients realized at `bits` — the world name's where the plane
+/// has one, else the plane its witness triangle spans after its chain ([`PlaneMemo`], the seam
+/// table's own road and memo) — scaled to a unit and read out once ([`Realization::to_f64`]),
+/// unsigned: the derivation turns it toward the end vertex. `Unrealized` where a carrier is not a
+/// plane or has no witness, `Ceiling` where the budget does not walk the chain or no rung decides.
 fn line_direction(
     model: &Model,
     s: [Handle<Surface>; 2],
     budget: Budget,
     memo: &mut PlaneMemo,
-) -> Option<[f64; 3]> {
+) -> Road<([f64; 3], [Mag; 3])> {
     if !s
         .iter()
         .all(|&h| matches!(model.surface(h), Surface::Plane { .. }))
     {
-        return None;
+        return Road::Unrealized;
     }
     // The guard runs before any chain is walked: the witness triangle replays its plane's whole
     // history, and a push must not pay for a history the cheap road would not.
@@ -1618,21 +1617,25 @@ fn line_direction(
                 && model.plane_replay_depth(h, CHEAP_REPLAY_COST_CAP) > CHEAP_REPLAY_COST_CAP
         })
     {
-        return None;
+        return Road::Ceiling;
     }
     for &bits in budget.rungs() {
-        let a = plane_coeffs_hp(model, s[0], bits, memo).ok()?;
-        let b = plane_coeffs_hp(model, s[1], bits, memo).ok()?;
+        let (Ok(a), Ok(b)) = (
+            plane_coeffs_hp(model, s[0], bits, memo),
+            plane_coeffs_hp(model, s[1], bits, memo),
+        ) else {
+            return Road::Unrealized;
+        };
         let ([na @ .., _], [nb @ .., _]) = (&a, &b);
         // A cross whose length is not yet apart from zero at these bits climbs.
         let Some(u) = unit(nacre_exact::cross3_hp(na, nb, bits), bits) else {
             continue;
         };
-        if let Some((v, _)) = Realization(Arm::Approached(u)).to_f64() {
-            return Some(v);
+        if let Some(read) = Realization(Arm::Approached(u)).to_f64() {
+            return Road::Realized(read);
         }
     }
-    None
+    Road::Ceiling
 }
 
 /// A plane's coefficients at `bits`: its narrow world name's, exactly, where it has one; else the
@@ -1665,27 +1668,14 @@ pub(crate) fn push_edge_realized(
     })
 }
 
-/// Re-derive the curve of every edge `solids` reach with what `budget` realizes — the given pieces computed first
-/// against the model as it stands, then handed to [`Model::rebuild_edge_cache`] as a table.
-///
-/// Returns how many edges asked for a piece nobody could give — a line on an unnamed plane with
-/// no direction, a rim on an unstated cylinder with no centre: the derivation asks only where it
-/// needs one, so an empty answer is a curve left on the caches.
-pub(crate) fn rebuild_edges(model: &mut Model, solids: &[Handle<Solid>], budget: Budget) -> usize {
+/// Re-derive the curve of every edge `solids` reach with what `budget` realizes — the given pieces
+/// computed against the model as it stands, handed to [`Model::rebuild_edge_cache`] as each edge
+/// asks.
+pub(crate) fn rebuild_edges(model: &mut Model, solids: &[Handle<Solid>], budget: Budget) {
     let mut memo = PlaneMemo::default();
-    let mut unanswered = 0;
     model.rebuild_edge_cache(solids, |m, e| {
-        let s = m.edge(e).surfaces;
-        let given = edge_given(m, s, budget, &mut memo);
-        let planes = s
-            .iter()
-            .all(|&h| matches!(m.surface(h), Surface::Plane { .. }));
-        if (planes && given.direction.is_none()) || (!planes && given.centre.is_none()) {
-            unanswered += 1;
-        }
-        given
+        edge_given(m, m.edge(e).surfaces, budget, &mut memo)
     });
-    unanswered
 }
 
 /// **The edge cache as a push would derive it now** — every live edge re-derived on the push's own
@@ -1694,7 +1684,7 @@ pub(crate) fn rebuild_edges(model: &mut Model, solids: &[Handle<Solid>], budget:
 #[cfg(any(test, feature = "test-util"))]
 pub fn rebuild_edges_cheap(model: &mut Model) {
     let live = model.live_solids().to_vec();
-    let _ = rebuild_edges(model, &live, Budget::Cheap);
+    rebuild_edges(model, &live, Budget::Cheap);
 }
 
 /// **The edge cache as the refine door derives it** — every live edge re-derived on the door's
@@ -1704,7 +1694,7 @@ pub fn rebuild_edges_cheap(model: &mut Model) {
 #[cfg(any(test, feature = "test-util"))]
 pub fn rebuild_edges_paid(model: &mut Model) {
     let live = model.live_solids().to_vec();
-    let _ = rebuild_edges(model, &live, Budget::Paid);
+    rebuild_edges(model, &live, Budget::Paid);
 }
 
 /// What [`audit_vertex_caches`] found of the vertices it was given — each counted once, by what its
@@ -1832,7 +1822,7 @@ pub struct RimCentreAudit {
 /// not a circle or a carrier cannot be read.
 #[cfg(any(test, feature = "test-util"))]
 pub fn audit_rim_centre(model: &Model, e: Handle<Edge>, bits: usize) -> Option<RimCentreAudit> {
-    let nacre_geom::Curve::Ellipse(circle) = model.edge_curve(e) else {
+    let nacre_geom::Curve::Ellipse(circle) = &model.edge_curve(e) else {
         return None;
     };
     let s = model.edge(e).surfaces;
@@ -2982,8 +2972,9 @@ mod tests {
     /// **A refusal the statement shows is no cost.** A cylinder statement whose rationals leave
     /// `Rat` — `e₁·e₁` past `i128`, or the tip `o + dir` — has no road at any depth, so on a chain
     /// one node past [`CHEAP_REPLAY_COST_CAP`] the cheap road answers `Unrealized`, not `Ceiling`
-    /// (a promise that a paid realization can still answer). The fixture's own statement on that
-    /// chain is the control: stopped by the cost.
+    /// (a promise that a paid realization can still answer); a rim's centre, which reads only the
+    /// tip `o + dir`, likewise. The fixture's own statement on that chain is the control: stopped
+    /// by the cost.
     #[test]
     fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
         use nacre_exact::{Angle, Axis, Isometry, Rotation};
@@ -3012,14 +3003,15 @@ mod tests {
             };
             solid = s;
         }
-        let Some(Surface::Cylinder { def, motion }) = m
+        let def_cyl = m
             .shell(m.solid(solid).outer)
             .faces
             .iter()
-            .map(|&f| m.surface(m.face(f).surface).clone())
-            .find(|s| matches!(s, Surface::Cylinder { .. }))
-        else {
-            panic!("a lateral face")
+            .map(|&f| m.face(f).surface)
+            .find(|&h| matches!(m.surface(h), Surface::Cylinder { .. }))
+            .expect("a lateral face");
+        let Surface::Cylinder { def, motion } = m.surface(def_cyl).clone() else {
+            unreachable!()
         };
         assert!(motion.is_some_and(|leaf| m.chain_deeper_than(leaf, CHEAP_REPLAY_COST_CAP)));
         assert!(matches!(
@@ -3043,6 +3035,39 @@ mod tests {
                 "{what}"
             );
         }
+        // A rim's centre reads only the axis tip, and reads it before its cost the same way.
+        let cap = m
+            .shell(m.solid(solid).outer)
+            .faces
+            .iter()
+            .map(|&f| m.face(f).surface)
+            .find(|&h| matches!(m.surface(h), Surface::Plane { .. }))
+            .expect("a cap");
+        let tipless = nacre_topo::CylinderDef::new(
+            [r(0), r(0), r(i128::MAX)],
+            z,
+            [r(1), r(0), r(0)],
+            nacre_exact::BigRat::from(r(1)),
+        )
+        .unwrap();
+        let figure = nacre_geom::Cylinder::from_axis(
+            Point3::from_array([0.0, 0.0, 0.0]),
+            nacre_math::Vector3::from_array([0.0, 0.0, 1.0]),
+            nacre_math::Vector3::from_array([1.0, 0.0, 0.0]),
+            1.0,
+        )
+        .unwrap();
+        let cyl = push_cylinder_realized(&mut m, figure, tipless, motion);
+        for pair in [[cyl, cap], [cap, cyl]] {
+            assert!(matches!(
+                rim_centre(&m, pair, Budget::Cheap, &mut PlaneMemo::default()),
+                Road::Unrealized
+            ));
+        }
+        assert!(matches!(
+            rim_centre(&m, [def_cyl, cap], Budget::Cheap, &mut PlaneMemo::default()),
+            Road::Ceiling
+        ));
     }
 
     /// **Past the replay budget the seam waits for the paid door, and the door answers.** A cylinder
