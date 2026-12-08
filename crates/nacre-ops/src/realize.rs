@@ -35,7 +35,7 @@ use nacre_math::Point3;
 use nacre_store::Handle;
 use nacre_topo::{
     Cache, CacheStanding, CylinderBound, Edge, EdgeGiven, Model, NamedMeet, PlaneBound, PointCache,
-    PrefixKey, Solid, Surface, SurfaceCache, SurfaceKindCache, Vertex,
+    PrefixKey, Road, Solid, Surface, SurfaceCache, SurfaceKindCache, Vertex,
 };
 use num_bigint::BigInt;
 
@@ -757,21 +757,6 @@ struct Read {
     interval: Option<[HpBounded; 3]>,
 }
 
-/// What one half of a surface's realization came to.
-enum Half<T> {
-    Got(T),
-    /// The road stopped — cost or undecided — and a paid realization can still answer.
-    Stopped,
-    /// There is no road to it.
-    NoRoad,
-}
-
-impl<T> Half<T> {
-    fn from_stopped(v: Option<T>) -> Self {
-        v.map_or(Half::Stopped, Half::Got)
-    }
-}
-
 /// **A surface's cache realized from its truth on `budget`**, the parts that do not answer kept
 /// from the cache as it stands — with the standing that earns, and the bound of every part when
 /// all of them answered. `None` where nothing can be realized at all (no road: an unreadable chain,
@@ -786,20 +771,20 @@ pub(crate) fn surface_realization(
         (Surface::Plane { .. }, SurfaceCache::Plane { cache: now, .. }) => {
             let (anchor, normal) = plane_realization(model, h, budget)?;
             let now = now.value();
-            let no_road = matches!(anchor, Half::NoRoad) || matches!(normal, Half::NoRoad);
+            let no_road = matches!(anchor, Road::Unrealized) || matches!(normal, Road::Unrealized);
             let bound = match (&anchor, &normal) {
-                (Half::Got(a), Half::Got(n)) => Some(PlaneBound {
+                (Road::Realized(a), Road::Realized(n)) => Some(PlaneBound {
                     anchor: a.bound,
                     normal: n.bound,
                 }),
                 _ => None,
             };
             let anchor = match anchor {
-                Half::Got(a) => Point3::from_array(a.value),
+                Road::Realized(a) => Point3::from_array(a.value),
                 _ => now.origin(),
             };
             let normal = match normal {
-                Half::Got(n) => nacre_math::Vector3::from_array(n.value),
+                Road::Realized(n) => nacre_math::Vector3::from_array(n.value),
                 _ => now.normal(),
             };
             let value = nacre_geom::Plane::from_point_unit_normal(anchor, normal);
@@ -811,14 +796,14 @@ pub(crate) fn surface_realization(
         }
         (Surface::Cylinder { def, motion }, SurfaceCache::Cylinder { cache: now }) => {
             match cylinder_realization(model, def, *motion, budget) {
-                Half::Got(c) => Some(SurfaceKindCache::Cylinder(Cache::Realized {
+                Road::Realized(c) => Some(SurfaceKindCache::Cylinder(Cache::Realized {
                     value: c.cylinder,
                     bound: c.bound,
                 })),
-                Half::Stopped => Some(SurfaceKindCache::Cylinder(Cache::Ceiling {
+                Road::Ceiling => Some(SurfaceKindCache::Cylinder(Cache::Ceiling {
                     value: *now.value(),
                 })),
-                Half::NoRoad => None,
+                Road::Unrealized => None,
             }
         }
         _ => None,
@@ -883,7 +868,9 @@ pub fn audit_surface_bound(model: &Model, h: Handle<Surface>) -> Option<bool> {
                 ..
             },
         ) => {
-            let (Half::Got(a), Half::Got(n)) = plane_realization(model, h, Budget::Audit)? else {
+            let (Road::Realized(a), Road::Realized(n)) =
+                plane_realization(model, h, Budget::Audit)?
+            else {
                 return None;
             };
             let off = past3(plane.origin().as_array(), a.interval.as_ref()?, anchor)?
@@ -906,7 +893,7 @@ pub fn audit_surface_bound(model: &Model, h: Handle<Surface>) -> Option<bool> {
                     },
             },
         ) => {
-            let Half::Got(c) = cylinder_realization(model, def, *motion, Budget::Audit) else {
+            let Road::Realized(c) = cylinder_realization(model, def, *motion, Budget::Audit) else {
                 return None;
             };
             let (o, d, e, r) = &c.interval;
@@ -935,22 +922,22 @@ fn cylinder_realization(
     def: &nacre_topo::CylinderDef,
     motion: Option<Handle<nacre_topo::MotionNode>>,
     budget: Budget,
-) -> Half<CylinderRead> {
+) -> Road<CylinderRead> {
     // No road, read off the statement before any cost is weighed.
     let Some(statement) = CylinderStatement::read(def) else {
-        return Half::NoRoad;
+        return Road::Unrealized;
     };
     if budget == Budget::Cheap
         && motion.is_some_and(|leaf| model.chain_deeper_than(leaf, CHEAP_REPLAY_COST_CAP))
     {
-        return Half::Stopped;
+        return Road::Ceiling;
     }
     let read = |v: [HpBounded; 3]| Realization(Arm::Approached(v)).to_f64();
     // The radius is the statement's (the chain is an isometry), its `f64` a correct rounding.
     let radius = def.radius_f64();
     for &bits in budget.rungs() {
         let Some(hp) = world_cylinder_hp(model, def, &statement, motion, bits) else {
-            return Half::NoRoad;
+            return Road::Unrealized;
         };
         let frame = (|| {
             let unit_axis = unit(hp.axis, bits)?;
@@ -986,10 +973,10 @@ fn cylinder_realization(
             })
         })();
         if let Some(c) = frame {
-            return Half::Got(c);
+            return Road::Realized(c);
         }
     }
-    Half::Stopped
+    Road::Ceiling
 }
 
 /// **A cylinder in the world, carried by its motion chain at `bits`** — what both the cylinder
@@ -1137,7 +1124,7 @@ fn line_meets_plane_hp(
 }
 
 /// A plane cache's two halves, realized on their own: the anchor, then the unit normal.
-type PlaneHalves = (Half<Read>, Half<Read>);
+type PlaneHalves = (Road<Read>, Road<Read>);
 
 /// The anchor and normal [`push_plane_realized`] describes, each half on its own — `None` where the
 /// plane has no road at all (its points span nothing, or its chain cannot be read).
@@ -1173,7 +1160,7 @@ fn plane_realization(model: &Model, h: Handle<Surface>, budget: Budget) -> Optio
         Some(n) => n.narrow().is_some() || narrow_meets.iter().all(Option::is_some),
         None => false,
     };
-    let road = |r: bool| if r { Half::Stopped } else { Half::NoRoad };
+    let road = |r: bool| if r { Road::Ceiling } else { Road::Unrealized };
     if budget == Budget::Cheap
         && model.plane_replay_depth(h, CHEAP_REPLAY_COST_CAP) > CHEAP_REPLAY_COST_CAP
     {
@@ -1187,8 +1174,8 @@ fn plane_realization(model: &Model, h: Handle<Surface>, budget: Budget) -> Optio
     let realize_point = |p: &WitnessPoint| on_rungs(rungs, |bits| Some(p.coord_hp(bits)));
     let anchor = match (narrow_meets[0], points) {
         (Some(p0), _) => match replay(WitnessPoint::at(p0), &chain) {
-            Some(p) => Half::from_stopped(realize_point(&p)),
-            None => Half::NoRoad,
+            Some(p) => Road::from_stopped(realize_point(&p)),
+            None => Road::Unrealized,
         },
         // A meet wider than `Rat` has no point to replay; where nothing moved the plane since,
         // the first vertex's own realization is that point.
@@ -1197,22 +1184,22 @@ fn plane_realization(model: &Model, h: Handle<Surface>, budget: Budget) -> Optio
                 PointCache::Realized {
                     value: coord,
                     bound,
-                } => Half::Got(Read {
+                } => Road::Realized(Read {
                     value: coord.as_array(),
                     bound: *bound,
                     #[cfg(any(test, feature = "test-util"))]
                     interval: None,
                 }),
-                PointCache::Ceiling { .. } => Half::Stopped,
-                PointCache::Unrealized { .. } => Half::NoRoad,
+                PointCache::Ceiling { .. } => Road::Ceiling,
+                PointCache::Unrealized { .. } => Road::Unrealized,
             }
         }
-        (None, _) => Half::NoRoad,
+        (None, _) => Road::Unrealized,
     };
     // The normal is the name's, carried — never a judging witness's span: a named plane's
     // witness may be its frame's probes, whose turn is the frame's and not the statement's.
     let Some(name) = name else {
-        return Some((anchor, Half::NoRoad));
+        return Some((anchor, Road::Unrealized));
     };
     let normal = match name.narrow() {
         Some(&n) => carried_name_normal(name, n, &meets, sense, &chain, rungs),
@@ -1221,11 +1208,11 @@ fn plane_realization(model: &Model, h: Handle<Surface>, budget: Budget) -> Optio
         None => match narrow_meets {
             [Some(a), Some(b), Some(c)] => {
                 match crate::rotated_vertex::replayed_triangle([a, b, c], &chain) {
-                    Some(tri) => Half::from_stopped(spanned_normal(&tri, sense, rungs)),
-                    None => Half::NoRoad,
+                    Some(tri) => Road::from_stopped(spanned_normal(&tri, sense, rungs)),
+                    None => Road::Unrealized,
                 }
             }
-            _ => Half::NoRoad,
+            _ => Road::Unrealized,
         },
     };
     Some((anchor, normal))
@@ -1255,7 +1242,7 @@ fn nameless_halves(
     if budget == Budget::Cheap
         && model.plane_replay_depth(h, CHEAP_REPLAY_COST_CAP) > CHEAP_REPLAY_COST_CAP
     {
-        return (Half::Stopped, Half::Stopped);
+        return (Road::Ceiling, Road::Ceiling);
     }
     let (Some(w), Some(chain)) = (
         crate::rotated_vertex::plane_witness(model, h),
@@ -1264,7 +1251,7 @@ fn nameless_halves(
             None => Some(Vec::new()),
         },
     ) else {
-        return (Half::NoRoad, Half::NoRoad);
+        return (Road::Unrealized, Road::Unrealized);
     };
     let rungs = budget.rungs();
     let facing = if w.turn < 0 {
@@ -1272,8 +1259,8 @@ fn nameless_halves(
     } else {
         nacre_topo::Orientation::Forward
     };
-    let normal = Half::from_stopped(spanned_normal(&w.points, facing, rungs));
-    let anchor = Half::from_stopped(on_rungs(rungs, |bits| {
+    let normal = Road::from_stopped(spanned_normal(&w.points, facing, rungs));
+    let anchor = Road::from_stopped(on_rungs(rungs, |bits| {
         let p = build(model, model.vertex(first), bits, &mut Accel::default())
             .ok()?
             .hp(bits)?;
@@ -1290,10 +1277,10 @@ fn carried_name_normal(
     sense: nacre_topo::Orientation,
     chain: &[nacre_judge::MoveNode],
     rungs: &[usize],
-) -> Half<Read> {
+) -> Road<Read> {
     let zero = [nacre_exact::Rat::from_int(0); 3];
     let Some(along) = nacre_exact::name_along_points(name, points.each_ref()) else {
-        return Half::NoRoad;
+        return Road::Unrealized;
     };
     // The way the plane faces, in the frame its points are written in: the name's normal when it
     // runs with the points' turn times the sense, and a reflection in the chain turns it again.
@@ -1306,9 +1293,9 @@ fn carried_name_normal(
         replay(WitnessPoint::at(tail), chain),
         replay(WitnessPoint::at(head), chain),
     ) else {
-        return Half::NoRoad;
+        return Road::Unrealized;
     };
-    Half::from_stopped(on_rungs(rungs, |bits| {
+    Road::from_stopped(on_rungs(rungs, |bits| {
         let (t, h) = (tail.coord_hp(bits), head.coord_hp(bits));
         unit(core::array::from_fn(|k| h[k].sub(&t[k], bits)), bits)
     }))
@@ -2994,9 +2981,9 @@ mod tests {
 
     /// **A refusal the statement shows is no cost.** A cylinder statement whose rationals leave
     /// `Rat` — `e₁·e₁` past `i128`, or the tip `o + dir` — has no road at any depth, so on a chain
-    /// one node past [`CHEAP_REPLAY_COST_CAP`] the cheap road answers `NoRoad` (the cache
-    /// `Unrealized`), not `Stopped` (`Ceiling`, a promise that a paid realization can still
-    /// answer). The fixture's own statement on that chain is the control: stopped by the cost.
+    /// one node past [`CHEAP_REPLAY_COST_CAP`] the cheap road answers `Unrealized`, not `Ceiling`
+    /// (a promise that a paid realization can still answer). The fixture's own statement on that
+    /// chain is the control: stopped by the cost.
     #[test]
     fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
         use nacre_exact::{Angle, Axis, Isometry, Rotation};
@@ -3037,7 +3024,7 @@ mod tests {
         assert!(motion.is_some_and(|leaf| m.chain_deeper_than(leaf, CHEAP_REPLAY_COST_CAP)));
         assert!(matches!(
             cylinder_realization(&m, &def, motion, Budget::Cheap),
-            Half::Stopped
+            Road::Ceiling
         ));
         let z = [r(0), r(0), r(1)];
         for (what, origin, ref_dir) in [
@@ -3051,7 +3038,7 @@ mod tests {
             assert!(
                 matches!(
                     cylinder_realization(&m, &wide, motion, Budget::Cheap),
-                    Half::NoRoad
+                    Road::Unrealized
                 ),
                 "{what}"
             );

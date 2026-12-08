@@ -1164,6 +1164,35 @@ pub enum CacheStanding {
     Realized,
 }
 
+/// **What a road to the truth came to** — a realized value, or why there is none, in the words of
+/// [`CacheStanding`]: `Ceiling` — the road stopped (a history past the cheap budget's cost cap, or
+/// no rung decided) and a paid realization can still answer; `Unrealized` — there is no road to it,
+/// or nobody asked. The answer a cache's part is built from, before it is a [`Cache`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Road<T> {
+    Realized(T),
+    Ceiling,
+    Unrealized,
+}
+
+impl<T> Road<T> {
+    /// A road that answers or stops: `None` is `Ceiling`.
+    #[inline]
+    pub fn from_stopped(v: Option<T>) -> Self {
+        v.map_or(Road::Ceiling, Road::Realized)
+    }
+
+    /// Its tag.
+    #[inline]
+    pub fn standing(&self) -> CacheStanding {
+        match self {
+            Road::Realized(_) => CacheStanding::Realized,
+            Road::Ceiling => CacheStanding::Ceiling,
+            Road::Unrealized => CacheStanding::Unrealized,
+        }
+    }
+}
+
 /// The handles reachable from a model's live solids — the live model ([`Model::reachable`]) — or
 /// from the solids a caller names ([`Model::reachable_from`]).
 ///
