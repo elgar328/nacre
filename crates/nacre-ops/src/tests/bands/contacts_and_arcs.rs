@@ -19,8 +19,8 @@ fn knowledge_is_tight(m: &Model, h: Handle<nacre_topo::Vertex>) {
                 .all(|b| nacre_exact::Mag::lt(*b, nacre_exact::Mag::of(1e-12))),
             "realized within rounding: {bound:?}"
         ),
-        nacre_topo::PointCache::Ceiling { coord }
-        | nacre_topo::PointCache::Unrealized { coord } => {
+        nacre_topo::PointCache::Ceiling { value: coord }
+        | nacre_topo::PointCache::Unrealized { value: coord } => {
             for sh in m.vertex(h).carriers() {
                 let d = m.surface_cache(sh).to_geom().distance(*coord);
                 assert!(

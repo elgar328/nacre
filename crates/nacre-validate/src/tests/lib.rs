@@ -107,7 +107,7 @@ fn dangling_reference_vertex_definition() {
             surface_handle_at(9), // out of bounds — only 6 surfaces
         ]),
         PointCache::Unrealized {
-            coord: Point3::origin(),
+            value: Point3::origin(),
         },
     );
     assert_eq!(
@@ -229,7 +229,7 @@ fn stray_vertex_ignored() {
             m.seeded_plane(nacre_exact::Axis::Y),
         ]),
         PointCache::Unrealized {
-            coord: Point3::origin(),
+            value: Point3::origin(),
         },
     );
     assert!(validate(&m).is_empty());
@@ -385,7 +385,7 @@ fn push_tetra(m: &mut Model, t: [f64; 3], opts: &TetraOpts) -> Vec<Handle<Face>>
             let coord = Point3::from_array(p);
             m.push_vertex(
                 Vertex::ThreePlane(incident.try_into().expect("a tetra vertex is on 3 faces")),
-                PointCache::Unrealized { coord },
+                PointCache::Unrealized { value: coord },
             )
         })
         .collect();
@@ -635,7 +635,7 @@ fn edge_carrier_mismatch_is_flagged() {
         m.push_vertex(
             Vertex::ThreePlane([sa, sb, sc]),
             PointCache::Unrealized {
-                coord: Point3::from_array(p),
+                value: Point3::from_array(p),
             },
         )
     };
@@ -779,7 +779,7 @@ fn same_surface_users_check_membership_not_equality() {
             m.push_vertex(
                 Vertex::ThreePlane([sa, sb, sc]),
                 PointCache::Unrealized {
-                    coord: Point3::from_array(p),
+                    value: Point3::from_array(p),
                 },
             )
         };
@@ -879,13 +879,13 @@ fn a_contradictory_vertex_def_is_flagged() {
     let bad_three = m.push_vertex(
         Vertex::ThreePlane([z0, x0, cyl]),
         PointCache::Unrealized {
-            coord: Point3::origin(),
+            value: Point3::origin(),
         },
     );
     let bad_seam = m.push_vertex(
         Vertex::OnSeam([z0, x0]),
         PointCache::Unrealized {
-            coord: Point3::origin(),
+            value: Point3::origin(),
         },
     );
     let vs = validate(&m);
@@ -935,7 +935,7 @@ fn a_vertex_whose_planes_meet_in_no_point_is_flagged() {
         w(nacre_exact::Axis::Z),
     );
     let figure = PointCache::Unrealized {
-        coord: Point3::origin(),
+        value: Point3::origin(),
     };
     let pencil = m.push_vertex(Vertex::ThreePlane([x0, y0, diagonal]), figure);
     let parallel = m.push_vertex(Vertex::ThreePlane([z0, lid, x0]), figure);
@@ -1135,7 +1135,7 @@ fn a_pierce_vertex_is_held_to_its_cylinder() {
             rank: 0,
         },
         PointCache::Unrealized {
-            coord: Point3::from_array([0.0, -2.0, 0.0]),
+            value: Point3::from_array([0.0, -2.0, 0.0]),
         },
     );
     assert_eq!(validate(&m), vec![], "a sound pierce statement is clean");
@@ -1148,7 +1148,7 @@ fn a_pierce_vertex_is_held_to_its_cylinder() {
             rank: 1,
         },
         PointCache::Unrealized {
-            coord: Point3::from_array([0.0, 2.001, 0.0]),
+            value: Point3::from_array([0.0, 2.001, 0.0]),
         },
     );
     let anchor = m.push_vertex(
@@ -1158,7 +1158,7 @@ fn a_pierce_vertex_is_held_to_its_cylinder() {
             rank: 0,
         },
         PointCache::Unrealized {
-            coord: Point3::from_array([0.0, -2.0, 0.0]),
+            value: Point3::from_array([0.0, -2.0, 0.0]),
         },
     );
     let edge = m
@@ -1218,7 +1218,7 @@ fn a_contradictory_pierce_def_is_flagged() {
             rank: 0,
         },
         PointCache::Unrealized {
-            coord: Point3::origin(),
+            value: Point3::origin(),
         },
     );
     let plane_in_cyl_slot = m.push_vertex(
@@ -1228,7 +1228,7 @@ fn a_contradictory_pierce_def_is_flagged() {
             rank: 0,
         },
         PointCache::Unrealized {
-            coord: Point3::origin(),
+            value: Point3::origin(),
         },
     );
     let vs = validate(&m);
@@ -1298,7 +1298,7 @@ fn vertex_off_its_rim_circle() {
     let bad = m.push_vertex(
         Vertex::OnSeam([lateral, cap]),
         PointCache::Unrealized {
-            coord: Point3::from_array([2.001, 0.0, 0.0]),
+            value: Point3::from_array([2.001, 0.0, 0.0]),
         },
     );
     let rim = m

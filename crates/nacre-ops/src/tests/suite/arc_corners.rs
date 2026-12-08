@@ -96,7 +96,7 @@ fn a_leaf_builds_and_ranks_its_corners_about_the_lower_cylinder() {
                 anchor,
                 "the lower handle's cylinder"
             );
-            let PointCache::Realized { coord, .. } = m.vertex_cache(vh) else {
+            let PointCache::Realized { value: coord, .. } = m.vertex_cache(vh) else {
                 panic!("{:?}", m.vertex_cache(vh))
             };
             let p = coord.as_array();
@@ -169,7 +169,7 @@ fn an_s_joint_of_two_tangent_circles_is_one_point() {
     assert_eq!(joints.len(), 2, "the joint, on both caps");
     for vh in joints {
         assert!(matches!(m.vertex(vh), Vertex::CylinderPair { rank: 0, .. }));
-        let PointCache::Realized { coord, .. } = m.vertex_cache(vh) else {
+        let PointCache::Realized { value: coord, .. } = m.vertex_cache(vh) else {
             panic!("{:?}", m.vertex_cache(vh))
         };
         assert_eq!([coord[0], coord[1]], [2.0, 0.0]);
@@ -414,7 +414,7 @@ fn a_cylinder_pair_on_a_plane_along_the_axis_names_no_point() {
             rank: 0,
         },
         PointCache::Unrealized {
-            coord: Point3::from_array([0.0; 3]),
+            value: Point3::from_array([0.0; 3]),
         },
         crate::realize::ChainLink::Fresh,
     );

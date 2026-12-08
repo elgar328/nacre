@@ -344,7 +344,7 @@ pub(crate) type CacheReach = ([f64; 3], [f64; 3]);
 /// sieve reads it for seam vertices; the gate reads it in rationals ([`vertex_reach_rat`]), for the
 /// corners of a face it asks to stand apart and for a corner no exact spelling names.
 ///
-/// A `Realized` cache holds the truth within `coord ± bound`; the radius is widened by a few ulps
+/// A `Realized` cache holds the truth within `value ± bound`; the radius is widened by a few ulps
 /// of both operands (and the smallest normal), since `coord − bound` computed in `f64` may round
 /// inward by half an ulp of the result — which the widening outgrows on either side of a binade.
 /// Widening only over-keeps. Any other variant proves nothing, and the answer is the whole line:
@@ -354,7 +354,10 @@ pub(crate) type CacheReach = ([f64; 3], [f64; 3]);
 /// witness) are where this arm runs.
 pub(crate) fn cache_reach(cache: &nacre_topo::PointCache) -> CacheReach {
     match *cache {
-        nacre_topo::PointCache::Realized { coord, bound } => {
+        nacre_topo::PointCache::Realized {
+            value: coord,
+            bound,
+        } => {
             let c = coord.as_array();
             let w: [f64; 3] = core::array::from_fn(|k| {
                 bound[k].upper_f64() * (1.0 + 4.0 * f64::EPSILON) + round_slack(c[k])

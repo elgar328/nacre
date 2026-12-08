@@ -324,7 +324,7 @@ fn a_foreign_definition_is_rejected() {
         m.push_vertex(
             foreign,
             PointCache::Unrealized {
-                coord: Point3::from_array([x, 0.0, 9.0]),
+                value: Point3::from_array([x, 0.0, 9.0]),
             },
         )
     };
@@ -490,7 +490,7 @@ fn a_pierce_definition_keeps_its_rank_when_its_planes_swap() {
             rank: 0,
         },
         PointCache::Unrealized {
-            coord: Point3::from_array([0.0, -2.0, 0.0]),
+            value: Point3::from_array([0.0, -2.0, 0.0]),
         },
     );
     let v_hi = m.push_vertex(
@@ -500,7 +500,7 @@ fn a_pierce_definition_keeps_its_rank_when_its_planes_swap() {
             rank: 1,
         },
         PointCache::Unrealized {
-            coord: Point3::from_array([0.0, 2.0, 0.0]),
+            value: Point3::from_array([0.0, 2.0, 0.0]),
         },
     );
     // Wire the vertices into the solid (a franken-face on the x = 0 seed): transform

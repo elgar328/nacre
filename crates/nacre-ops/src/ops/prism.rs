@@ -704,7 +704,7 @@ fn sweep_ring(
                 Ok(crate::realize::push_vertex_realized(
                     model,
                     def,
-                    PointCache::Unrealized { coord: *p },
+                    PointCache::Unrealized { value: *p },
                     crate::realize::ChainLink::Fresh,
                 ))
             })

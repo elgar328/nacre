@@ -204,7 +204,7 @@ fn pierce_vertices(m: &mut Model) -> Vec<Handle<Vertex>> {
                         rank,
                     },
                     PointCache::Unrealized {
-                        coord: Point3::from_array([0.0; 3]),
+                        value: Point3::from_array([0.0; 3]),
                     },
                 ));
             }
@@ -571,7 +571,7 @@ fn a_moved_solid_is_realized_from_its_moved_definition() {
     let (mut bounded, mut kept) = (0usize, 0usize);
     for vh in live_vertices(&m) {
         match *m.vertex_cache(vh) {
-            PointCache::Realized { coord, .. } => {
+            PointCache::Realized { value: coord, .. } => {
                 bounded += 1;
                 let (v, _) = realize_vertex(&m, vh, Precision::NearestF64)
                     .expect("a Realization vertex realizes")
@@ -678,7 +678,7 @@ fn an_approached_coordinate_never_claims_to_be_exact() {
     );
 }
 
-/// **A `Realized` cache contains its truth** — `coord ± bound` holds the coordinate the
+/// **A `Realized` cache contains its truth** — `value ± bound` holds the coordinate the
 /// definition names, on the arm that approaches it.
 ///
 /// A box turned 30° realizes its corners by replaying the turn, so every coordinate is an interval
@@ -704,7 +704,11 @@ fn a_bounded_cache_contains_the_coordinate_its_definition_names() {
     };
     let (mut checked, mut off) = (0usize, 0usize);
     for vh in live_vertices(&m) {
-        let PointCache::Realized { coord, bound } = *m.vertex_cache(vh) else {
+        let PointCache::Realized {
+            value: coord,
+            bound,
+        } = *m.vertex_cache(vh)
+        else {
             panic!("the turned box realizes: {:?}", m.vertex_cache(vh));
         };
         let truth = realize_vertex(&m, vh, Precision::Bits(1024))
@@ -760,12 +764,12 @@ fn a_corner_of_a_turned_and_an_unturned_wall_is_realized() {
     let corner: Vec<_> = live_vertices(&m)
         .into_iter()
         .filter(|&vh| {
-            let c = m.vertex_cache(vh).coord().as_array();
+            let c = m.vertex_cache(vh).value().as_array();
             (c[0] - want[0]).abs() < 1e-9 && (c[1] - want[1]).abs() < 1e-9 && c[2].abs() < 1e-9
         })
         .collect();
     assert_eq!(corner.len(), 1, "one corner at (1, 1/√3, 0)");
-    let PointCache::Realized { coord, .. } = *m.vertex_cache(corner[0]) else {
+    let PointCache::Realized { value: coord, .. } = *m.vertex_cache(corner[0]) else {
         panic!(
             "the mixed-frame corner is realized: {:?}",
             m.vertex_cache(corner[0])
@@ -1065,7 +1069,11 @@ fn a_coordinate_that_cancels_to_zero_is_read_as_zero() {
     moved(&mut m, s, turn(Axis::Z, 45));
     let mut zeros = 0;
     for vh in live_vertices(&m) {
-        let PointCache::Realized { coord, bound } = *m.vertex_cache(vh) else {
+        let PointCache::Realized {
+            value: coord,
+            bound,
+        } = *m.vertex_cache(vh)
+        else {
             panic!("realized: {:?}", m.vertex_cache(vh));
         };
         let deep = realize_vertex(&m, vh, Precision::Bits(1024))
@@ -1709,7 +1717,7 @@ fn the_refine_door_raises_every_ceiling_to_the_realization() {
     assert_eq!(report.refined, ceilings, "every Ceiling is raised");
     assert_eq!(report.left_undecided, 0, "and none is left behind");
     for (&vh, w) in vs.iter().zip(&want) {
-        let PointCache::Realized { coord, .. } = *m.vertex_cache(vh) else {
+        let PointCache::Realized { value: coord, .. } = *m.vertex_cache(vh) else {
             panic!("a raised vertex is Realization: {:?}", m.vertex_cache(vh));
         };
         assert_eq!(
@@ -2439,7 +2447,7 @@ fn clearing_the_prefix_table_costs_only_time() {
             .expect("a translated corner realizes")
             .to_f64()
             .expect("and names an f64");
-        assert_eq!(cached.coord().as_array(), v, "vertex {}", vh.index());
+        assert_eq!(cached.value().as_array(), v, "vertex {}", vh.index());
     }
 }
 
@@ -2694,7 +2702,7 @@ fn a_vertex_on_planes_oblique_to_the_axis_realizes_where_its_definition_says() {
         let vh = m.push_vertex(
             def,
             PointCache::Unrealized {
-                coord: Point3::from_array([0.0; 3]),
+                value: Point3::from_array([0.0; 3]),
             },
         );
         let got = realize_vertex(&m, vh, Precision::NearestF64)

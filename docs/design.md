@@ -234,7 +234,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
   `surface_motion`(곡면이 진술된 모션), 루트 `live_solids`, 심은 세계 평면 `seeded_plane`.
 - **개수·핸들 복원** — `x_count()`·`x_handle_at(index) -> Option<Handle<X>>`.
 - **캐시** — `surface_cache(h) -> &SurfaceCache`(종류마다 팔; 조각은 체이닝 — `.plane()`·`.cylinder()`·`.name()`·
-  `.standing()`·`.to_geom()`), `vertex_cache(v) -> &PointCache`(`Realized | Ceiling | Unrealized`; `.coord()`·`.bound()`).
+  `.standing()`·`.to_geom()`), `vertex_cache(v) -> &PointCache`(`Realized | Ceiling | Unrealized`; `.value()`·`.bound()`).
   조각의 지름길: `surface_cache_standing`·`surface_name`·`vertex_point`·`edge_curve`·`line_direction_cache`.
 - **세계 진술** — 진술된 프레임에서 세계로, 모션 사슬을 접어 정확히: `world_plane_name`·`chain_plane_coeffs`·
   `chain_point_rat`·`chain_dir_rat`. 없으면 원인을 돌려준다(`WorldFail` — 기하가 먼저, 폭은 그다음).
@@ -420,7 +420,7 @@ pub enum Curve {
 
 `realize_vertex` 가 **호출자가 고른** 정밀도에서 사다리를 오른다(`Precision` 은 *"always stated, never defaulted"*). 판정 층의 정밀도는 모델이 정하고(정밀도 인프라 절), 실현은 호출자가 정한다 — **둘은 다른 손잡이다.**
 
-**정점의 캐시는 태어날 때부터 실현값이다.** 연산이 정점을 push 하는 자리 다섯(불리언 셋·압출·이동)은 전부 ops 의 깔때기 `push_vertex_realized(model, def, figure)` 를 지난다: 정의를 사다리의 첫 두 단(128비트, 못 정하면 256비트)에서 실현해 `PointCache::Realized { coord, bound }` 로 넣는다. 못 넣었을 때 서는 것은 «구성의 폴백»이 아니라 «이름 붙은 이유»다: 깔때기는 `realize_vertex_cache` 의 `Err` 를 망라적으로 갈라 `Ceiling`(첫 단의 비트가 모자랐거나, 재생할 이력이 **비용 한계** `CHEAP_REPLAY_COST_CAP` 을 넘어 아예 안 걸었거나 — 둘 다 «더 물으면 답이 있다») 과 `Unrealized`(도로가 없거나, 정의가 점을 이름하지 않는다)로 나누고, 좌표만 구성 자리의 값에서 가져온다. 그래서 «실현 통로는 하나»가 구조다 — 표시·tess·STEP·물성·validate 가 읽는 f64 는 realize 의 메모다. **쓰기 문은 둘**이다: 짓는 `push_vertex` 와, `Ceiling` 만 올리는 `Model::refine_vertex_cache` — 그것을 부르는 것은 내보내기 직전의 «비싼 문» `nacre_ops::refine_caches` 하나다(정점·곡면·간선을 차례로 올리고 남은 것을 이유별로 보고한다; 로그 끝의 문이다 — 정점 캐시는 뒤 연산의 진실을 정하지 않지만, 평면 캐시는 뒤 불리언의 seam 표가 `Ceiling` 정점에 쓰는 구성 수치라 그 표의 거절이 달라질 수 있다). 내보내기는 `&Model` 을 받으므로 그 문을 부르지 않는다 — 부르는 것은 호출자다. 계약은 census 가 행마다 단언한다: 답 ⇔ 변종, 값은 비트 동일. 거절 인구는 이름을 든다(`NoMeet` 등).
+**정점의 캐시는 태어날 때부터 실현값이다.** 연산이 정점을 push 하는 자리 다섯(불리언 셋·압출·이동)은 전부 ops 의 깔때기 `push_vertex_realized(model, def, figure)` 를 지난다: 정의를 사다리의 첫 두 단(128비트, 못 정하면 256비트)에서 실현해 `PointCache::Realized { value, bound }` 로 넣는다. 못 넣었을 때 서는 것은 «구성의 폴백»이 아니라 «이름 붙은 이유»다: 깔때기는 `realize_vertex_cache` 의 `Err` 를 망라적으로 갈라 `Ceiling`(첫 단의 비트가 모자랐거나, 재생할 이력이 **비용 한계** `CHEAP_REPLAY_COST_CAP` 을 넘어 아예 안 걸었거나 — 둘 다 «더 물으면 답이 있다») 과 `Unrealized`(도로가 없거나, 정의가 점을 이름하지 않는다)로 나누고, 좌표만 구성 자리의 값에서 가져온다. 그래서 «실현 통로는 하나»가 구조다 — 표시·tess·STEP·물성·validate 가 읽는 f64 는 realize 의 메모다. **쓰기 문은 둘**이다: 짓는 `push_vertex` 와, `Ceiling` 만 올리는 `Model::refine_vertex_cache` — 그것을 부르는 것은 내보내기 직전의 «비싼 문» `nacre_ops::refine_caches` 하나다(정점·곡면·간선을 차례로 올리고 남은 것을 이유별로 보고한다; 로그 끝의 문이다 — 정점 캐시는 뒤 연산의 진실을 정하지 않지만, 평면 캐시는 뒤 불리언의 seam 표가 `Ceiling` 정점에 쓰는 구성 수치라 그 표의 거절이 달라질 수 있다). 내보내기는 `&Model` 을 받으므로 그 문을 부르지 않는다 — 부르는 것은 호출자다. 계약은 census 가 행마다 단언한다: 답 ⇔ 변종, 값은 비트 동일. 거절 인구는 이름을 든다(`NoMeet` 등).
 
 판정 술어는 다시 둘로 나뉜다: **명시 좌표점(f64 격자 위)은 direct 술어**(orient3d 등, 좌표를 직접 받음)로, **교차로 정의된 점은 indirect 술어**(implicit point = "어느 원시 요소들의 교차인지"라는 정의를 받아 좌표를 만들지 않고 부호를 정확히 계산 — Attene 2020)로 판정한다. 이유: 교차점을 f64 좌표로 만드는 순간 오차가 끼고, "정확한 direct 술어 × 부정확한 입력 = 부정확한 답"이 되기 때문. indirect 술어는 그 구멍을 닫는다(정의째 받으므로 부정확한 중간 좌표가 없음). 둘은 같은 확장 산술 바닥(`geometry-predicates`)을 공유하며, indirect 층은 `nacre-predicates`가 그 위에 쌓는다 — `indirect_cmp_coord`·`indirect_plane_side` 가 그것이다. indirect predicate가 작동하려면 점이 "정의를 보유"해야 하므로, **점이 정의를 갖는다**는 결정(위상 층 절)이 그 전제다 — 판정이 필요하면 indirect 술어, 좌표가 필요하면 **정의에서 실현한다**(위 `realize_vertex`; 둘은 대체가 아니라 역할 분담).
 
@@ -449,7 +449,7 @@ leaf 에서 이어진다」가 그 노드 위에 선다.
 
 **정점은 자기 정의이고 그것뿐이다.** `Vertex` 는 정의의 enum 이다(`ThreePlane`·`OnSeam`·`Pierce` —
 변종마다 자기 진실을 말하고 불변도 변종별이다). 좌표와 «그 좌표에 대해 증명된 것»은 정점 store 와
-인덱스 병렬인 점 캐시가 든다(`PointCache` — `Realized { coord, bound }`·`Ceiling`·`Unrealized`;
+인덱스 병렬인 점 캐시가 든다(`PointCache` — `Realized { value, bound }`·`Ceiling`·`Unrealized`;
 `Model::vertex_cache`/`Model::vertex_point` 로 읽고 `Model::push_vertex` 가 채운다 — 정의가 먼저,
 좌표가 둘째). 캐시의 변종은 캐시가 좌표에 대해 **아는 것**을 말하지 정점이 어디서 왔는지를 말하지
 않는다. 간선의 캐시와 달리 버리고 다시 쓰는 문이 없다: 정점은 push 될 때 실현되고, 뒤에 일어날 수 있는
@@ -1190,12 +1190,13 @@ pub struct HpBounded { pub value: BigFloat, pub error: Mag }
 //   이 모양이다. 값과 오차를 «묶어» 든다(따로 든 배열 둘이 아니라). 그래야 «참값 ∈ value±error» 가 구조로 서고
 //   값만 옮기고 오차를 안 옮기는 desync 가 불가능하다.
 
-// ── 정점의 캐시 ──
-pub enum PointCache {
-    Realized   { coord: Point3, bound: [Mag; 3] },                //   정의에서 실현 — 참값 ∈ coord ± bound
-    Ceiling    { coord: Point3 },                                 //   싼 도로가 멈췄다 — 비싼 문이 답할 수 있다
-    Unrealized { coord: Point3 },                                 //   실현이 뒤에 없다 — 도로가 없거나, 안 물었거나
-}
+// ── 캐시가 아는 것 — 값과 그 경계를 한 변종에 ──
+pub enum Cache<V, B> {
+    Realized   { value: V, bound: B },  // 진실에서 실현 — 참값 ∈ value ± bound(수마다)
+    Ceiling    { value: V },            // 싼 도로가 멈췄다 — 비싼 문이 답할 수 있다
+    Unrealized { value: V },            // 실현이 뒤에 없다 — 도로가 없거나, 안 물었거나
+}   // .value() · .bound() · .standing() -> CacheStanding(그 표지)
+pub type PointCache = Cache<Point3, [Mag; 3]>;   // 정점의 캐시 — 경계는 축마다
 // 연산이 만든 정점은 push 시점에 실현되므로(`push_vertex_realized`) 거의 전부 `Realized` 다
 //   (census 결과 정점 5,082/5,082). 모션 이력이 갈린 담체의 코너는 담체마다의 증인 삼각형으로 실현된다
 //   (담체마다 `surface_witness_triangle` → `nacre_judge::plane_hp`, 세 평면의 교점 `meet_hp`, 한 묶음 동안 평면은
@@ -1285,7 +1286,7 @@ pub struct EdgeCache     { curve: Curve }                          // 평가 가
 //   직선의 방향, 세계 진술 없는 원통의 림 중심). ops 의 답은 담체 쌍마다 `given_by_pair` 에 남아 같은 쌍의
 //   다음 간선이 읽고, 재생은 그것도 버려 다시 묻는다.
 // **캐시는 «실현값 (+ 필요하면 그 오차)»** 다: 캐시가 드는 오차는 증명된 경계뿐이고
-//   (`PointCache::Realized{coord, bound}`), 오차 필드는 «소비자가 있으면» 붙지 대칭으로 붙지 않는다 —
+//   (`PointCache::Realized{value, bound}`), 오차 필드는 «소비자가 있으면» 붙지 대칭으로 붙지 않는다 —
 //   `EdgeCache`·`SurfaceCache` 에는 오차 필드가 없다.
 ```
 

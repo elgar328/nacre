@@ -186,7 +186,7 @@ impl Realization {
     /// survives any output). A coordinate that is exactly `0` never decides by rounding — its interval
     /// straddles `0` at every rung, and `-tiny` and `+tiny` are different `f64`s — so an interval
     /// entirely inside `± max(1, largest |coordinate|) · 2⁻¹⁸⁰` is read as `+0.0`, with that
-    /// interval's upper bound as its error, which keeps «the truth lies within `coord ± bound`»
+    /// interval's upper bound as its error, which keeps «the truth lies within `value ± bound`»
     /// true. The scale is the point's own, which is never larger than the model's: the limit errs
     /// strict, and erring strict only costs bits. It is asked **before** rounding, so every rung
     /// that decides gives the same answer — asked after, a true `1e-70` would read `0` where
@@ -198,7 +198,7 @@ impl Realization {
     /// the readout reports. What makes half an ulp *proven* rather than typical is the rounding
     /// predicate itself — [`nacre_exact::round_to_f64`] answers only when both ends of the
     /// interval round to the same `f64`, so the truth, which lies between them, rounds there too.
-    /// The ladder radius handed over as the bound instead leaves `coord ± bound` short of the
+    /// The ladder radius handed over as the bound instead leaves `value ± bound` short of the
     /// truth by up to half an ulp (`a_bounded_cache_contains_the_coordinate_its_definition_names`).
     ///
     /// **The error comes back as [`Mag`], not `f64`.** `nacre-exact`'s own test says why: *"a
@@ -533,7 +533,7 @@ pub(crate) fn push_vertex_realized(
     let Ok(cache) = point_cache_accel(
         model,
         &def,
-        || Ok::<_, core::convert::Infallible>(figure.coord()),
+        || Ok::<_, core::convert::Infallible>(*figure.value()),
         &mut acc,
     );
     // **Take what was used and leave what was made** — the handover that keeps the table at one
@@ -597,12 +597,12 @@ fn point_cache_accel<E>(
 ) -> Result<PointCache, E> {
     Ok(match realize_vertex_cache_accel(model, def, acc) {
         Ok((coord, bound)) => PointCache::Realized {
-            coord: Point3::from_array(coord),
+            value: Point3::from_array(coord),
             bound,
         },
         // Bits or cost — either way a paid realization can still answer.
         Err(CacheDecline::CostCap | CacheDecline::Cannot(RealizeError::Undecided)) => {
-            PointCache::Ceiling { coord: figure()? }
+            PointCache::Ceiling { value: figure()? }
         }
         Err(CacheDecline::Cannot(
             RealizeError::NoMeet
@@ -610,7 +610,7 @@ fn point_cache_accel<E>(
             | RealizeError::NoMotionChain
             | RealizeError::NoCurvedPoint
             | RealizeError::Unrepresentable,
-        )) => PointCache::Unrealized { coord: figure()? },
+        )) => PointCache::Unrealized { value: figure()? },
     })
 }
 
@@ -1040,7 +1040,7 @@ fn plane_realization(model: &Model, h: Handle<Surface>, budget: Budget) -> Optio
         // the first vertex's own realization is that point.
         (None, nacre_topo::PlanePoints::Through(vs)) if motion.is_none() => {
             match model.vertex_cache(vs[0]) {
-                PointCache::Realized { coord, .. } => Half::Got(coord.as_array()),
+                PointCache::Realized { value: coord, .. } => Half::Got(coord.as_array()),
                 PointCache::Ceiling { .. } => Half::Stopped,
                 PointCache::Unrealized { .. } => Half::NoRoad,
             }
@@ -1274,7 +1274,7 @@ pub(crate) fn paid_point_cache(model: &Model, v: Handle<Vertex>) -> PointCache {
     }
     match realize_vertex(model, v, Precision::NearestF64).map(|r| r.to_f64()) {
         Ok(Some((coord, bound))) => PointCache::Realized {
-            coord: Point3::from_array(coord),
+            value: Point3::from_array(coord),
             bound,
         },
         _ => cache,
@@ -1304,7 +1304,10 @@ pub fn refine_caches_of(model: &mut Model, solids: &[Handle<Solid>]) -> RefineRe
             PointCache::Realized { .. } => {}
             PointCache::Unrealized { .. } => out.vertices.left_unrealized += 1,
             PointCache::Ceiling { .. } => match paid_point_cache(model, vh) {
-                PointCache::Realized { coord, bound } => {
+                PointCache::Realized {
+                    value: coord,
+                    bound,
+                } => {
                     model.refine_vertex_cache(vh, coord, bound);
                     out.vertices.refined += 1;
                 }
@@ -1593,7 +1596,10 @@ pub fn audit_vertex_caches(
         let cache = *model.vertex_cache(vh);
         let wrong = match realize_vertex_cache(model, model.vertex(vh)) {
             Ok(answer) => match cache {
-                PointCache::Realized { coord, bound } if same(coord, bound, answer) => {
+                PointCache::Realized {
+                    value: coord,
+                    bound,
+                } if same(coord, bound, answer) => {
                     out.realized += 1;
                     let (c, b) = answer;
                     out.coincidence_zeros +=
@@ -1608,7 +1614,10 @@ pub fn audit_vertex_caches(
                         out.ceiling += 1;
                         None
                     }
-                    PointCache::Realized { coord, bound } => {
+                    PointCache::Realized {
+                        value: coord,
+                        bound,
+                    } => {
                         match realize_vertex(model, vh, Precision::NearestF64).map(|r| r.to_f64()) {
                             Ok(Some(paid)) if same(coord, bound, paid) => {
                                 out.raised += 1;
@@ -2507,7 +2516,7 @@ mod tests {
                 &mut m,
                 def,
                 PointCache::Unrealized {
-                    coord: Point3::origin(),
+                    value: Point3::origin(),
                 },
                 ChainLink::Fresh,
             );
@@ -2795,7 +2804,7 @@ mod tests {
                     m.world_cylinder_def(cyl).is_err(),
                     "{what}: no world statement"
                 );
-                let PointCache::Realized { coord, .. } = m.vertex_cache(vh) else {
+                let PointCache::Realized { value: coord, .. } = m.vertex_cache(vh) else {
                     panic!("{what}: {:?}", m.vertex_cache(vh))
                 };
                 assert_eq!(coord.as_array(), met, "{what}");

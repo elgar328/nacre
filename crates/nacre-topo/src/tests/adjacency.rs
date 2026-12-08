@@ -36,7 +36,7 @@ impl Cells {
         self.m.push_vertex(
             def,
             PointCache::Unrealized {
-                coord: Point3::origin(),
+                value: Point3::origin(),
             },
         )
     }
@@ -163,7 +163,7 @@ fn rebuild_indexes_a_shared_edge() {
         m.push_vertex(
             def,
             PointCache::Unrealized {
-                coord: Point3::from_array(p),
+                value: Point3::from_array(p),
             },
         )
     };

@@ -170,7 +170,7 @@ fn a_vertex_named_by_a_face_away_from_it_is_refused() {
             m.face(right).surface,
         ]),
         PointCache::Unrealized {
-            coord: Point3::origin(),
+            value: Point3::origin(),
         },
     );
     let mut swapped: HashMap<Handle<Edge>, Handle<Edge>> = HashMap::new();

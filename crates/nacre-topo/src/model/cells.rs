@@ -22,7 +22,7 @@ impl Model {
     /// A vertex's realized coordinate — [`Model::vertex_cache`]'s coordinate piece.
     #[inline]
     pub fn vertex_point(&self, vh: Handle<Vertex>) -> Point3 {
-        self.vertex_cache(vh).coord()
+        *self.vertex_cache(vh).value()
     }
 
     /// Push a vertex: its definition (the truth) plus its cache. **The road that builds a vertex,
@@ -92,7 +92,10 @@ impl Model {
             matches!(slot, PointCache::Ceiling { .. }),
             "only a Ceiling is raised, not {slot:?}"
         );
-        *slot = PointCache::Realized { coord, bound };
+        *slot = PointCache::Realized {
+            value: coord,
+            bound,
+        };
     }
 
     /// An edge's curve — **the one road to a curve from an edge**, read from the

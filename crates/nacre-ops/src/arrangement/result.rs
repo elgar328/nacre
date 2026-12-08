@@ -295,7 +295,7 @@ pub(crate) fn seam_table(
     // concurrency does the same.
     for (i, u) in seam.iter().enumerate() {
         for v in &seam[i + 1..] {
-            if u.cache.coord() == v.cache.coord() {
+            if u.cache.value() == v.cache.value() {
                 return Err(reject(RejectReason::SeamAlias));
             }
         }

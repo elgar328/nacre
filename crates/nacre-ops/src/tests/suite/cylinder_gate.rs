@@ -697,7 +697,7 @@ fn the_push_funnel_realizes_and_keeps_the_fallback_only_on_refusal() {
     let h = crate::realize::push_vertex_realized(
         &mut m,
         def,
-        nacre_topo::PointCache::Unrealized { coord: wrong },
+        nacre_topo::PointCache::Unrealized { value: wrong },
         crate::realize::ChainLink::Fresh,
     );
     assert!(matches!(
@@ -757,12 +757,12 @@ fn the_push_funnel_realizes_and_keeps_the_fallback_only_on_refusal() {
             cylinder,
             rank: 2,
         },
-        nacre_topo::PointCache::Unrealized { coord: fallback },
+        nacre_topo::PointCache::Unrealized { value: fallback },
         crate::realize::ChainLink::Fresh,
     );
     assert_eq!(
         *m.vertex_cache(third),
-        nacre_topo::PointCache::Unrealized { coord: fallback },
+        nacre_topo::PointCache::Unrealized { value: fallback },
         "the declined definition keeps the fallback it was handed"
     );
     assert_eq!(

@@ -42,6 +42,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Changed
 
+- **Breaking:** `topo::PointCache` is `topo::Cache<Point3, [Mag; 3]>` — one type, `topo::Cache`, says what a cache knows about the value it holds: `Realized { value, bound }`, `Ceiling { value }` or `Unrealized { value }`. A vertex cache's field `coord` is `value`, and `PointCache::coord()` is `Cache::value()`, which returns a reference.
 - A face behind a frame node whose plane has a world equation — a face of a part built on a datum plane — sketches in the arbitrary-axis frame of its outward normal in the world (`ops::face_sketch_frame`, `ops::face_plane`), wherever the datum stands; it took the datum's frame carried out to it. A face behind a recorded reflection sketches in a right-handed frame, the one the same face takes when the reflection is carried into its statements; its `+v` ran the other way.
 - A boolean whose result has a straight edge that only plane faces hold, more than two of them, and that no plane of the operands crosses — a half-disk pin fused under its bore through a rod, the diameter's ends on the rod's cylinder — builds, where it was refused as `ops::RejectReason::UnorderedEdges`.
 - A solid with a straight edge on one of its own cylinder's tangent lines and a face of its own through the axis holding that line — a box fused to a rod beside it, the rod staggered against the box's height — takes part in a boolean, where every boolean on it was refused (`RulingBoundNotYet`, or `TraceDeclined` with `CylHoleFeature`), a box far off included.

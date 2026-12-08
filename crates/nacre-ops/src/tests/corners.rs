@@ -240,7 +240,7 @@ fn a_planes_narrow_world_coefficients_fail_by_their_cause() {
 ///
 /// The sieve drops a candidate before the exact test whenever reaches miss a box, so a reach
 /// narrower than the truth's interval drops a real contact in silence. A `Realized` reach must
-/// contain `coord ± bound` on every axis — an ordinary half-ulp, a zero bound (an exact
+/// contain `value ± bound` on every axis — an ordinary half-ulp, a zero bound (an exact
 /// coordinate), and a radius far below an `f64`'s — and a cache that proves nothing must
 /// keep every candidate.
 #[test]
@@ -251,7 +251,10 @@ fn a_reach_holds_the_proven_interval_and_nothing_else_is_finite() {
         nacre_exact::Mag::ZERO,
         nacre_exact::Mag::pow2(-2000),
     ];
-    let (lo, hi) = cache_reach(&nacre_topo::PointCache::Realized { coord, bound });
+    let (lo, hi) = cache_reach(&nacre_topo::PointCache::Realized {
+        value: coord,
+        bound,
+    });
     for k in 0..3 {
         let (c, r) = (coord.as_array()[k], bound[k].upper_f64());
         assert!(
@@ -268,8 +271,8 @@ fn a_reach_holds_the_proven_interval_and_nothing_else_is_finite() {
         );
     }
     for cache in [
-        nacre_topo::PointCache::Ceiling { coord },
-        nacre_topo::PointCache::Unrealized { coord },
+        nacre_topo::PointCache::Ceiling { value: coord },
+        nacre_topo::PointCache::Unrealized { value: coord },
     ] {
         let (lo, hi) = cache_reach(&cache);
         assert!(
@@ -291,7 +294,7 @@ fn a_rational_cache_reach_moves_an_unheld_end_outward() {
     let zero = Rat::from_int(0);
     let minus_tiny = zero.checked_sub(tiny).expect("a rational");
     let realized = |c: [f64; 3]| nacre_topo::PointCache::Realized {
-        coord: Point3::from_array(c),
+        value: Point3::from_array(c),
         bound: [nacre_exact::Mag::ZERO; 3],
     };
     let small = [0.0, 1.0e-30, -1.0e-30];
@@ -335,8 +338,8 @@ fn a_rational_cache_reach_moves_an_unheld_end_outward() {
     );
     let coord = Point3::from_array(held);
     for cache in [
-        nacre_topo::PointCache::Ceiling { coord },
-        nacre_topo::PointCache::Unrealized { coord },
+        nacre_topo::PointCache::Ceiling { value: coord },
+        nacre_topo::PointCache::Unrealized { value: coord },
     ] {
         assert_eq!(cache_reach_rat(&cache), None, "{cache:?} proves no box");
     }

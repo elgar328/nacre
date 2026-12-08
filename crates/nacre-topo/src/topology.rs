@@ -164,13 +164,13 @@ mod tests {
         let v0 = m.push_vertex(
             seeds,
             PointCache::Unrealized {
-                coord: Point3::origin(),
+                value: Point3::origin(),
             },
         );
         let v1 = m.push_vertex(
             seeds,
             PointCache::Unrealized {
-                coord: Point3::from_array([1.0, 0.0, 0.0]),
+                value: Point3::from_array([1.0, 0.0, 0.0]),
             },
         );
         let r = nacre_exact::Rat::from_int;

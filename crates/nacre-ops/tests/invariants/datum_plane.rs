@@ -2394,7 +2394,7 @@ fn wide_meet_vertex(
     m.push_vertex(
         nacre_topo::Vertex::ThreePlane([a, b, c]),
         PointCache::Unrealized {
-            coord: Point3::from_array(coord),
+            value: Point3::from_array(coord),
         },
     )
 }

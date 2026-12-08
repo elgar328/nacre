@@ -131,7 +131,7 @@ fn a_corner_of_two_translation_chains_solves_in_the_world() {
     let v = m.push_vertex(
         Vertex::ThreePlane([mx, my, pz]),
         PointCache::Unrealized {
-            coord: Point3::from_array([2.0, 3.0, 0.0]),
+            value: Point3::from_array([2.0, 3.0, 0.0]),
         },
     );
     let (p, frame) = m
@@ -159,7 +159,7 @@ fn a_corner_of_two_translation_chains_solves_in_the_world() {
     let v_turned = m.push_vertex(
         Vertex::ThreePlane([turned, mx, pz]),
         PointCache::Unrealized {
-            coord: Point3::from_array([2.0, 0.0, 0.0]),
+            value: Point3::from_array([2.0, 0.0, 0.0]),
         },
     );
     let (p, frame) = m
@@ -187,7 +187,7 @@ fn a_corner_of_two_translation_chains_solves_in_the_world() {
     let v_spun = m.push_vertex(
         Vertex::ThreePlane([spun, mx, pz]),
         PointCache::Unrealized {
-            coord: Point3::from_array([2.0, -2.0 * c37 / s37, 0.0]),
+            value: Point3::from_array([2.0, -2.0 * c37 / s37, 0.0]),
         },
     );
     assert!(
@@ -201,7 +201,7 @@ fn a_corner_of_two_translation_chains_solves_in_the_world() {
     let v_shared = m.push_vertex(
         Vertex::ThreePlane([mx2, my2, pz]),
         PointCache::Unrealized {
-            coord: Point3::from_array([2.0, 0.0, 0.0]),
+            value: Point3::from_array([2.0, 0.0, 0.0]),
         },
     );
     let (_, frame) = m.vertex_meet(v_shared).expect("one chain, one frame");
@@ -857,7 +857,7 @@ fn unit_box_corners(m: &mut Model, at: &[[f64; 3]]) -> Vec<Handle<Vertex>> {
             m.push_vertex(
                 Vertex::ThreePlane([on(2), on(1), on(0)]),
                 PointCache::Unrealized {
-                    coord: Point3::from_array(c),
+                    value: Point3::from_array(c),
                 },
             )
         })
@@ -963,7 +963,10 @@ fn wide_named_corner() -> (Model, [Handle<Vertex>; 3]) {
             1.0 / c as f64,
             (off.0 + 1) as f64 / b1 as f64,
         ]);
-        vs.push(m.push_vertex(Vertex::ThreePlane(tri), PointCache::Unrealized { coord }));
+        vs.push(m.push_vertex(
+            Vertex::ThreePlane(tri),
+            PointCache::Unrealized { value: coord },
+        ));
     }
     vs.sort_by_key(|v| v.index());
     let out = [vs[0], vs[1], vs[2]];
@@ -1424,7 +1427,7 @@ fn a_plane_a_hair_off_either_relation_is_oblique() {
         let v = m.push_vertex(
             Vertex::OnSeam([cyl, plane]),
             PointCache::Unrealized {
-                coord: Point3::from_array([1.0, 0.0, 0.0]),
+                value: Point3::from_array([1.0, 0.0, 0.0]),
             },
         );
         let curve = m.derive_edge_curve([plane, cyl], [v, v], |_| crate::EdgeGiven::NONE);
@@ -1488,7 +1491,7 @@ fn a_plane_the_turn_fixes_meets_a_turned_cylinder_along_a_ruling() {
         m.push_vertex(
             Vertex::OnSeam([cyl, plane]),
             PointCache::Unrealized {
-                coord: Point3::from_array([x * c, x * s, 1.0]),
+                value: Point3::from_array([x * c, x * s, 1.0]),
             },
         )
     };
@@ -1516,7 +1519,7 @@ fn a_named_through_planes_cache_follows_the_truth_not_the_vertex_caches() {
         m.push_vertex(
             d,
             PointCache::Unrealized {
-                coord: Point3::from_array(at),
+                value: Point3::from_array(at),
             },
         )
     };

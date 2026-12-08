@@ -760,7 +760,7 @@ fn transform_solid(
         // nearest `f64` of the moved definition, so "no realization stands behind it" is the whole
         // truth about it.
         // The realization of the moved definition runs next and replaces it wherever it answers.
-        let cache = PointCache::Unrealized { coord };
+        let cache = PointCache::Unrealized { value: coord };
         // The one site that extends a chain: this vertex *is* the image of `vh`, so the prefix
         // `vh` already folded is exactly what this realization would otherwise walk again.
         vert_map.insert(

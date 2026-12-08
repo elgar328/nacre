@@ -274,7 +274,7 @@ fn node_reach(seam: &[SeamVertex]) -> NodeReach {
             .map(|sv| {
                 (
                     sv.triple,
-                    (sv.cache.coord(), crate::planes::cache_reach(&sv.cache)),
+                    (*sv.cache.value(), crate::planes::cache_reach(&sv.cache)),
                 )
             })
             .collect(),

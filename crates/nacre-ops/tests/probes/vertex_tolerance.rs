@@ -64,7 +64,7 @@ fn every_vertex_matches_its_definition(m: &Model) -> usize {
         // nothing about it, so there is nothing here to hold it to.
         let tol = match *m.vertex_cache(vh) {
             PointCache::Unrealized { .. } | PointCache::Ceiling { .. } => continue,
-            PointCache::Realized { coord, .. } => {
+            PointCache::Realized { value: coord, .. } => {
                 let (realized, _) = realize_vertex(m, vh, Precision::NearestF64)
                     .expect("a Realization vertex realizes")
                     .to_f64()

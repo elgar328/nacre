@@ -747,20 +747,74 @@ pub type PrefixKey = ([Rat; 3], Handle<MotionNode>, usize);
 /// the writer already knows, so it travels with the value.
 pub type PrefixValue = (usize, [HpBounded; 3]);
 
-/// One vertex's realized coordinate — a **cache** beside the vertex store (index-parallel),
-/// filled by [`Model::push_vertex`]. The variant says what the cache **knows** about the
-/// coordinate, never where the vertex came from, and there are only three things it can know:
+/// **What a cache knows about the value it holds** — one shape for every cache the kernel realizes
+/// from a truth. The variant says what is known about `value`, never where it came from, and there
+/// are only three things a cache can know: the value was realized from the truth, each number
+/// rounded once, and `bound` proves how far each number sits from the truth's
+/// ([`Cache::Realized`]); the cheap road stopped and a paid one can still answer
+/// ([`Cache::Ceiling`]); no realization stands behind it ([`Cache::Unrealized`]).
 ///
-/// - [`Self::Realized`] — the coordinate was **realized from the definition** and rounded once
+/// The order is knowledge ([`CacheStanding`], [`Cache::standing`]), and a cache only moves up it.
+/// A variant that knows no bound has no place for one, and the bound sits in one variant with the
+/// value it bounds, so a value cannot be rewritten under a bound that spoke of another.
+///
+/// [`EdgeCache`] is not this shape: nothing reads a bound on a curve's numbers, so it carries none.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Cache<V, B> {
+    /// Realized from the truth: each number of the truth lies within that number of `value` ±
+    /// the matching number of `bound`.
+    Realized { value: V, bound: B },
+    /// The cheap road stopped; a paid realization can still answer. Until one does, `value` is the
+    /// producer's figure, in part or whole.
+    Ceiling { value: V },
+    /// No realization stands behind `value`: no road to it, or nobody asked.
+    Unrealized { value: V },
+}
+
+impl<V, B> Cache<V, B> {
+    /// The cached value, whichever of the three the cache knows about it.
+    #[inline]
+    pub fn value(&self) -> &V {
+        match self {
+            Cache::Realized { value, .. }
+            | Cache::Ceiling { value }
+            | Cache::Unrealized { value } => value,
+        }
+    }
+
+    /// The proven bound, `None` unless the value was realized from the truth.
+    #[inline]
+    pub fn bound(&self) -> Option<&B> {
+        match self {
+            Cache::Realized { bound, .. } => Some(bound),
+            Cache::Ceiling { .. } | Cache::Unrealized { .. } => None,
+        }
+    }
+
+    /// What the cache knows, as a tag.
+    #[inline]
+    pub fn standing(&self) -> CacheStanding {
+        match self {
+            Cache::Realized { .. } => CacheStanding::Realized,
+            Cache::Ceiling { .. } => CacheStanding::Ceiling,
+            Cache::Unrealized { .. } => CacheStanding::Unrealized,
+        }
+    }
+}
+
+/// One vertex's realized coordinate — a [`Cache`] beside the vertex store (index-parallel),
+/// filled by [`Model::push_vertex`], its bound per axis. What each variant knows of a coordinate:
+///
+/// - [`Cache::Realized`] — the coordinate was **realized from the definition** and rounded once
 ///   (`nacre_ops::realize_vertex`), so `bound` is a *proven* per-axis containment: the truth lies
-///   within `coord ± bound`. Every vertex an operation makes carries this unless the cheap road
+///   within `value ± bound`. Every vertex an operation makes carries this unless the cheap road
 ///   declined.
-/// - [`Self::Ceiling`] — the cheap road **stopped**, and a road willing to pay more can still
+/// - [`Cache::Ceiling`] — the cheap road **stopped**, and a road willing to pay more can still
 ///   answer. Two walls stop it and they say the same thing to a reader: the ladder's first two
 ///   rungs did not decide the coordinate, or a chain the road would have to replay ran past what the cache
 ///   road pays for (`nacre_ops`'s cost cap — a chain whose fold answers is read at any depth).
 ///   `nacre_ops::refine_caches` is what lifts these.
-/// - [`Self::Unrealized`] — **no realization stands behind the coordinate**: the kernel has no road
+/// - [`Cache::Unrealized`] — **no realization stands behind the coordinate**: the kernel has no road
 ///   to it (the realization declines by name), the definition names no point (three planes that
 ///   meet in none — a producer's bug `validate` reports), or nobody asked (a hand-built
 ///   fixture). The figure is the construction's own, and a checker applies its construction
@@ -779,37 +833,7 @@ pub type PrefixValue = (usize, [HpBounded; 3]);
 /// `Unrealized` one is the construction's figure, which only replaying the log produces again. What
 /// can happen later is a **refinement** — `Ceiling` raised to `Realized` — which only ever makes a
 /// coordinate more accurate.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum PointCache {
-    /// Realized from the definition: the truth lies within `coord ± bound` on every axis.
-    Realized { coord: Point3, bound: [Mag; 3] },
-    /// The cheap road stopped — too few bits on its one rung, or a history past its cost cap.
-    /// A paid realization can still answer; until one does, `coord` is the construction's figure.
-    Ceiling { coord: Point3 },
-    /// No realization stands behind `coord`: no road to it, or nobody asked.
-    Unrealized { coord: Point3 },
-}
-
-impl PointCache {
-    /// The cached coordinate, whichever of the three the cache knows about it.
-    #[inline]
-    pub fn coord(&self) -> Point3 {
-        match *self {
-            PointCache::Realized { coord, .. }
-            | PointCache::Ceiling { coord }
-            | PointCache::Unrealized { coord } => coord,
-        }
-    }
-
-    /// The proven per-axis bound, `None` unless the coordinate was realized from the definition.
-    #[inline]
-    pub fn bound(&self) -> Option<&[Mag; 3]> {
-        match self {
-            PointCache::Realized { bound, .. } => Some(bound),
-            PointCache::Ceiling { .. } | PointCache::Unrealized { .. } => None,
-        }
-    }
-}
+pub type PointCache = Cache<Point3, [Mag; 3]>;
 
 /// One edge's realized curve — a **cache** beside the edge store (index-parallel), derived
 /// from the edge's carriers and endpoints by [`Model::derive_edge_curve`]. Discard and
@@ -968,8 +992,9 @@ impl SurfaceCache {
     }
 }
 
-/// **What a surface's cache knows about its value** — [`PointCache`]'s three variants, for a cache
-/// that has no bound to carry. Read through [`Model::surface_cache_standing`].
+/// **What a cache knows, as a tag** — [`Cache`]'s three variants without their value and bound
+/// ([`Cache::standing`]). A surface's cache, which carries no bound, holds it as its standing; read
+/// through [`Model::surface_cache_standing`].
 ///
 /// The order is knowledge, and a cache only moves up it ([`Model::refine_surface_cache`]):
 /// `Unrealized` — nothing has realized it, the pusher's own figure stands (the road was not asked,

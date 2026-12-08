@@ -73,7 +73,7 @@ pub(crate) fn reconstruct(
                         model,
                         v,
                         PointCache::Unrealized {
-                            coord: sv.cache.coord(),
+                            value: *sv.cache.value(),
                         },
                         crate::realize::ChainLink::Fresh,
                     )
@@ -171,7 +171,7 @@ pub(crate) fn reconstruct(
                 let v = crate::realize::push_vertex_realized(
                     model,
                     Vertex::OnSeam([lat, plane]),
-                    PointCache::Unrealized { coord: point },
+                    PointCache::Unrealized { value: point },
                     crate::realize::ChainLink::Fresh,
                 );
                 let e = crate::realize::push_edge_realized(model, [lat, plane], [v, v], memo)

@@ -131,7 +131,7 @@ impl Def {
 /// (one `Handle`) by every incident result piece.
 ///
 /// **It carries the cache its vertex receives, and nothing measured beside it.** `Realized`
-/// says the truth lies within `coord ± bound` — the one thing the self-touch sieve needs to keep
+/// says the truth lies within `value ± bound` — the one thing the self-touch sieve needs to keep
 /// its boxes conservative — and any other variant says no bound is proven, which the sieve reads
 /// as "cannot rule this out". A residual (the point's distance to its carriers' `f64` planes) is
 /// not such a bound: measured against the nearest `f64` of the truth it fell short on 3,415 of the
