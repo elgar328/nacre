@@ -47,16 +47,81 @@ pub fn cyl_unit_frame(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([Rat; 3], [
 /// statement does not fall out of `Rat` on the way. `None` for a zero axis or a `ref_dir` parallel
 /// to it.
 pub fn cyl_unit_frame_f64(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([f64; 3], [f64; 3])> {
+    let (m, e1, _) = axis_and_across_ints(dir, ref_dir);
+    Some((unit_vector_f64(&m)?, unit_vector_f64(&e1)?))
+}
+
+/// **A cylinder's axis and the part of its `ref_dir` across it, as integers** — `m` the axis lifted
+/// to integers (a positive common denominator does not move a direction), `e₁ = (m·m)e − (e·m)m`
+/// for `e` the `ref_dir` lifted the same way, and `m·m`. The one spelling
+/// [`cyl_unit_frame_f64`] and [`rim_tilt_f64`] share.
+fn axis_and_across_ints(
+    dir: &[Rat; 3],
+    ref_dir: &[Rat; 3],
+) -> (
+    [num_bigint::BigInt; 3],
+    [num_bigint::BigInt; 3],
+    num_bigint::BigInt,
+) {
     use num_bigint::BigInt;
     let ints = |v: &[Rat; 3]| -> [BigInt; 3] {
         let den: BigInt = v.iter().map(|r| BigInt::from(r.denom())).product();
         (*v).map(|r| BigInt::from(r.numer()) * (&den / BigInt::from(r.denom())))
     };
     let (m, e) = (ints(dir), ints(ref_dir));
-    let dot = |a: &[BigInt; 3], b: &[BigInt; 3]| &a[0] * &b[0] + &a[1] * &b[1] + &a[2] * &b[2];
-    let (mm, em) = (dot(&m, &m), dot(&e, &m));
+    let (mm, em) = (dot_ints(&m, &m), dot_ints(&e, &m));
     let e1: [BigInt; 3] = core::array::from_fn(|k| &mm * &e[k] - &em * &m[k]);
-    Some((unit_vector_f64(&m)?, unit_vector_f64(&e1)?))
+    (m, e1, mm)
+}
+
+/// `a·b` of two integer vectors.
+fn dot_ints(a: &[num_bigint::BigInt; 3], b: &[num_bigint::BigInt; 3]) -> num_bigint::BigInt {
+    &a[0] * &b[0] + &a[1] * &b[1] + &a[2] * &b[2]
+}
+
+/// **The tilt a plane gives a cylinder's circle, correctly rounded** — the `[t₀, t₁]` with which
+/// the plane's section of the cylinder rises along the unit axis `a` as `t₀ cos θ + t₁ sin θ`, θ
+/// turning from the unit `ref_dir` part `u` across the axis toward `w = a × u` (the frame
+/// [`cyl_unit_frame_f64`] rounds): `t = −r·(n·u, n·w) / (n·a)` for the normal `n` of the plane
+/// `name` names, whose length and sign cancel. With `A` the axis and `U` the `ref_dir`'s part across it, both at any
+/// scale, each is a rational times a root: `t₀ = −(n·U)/(n·A)·√(r²·A·A/U·U)` and
+/// `t₁ = −(n·(A×U))/(n·A)·√(r²/U·U)`, read as the nearest `f64` of `±√(q²s)` ([`sqrt_f64`]) — so
+/// a zero is `+0.0` exactly, and a component whose nearest `f64` is not normal is `NaN`, as
+/// every `_f64` realization's is. `None` where the plane holds the axis direction (`n·A = 0`: no
+/// section); a zero axis or a `ref_dir` along it is no statement ([`CylinderDef::new`]).
+pub fn rim_tilt_f64(name: &PlaneName, def: &CylinderDef) -> Option<[f64; 2]> {
+    use num_bigint::BigInt;
+    use num_traits::{Signed, Zero};
+    let [n0, n1, n2, _] = name.coeff_ints();
+    let normal = &[n0, n1, n2];
+    let dot = dot_ints;
+    let (m, u, mm) = axis_and_across_ints(&def.dir(), &def.ref_dir());
+    let uu = dot(&u, &u);
+    let na = dot(normal, &m);
+    if mm.is_zero() || uu.is_zero() || na.is_zero() {
+        return None;
+    }
+    let mxu: [BigInt; 3] = [
+        &m[1] * &u[2] - &m[2] * &u[1],
+        &m[2] * &u[0] - &m[0] * &u[2],
+        &m[0] * &u[1] - &m[1] * &u[0],
+    ];
+    let r2 = def.r2().0.clone();
+    // `−(p/na)·√(r²·k/uu)`, signed: the root of `p²·r²·k / (na²·uu)`.
+    let read = |p: BigInt, k: BigInt| -> Option<f64> {
+        if p.is_zero() {
+            return Some(0.0);
+        }
+        let negative = p.is_negative() != na.is_negative();
+        let sq = num_rational::Ratio::new(&p * &p * k, &na * &na * &uu) * &r2;
+        let root = sqrt_f64(&BigRat(sq))?;
+        // `−q·√s`: the sign of `q = p/na`, turned.
+        Some(if negative { root } else { -root })
+    };
+    Some([
+        read(dot(normal, &u), mm.clone())?,
+        read(dot(normal, &mxu), BigInt::from(1))?,
+    ])
 }
 
 /// **Where a plane meets the line `o + t·m`, as the parameter `t`** — `t = −(n·o + d)/(n·m)` for
@@ -826,3 +891,7 @@ impl CylinderDef {
         sqrt_f64(&self.r2).expect("r² > 0 by construction")
     }
 }
+
+#[cfg(test)]
+#[path = "tests/cylinder.rs"]
+mod tests;

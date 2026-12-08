@@ -385,3 +385,57 @@ fn a_circle_is_the_circle_formulas_to_the_bit() {
         (o, n, x, r, r)
     );
 }
+
+/// **[`Ellipse::plane_normal_eps`] bounds what `plane_normal`'s own arithmetic adds** — each
+/// component held to the unit normal the same stored numbers name exactly (256-bit intervals:
+/// `r·axis − t₀·ref_dir − t₁·(axis × ref_dir)` on the `f64`s, normalized), over radii from `10⁻³`
+/// to `10³` and tilts from far under the radius to far over it. The worst sample uses 0.045 of the
+/// bound. Its two terms overlap here: the normalization's `4ε` alone holds every sample (0.16 of
+/// it), and so does the sum's term alone — neither is locked by this test.
+#[test]
+fn plane_normal_eps_bounds_the_rounding_of_plane_normal() {
+    use nacre_exact::{HpBounded, cross3_hp, dot3_hp};
+    const BITS: usize = 256;
+    let hp = |x: f64| HpBounded::of_f64(x, BITS).unwrap();
+    let mut worst = 0f64;
+    for r in [1e-3, 0.7, 1e3] {
+        for t in [
+            [1e4, -3e3],
+            [0.3, 0.2],
+            [-2.5, 7.1],
+            [1e-3, 5.0],
+            [-1e-5, 1e-6],
+        ] {
+            let e = Ellipse::from_center_normal(
+                Point3::origin(),
+                Vector3::from_array([1.0, 2.0, 2.0]),
+                Vector3::from_array([2.0, 1.0, -2.0]),
+                r,
+            )
+            .and_then(|c| c.with_tilt(t))
+            .expect("a tilted rim");
+            let (a, u) = (e.axis().as_array().map(hp), e.ref_dir().as_array().map(hp));
+            let w = cross3_hp(&a, &u, BITS);
+            let n: [HpBounded; 3] = core::array::from_fn(|i| {
+                a[i].mul(&hp(r), BITS)
+                    .sub(&u[i].mul(&hp(t[0]), BITS), BITS)
+                    .sub(&w[i].mul(&hp(t[1]), BITS), BITS)
+            });
+            let inv = dot3_hp(&n, &n, BITS).inv_sqrt(BITS).unwrap();
+            let eps = e.plane_normal_eps();
+            for (k, got) in e.plane_normal().as_array().into_iter().enumerate() {
+                let gap = hp(got)
+                    .sub(&n[k].mul(&inv, BITS), BITS)
+                    .abs_upper_f64()
+                    .unwrap();
+                assert!(
+                    gap <= eps,
+                    "r {r}, t {t:?}, component {k}: {gap:e} past {eps:e}"
+                );
+                worst = worst.max(gap / eps);
+            }
+        }
+    }
+    assert!(worst > 0.0, "no component rounded");
+    eprintln!("plane_normal_eps: worst share {worst}");
+}

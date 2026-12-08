@@ -124,10 +124,16 @@ impl Ellipse {
             return None;
         }
         let k = -self.radius / na;
-        let tilt = [
+        self.with_tilt([
             k * normal.dot(self.ref_dir),
             k * normal.dot(self.binormal()),
-        ];
+        ])
+    }
+
+    /// **This circle with the tilt `[t₀, t₁]`** — a tilt realized elsewhere (the truth's, correctly
+    /// rounded), stored bit for bit. `None` where the tilt is not finite, is `[0, 0]` or leaves a
+    /// major direction that does not normalize — as [`Ellipse::tilted_into`].
+    pub fn with_tilt(self, tilt: [f64; 2]) -> Option<Ellipse> {
         if !tilt.iter().all(|t| t.is_finite()) || tilt == [0.0, 0.0] {
             return None;
         }
@@ -136,6 +142,12 @@ impl Ellipse {
             ..self
         };
         curve.major_direction().map(|_| curve)
+    }
+
+    /// The tilt `[t₀, t₁]`, or `None` for a circle.
+    #[inline]
+    pub fn tilt(&self) -> Option<[f64; 2]> {
+        self.tilt
     }
 
     /// The unit major direction of a tilted curve — the point at θ* = atan2(t₁, t₀), where
@@ -166,11 +178,59 @@ impl Ellipse {
     pub fn plane_normal(&self) -> Vector3 {
         match self.tilt {
             None => self.axis,
-            Some([t0, t1]) => {
-                let n = self.axis * self.radius - self.ref_dir * t0 - self.binormal() * t1;
+            Some(tilt) => {
+                let n = self.normal_unnormalized(tilt);
                 n * (1.0 / n.norm())
             }
         }
+    }
+
+    /// `r·axis − t₀·ref_dir − t₁·(axis × ref_dir)` — the plane's normal before it is normalized,
+    /// the one spelling [`Ellipse::plane_normal`] and [`Ellipse::plane_normal_eps`] share.
+    fn normal_unnormalized(&self, [t0, t1]: [f64; 2]) -> Vector3 {
+        self.axis * self.radius - self.ref_dir * t0 - self.binormal() * t1
+    }
+
+    /// **The rounding [`Ellipse::plane_normal`] carries**, per component: a bound on how far each
+    /// component of it sits from the unit normal this curve's own numbers name — `r·axis −
+    /// t₀·ref_dir − t₁·(axis × ref_dir)` taken exactly on the stored `f64`s, then normalized. `0`
+    /// for a circle, whose normal is its axis bit for bit. Infinite where the normal's squared
+    /// length is not a normal number (its root is then no length to divide by). A caller that
+    /// knows how far the curve's numbers sit from a truth's adds what that moves the normal.
+    ///
+    /// Assumes the values and their products stay in `f64`'s normal range: below it a rounding errs
+    /// by a fixed half step, not a fraction of its result, and no term here charges that.
+    pub fn plane_normal_eps(&self) -> f64 {
+        let Some([t0, t1]) = self.tilt else {
+            return 0.0;
+        };
+        let (a, u, w) = (
+            self.axis.as_array(),
+            self.ref_dir.as_array(),
+            self.binormal().as_array(),
+        );
+        let n2 = self.normal_unnormalized([t0, t1]).norm_squared();
+        if !n2.is_normal() {
+            return f64::INFINITY;
+        }
+        // Per component: three products and two differences, each `≤ ε/2` of its magnitude
+        // (`2ε` covers them), and the binormal's own two products and difference times `|t₁|`.
+        let off: f64 = (0..3)
+            .map(|i| {
+                let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+                2.0 * f64::EPSILON
+                    * ((a[i] * self.radius).abs() + (u[i] * t0).abs() + (w[i] * t1).abs())
+                    + f64::EPSILON * t1.abs() * ((a[j] * u[k]).abs() + (a[k] * u[j]).abs())
+            })
+            .sum::<f64>();
+        let length = n2.sqrt();
+        if off > length / 4.0 {
+            return f64::INFINITY;
+        }
+        // `|x/|x| − y/|y|| ≤ 2|x − y|/|y|`, with `|y| ≥ |x| − |x − y| ≥ ¾|x|` — `3·off/|ñ|` covers
+        // `(8/3)·off/|ñ|` and the rounding of this estimate; `n·(1/|n|)` rounds a unit vector's
+        // components by under `4ε`.
+        3.0 * off / length + 4.0 * f64::EPSILON
     }
 
     /// The unit angle-0 direction, across the axis.

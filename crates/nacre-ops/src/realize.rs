@@ -211,6 +211,15 @@ impl Realization {
     /// The *value* is an `f64` because that is what the caller asked for. The *bound* on it need
     /// not be one, and on the coincidence arm cannot be.
     pub fn to_f64(&self) -> Option<([f64; 3], [Mag; 3])> {
+        self.read_f64(Mag::of(1.0))
+    }
+
+    /// [`Realization::to_f64`] with the coincidence scale's floor given. A point's is `1`: its
+    /// own size can be zero (the origin), where no coordinate would ever read `+0.0`. A vector
+    /// proven nonzero (a tilted rim's tilt) has none: its largest component then always
+    /// decides, so the vector never reads as zero, and a component under `2⁻¹⁸⁰` of that one reads
+    /// `+0.0`. A floor of `0` on a vector whose every component is zero never decides.
+    fn read_f64(&self, floor: Mag) -> Option<([f64; 3], [Mag; 3])> {
         match &self.0 {
             Arm::Exact(n, d) => {
                 let mut v = [0.0; 3];
@@ -233,7 +242,7 @@ impl Realization {
             Arm::Approached(p) => {
                 let mut v = [0.0; 3];
                 let mut e = [Mag::ZERO; 3];
-                let scale = p.iter().fold(Mag::of(1.0), |s, c| {
+                let scale = p.iter().fold(floor, |s, c| {
                     let m = Mag::above(&c.value);
                     if s.lt(m) { m } else { s }
                 });
@@ -1522,7 +1531,8 @@ impl Budget {
 
 /// **What an edge's pusher realizes of its truth** ([`EdgeGiven`]) — the pieces `nacre-topo`
 /// cannot, because they sit behind a motion chain only this crate replays: a line's direction
-/// ([`line_direction`]) and a rim's centre ([`rim_centre`]). `nacre-topo` asks only where its own
+/// ([`line_direction`]), a rim's centre ([`rim_centre`]) and a tilted rim's tilt ([`rim_tilt`]).
+/// `nacre-topo` asks only where its own
 /// roads — the names ([`Model::world_line_direction_f64`]) and what pushers gave this pair
 /// before — do not answer, so «the names answer» is spelled there alone.
 pub(crate) fn edge_given(
@@ -1534,7 +1544,80 @@ pub(crate) fn edge_given(
     EdgeGiven {
         direction: line_direction(model, surfaces, budget, memo),
         centre: rim_centre(model, surfaces, budget, memo),
+        tilt: rim_tilt(model, surfaces, budget, memo),
     }
+}
+
+/// [`edge_given`]'s tilt arm: the tilt a plane oblique to a cylinder's axis gives its circle
+/// ([`nacre_exact::rim_tilt_f64`]'s `[t₀, t₁]`), from the cylinder replayed through its chain and the
+/// plane's coefficients as the line arm reads them, at `bits`: with `A` the replayed axis and
+/// `e = r·ê` its seam scaled to the radius, `t₀ = −(n·e)·|A|/(n·A)` and `t₁ = −(n·(A×e))/(n·A)`.
+/// `Unrealized` where the pair is not a cylinder and a plane oblique to its axis, the statement's
+/// rationals leave `Rat` ([`CylinderStatement::read`]) or a chain cannot be read; `Ceiling` where the
+/// budget does not walk it or no rung decides.
+fn rim_tilt(
+    model: &Model,
+    s: [Handle<Surface>; 2],
+    budget: Budget,
+    memo: &mut PlaneMemo,
+) -> Road<([f64; 2], [Mag; 2])> {
+    let (cyl, cap) = match (model.surface(s[0]), model.surface(s[1])) {
+        (Surface::Cylinder { .. }, Surface::Plane { .. }) => (s[0], s[1]),
+        (Surface::Plane { .. }, Surface::Cylinder { .. }) => (s[1], s[0]),
+        _ => return Road::Unrealized,
+    };
+    if model.plane_cylinder_relation(cap, cyl) != Some(nacre_exact::AxisRelation::Oblique) {
+        return Road::Unrealized;
+    }
+    let Surface::Cylinder { def, motion } = model.surface(cyl) else {
+        return Road::Unrealized;
+    };
+    // No road, read off the statement before any cost is weighed.
+    let Some(statement) = CylinderStatement::read(def) else {
+        return Road::Unrealized;
+    };
+    if budget == Budget::Cheap
+        && (motion.is_some_and(|leaf| model.chain_deeper_than(leaf, CHEAP_REPLAY_COST_CAP))
+            || (crate::planes::world_narrow(model, cap).is_err()
+                && model.plane_replay_depth(cap, CHEAP_REPLAY_COST_CAP) > CHEAP_REPLAY_COST_CAP))
+    {
+        return Road::Ceiling;
+    }
+    for &bits in budget.rungs() {
+        let Some(hp) = world_cylinder_hp(model, def, &statement, *motion, bits) else {
+            return Road::Unrealized;
+        };
+        let Ok(plane) = plane_coeffs_hp(model, cap, bits, memo) else {
+            return Road::Unrealized;
+        };
+        let [n @ .., _] = &plane;
+        let na = nacre_exact::dot3_hp(n, &hp.axis, bits);
+        let aa = nacre_exact::dot3_hp(&hp.axis, &hp.axis, bits);
+        let Some(length) = aa.inv_sqrt(bits).map(|inv| aa.mul(&inv, bits)) else {
+            continue;
+        };
+        let across = nacre_exact::cross3_hp(&hp.axis, &hp.seam, bits);
+        let (Some(t0), Some(t1)) = (
+            nacre_exact::dot3_hp(n, &hp.seam, bits)
+                .mul(&length, bits)
+                .div(&na, bits),
+            nacre_exact::dot3_hp(n, &across, bits).div(&na, bits),
+        ) else {
+            continue;
+        };
+        let zero = HpBounded::of_rat(nacre_exact::Rat::from_int(0), bits);
+        let negate = |x: HpBounded| zero.sub(&x, bits);
+        // Read out as a vector proven nonzero (the pair is oblique), the third component exactly
+        // `0`: coincidence zero at the tilt's own size, with no floor. A point's floor of `1`
+        // reads a tilt under `2⁻¹⁸⁰` as `[0, 0]` — no tilt, no curve — where the world's road reads
+        // its nearest `f64`s.
+        if let Some((v, b)) =
+            Realization(Arm::Approached([negate(t0), negate(t1), zero.clone()])).read_f64(Mag::ZERO)
+        {
+            return Road::Realized(([v[0], v[1]], [b[0], b[1]]));
+        }
+    }
+    Road::Ceiling
 }
 
 /// [`edge_given`]'s circle arm: where the cylinder's axis, replayed through its chain, crosses the
@@ -2609,6 +2692,128 @@ mod tests {
         Rat::from_int(n)
     }
 
+    /// **The funnel's tilt is the truth's nearest `f64`s** — [`rim_tilt`] on the paid budget against
+    /// [`nacre_exact::rim_tilt_f64`], bit for bit, on stated cylinders whose axis is not a unit
+    /// (`|A| = 2, 3, √11`) and whose seam is off every plane's slope (`t₁ ≠ 0`), under planes that
+    /// give irrational tilts. The fixtures of the boolean suite state unit axes and tilt along the
+    /// seam, so this is where the `|A|` factor and `t₁`'s sign are held: dropping the one or turning
+    /// the other turns it red.
+    #[test]
+    fn the_funnels_tilt_is_the_truths() {
+        let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
+        let mut m = Model::new();
+        let planes: Vec<_> = [
+            ([1.0, 3.0, 5.0], [[0, 0, 0], [5, 0, -1], [0, 5, -3]]),
+            ([2.0, -1.0, 7.0], [[0, 0, 0], [1, 2, 0], [0, 7, 1]]),
+            (
+                [10_000.0, -1.0, 2.0],
+                [[0, 0, 0], [1, 10_000, 0], [0, 2, 1]],
+            ),
+        ]
+        .into_iter()
+        .map(|(n, pts)| {
+            m.push_plane(
+                nacre_geom::Plane::from_point_normal(
+                    Point3::origin(),
+                    nacre_math::Vector3::from_array(n),
+                )
+                .unwrap(),
+                pts.map(|p| p.map(r)),
+                None,
+                nacre_topo::Orientation::Forward,
+            )
+            .0
+        })
+        .collect();
+        let mut asked = 0;
+        for (dir, seam) in [
+            ([0, 0, 2], [3, 4, 0]),
+            ([1, 2, 2], [2, 1, -2]),
+            ([1, 1, 3], [1, -1, 0]),
+        ] {
+            let def = nacre_topo::CylinderDef::new(
+                [q(1, 4), q(-3, 2), r(2)],
+                dir.map(r),
+                seam.map(r),
+                nacre_exact::BigRat::square_of(q(7, 10)),
+            )
+            .unwrap();
+            let f = |v: [i128; 3]| nacre_math::Vector3::from_array(v.map(|x| x as f64));
+            let figure = nacre_geom::Cylinder::from_axis(
+                Point3::from_array([0.25, -1.5, 2.0]),
+                f(dir),
+                f(seam),
+                0.7,
+            )
+            .unwrap();
+            let cyl = m.push_cylinder(figure, def.clone(), None);
+            for &plane in &planes {
+                let name = m.world_plane_name(plane).unwrap();
+                let truth = nacre_exact::rim_tilt_f64(&name, &def).expect("oblique");
+                assert!(
+                    truth[1] != 0.0,
+                    "{dir:?} {name:?}: the seam is off the slope"
+                );
+                match rim_tilt(&m, [cyl, plane], Budget::Paid, &mut PlaneMemo::default()) {
+                    Road::Realized((tilt, _)) => assert_eq!(tilt, truth, "{dir:?} {name:?}"),
+                    other => panic!("{dir:?} {name:?}: {other:?}"),
+                }
+                asked += 1;
+            }
+        }
+        assert_eq!(asked, 9);
+    }
+
+    /// **A tilt far under the coincidence limit is still a tilt.** The rod of radius `10⁻¹⁸` on
+    /// the z axis under the plane `x + 10³⁷ z = 0` tilts by `t = [−10⁻⁵⁵, 0]` — below `2⁻¹⁸⁰`, so
+    /// read with a point's floor of `1` it is `[0, 0]`, which is no tilt (`Ellipse::with_tilt`
+    /// refuses it) and leaves the rim with no curve where the world's road builds one. The funnel
+    /// reads it at its own size: the truth's nearest `f64`s, bit for bit.
+    #[test]
+    fn a_tilt_under_the_coincidence_limit_is_read_at_its_own_size() {
+        let mut m = Model::new();
+        let plane = m
+            .push_plane(
+                nacre_geom::Plane::from_point_normal(
+                    Point3::origin(),
+                    nacre_math::Vector3::from_array([-1.0, 0.0, -1e37]),
+                )
+                .unwrap(),
+                [[0, 0, 0], [0, 1, 0], [10i128.pow(37), 0, -1]].map(|p| p.map(r)),
+                None,
+                nacre_topo::Orientation::Forward,
+            )
+            .0;
+        let radius = Rat::new(1, 10i128.pow(18)).unwrap();
+        let def = nacre_topo::CylinderDef::new(
+            [r(0); 3],
+            [r(0), r(0), r(1)],
+            [r(1), r(0), r(0)],
+            nacre_exact::BigRat::square_of(radius),
+        )
+        .unwrap();
+        let figure = nacre_geom::Cylinder::from_axis(
+            Point3::origin(),
+            nacre_math::Vector3::from_array([0.0, 0.0, 1.0]),
+            nacre_math::Vector3::from_array([1.0, 0.0, 0.0]),
+            1e-18,
+        )
+        .unwrap();
+        let cyl = m.push_cylinder(figure, def.clone(), None);
+        let name = m.world_plane_name(plane).unwrap();
+        let truth = nacre_exact::rim_tilt_f64(&name, &def).expect("oblique");
+        assert_eq!(
+            truth.map(f64::to_bits),
+            [(-1e-55f64).to_bits(), 0.0f64.to_bits()]
+        );
+        match rim_tilt(&m, [cyl, plane], Budget::Paid, &mut PlaneMemo::default()) {
+            Road::Realized((tilt, _)) => {
+                assert_eq!(tilt.map(f64::to_bits), truth.map(f64::to_bits));
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
     /// **A definition that names no point is refused as such, not stopped as a cost.** Three planes
     /// sharing a line and two parallel planes with a third: every road answers `NoPoint` — the
     /// cheap road, the paid road on the pushed vertex, and a cheap road stopped past the replay
@@ -2973,8 +3178,8 @@ mod tests {
     /// `Rat` — `e₁·e₁` past `i128`, or the tip `o + dir` — has no road at any depth, so on a chain
     /// one node past [`CHEAP_REPLAY_COST_CAP`] the cheap road answers `Unrealized`, not `Ceiling`
     /// (a promise that a paid realization can still answer); a rim's centre, which reads only the
-    /// tip `o + dir`, likewise. The fixture's own statement on that chain is the control: stopped
-    /// by the cost.
+    /// tip `o + dir`, and a tilted rim's tilt likewise. The fixture's own statement on that chain
+    /// is the control: stopped by the cost.
     #[test]
     fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
         use nacre_exact::{Angle, Axis, Isometry, Rotation};
@@ -3068,6 +3273,38 @@ mod tests {
             rim_centre(&m, [def_cyl, cap], Budget::Cheap, &mut PlaneMemo::default()),
             Road::Ceiling
         ));
+        // A tilted rim's tilt reads the whole statement before its cost the same way: an axis
+        // `(0, 1, 1)` is oblique to the cap.
+        let slant = [r(0), r(1), r(1)];
+        for (what, origin, ref_dir, ceiling) in [
+            ("control", [r(0); 3], [r(1), r(0), r(0)], true),
+            ("e₁·e₁", [r(0); 3], [r(1 << 64), r(0), r(0)], false),
+            (
+                "o + dir",
+                [r(0), r(0), r(i128::MAX)],
+                [r(1), r(0), r(0)],
+                false,
+            ),
+        ] {
+            let def = nacre_topo::CylinderDef::new(
+                origin,
+                slant,
+                ref_dir,
+                nacre_exact::BigRat::from(r(1)),
+            )
+            .unwrap();
+            let cyl = push_cylinder_realized(&mut m, figure, def, motion);
+            assert_eq!(
+                m.plane_cylinder_relation(cap, cyl),
+                Some(nacre_exact::AxisRelation::Oblique),
+                "{what}"
+            );
+            let road = rim_tilt(&m, [cyl, cap], Budget::Cheap, &mut PlaneMemo::default());
+            match ceiling {
+                true => assert!(matches!(road, Road::Ceiling), "{what}: {road:?}"),
+                false => assert!(matches!(road, Road::Unrealized), "{what}: {road:?}"),
+            }
+        }
     }
 
     /// **Past the replay budget the seam waits for the paid door, and the door answers.** A cylinder

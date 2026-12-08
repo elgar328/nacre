@@ -18,7 +18,7 @@ mod topology;
 pub use adjacency::{Adjacency, nonmanifold_vertices};
 pub use topology::{Edge, EdgeDecline, Face, HalfEdge, Loop, Shell, Solid};
 
-use nacre_exact::{Angle, Axis, HpBounded, Mag, Rat};
+use nacre_exact::{Angle, Axis, HpBounded, Mag, MagLo, Rat};
 use nacre_geom::{Curve, Cylinder, Ellipse, Line, Plane};
 use nacre_math::{Point3, Vector3};
 use nacre_store::{Handle, Store};
@@ -677,8 +677,9 @@ pub struct Model {
     /// **What pushers realized of an edge's truth, by carrier pair** ([`Edge::carrier_pair`]'s
     /// order) — every piece of [`EdgeGiven`] a pusher answered, kept so the next edge on the same
     /// two carriers reads it instead of realizing it again: the direction two planes meet in, the
-    /// centre where a cylinder's axis crosses a plane. Read by the derivation after the world
-    /// statements and before the pusher (`known_piece`, in [`Model::derive_edge_curve`]).
+    /// centre where a cylinder's axis crosses a plane, the tilt an oblique plane gives a rim. Read by
+    /// the derivation after the world statements and before the pusher (`known_piece`, in
+    /// [`Model::derive_edge_curve`]).
     ///
     /// A cache: each piece is a function of the two carriers' truths alone (correctly rounded, so
     /// whoever realized it, at whatever budget, wrote the same bits), and the truths are
@@ -870,7 +871,8 @@ pub type PointCache = Cache<Point3, [Mag; 3]>;
 /// of the truth's, within its bound — a part read from a vertex's or a surface's cache brings that
 /// cache's bound and standing, a part the truth answers is half an ulp. The curve knows what its
 /// least-known part knows: a part only the caches' `f64` gave (a line's direction from its two
-/// ends, a rim's centre from the caches' meet) has no bound, and its standing says why — the
+/// ends, a rim's centre from the caches' meet, a tilted rim's tilt from a plane cache's normal) has
+/// no bound, and its standing says why — the
 /// pusher's road stopped (`Ceiling`) or there is none (`Unrealized`).
 ///
 /// The geometry's own questions are [`Curve`]'s; ask them of [`EdgeCache::to_geom`].
@@ -923,9 +925,12 @@ impl EdgeCache {
     /// true curve** — `(distance, allowance)` for `p` a point's realized cache and `beta` its
     /// per-axis bound, as [`SurfaceCache::distance_and_allowance`] reads a surface. A curve is
     /// read as the loci it lies on, each one-sided: a line as the round surface of radius `0`
-    /// about it; a circle as the round surface of its radius about its axis through its centre and
-    /// the plane through its centre across that axis. Of a curve's loci this gives the one whose
-    /// distance is furthest past its allowance. `None` unless the cache is realized.
+    /// about it; a rim as the round surface of its radius about its axis through its centre and
+    /// the plane through its centre it lies in — across the axis for a circle, along its plane
+    /// normal ([`nacre_geom::Ellipse::plane_normal`]) for a tilted one. Of a curve's loci this
+    /// gives the one whose distance is furthest past its allowance. A tilted rim whose plane normal
+    /// cannot be bounded ([`tilted_normal`] is `None`) is read as its round surface alone. `None`
+    /// unless the cache is realized.
     ///
     /// One-sided: `distance > allowance` proves the point's truth is not on this curve's truth.
     pub fn distance_and_allowance(&self, p: Point3, beta: &[Mag; 3]) -> Option<(f64, f64)> {
@@ -952,11 +957,19 @@ impl EdgeCache {
                     p,
                     beta,
                 );
+                let (normal, nu) = match bound.tilt {
+                    None => (axis, bound.axis),
+                    Some(tilt) => match tilted_normal(value, bound, tilt) {
+                        Some((normal, nu)) => (normal, [nu; 3]),
+                        // No bound on the plane's normal: the round surface answers alone.
+                        None => return Some(round),
+                    },
+                };
                 let flat = plane_form(
-                    nacre_geom::Plane::from_point_unit_normal(centre, axis),
+                    nacre_geom::Plane::from_point_unit_normal(centre, normal),
                     &PlaneBound {
                         anchor: bound.centre,
-                        normal: bound.axis,
+                        normal: nu,
                     },
                     p,
                     beta,
@@ -981,10 +994,75 @@ fn furthest_past<const N: usize>(loci: [(f64, f64); N]) -> (f64, f64) {
         .expect("a locus")
 }
 
+/// **A tilted rim's plane normal, and how far each component of it may be from the truth's** — the
+/// curve's own [`nacre_geom::Ellipse::plane_normal`], the unit `m̂` along `n̂ = r̂·â − t̂₀û − t̂₁ŵ`
+/// (`ŵ = â × û`), and one bound `ν` for every component.
+///
+/// The truth's `n = r·a − t₀u − t₁w` (its frame orthonormal) is the plane's normal scaled, with
+/// `|n|² = r² + t₀² + t₁²`. Two steps, every upper bound rounding up (`Mag`) and every lower bound
+/// down (`MagLo`):
+/// - the curve's own rounding — `m̂` against `n̂/|n̂|` taken exactly on its `f64`s — is
+///   [`nacre_geom::Ellipse::plane_normal_eps`], where the operations are;
+/// - the numbers' distance from the truth's moves `n̂` by at most
+///   `δᵢ = αᵢ(r̂ + ρ) + |âᵢ|ρ + υᵢ(|t̂₀| + τ₀) + |ûᵢ|τ₀ + ωᵢ(|t̂₁| + τ₁) + |ŵᵢ|τ₁` (`α`, `υ`, `ρ`, `τ` the
+///   axis's, `ref_dir`'s, radius's and tilt's bounds; `ωᵢ = Σ α(|û| + υ) + |â|υ` over the binormal's
+///   two products, and `|ŵᵢ| ≤ |âⱼûₖ| + |âₖûⱼ|`), so the unit normal by `2Σδ/|n|`
+///   (`|x/|x| − y/|y|| ≤ 2|x − y|/|y|`), over the largest of the lower bounds `r̂ − ρ`, `|t̂₀| − τ₀`,
+///   `|t̂₁| − τ₁` on `|n|`.
+///
+/// `None` for a circle, where the curve's own rounding is unbounded, or where none of the three
+/// lower bounds is positive — the truth's normal may then be zero.
+fn tilted_normal(
+    e: &nacre_geom::Ellipse,
+    b: &EllipseBound,
+    tau: [Mag; 2],
+) -> Option<(Vector3, Mag)> {
+    let t = e.tilt()?;
+    let rounding = e.plane_normal_eps();
+    if !rounding.is_finite() {
+        return None;
+    }
+    let (a, u, r) = (e.axis().as_array(), e.ref_dir().as_array(), e.radius());
+    let (alpha, upsilon, rho) = (&b.axis, &b.ref_dir, b.radius);
+    let both = |i: usize, f: &dyn Fn(usize, usize) -> Mag| {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        f(j, k).plus(f(k, j))
+    };
+    let omega: [Mag; 3] = core::array::from_fn(|i| {
+        both(i, &|x, y| {
+            alpha[x]
+                .times(Mag::of(u[y]).plus(upsilon[y]))
+                .plus(Mag::of(a[x]).times(upsilon[y]))
+        })
+    });
+    let w: [Mag; 3] = core::array::from_fn(|i| both(i, &|x, y| Mag::of(a[x] * u[y])));
+    let delta = sum3(core::array::from_fn(|i| {
+        alpha[i]
+            .times(Mag::of(r).plus(rho))
+            .plus(Mag::of(a[i]).times(rho))
+            .plus(upsilon[i].times(Mag::of(t[0]).plus(tau[0])))
+            .plus(Mag::of(u[i]).times(tau[0]))
+            .plus(omega[i].times(Mag::of(t[1]).plus(tau[1])))
+            .plus(w[i].times(tau[1]))
+    }));
+    let low = [
+        MagLo::of(r).minus(rho),
+        MagLo::of(t[0]).minus(tau[0]),
+        MagLo::of(t[1]).minus(tau[1]),
+    ]
+    .into_iter()
+    .flatten()
+    .reduce(MagLo::max)?;
+    Some((
+        e.plane_normal(),
+        delta.times(Mag::of(2.0)).over(low)?.plus(Mag::of(rounding)),
+    ))
+}
+
 /// A straight edge's cache: the realized line, its bound when realized ([`LineBound`]).
 pub type LineCache = Cache<nacre_geom::Line, LineBound>;
 
-/// A rim's cache: the realized circle, its bound when realized ([`EllipseBound`]).
+/// A rim's cache: the realized circle, tilted or not, its bound when realized ([`EllipseBound`]).
 pub type EllipseCache = Cache<nacre_geom::Ellipse, EllipseBound>;
 
 /// **How far each number of a realized line cache sits from the truth's** — the truth's point lies
@@ -1010,6 +1088,8 @@ pub struct EllipseBound {
     pub ref_dir: [Mag; 3],
     /// The radius's.
     pub radius: Mag,
+    /// A tilted rim's tilt's, per component ([`nacre_geom::Ellipse::tilt`]); `None` for a circle.
+    pub tilt: Option<[Mag; 2]>,
 }
 
 /// **What a pusher realized of an edge's truth that this crate cannot** — asked of the pusher by
@@ -1029,10 +1109,15 @@ pub struct EdgeGiven {
     /// The unit direction two planes meet in, for a line one of whose planes has no world name —
     /// the nearest `f64` of the truth's, unsigned, with its bound per component.
     pub direction: Road<([f64; 3], [Mag; 3])>,
-    /// Where a cylinder's axis crosses a plane across it — a rim's centre, the nearest `f64` of the
+    /// Where a cylinder's axis crosses a plane not along it — a rim's centre, the nearest `f64` of the
     /// truth's, with its bound per axis — for a cylinder without a world statement or a cap without
     /// a narrow world name.
     pub centre: Road<([f64; 3], [Mag; 3])>,
+    /// The tilt a plane oblique to a cylinder's axis gives its circle — `[t₀, t₁]` as
+    /// [`nacre_exact::rim_tilt_f64`] reads them, the nearest `f64`s of the truth's, with their
+    /// bounds — for a cylinder without a world statement or a plane without a world name (a
+    /// `Wide` name answers in the world, as it does not for `centre`).
+    pub tilt: Road<([f64; 2], [Mag; 2])>,
 }
 
 impl EdgeGiven {
@@ -1042,6 +1127,7 @@ impl EdgeGiven {
     pub const NONE: EdgeGiven = EdgeGiven {
         direction: Road::Unrealized,
         centre: Road::Unrealized,
+        tilt: Road::Unrealized,
     };
 }
 

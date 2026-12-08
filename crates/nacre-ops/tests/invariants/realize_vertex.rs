@@ -2156,10 +2156,42 @@ fn bored_and_turned(m: &mut Model, s: Handle<Solid>) -> Vec<Handle<Solid>> {
     vec![turned]
 }
 
+/// A rod of radius 2 about `z` cut at `z = 5 + x/2` — its top rim a circle tilted `[1, 0]`.
+fn oblique_cut_rod(m: &mut Model) -> Handle<Solid> {
+    let rod = nacre_ops::fixtures::cylinder_with_seam(
+        m,
+        Point3::from_array([0.0, 3.0, 0.0]),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+        Vector3::from_array([1.0, 0.0, 0.0]),
+        2.0,
+        10.0,
+    )
+    .solid;
+    let pts = [(3.5, -3.0), (6.5, 3.0), (12.0, 3.0), (12.0, -3.0)]
+        .map(|(u, v)| nacre_math::Point2::from_array([u, v]))
+        .to_vec();
+    let ring = nacre_ops::Ring2d::polygon_decimal(pts).expect("a polygon");
+    let profile = nacre_ops::from_paths(vec![ring])
+        .expect("one profile")
+        .remove(0);
+    let Ok(OpOutput::Extrude { solid: prism, .. }) = apply(
+        m,
+        &Operation::Extrude {
+            frame: SketchFrame::world(m, Axis::Y),
+            profile,
+            dist: 6.0,
+        },
+    ) else {
+        panic!("the prism extrudes")
+    };
+    boolean(m, BoolKind::Cut, rod, prism).expect("the rod cuts")[0]
+}
+
 /// **After the refine door, every line and circle on a deep chain is the nearest `f64` of its
 /// truth.** Past the cheap road's cost cap an edge's direction or centre is left to a meet of
-/// caches; the door re-derives every edge on the paid budget. Eight populations: boxes, cylinders,
-/// a windowed boss and a bored plate turned off the quarters and moved 300 times — rotation and
+/// caches; the door re-derives every edge on the paid budget. Nine populations: boxes, cylinders,
+/// a windowed boss, a bored plate and a rod cut obliquely (its top rim tilted) turned off the
+/// quarters and moved 300 times — rotation and
 /// translation nodes — a disk and a square sketched on a wall of the deep box — frame nodes — and
 /// a bored pad whose rims the cheap road gives up on for their cap alone. A box turned about `x`
 /// keeps its `x` walls stated in the world, which the moves along `x` then carry, so its corners
@@ -2182,12 +2214,14 @@ fn bored_and_turned(m: &mut Model, s: Handle<Solid>) -> Vec<Handle<Solid>> {
 ///   same plane coefficients met again at 512 bits, plus the cached centre within its half ulps of
 ///   the cap and the axis — which sees a rung that stopped short but not a fault in the replay or
 ///   the witness plane.
+/// * **A tilted rim** is not realized before the door — its tilt is the plane cache's normal's, the
+///   cheap road having stopped — and is after it, its tilt the paid road's.
 /// * **Against the shallow twin** — the same truth on a chain of two, realized by the cheap road
 ///   at push — every curve has the same bits: the depth changes nothing, which is what the circle
 ///   instrument cannot say alone.
 #[test]
 fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
-    let fixtures: [DeepEdges; 8] = [
+    let fixtures: [DeepEdges; 9] = [
         ("box Z7", chain_box, turn(Axis::Z, 7), |_, s| vec![s]),
         ("box X7", chain_box, turn(Axis::X, 7), |_, s| vec![s]),
         ("cylinder Z7", chain_cylinder, turn(Axis::Z, 7), |_, s| {
@@ -2242,6 +2276,12 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
             Isometry::translation([Rat::from_int(0); 3]),
             bored_and_turned,
         ),
+        (
+            "oblique-cut rod X7",
+            oblique_cut_rod,
+            turn(Axis::X, 7),
+            |_, s| vec![s],
+        ),
     ];
     // The cheap road's cost cap (`CHEAP_REPLAY_COST_CAP`).
     const CAP: usize = 192;
@@ -2252,6 +2292,8 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
         rulings: usize,
         circles: usize,
         cap_only: usize,
+        tilted: usize,
+        tilted_realized: usize,
         lines_off: usize,
         circles_off: usize,
     }
@@ -2287,6 +2329,12 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
                 }
                 nacre_geom::Curve::Ellipse(circle) => {
                     c.circles += 1;
+                    if circle.tilt().is_some() {
+                        c.tilted += 1;
+                        c.tilted_realized += usize::from(
+                            m.edge_cache(eh).standing() == nacre_topo::CacheStanding::Realized,
+                        );
+                    }
                     let cyl = cylinder.expect("a circle has a cylinder carrier");
                     let cap = if cyl == s0 { s1 } else { s0 };
                     let cyl_deep = m
@@ -2337,6 +2385,11 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
                 "{tag}: no circle is off before the door — it shows nothing"
             ));
         }
+        if before.tilted > 0 && before.tilted_realized == before.tilted {
+            bad.push(format!(
+                "{tag}: every tilted rim is realized before the door — it shows nothing"
+            ));
+        }
         let report = nacre_ops::refine_caches_of(&mut m, &solids);
         if report.edges.left_unrealized != 0
             || report.vertices.left_undecided != 0
@@ -2347,7 +2400,7 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
             bad.push(format!("{tag}: the door left {report:?}"));
         }
         let after = count(&m, &solids, &mut bad, tag);
-        if after.lines_off + after.circles_off != 0 {
+        if after.lines_off + after.circles_off != 0 || after.tilted_realized != after.tilted {
             bad.push(format!("{tag}: after the door {after:?}"));
         }
         if tag == "box Z7" && after.unshared != 0 {
@@ -2369,6 +2422,7 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
         total.rulings += after.rulings;
         total.circles += after.circles;
         total.cap_only += after.cap_only;
+        total.tilted += after.tilted;
     }
     let measured = (
         total.lines,
@@ -2376,8 +2430,9 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
         total.rulings,
         total.circles,
         total.cap_only,
+        total.tilted,
     );
-    if measured != (70, 50, 2, 14, 2) {
+    if measured != (70, 50, 2, 16, 2, 1) {
         bad.push(format!("the populations moved: {total:?}"));
     }
     assert!(bad.is_empty(), "{bad:#?}");

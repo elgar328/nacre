@@ -1532,3 +1532,183 @@ fn a_locus_with_no_difference_loses_the_furthest_past_choice() {
     assert_eq!(furthest_past([(-f64::NAN, 0.0), real]), real);
     assert_eq!(furthest_past([(f64::NAN, 0.0), real]), real);
 }
+
+/// **A tilted rim's plane normal is held within its bound of the truth's** — `tilted_normal` on a
+/// rim whose numbers sit well inside their claimed bounds of the truth's: a cylinder whose axis
+/// `(1, 2, 2)/3` and seam `(2, 1, −2)/3` are rational units, its tilt the truth's, each number its
+/// nearest `f64` moved by `−10⁻¹³`, `0` or `+10⁻¹³` of itself (claimed within `1.1·10⁻¹³`), against
+/// the plane's unit normal at 256 bits, for planes from nearly across the axis to nearly along it
+/// (`|t|/r` up to about `10⁴`). The moves are wide so the input terms, not the curve's own rounding,
+/// decide: planting the bound without them (`plane_normal_eps` alone) turns it red.
+#[test]
+fn a_tilted_rims_normal_is_within_its_bound() {
+    use nacre_exact::{BigRat, CylinderDef, HpBounded, PlaneName, Rat, dot3_hp, rim_tilt_f64};
+    const BITS: usize = 256;
+    let third = |a: i128, b: i128, c: i128| [a, b, c].map(|n| Rat::new(n, 3).unwrap());
+    let def = CylinderDef::new(
+        [Rat::from_int(0); 3],
+        third(1, 2, 2),
+        third(2, 1, -2),
+        BigRat::square_of(Rat::new(7, 10).unwrap()),
+    )
+    .unwrap();
+    let f = |v: [Rat; 3]| v.map(|r| r.to_f64());
+    let (a, u) = (f(def.dir()), f(def.ref_dir()));
+    let claim = |x: f64| Mag::of(x.abs() * 1.1e-13);
+    let nudge = |x: f64, k: i32| x + f64::from(k) * 1e-13 * x.abs();
+    let hp = |x: i128| HpBounded::of_rat(Rat::from_int(x), BITS);
+    let mut worst = 0f64;
+    for n in [
+        [1i128, 3, 5],
+        [2, -1, 7],
+        [10_000, -1, 2],
+        [3, 1, -2],
+        [-7, 4, 1],
+        [1, 2, -1],
+    ] {
+        // The plane through the origin with normal `n` (each `n` here is primitive).
+        let name = PlaneName::Narrow([n[0], n[1], n[2], 0].map(Rat::from_int));
+        let tilt = rim_tilt_f64(&name, &def).expect("oblique");
+        // The truth's tilt is the one `tilted_into` computes from the plane's normal in `f64`.
+        let approx = nacre_geom::Ellipse::from_unit_frame(
+            Point3::origin(),
+            Vector3::from_array(a),
+            Vector3::from_array(u),
+            0.7,
+        )
+        .and_then(|c| c.tilted_into(Vector3::from_array(n.map(|x| x as f64)).normalize()?))
+        .and_then(|c| c.tilt())
+        .expect("a tilt in f64");
+        for k in 0..2 {
+            assert!(
+                (approx[k] - tilt[k]).abs() <= 1e-12 * tilt[0].abs().max(tilt[1].abs()),
+                "plane {n:?}: {approx:?} against the truth's {tilt:?}"
+            );
+        }
+        let nh = n.map(hp);
+        let len = dot3_hp(&nh, &nh, BITS).inv_sqrt(BITS).unwrap();
+        // The truth's unit normal on the axis's side, as `plane_normal` is.
+        let facing = n[0] + 2 * n[1] + 2 * n[2] > 0;
+        let truth: [HpBounded; 3] = core::array::from_fn(|k| {
+            let t = nh[k].mul(&len, BITS);
+            if facing { t } else { hp(0).sub(&t, BITS) }
+        });
+        // Each of the four parts (axis, seam, radius, tilt) moved down, not at all or up.
+        for pattern in 0..3i32.pow(4) {
+            let step = |slot: u32| (pattern / 3i32.pow(slot)) % 3 - 1;
+            let a = a.map(|x| nudge(x, step(0)));
+            let u = u.map(|x| nudge(x, step(1)));
+            let r = nudge(0.7, step(2));
+            let t = tilt.map(|x| nudge(x, step(3)));
+            let Some(circle) = nacre_geom::Ellipse::from_unit_frame(
+                Point3::from_array([0.25, -1.5, 3.0]),
+                Vector3::from_array(a),
+                Vector3::from_array(u),
+                r,
+            ) else {
+                continue;
+            };
+            let e = circle.with_tilt(t).expect("a tilted rim");
+            let bound = EllipseBound {
+                centre: [Mag::ZERO; 3],
+                axis: a.map(claim),
+                ref_dir: u.map(claim),
+                radius: claim(r),
+                tilt: Some(t.map(claim)),
+            };
+            let (m, nu) = tilted_normal(&e, &bound, t.map(claim)).expect("a normal");
+            let nu = nu.upper_f64();
+            for (k, (got, truth)) in m.as_array().into_iter().zip(&truth).enumerate() {
+                let gap = HpBounded::of_f64(got, BITS)
+                    .unwrap()
+                    .sub(truth, BITS)
+                    .abs_upper_f64()
+                    .unwrap();
+                assert!(
+                    gap <= nu,
+                    "plane {n:?}, pattern {pattern}, component {k}: {gap:e} past {nu:e}"
+                );
+                worst = worst.max(gap / nu);
+            }
+        }
+    }
+    assert!(worst > 0.0, "no component rounded");
+    eprintln!("tilted normal: worst share of the bound {worst}");
+}
+
+/// A tilted rim on the z axis, its seam along x: radius `r`, tilt `t`, its frame exact.
+fn rim_on_z(r: f64, t: [f64; 2]) -> nacre_geom::Ellipse {
+    nacre_geom::Ellipse::from_unit_frame(
+        Point3::origin(),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+        Vector3::from_array([1.0, 0.0, 0.0]),
+        r,
+    )
+    .and_then(|c| c.with_tilt(t))
+    .expect("a tilted rim")
+}
+
+/// The bound of a rim on [`rim_on_z`]: its frame exact, its radius within `rho` and its tilt within
+/// `tau`.
+fn rim_bound(rho: Mag, tau: Mag) -> EllipseBound {
+    EllipseBound {
+        centre: [Mag::ZERO; 3],
+        axis: [Mag::ZERO; 3],
+        ref_dir: [Mag::ZERO; 3],
+        radius: rho,
+        tilt: Some([tau; 2]),
+    }
+}
+
+/// **A tilted rim whose radius may be zero still has a normal — its tilt bounds it.** With
+/// `ρ = r̂ = 1` the truth's radius is anywhere in `[0, 2]`, so `r̂ − ρ` bounds nothing; `|t̂₀| − τ₀`
+/// does, and the bound holds the truth's unit normal `(−1, 0, r)/√(1 + r²)` at `r = 0, 1, 2`.
+#[test]
+fn a_tilted_rim_whose_radius_may_be_zero_is_bounded_by_its_tilt() {
+    let rim = rim_on_z(1.0, [1.0, 0.0]);
+    let (m, nu) = tilted_normal(
+        &rim,
+        &rim_bound(Mag::pow2(0), Mag::pow2(-60)),
+        [Mag::pow2(-60); 2],
+    )
+    .expect("the tilt bounds the normal");
+    let nu = nu.upper_f64();
+    for r in [0.0f64, 1.0, 2.0] {
+        let len = (1.0 + r * r).sqrt();
+        let truth = [-1.0 / len, 0.0, r / len];
+        for (k, (got, want)) in m.as_array().into_iter().zip(truth).enumerate() {
+            let gap = (got - want).abs();
+            assert!(gap <= nu, "r = {r}, component {k}: {gap} past {nu}");
+        }
+    }
+}
+
+/// **A rim whose normal may be zero reads as its round surface alone.** With `ρ = r̂` and
+/// `τ = |t̂₀|` neither the radius nor the tilt bounds `|n|` from below — the truth's normal may be
+/// zero — so `tilted_normal` is `None`, and the cache still proves a point far off its radius off
+/// the curve through its round surface.
+#[test]
+fn a_tilted_rim_whose_normal_may_be_zero_reads_as_its_round_surface() {
+    let rim = rim_on_z(1.0, [1.0, 0.0]);
+    let bound = rim_bound(Mag::pow2(0), Mag::pow2(0));
+    assert!(tilted_normal(&rim, &bound, [Mag::pow2(0); 2]).is_none());
+    let cache = EdgeCache::Ellipse {
+        cache: Cache::Realized { value: rim, bound },
+    };
+    let (d, a) = cache
+        .distance_and_allowance(Point3::from_array([10.0, 0.0, 0.0]), &[Mag::ZERO; 3])
+        .expect("the round surface answers");
+    assert!(d > a, "{d} within {a}");
+}
+
+/// **A small rim's normal does not overflow.** `r = 10⁻¹⁶⁰` tilted by `[1, 0]` has the normal
+/// `(−1, 0, 10⁻¹⁶⁰)`, read without dividing by `r` (the slope `t/r = 10¹⁶⁰` would square past the
+/// `f64` range).
+#[test]
+fn a_small_rims_normal_does_not_overflow() {
+    let fine = Mag::pow2(-600);
+    let small = rim_on_z(1e-160, [1.0, 0.0]);
+    let (m, nu) = tilted_normal(&small, &rim_bound(fine, fine), [fine; 2]).expect("a normal");
+    assert_eq!(m.as_array(), [-1.0, 0.0, 1e-160]);
+    assert!(nu.upper_f64() < 1e-14, "{nu:?}");
+}

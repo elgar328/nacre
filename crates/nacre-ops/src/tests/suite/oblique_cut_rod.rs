@@ -144,6 +144,73 @@ fn a_rods_oblique_end_is_one_whole_ellipse() {
     }
 }
 
+/// **A tilted rim carries the truth's tilt, and a turn does not move it.** The rod's top rim is
+/// `z(θ) = 5 + 2k cos θ`, so its tilt is `[2k, 0]` exactly, read from the world statement; turned
+/// 37° about `z` (off the quarters, so no world statement — the funnel replays the chain) the rim's
+/// tilt is the same truth, since a tilt is read in the cylinder's own frame, and both roads give
+/// the same correctly rounded bits. Either way the cache is realized with a bound on its tilt.
+#[test]
+fn a_rods_oblique_end_carries_the_truths_tilt() {
+    use nacre_exact::{Angle, Isometry, Rat, Rotation};
+    let tilted = |m: &Model, s: Handle<Solid>| -> (Handle<nacre_topo::Edge>, [f64; 2]) {
+        let found: Vec<_> = m
+            .reachable_from(&[s])
+            .edges
+            .iter()
+            .filter_map(|&e| {
+                let c = *m.edge_cache(e).ellipse()?;
+                Some((e, c.tilt()?))
+            })
+            .collect();
+        assert_eq!(found.len(), 1, "one tilted rim");
+        found[0]
+    };
+    for k in SLOPES {
+        let (mut m, s) = cut_rod(k);
+        let (e, tilt) = tilted(&m, s);
+        assert_eq!(tilt, [2.0 * k, 0.0], "{k}: the stated rim's tilt");
+        let held = |m: &Model, e| {
+            matches!(
+                m.edge_cache(e),
+                nacre_topo::EdgeCache::Ellipse {
+                    cache: nacre_topo::Cache::Realized { bound, .. }
+                } if bound.tilt.is_some()
+            )
+        };
+        assert!(held(&m, e), "{k}: realized, with the tilt's bound");
+        let turned = match crate::apply(
+            &mut m,
+            &Operation::Transform {
+                solid: s,
+                isometry: Isometry::rotation(Rotation {
+                    axis: nacre_exact::Axis::Z,
+                    pivot: [Rat::from_int(0); 3],
+                    angle: Angle::from_deg(Rat::from_int(37)).expect("an angle"),
+                }),
+            },
+        ) {
+            Ok(crate::OpOutput::Transform { solid }) => solid,
+            other => panic!("{k}: the turn: {other:?}"),
+        };
+        let (e, tilt) = tilted(&m, turned);
+        let cyl = m
+            .edge(e)
+            .surfaces
+            .into_iter()
+            .find(|&h| matches!(m.surface(h), Surface::Cylinder { .. }))
+            .expect("a rim's cylinder");
+        assert!(
+            m.world_cylinder_def(cyl).is_err(),
+            "{k}: the turned rod has no world statement"
+        );
+        assert_eq!(tilt, [2.0 * k, 0.0], "{k}: the turned rim's tilt");
+        assert!(
+            held(&m, e),
+            "{k}: the turned rim realized, with the tilt's bound"
+        );
+    }
+}
+
 /// Volume, area and centroid against the derived values, and a box that holds the shape.
 #[test]
 fn a_rods_oblique_end_measures_as_derived() {

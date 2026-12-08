@@ -204,10 +204,10 @@ impl Model {
     /// Discard the edge-curve caches of `solids` (live solids) and derive them afresh, asking
     /// `given` for each edge what its pusher would realize ([`EdgeGiven`], asked as
     /// [`Model::push_edge`] asks it) — the «cache, not truth» warrant: nothing is lost, because
-    /// nothing there was truth. The directions the pushers gave are discarded with the curves
-    /// (`given_by_pair` is the same kind of cache — all of it, a pair outside `solids` is asked
-    /// again by the next push that needs it), so every given piece is asked again rather than read
-    /// back.
+    /// nothing there was truth. The pieces the pushers gave (directions, centres, tilts) are
+    /// discarded with the curves (`given_by_pair` is the same kind of cache — all of it, a pair
+    /// outside `solids` is asked again by the next push that needs it), so every given piece is
+    /// asked again rather than read back.
     /// **Only reachable edges are re-derived, and a superseded one keeps what it has.**
     /// The arena is append-only, so most of what is in it is dead: measured, a boolean corner has
     /// 24 dead edges of 48, a twice-cut one 60 of 108, a thrice-moved box 36 of 48. Re-deriving
@@ -303,10 +303,12 @@ impl Model {
     ///   (`axis direction`, `ref_dir`, `radius`) stored bit for bit; every rim's cache comes from
     ///   here (`push_edge` fills it by this derivation), so tessellation's `θ` parameterization is
     ///   the cylinder's. The endpoints are not read: a full rim is a closed edge (`[v, v]`), which
-    ///   is not a degeneracy. A plane oblique to the axis gives the same circle tilted onto it
-    ///   ([`nacre_geom::Ellipse::tilted_into`], the plane cache's normal) — an ellipse at the
-    ///   cylinder's own θ — and numbers that cannot say the tilt are [`EdgeDecline::Degenerate`]; a
-    ///   pair whose truths cannot be placed in one frame is [`EdgeDecline::Unstated`].
+    ///   is not a degeneracy. A plane oblique to the axis gives the same circle tilted onto it — an
+    ///   ellipse at the cylinder's own θ — by the truth's tilt where the truth is stated in the
+    ///   world ([`nacre_exact::rim_tilt_f64`]) or the pusher realizes it (`given`), and only where
+    ///   nobody answers by the plane cache's normal ([`nacre_geom::Ellipse::tilted_into`]); numbers
+    ///   that cannot say the tilt are [`EdgeDecline::Degenerate`]; a pair whose truths cannot be
+    ///   placed in one frame is [`EdgeDecline::Unstated`].
     ///
     ///   **The kind is the truth's, so the «discard and regenerate» warrant holds for it
     ///   too**: a regenerated cache is the same kind of curve, and every reader that dispatches
@@ -348,6 +350,13 @@ impl Model {
         vertices: [Handle<Vertex>; 2],
         given: impl FnOnce(&Model) -> EdgeGiven,
     ) -> Result<EdgeCache, EdgeDecline> {
+        // The pusher is asked at most once, and only where this crate's own roads do not answer;
+        // a rim may need two of its pieces.
+        let mut given = Some(given);
+        let mut asked = None;
+        let mut ask = |m: &Model| -> EdgeGiven {
+            *asked.get_or_insert_with(|| (given.take().expect("the pusher is asked once"))(m))
+        };
         // A straight edge runs through its start vertex. Its direction is the truth's where the
         // truth names one (`exact`, rounded once, turned to run from the start vertex to the end —
         // `road` its bound); otherwise it is the endpoints' own difference, and `road` says why no
@@ -390,7 +399,7 @@ impl Model {
                     surfaces,
                     self.world_line_direction_f64(surfaces),
                     |g| g.direction,
-                    || given(self),
+                    || ask(self),
                 );
                 let (exact, road) = split(road);
                 line(exact, road)
@@ -424,7 +433,7 @@ impl Model {
                     surfaces,
                     self.world_rim_centre_f64(cyl, plane).map(|c| c.as_array()),
                     |g| g.centre,
-                    || given(self),
+                    || ask(self),
                 );
                 let (exact, centre) = split(road);
                 let center = match exact {
@@ -444,22 +453,42 @@ impl Model {
                             axis: b.axis,
                             ref_dir: b.ref_dir,
                             radius: b.radius,
+                            tilt: None,
                         });
                         Ok(EdgeCache::Ellipse {
                             cache: Cache::known(circle, known),
                         })
                     }
-                    // `Oblique` (`Along` returned above): the plane tilts the circle onto itself, the plane cache's
-                    // normal giving the tilt; numbers that cannot say the tilt (one along the
-                    // axis, or none at all) are a degenerate curve, not a circle. The tilt is the
-                    // caches' `f64` arithmetic, not the truth's rounding, so nothing is known of it.
-                    _ => Ok(EdgeCache::Ellipse {
-                        cache: Cache::Unrealized {
-                            value: circle
-                                .tilted_into(p.normal())
-                                .ok_or(EdgeDecline::Degenerate)?,
-                        },
-                    }),
+                    // `Oblique` (`Along` returned above): the plane tilts the circle onto itself —
+                    // by the truth's tilt where the truth is stated in the world (correctly
+                    // rounded) or the pusher realizes it, else by the plane cache's normal. Numbers
+                    // that cannot say the tilt (one along the axis, or none at all) are a degenerate
+                    // curve, not a circle.
+                    _ => {
+                        let road = self.known_piece(
+                            surfaces,
+                            self.world_rim_tilt_f64(cyl, plane),
+                            |g| g.tilt,
+                            || ask(self),
+                        );
+                        let curve = match road {
+                            Road::Realized((t, _)) => circle.with_tilt(t),
+                            _ => circle.tilted_into(p.normal()),
+                        }
+                        .ok_or(EdgeDecline::Degenerate)?;
+                        let known = centre.and(cylinder).and(road.map(|(_, b)| b)).map(
+                            |((centre, b), tilt)| EllipseBound {
+                                centre,
+                                axis: b.axis,
+                                ref_dir: b.ref_dir,
+                                radius: b.radius,
+                                tilt: Some(tilt),
+                            },
+                        );
+                        Ok(EdgeCache::Ellipse {
+                            cache: Cache::known(curve, known),
+                        })
+                    }
                 }
             }
             // Two cylinders whose axes are parallel meet on rulings — straight lines along the
@@ -533,6 +562,7 @@ impl Model {
             .or_insert(EdgeGiven::NONE);
         keep(&mut kept.direction, given.direction);
         keep(&mut kept.centre, given.centre);
+        keep(&mut kept.tilt, given.tilt);
     }
 
     /// **A rim's centre, realized from the truth** — the cylinder's world statement meets its
@@ -545,6 +575,14 @@ impl Model {
         let name = self.world_plane_name(plane).ok()?;
         let c = nacre_exact::axis_plane_meet(name.narrow()?, &def.origin(), &def.dir())?;
         Some(Point3::from_array(c.map(|r| r.to_f64())))
+    }
+
+    /// **A tilted rim's tilt, realized from the truth** — the cylinder's world statement and its
+    /// plane's world name ([`nacre_exact::rim_tilt_f64`], the nearest `f64`s). `None` where either has
+    /// no world statement or the plane holds the axis direction.
+    fn world_rim_tilt_f64(&self, cyl: Handle<Surface>, plane: Handle<Surface>) -> Option<[f64; 2]> {
+        let def = self.world_cylinder_def_unchecked(cyl).ok()?;
+        nacre_exact::rim_tilt_f64(&self.world_plane_name(plane).ok()?, &def)
     }
 
     /// The handles reachable from the live solids — the live model.
