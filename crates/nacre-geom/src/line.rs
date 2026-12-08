@@ -101,6 +101,31 @@ impl Line {
         (p - self.origin).cross(self.direction).norm()
     }
 
+    /// **What `|distance(p) − radius|` can report for a point exactly `radius` from the line** — the
+    /// rounding of [`Cylinder::distance`](crate::Cylinder::distance) about this line as its axis,
+    /// and of [`distance`](Line::distance) itself at `radius = 0`; see `Plane::distance_eps` for why
+    /// the term exists at all.
+    ///
+    /// The operations, each rounding by at most `u = ε/2` of its own result: `w = p − o`, the cross
+    /// product `w × d` (two products and a difference per component), its norm (three squares, two
+    /// sums, a root) and the subtraction of the radius. A component of the cross product errs by at
+    /// most `3u` of the two products it subtracts, so the whole vector by `3u·‖w‖₁‖d‖₁` — the
+    /// products are as large as the offset from the origin, not the distance from the line, and
+    /// cancel to the radius far along a tilted line. The norm adds `2.5u` of itself and the
+    /// subtraction `u` of its operands: `u(3‖w‖₁‖d‖₁ + 3.5|w × d| + r)` to first order, held here at
+    /// `2ε` of each term — loose, the safe direction.
+    ///
+    /// Assumes the values and their products stay in `f64`'s normal range: below it a rounding errs
+    /// by a fixed half step, not a fraction of its result, and no term here charges that.
+    #[inline]
+    pub fn offset_distance_eps(self, p: Point3, radius: f64) -> f64 {
+        let w = p - self.origin;
+        let d = self.direction;
+        let w1: f64 = (0..3).map(|i| w[i].abs()).sum();
+        let d1: f64 = (0..3).map(|i| d[i].abs()).sum();
+        2.0 * f64::EPSILON * (w1 * d1 + self.distance(p).abs() + radius.abs())
+    }
+
     /// Whether `p` lies on the line within `tol` (a caller-supplied epsilon).
     #[inline]
     pub fn contains(self, p: Point3, tol: f64) -> bool {

@@ -952,38 +952,15 @@ impl SurfaceCache {
     /// The converse proves nothing — the allowance can be up to about twice its exact sum. It
     /// scales with the coordinates and the cache's numbers, so it holds at any size.
     pub fn distance_and_allowance(&self, p: Point3, beta: &[Mag; 3]) -> Option<(f64, f64)> {
-        // A plane reads `n̂·(p̂ − ô)`, which is `0` on the truth (`n·(p − o)`, its anchor on the
-        // plane): the difference is `n̂·((p̂ − p) − (ô − o)) + (n̂ − n)·(p − o)`, at most
-        // `Σ(|n̂ᵢ| + νᵢ)(βᵢ + ωᵢ) + Σνᵢ(|p̂ᵢ| + |ôᵢ|)` — `ω` the anchor's bound, `ν` the normal's.
-        // A cylinder reads `|(p̂ − â) × d̂| − r̂`, which is `0` on the truth (its unit axis `d`, its
-        // origin on the axis): the cross products differ by `((p̂ − â) − (p − a)) × d̂ + (p − a) ×
-        // (d̂ − d)`, at most `Σ(βᵢ + αᵢ)·‖d̂‖₁ + (‖p̂‖₁ + ‖â‖₁ + Σ(βᵢ + αᵢ))·Σνᵢ`, and the radii by
-        // `ρ` — `α`, `ν`, `ρ` the origin's, axis's and radius's bounds. Every sum rounds up
-        // (`Mag`); the `f64` distance's own rounding is `distance_eps`'s, added last.
-        let sum = |v: [Mag; 3]| v[0].plus(v[1]).plus(v[2]);
-        let abs1 = |v: [f64; 3]| sum(v.map(Mag::of));
-        let c = p.as_array();
-        let bounds = match self {
+        match self {
             SurfaceCache::Plane {
-                cache:
-                    Cache::Realized {
-                        value: plane,
-                        bound: PlaneBound { anchor, normal },
-                    },
+                cache: Cache::Realized { value, bound },
                 ..
-            } => {
-                let (n, o) = (plane.normal().as_array(), plane.origin().as_array());
-                sum(core::array::from_fn(|i| {
-                    Mag::of(n[i])
-                        .plus(normal[i])
-                        .times(beta[i].plus(anchor[i]))
-                        .plus(normal[i].times(Mag::of(c[i]).plus(Mag::of(o[i]))))
-                }))
-            }
+            } => Some(plane_form(*value, bound, p, beta)),
             SurfaceCache::Cylinder {
                 cache:
                     Cache::Realized {
-                        value: cylinder,
+                        value,
                         bound:
                             CylinderBound {
                                 origin,
@@ -992,22 +969,16 @@ impl SurfaceCache {
                                 ..
                             },
                     },
-            } => {
-                let (a, d) = (
-                    cylinder.axis().origin().as_array(),
-                    cylinder.axis().direction().as_array(),
-                );
-                let moved = sum(core::array::from_fn(|i| beta[i].plus(origin[i])));
-                moved
-                    .times(abs1(d))
-                    .plus(abs1(c).plus(abs1(a)).plus(moved).times(sum(*axis)))
-                    .plus(*radius)
-            }
-            SurfaceCache::Plane { .. } | SurfaceCache::Cylinder { .. } => return None,
-        };
-        let surface = self.to_geom();
-        let allowance = bounds.plus(Mag::of(surface.distance_eps(p))).upper_f64();
-        Some((surface.distance(p), allowance))
+            } => Some(axis_form(
+                value.axis(),
+                value.radius(),
+                [origin, axis],
+                *radius,
+                p,
+                beta,
+            )),
+            SurfaceCache::Plane { .. } | SurfaceCache::Cylinder { .. } => None,
+        }
     }
 
     /// The realized geometry as a [`nacre_geom::Surface`] — for its own questions (`distance`,
@@ -1035,6 +1006,82 @@ impl SurfaceCache {
             (slot, cache) => panic!("a surface's cache keeps its kind: {slot:?} <- {cache:?}"),
         }
     }
+}
+
+/// **The plane form** — a point's distance from a realized plane and how far it may be while the
+/// point's truth lies on the plane's truth: `(distance, allowance)` for `p` within `beta` of its
+/// truth, the plane's anchor and unit normal within `bound` of theirs. The one spelling of that
+/// allowance — a plane's cache and a curve's plane read it.
+///
+/// The plane reads `n̂·(p̂ − ô)`, which is `0` on the truth (`n·(p − o)`, its anchor on the plane):
+/// the difference is `n̂·((p̂ − p) − (ô − o)) + (n̂ − n)·(p − o)`, at most
+/// `Σ(|n̂ᵢ| + νᵢ)(βᵢ + ωᵢ) + Σνᵢ(|p̂ᵢ| + |ôᵢ|)` — `ω` the anchor's bound, `ν` the normal's. Every sum
+/// rounds up (`Mag`); the `f64` distance's own rounding ([`nacre_geom::Plane::distance_eps`]) is
+/// added last, and the whole read as an `f64` no smaller than itself. One-sided: `distance >
+/// allowance` proves the truths apart, and the allowance can be up to about twice its exact sum.
+fn plane_form(
+    plane: nacre_geom::Plane,
+    bound: &PlaneBound,
+    p: Point3,
+    beta: &[Mag; 3],
+) -> (f64, f64) {
+    let PlaneBound { anchor, normal } = bound;
+    let (n, o, c) = (
+        plane.normal().as_array(),
+        plane.origin().as_array(),
+        p.as_array(),
+    );
+    let terms = sum3(core::array::from_fn(|i| {
+        Mag::of(n[i])
+            .plus(normal[i])
+            .times(beta[i].plus(anchor[i]))
+            .plus(normal[i].times(Mag::of(c[i]).plus(Mag::of(o[i]))))
+    }));
+    let allowance = terms.plus(Mag::of(plane.distance_eps(p))).upper_f64();
+    (plane.distance(p), allowance)
+}
+
+/// **The axis form** — a point's distance from the round surface of `radius` about a realized line,
+/// `||(p̂ − â) × d̂| − r̂|`, and how far it may be while the point's truth lies at the true radius from
+/// the true line: `(distance, allowance)` for `p` within `beta` of its truth, the line's point and
+/// unit direction within `bound`'s `[point, direction]` of theirs, the radius within `radius_bound`.
+/// A cylinder's cache reads it, and a curve's line at radius `0`.
+///
+/// `|(p − a) × d|` is the radius on the truth (its unit direction `d`, its point `a` on the line):
+/// the cross products differ by `((p̂ − â) − (p − a)) × d̂ + (p − a) × (d̂ − d)`, at most
+/// `Σ(βᵢ + αᵢ)·‖d̂‖₁ + (‖p̂‖₁ + ‖â‖₁ + Σ(βᵢ + αᵢ))·Σνᵢ`, and the radii by `ρ` — `α`, `ν`, `ρ` the
+/// point's, direction's and radius's bounds. Every sum rounds up (`Mag`); the `f64` distance's own
+/// rounding ([`nacre_geom::Line::offset_distance_eps`]) is added last. One-sided, as
+/// [`plane_form`].
+fn axis_form(
+    line: nacre_geom::Line,
+    radius: f64,
+    bound: [&[Mag; 3]; 2],
+    radius_bound: Mag,
+    p: Point3,
+    beta: &[Mag; 3],
+) -> (f64, f64) {
+    let [origin, axis] = bound;
+    let abs1 = |v: [f64; 3]| sum3(v.map(Mag::of));
+    let (a, d, c) = (
+        line.origin().as_array(),
+        line.direction().as_array(),
+        p.as_array(),
+    );
+    let moved = sum3(core::array::from_fn(|i| beta[i].plus(origin[i])));
+    let terms = moved
+        .times(abs1(d))
+        .plus(abs1(c).plus(abs1(a)).plus(moved).times(sum3(*axis)))
+        .plus(radius_bound);
+    let allowance = terms
+        .plus(Mag::of(line.offset_distance_eps(p, radius)))
+        .upper_f64();
+    ((line.distance(p) - radius).abs(), allowance)
+}
+
+/// A sum of three bounds, rounded up.
+fn sum3(v: [Mag; 3]) -> Mag {
+    v[0].plus(v[1]).plus(v[2])
 }
 
 /// **One kind of surface's [`Cache`], without a plane's name** — what a writer of the surface cache
