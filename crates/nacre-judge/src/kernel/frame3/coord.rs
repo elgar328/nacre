@@ -272,18 +272,17 @@ fn parallel_dot_climb(mut dot: impl FnMut(usize) -> HpBounded, j: ProofStandard)
 /// coincidence limit subtends across the model. `None` when a normal cannot be bounded away from
 /// zero — a degenerate plane has no direction to be off by.
 fn dir_gap(d: &HpBounded, planes: &[[HpBounded; 4]; 3], prec: usize) -> Gap {
-    let mut denom = Mag::of(1.0);
+    let mut denom = MagLo::of(1.0);
     for p in planes {
         // `|n| ≥ max|n_k|`, which is enough and needs no square root. One component clearing zero
         // is all a normal needs, so a shortfall only counts when **every** component fell short —
         // and then the smallest of them is the cheapest way out.
-        let mut lo = Mag::ZERO;
+        let mut lo = MagLo::ZERO;
         let mut short: Option<usize> = None;
         let mut vanished = 0;
         for c in p.iter().take(3) {
             match denom_lo(c) {
-                Ok(b) if lo.lt(b) => lo = b,
-                Ok(_) => {}
+                Ok(b) => lo = lo.max(b),
                 Err(Gap::Unresolved { short: s }) => {
                     short = Some(short.map_or(s, |t: usize| t.min(s)));
                 }

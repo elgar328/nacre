@@ -581,7 +581,7 @@ fn a_vertical_edge_holds_x_and_y_across_two_turned_boxes() {
     assert_ne!(planes[wa].chain_id, planes[cap_b].chain_id);
     let starved = ProofStandard {
         prec: 8,
-        coincidence: Mag::pow2(-4000),
+        coincidence: nacre_exact::MagLo::pow2(-4000),
         scale: Mag::of(16.0),
         cap: 8,
     };
@@ -1346,7 +1346,7 @@ fn two_caps_described_exactly_are_one_plane() {
         // to report the bound it actually achieved.
         let standard = ProofStandard {
             prec,
-            coincidence: Mag::pow2(-4000),
+            coincidence: nacre_exact::MagLo::pow2(-4000),
             scale: Mag::of(16.0),
             cap: prec,
         };
@@ -1388,7 +1388,7 @@ fn two_caps_described_exactly_are_one_plane() {
         let notes = Notes::new();
         let standard = ProofStandard {
             prec,
-            coincidence: Mag::pow2(-4000),
+            coincidence: nacre_exact::MagLo::pow2(-4000),
             scale: Mag::of(16.0),
             cap: prec,
         };
@@ -2234,7 +2234,7 @@ mod name_integer_road {
 
         let starved = ProofStandard {
             prec: 8,
-            coincidence: Mag::pow2(-4000),
+            coincidence: nacre_exact::MagLo::pow2(-4000),
             scale: Mag::of(16.0),
             cap: 8,
         };

@@ -25,7 +25,7 @@
 //! under-estimates the true error.
 
 use astro_float::BigFloat;
-use nacre_exact::{Angle, Axis, Bounded, HpBounded, Mag, Orient, Rat, bigfloat_upper_f64};
+use nacre_exact::{Angle, Axis, Bounded, HpBounded, Mag, MagLo, Orient, Rat, bigfloat_upper_f64};
 #[cfg(feature = "parallel")]
 use std::sync::{Arc as HpRc, OnceLock as HpOnce};
 #[cfg(not(feature = "parallel"))]

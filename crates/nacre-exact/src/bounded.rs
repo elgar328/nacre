@@ -23,7 +23,7 @@
 
 use astro_float::BigFloat;
 
-use crate::{HP_RM, Mag, Rat};
+use crate::{HP_RM, Mag, MagLo, Rat};
 
 /// A rational as an arbitrary-precision float.
 ///
@@ -306,15 +306,15 @@ impl HpBounded {
     /// `None` is **"not decided at this precision"**, not "proved zero" — no finite precision
     /// proves a transcendental equality. The caller either climbs the ladder or says so.
     pub fn sign(&self) -> Option<bool> {
-        let low = Mag::below(&self.value)?;
-        self.error.lt(low).then(|| self.value.is_positive())
+        let low = MagLo::below(&self.value)?;
+        low.exceeds(self.error).then(|| self.value.is_positive())
     }
 
     /// A positive lower bound on this interval's true magnitude, or `None` when it may reach
-    /// zero — [`Mag::below`]'s exponent floor on the computed value, minus the radius, in the
-    /// rounded-toward-zero direction [`Mag::minus`] exists for.
-    fn mag_lo(&self) -> Option<Mag> {
-        Mag::below(&self.value)?.minus(self.error)
+    /// zero — [`MagLo::below`]'s exponent floor on the computed value, minus the radius
+    /// ([`MagLo::minus`]).
+    fn mag_lo(&self) -> Option<MagLo> {
+        MagLo::below(&self.value)?.minus(self.error)
     }
 
     /// Division by an **interval** divisor — what [`HpBounded::div_exact`] refuses, made sound by
@@ -360,7 +360,7 @@ impl HpBounded {
         let s = self.value.sqrt(prec, HP_RM);
         let one = BigFloat::from_f64(1.0, prec);
         let value = one.div(&s, prec, HP_RM);
-        let denom = Mag::pow2(1 + (e - 1) + (e - 1).div_euclid(2));
+        let denom = MagLo::pow2(1 + (e - 1) + (e - 1).div_euclid(2));
         let ro = Self::round_off(&value, prec);
         let error = self.error.over(denom)?.plus(ro).plus(ro);
         Some(HpBounded::new(value, error))

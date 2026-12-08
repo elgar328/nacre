@@ -17,8 +17,10 @@ pub struct ProofStandard {
     /// The precision the escalation realizes definitions at — chosen for this model, uniform
     /// across the operation so [`WitnessPoint`]'s realization cache stays warm.
     pub prec: usize,
-    /// Two things **proved** to lie within this distance of each other are one thing.
-    pub coincidence: Mag,
+    /// Two things **proved** to lie within this distance of each other are one thing. A lower
+    /// bound on the limit [`coincidence_for`] defines: a gap is proved within it only when the
+    /// gap's upper bound is at or below this.
+    pub coincidence: MagLo,
     /// The model's size — what turns the length limit into an angle for the one judgement whose
     /// question is about directions ([`dir_sign_judge`]).
     pub scale: Mag,
@@ -96,8 +98,8 @@ pub(super) enum Gap {
 ///
 /// The mantissa is deliberately not read: `lb` is an exponent bound, so `short` is generous by up
 /// to a bit — in the direction that costs a word, not correctness.
-pub(super) fn denom_lo(v: &HpBounded) -> Result<Mag, Gap> {
-    let Some(lo) = Mag::below(&v.value) else {
+pub(super) fn denom_lo(v: &HpBounded) -> Result<MagLo, Gap> {
+    let Some(lo) = MagLo::below(&v.value) else {
         return Err(Gap::Vanished); // the midpoint is exactly zero
     };
     match lo.minus(v.error) {
@@ -128,7 +130,7 @@ pub(super) fn denom_lo(v: &HpBounded) -> Result<Mag, Gap> {
 /// starts deep, undershoot and realize everything twice for nothing.
 pub(super) fn escalate(
     j: ProofStandard,
-    limit: Mag,
+    limit: MagLo,
     mut attempt: impl FnMut(usize) -> Result<Orient, Gap>,
 ) -> Decision {
     #[cfg(any(test, feature = "test-util"))]
@@ -169,7 +171,7 @@ pub(super) fn escalate(
             // this honestly: a row that is exactly zero (a plane perpendicular to the rotation
             // axis keeps its coordinate exactly) multiplies every error term to nothing.
             Gap::Of(g) if g.is_zero() => return done(prec, Decision::Sign(Orient::Zero)),
-            Gap::Of(g) if !limit.lt(g) => return done(prec, Decision::Coincident { within: g }),
+            Gap::Of(g) if limit.covers(g) => return done(prec, Decision::Coincident { within: g }),
             Gap::Of(g) => match (g.exp2(), limit.exp2()) {
                 (Some(gx), Some(lx)) => ((gx - lx).max(1) as usize, Some(g)),
                 // A limit with no exponent (a zero bound) is a target no depth reaches.
@@ -255,11 +257,15 @@ pub fn trial_bound(p: &WitnessPoint) -> Mag {
 ///   erring high merges features that were genuinely apart, so the asymmetry says push it down;
 ///   and a word is the natural unit because astro-float allocates whole words anyway.
 ///
+/// Exactly `scale · 2⁻¹⁸⁰` — a power-of-two part of the size, which needs no rounding — as the
+/// lower bound a limit is held as (a gap is proved within it when the gap's upper bound is at or
+/// below it).
+///
 /// The one spelling of the rule: the judges' [`ProofStandard::coincidence`] (the model's size)
 /// and the realization's reading of a coordinate as `+0.0` (the point's own size, which is never
 /// larger, so that reading errs strict) both call this.
-pub fn coincidence_for(scale: Mag) -> Mag {
-    scale.times(Mag::pow2(-52)).times(Mag::pow2(-128))
+pub fn coincidence_for(scale: Mag) -> MagLo {
+    MagLo::fraction_of(scale, -52 - 128)
 }
 
 /// **The precision this model needs, in bits** — from `worst`, the largest [`trial_bound`] over
@@ -284,7 +290,7 @@ pub fn coincidence_for(scale: Mag) -> Mag {
 /// This is an *estimate*, and correctness does not rest on it: every judgement checks its own
 /// interval, so an under-estimate costs a re-run and never an answer. It is deliberately
 /// generous by one word to cover the determinant arithmetic stacked on top of the coordinates.
-pub fn precision_for(worst: Mag, limit: Mag) -> usize {
+pub fn precision_for(worst: Mag, limit: MagLo) -> usize {
     // `worst = C · 2⁻ᵗʳⁱᵃˡ`, so `C = worst · 2ᵗʳⁱᵃˡ` and `need = log₂C − log₂limit`.
     let (Some(w), Some(l)) = (worst.exp2(), limit.exp2()) else {
         return TRIAL_PREC; // an exact model, or no limit to reach — nothing to size
@@ -328,7 +334,7 @@ pub(super) fn distance_bound(det_rad: Mag, cross: &[HpBounded; 3], prec: usize) 
         return Gap::Vanished;
     };
     // `√(m · 2^e) ≥ 2^(⌊e/2⌋ − 1)` for `m ∈ [0.5, 1)`, which is the bound we need below.
-    let norm_lo = Mag::pow2(e.div_euclid(2) - 1);
+    let norm_lo = MagLo::pow2(e.div_euclid(2) - 1);
     match det_rad.over(norm_lo) {
         Some(b) => Gap::Of(b),
         None => Gap::Vanished,

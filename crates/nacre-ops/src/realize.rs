@@ -240,7 +240,7 @@ impl Realization {
                 let coincidence = nacre_judge::coincidence_for(scale);
                 for k in 0..3 {
                     let reach = Mag::above(&p[k].value).plus(p[k].error);
-                    if reach.lt(coincidence) {
+                    if coincidence.exceeds(reach) {
                         e[k] = reach;
                         continue;
                     }
@@ -859,7 +859,10 @@ pub fn audit_surface_bound(model: &Model, h: Handle<Surface>) -> Option<bool> {
     const BITS: usize = LADDER[3];
     let past = |v: f64, truth: &HpBounded, bound: Mag| -> Option<bool> {
         let gap = HpBounded::of_f64(v, BITS)?.sub(truth, BITS);
-        Some(gap.abs_lower_f64().is_some_and(|g| bound.lt(Mag::of(g))))
+        Some(
+            gap.abs_lower_f64()
+                .is_some_and(|g| nacre_exact::MagLo::of(g).exceeds(bound)),
+        )
     };
     let past3 = |v: [f64; 3], truth: &[HpBounded; 3], bound: &[Mag; 3]| -> Option<bool> {
         let mut any = false;

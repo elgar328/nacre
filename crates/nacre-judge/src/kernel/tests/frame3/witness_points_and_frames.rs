@@ -99,7 +99,7 @@ fn the_climb_lands_where_the_shortfall_names_in_one_jump() {
     let mut asked = Vec::new();
     let j = ProofStandard {
         prec: 256,
-        coincidence: Mag::pow2(-300),
+        coincidence: MagLo::pow2(-300),
         scale: Mag::of(1.0),
         cap: 4096,
     };
@@ -125,7 +125,7 @@ fn the_climb_lands_where_the_shortfall_names_in_one_jump() {
 fn a_gap_that_never_reaches_the_limit_is_exhausted_not_coincident() {
     let j = ProofStandard {
         prec: 256,
-        coincidence: Mag::pow2(-300),
+        coincidence: MagLo::pow2(-300),
         scale: Mag::of(1.0),
         cap: 512,
     };
@@ -172,7 +172,7 @@ fn a_gap_that_never_reaches_the_limit_is_exhausted_not_coincident() {
 fn a_degenerate_witness_is_told_apart_from_an_exhausted_one() {
     let j = ProofStandard {
         prec: 256,
-        coincidence: Mag::pow2(-300),
+        coincidence: MagLo::pow2(-300),
         scale: Mag::of(1.0),
         cap: 4096,
     };
@@ -239,7 +239,7 @@ fn a_structural_zero_comes_back_proved_not_assumed() {
         panic!("{out:?} — a structural zero must be proved, not assumed");
     };
     assert!(
-        !j.coincidence.lt(within),
+        j.coincidence.covers(within),
         "reported {:?} against a limit of {:?}",
         within.exp2(),
         j.coincidence.exp2()
@@ -249,7 +249,7 @@ fn a_structural_zero_comes_back_proved_not_assumed() {
     // …and the limit is genuinely consulted: ask for a coincidence a thousand bits finer than
     // the model can carry and the same judgement must refuse to call it one.
     let strict = ProofStandard {
-        coincidence: Mag::pow2(-2000),
+        coincidence: MagLo::pow2(-2000),
         cap: 512,
         ..j
     };
@@ -263,7 +263,7 @@ fn a_structural_zero_comes_back_proved_not_assumed() {
     };
     // What it *could* show is still the honest number, and it is nowhere near the limit asked
     // for: the report says "within this much", not "these are the same".
-    assert!(strict.coincidence.lt(w), "reported {:?}", w.exp2());
+    assert!(!strict.coincidence.covers(w), "reported {:?}", w.exp2());
 }
 
 /// **The design principle, as a test: raising the precision must actually narrow the bound.**

@@ -1181,6 +1181,7 @@ pub struct Model {
 // 수치 층 — 「값 + 그 값이 갇힌 오차」. 같은 것의 다른 정밀도는 `Hp` 접두사 하나로만 다르다.
 // crates/nacre-exact/src
 pub struct Mag { m: f64, e: i64 }                                  // f64 밖 범위의 보수적 크기(0에서 먼 쪽)
+pub struct MagLo(Mag)                                              // 그 하한(0 쪽) — 나눗수·바닥·문턱은 이 타입만
 
 // ── 원자 — 값 하나 + 그 반경. «참값 ∈ value ± error» 가 증명된 것만 담는다. ──
 pub struct Bounded   { pub value: f64,      pub error: f64 }
@@ -1436,12 +1437,10 @@ pub enum MoveNode {
 /// 삼백 번 돌린 솔리드엔 1e+15 의 해상도라, 비트는 커널이 모델마다 계산하는 구현 세부다.
 pub struct ProofStandard {
     pub prec: usize,                          // 상승이 정의를 실현하는 정밀도 — 연산 내내 균일(메모가 따뜻하게)
-    pub coincidence: Mag,                     // 이보다 가깝다고 **증명**되면 하나다(2⁻¹⁸⁰ 계열)
+    pub coincidence: MagLo,                   // 틈의 상한이 이 아래로 **증명**되면 하나다(2⁻¹⁸⁰ 계열)
     pub scale: Mag,                           // 모델 크기 — 길이 한계를 방향 질문의 각도로 바꾼다
     pub cap: usize,                           // 비용 한계이지 해상도 한계가 아니다
 }
-// `coincidence` 는 전역 tol 이 아니다: tol 은 «이보다 가까우면 모르고 합친다», 이것은 «일치는 이보다
-// 가깝다고 증명돼야 한다». 증명 못 하면 상승하고, 그러고도 못 하면 그렇게 말한다.
 
 pub enum Decision {
     Sign(Orient),                             // 증명된 부호 — Zero 는 그것을 증명할 수 있는 경로에서만

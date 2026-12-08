@@ -51,7 +51,7 @@ fn a_chain_holding_a_frame_never_reaches_the_coefficient_transport() {
 }
 
 use super::*;
-use nacre_exact::Mag;
+use nacre_exact::{Mag, MagLo};
 use nacre_math::Point3;
 
 /// How these fixtures judge; production chooses both per model. The coincidence limit is the
@@ -561,7 +561,7 @@ fn a_names_nearest_spelling_stands_wherever_its_integers_are_in_range() {
 fn starved() -> ProofStandard {
     ProofStandard {
         prec: 8,
-        coincidence: Mag::pow2(-4000),
+        coincidence: MagLo::pow2(-4000),
         scale: Mag::of(16.0),
         cap: 8,
     }

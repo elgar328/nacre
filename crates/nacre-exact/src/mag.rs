@@ -1,4 +1,5 @@
-//! [`Mag`] — a non-negative upper bound that does not run out of exponent range.
+//! [`Mag`] — a non-negative upper bound that does not run out of exponent range — and
+//! [`MagLo`], its lower-bound twin.
 //!
 //! **Why not `f64`.** Every error radius in the judgment path is proportional to `2⁻ᵖʳᵉᶜ`, and the
 //! precision ladder climbs. At 2048 bits that factor is `≈1e-617`, which underflows an `f64` to
@@ -7,10 +8,13 @@
 //! mantissa needed for a radius is tiny (a handful of bits buys a bound within a percent), but the
 //! **exponent** must survive, so this splits them: `m · 2^e` with `e: i64`.
 //!
-//! **Every operation rounds away from zero.** A bound that rounds to nearest can land just below
-//! the quantity it bounds, and one such step is enough to turn "cannot decide" into a wrong
-//! answer. Each result is therefore inflated by a relative `2·ε`, which covers the `f64` rounding
-//! of the bound arithmetic itself.
+//! **Every operation rounds the way its result bounds.** A bound that rounds to nearest can land
+//! on the wrong side of the quantity it bounds, and one such step is enough to turn "cannot
+//! decide" into a wrong answer. A [`Mag`] rounds away from zero: each result is inflated by a
+//! relative `2·ε`, which covers the `f64` rounding of the bound arithmetic itself. A [`MagLo`]
+//! rounds toward zero. The two are separate types so that an upper bound standing where a lower
+//! one must — a divisor, the minuend of a difference that has to stay positive, a floor — does not
+//! compile.
 
 use astro_float::BigFloat;
 
@@ -107,7 +111,8 @@ impl Mag {
         Mag { m: 0.5, e: e + 1 }
     }
 
-    /// The smallest representable bound at or above `|x| · 2^e`.
+    /// An upper bound on `|x| · 2^e`, one rounding step above it even where `x` is exact. Zero,
+    /// infinite and NaN `x` all give [`Mag::ZERO`].
     pub fn scaled(x: f64, e: i64) -> Mag {
         let x = x.abs();
         if x == 0.0 || !x.is_finite() {
@@ -117,7 +122,7 @@ impl Mag {
         Mag { m, e: me + e }.inflate()
     }
 
-    /// The smallest representable bound at or above `|x|`.
+    /// An upper bound on `|x|` — [`Mag::scaled`] at `e = 0`.
     pub fn of(x: f64) -> Mag {
         Mag::scaled(x, 0)
     }
@@ -131,18 +136,6 @@ impl Mag {
         match x.exponent() {
             Some(e) if !x.is_zero() => Mag::pow2(i64::from(e)),
             _ => Mag::ZERO,
-        }
-    }
-
-    /// A lower bound on `|x|` (`|x| ≥ 2^(exponent−1)`), or `None` when `x` is zero.
-    ///
-    /// Reading the mantissa would tighten this by up to one bit. It is left at the exponent
-    /// because the error is in the safe direction — a judgement declines slightly sooner than it
-    /// must, and the ladder is what recovers those, not a tighter comparison here.
-    pub fn below(x: &BigFloat) -> Option<Mag> {
-        match x.exponent() {
-            Some(e) if !x.is_zero() => Some(Mag::pow2(i64::from(e) - 1)),
-            _ => None,
         }
     }
 
@@ -208,76 +201,30 @@ impl Mag {
         .inflate()
     }
 
-    /// An upper bound on `self / other`, rounded away from zero. `None` when `other` is zero —
-    /// there is no bound to give, and returning a large one would be a guess.
-    pub fn over(self, other: Mag) -> Option<Mag> {
-        if other.m == 0.0 {
+    /// An upper bound on `self / d`, rounded away from zero. The divisor is a [`MagLo`]: dividing
+    /// by an upper bound would understate the quotient. `None` when `d` is zero — there is no
+    /// bound to give, and returning a large one would be a guess.
+    pub fn over(self, d: MagLo) -> Option<Mag> {
+        let d = d.0;
+        if d.m == 0.0 {
             return None;
         }
         if self.m == 0.0 {
             return Some(Mag::ZERO);
         }
-        let (m, e) = frexp(self.m / other.m);
+        let (m, e) = frexp(self.m / d.m);
         Some(
             Mag {
                 m,
-                e: e + self.e - other.e,
+                e: e + self.e - d.e,
             }
             .inflate(),
         )
     }
 
-    /// A **lower** bound on `self − other`, or `None` when the difference may not be positive.
-    ///
-    /// This is the one operation here that rounds *toward* zero, and it has to: its result is
-    /// used where a quantity must be shown to be at least so large (a norm that has to stay away
-    /// from zero before anything is divided by it). Rounding it up the way everything else
-    /// rounds would turn a lower bound into a claim, which is the failure this whole type exists
-    /// to prevent.
-    pub fn minus(self, other: Mag) -> Option<Mag> {
-        if other.m == 0.0 {
-            return (self.m != 0.0).then_some(self);
-        }
-        if !other.lt(self) {
-            return None; // the difference may be zero or negative — no positive lower bound
-        }
-        let de = self.e - other.e;
-        if de > GAP {
-            return Some(self.deflate()); // `other` cannot reach `self`'s mantissa
-        }
-        let m = self.m - other.m * pow2_f64(-de);
-        if m <= 0.0 {
-            return None;
-        }
-        let (nm, ne) = frexp(m);
-        Some(
-            Mag {
-                m: nm,
-                e: ne + self.e,
-            }
-            .deflate(),
-        )
-    }
-
-    /// Round the mantissa toward zero by one relative step — the mirror of [`Mag::inflate`], for the
-    /// lower-bound direction.
-    fn deflate(self) -> Mag {
-        if self.m == 0.0 {
-            return self;
-        }
-        let m = self.m / UP;
-        if m < 0.5 {
-            Mag {
-                m: m * 2.0,
-                e: self.e - 1,
-            }
-        } else {
-            Mag { m, e: self.e }
-        }
-    }
-
-    /// Is this bound strictly below `other`? Used to ask whether a value's magnitude clears its
-    /// own error radius.
+    /// Is this bound strictly below `other`? Two upper bounds compared — the wider of two radii, a
+    /// radius against a floor. Against a lower bound the questions are [`MagLo::exceeds`] and
+    /// [`MagLo::covers`].
     pub fn lt(self, other: Mag) -> bool {
         if self.m == 0.0 {
             return other.m != 0.0;
@@ -301,6 +248,182 @@ impl Mag {
     }
 }
 
+/// The next `f64` toward zero from a positive normal `x` — the step [`MagLo`] takes where the
+/// nearest-rounded result landed above the true one.
+fn step_down(x: f64) -> f64 {
+    debug_assert!(x.is_normal() && x > 0.0);
+    f64::from_bits(x.to_bits() - 1)
+}
+
+/// A non-negative **lower** bound, `m · 2^e` as a [`Mag`] holds it: the stored value is never
+/// larger than the quantity it bounds.
+///
+/// A lower bound stands where an upper one must not — a divisor ([`Mag::over`] takes only this),
+/// the minuend of a difference that has to stay positive, a magnitude that has to be shown to clear
+/// an error radius — so it is its own type, and the direction does not rest on a variable's name.
+/// Every operation rounds toward zero, and only by the step the `f64` arithmetic actually took
+/// upward: an exact result (a power of two, a quotient of equals) stays exact.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct MagLo(Mag);
+
+impl MagLo {
+    /// The lower bound `0`, true of every magnitude.
+    pub const ZERO: MagLo = MagLo(Mag::ZERO);
+
+    /// Exactly `2^e`.
+    pub fn pow2(e: i64) -> MagLo {
+        MagLo(Mag::pow2(e))
+    }
+
+    /// `|x|` exactly — a finite `f64` is its own lower bound. Infinite and NaN `x` give
+    /// [`MagLo::ZERO`], which is a lower bound on any magnitude.
+    pub fn of(x: f64) -> MagLo {
+        let x = x.abs();
+        if x == 0.0 || !x.is_finite() {
+            return MagLo::ZERO;
+        }
+        let (m, e) = frexp(x);
+        MagLo(Mag { m, e })
+    }
+
+    /// **Exactly `size · 2^e`** — a threshold defined as a power-of-two part of a size, as the
+    /// coincidence limit is. Scaling by a power of two is exact, so the value is its own lower
+    /// bound. It bounds the threshold `size` defines, not the quantity `size` bounds from above;
+    /// that is why the one way from a [`Mag`] to a [`MagLo`] takes a power of two and nothing else.
+    pub fn fraction_of(size: Mag, e: i64) -> MagLo {
+        if size.m == 0.0 {
+            return MagLo::ZERO;
+        }
+        MagLo(Mag {
+            m: size.m,
+            e: size.e + e,
+        })
+    }
+
+    /// A lower bound on `|x|` (`|x| ≥ 2^(exponent−1)`), or `None` when `x` is zero.
+    ///
+    /// Reading the mantissa would tighten this by up to one bit. It is left at the exponent
+    /// because the error is in the safe direction — a judgement declines slightly sooner than it
+    /// must, and the ladder is what recovers those, not a tighter comparison here.
+    pub fn below(x: &BigFloat) -> Option<MagLo> {
+        match x.exponent() {
+            Some(e) if !x.is_zero() => Some(MagLo::pow2(i64::from(e) - 1)),
+            _ => None,
+        }
+    }
+
+    /// Is this bound zero?
+    pub fn is_zero(self) -> bool {
+        self.0.is_zero()
+    }
+
+    /// The base-2 exponent, for reporting. `None` when the bound is zero.
+    pub fn exp2(self) -> Option<i64> {
+        self.0.exp2()
+    }
+
+    /// The larger of two lower bounds — both hold, so the larger is the tighter.
+    pub fn max(self, other: MagLo) -> MagLo {
+        if self.0.lt(other.0) { other } else { self }
+    }
+
+    /// A lower bound on `self − upper`, or `None` when the difference may not be positive — a
+    /// quantity shown to stay away from zero once its error radius `upper` is taken off. The
+    /// difference's rounding error is exact (`a ≥ b`, so Fast2Sum's residual is), so the result
+    /// steps down only when the difference rounded up.
+    pub fn minus(self, upper: Mag) -> Option<MagLo> {
+        let (a, b) = (self.0, upper);
+        if b.m == 0.0 {
+            return (a.m != 0.0).then_some(self);
+        }
+        if !b.lt(a) {
+            return None; // the difference may be zero or negative — no positive lower bound
+        }
+        let de = a.e - b.e;
+        let m = if de > GAP {
+            // `upper` is under `2^-60` of `self`'s mantissa — less than its last step, so the
+            // difference lies between the mantissa and the `f64` below it.
+            step_down(a.m)
+        } else {
+            let bs = b.m * pow2_f64(-de);
+            let m = a.m - bs;
+            if m <= 0.0 {
+                return None;
+            }
+            if (a.m - m) - bs < 0.0 {
+                step_down(m)
+            } else {
+                m
+            }
+        };
+        // A step down from `0.5` leaves the mantissa's range; `lt` compares exponents first.
+        let (nm, ne) = frexp(m);
+        Some(MagLo(Mag { m: nm, e: ne + a.e }))
+    }
+
+    /// A lower bound on `self · other`. The product's rounding error is exact in one fused
+    /// multiply-add, so the result steps down only when the product rounded up.
+    pub fn times(self, other: MagLo) -> MagLo {
+        let (a, b) = (self.0, other.0);
+        if a.m == 0.0 || b.m == 0.0 {
+            return MagLo::ZERO;
+        }
+        let p = a.m * b.m;
+        let p = if a.m.mul_add(b.m, -p) < 0.0 {
+            step_down(p)
+        } else {
+            p
+        };
+        let (m, e) = frexp(p);
+        MagLo(Mag {
+            m,
+            e: e + a.e + b.e,
+        })
+    }
+
+    /// A lower bound on `self / upper` — dividing by an upper bound is what keeps the quotient
+    /// low. `q·d − a` is exact in one fused multiply-add, so the result steps down only when the
+    /// quotient rounded up. `None` when `upper` is zero.
+    pub fn over(self, upper: Mag) -> Option<MagLo> {
+        let (a, d) = (self.0, upper);
+        if d.m == 0.0 {
+            return None;
+        }
+        if a.m == 0.0 {
+            return Some(MagLo::ZERO);
+        }
+        let q = a.m / d.m;
+        let q = if q.mul_add(d.m, -a.m) > 0.0 {
+            step_down(q)
+        } else {
+            q
+        };
+        let (m, e) = frexp(q);
+        Some(MagLo(Mag {
+            m,
+            e: e + a.e - d.e,
+        }))
+    }
+
+    /// Is this lower bound strictly above `upper`? Then the quantity it bounds is — a magnitude
+    /// that clears its error radius.
+    pub fn exceeds(self, upper: Mag) -> bool {
+        upper.lt(self.0)
+    }
+
+    /// Is this lower bound at or above `upper`? Then the quantity `upper` bounds is at most the
+    /// one this bounds — a gap proved within a limit.
+    pub fn covers(self, upper: Mag) -> bool {
+        !self.0.lt(upper)
+    }
+
+    /// An `f64` no smaller than this bound's own value — for a reader that holds a quantity
+    /// proved below it and wants that quantity's ceiling. [`Mag::upper_f64`]'s reading.
+    pub fn upper_f64(self) -> f64 {
+        self.0.upper_f64()
+    }
+}
+
 /// **How far a correctly rounded `f64` can sit from the value it rounds** — `|v| · 2⁻⁵³`, which is
 /// at least half an ulp of a normal `v` on either side of a binade edge, floored at the smallest
 /// normal as every rounding bound in this kernel is (`Bounded::round_off`): below the range the
@@ -315,119 +438,5 @@ pub fn half_ulp(v: f64) -> Mag {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The reason this type exists: a radius the ladder actually produces must not become zero.
-    /// An `f64` cannot hold `2^-2048`; this must, and must still compare as positive.
-    #[test]
-    fn a_deep_ladder_radius_does_not_underflow_to_zero() {
-        let r = Mag::pow2(-2048);
-        assert!(!r.is_zero(), "a 2048-bit rung's radius vanished");
-        assert!(2f64.powi(-2048) == 0.0, "an f64 radius would underflow");
-        // …and it still orders correctly against an even smaller one.
-        assert!(Mag::pow2(-4096).lt(r));
-        assert!(!r.lt(Mag::pow2(-4096)));
-    }
-
-    /// Products and sums stay bounds — never below the exact answer — across the whole exponent
-    /// range the ladder uses, where the `f64` arithmetic they are made of has long since flushed
-    /// to zero.
-    #[test]
-    fn arithmetic_stays_above_the_exact_value() {
-        // (3/4)·2^-1000 × (5/8)·2^-1000 = (15/32)·2^-2000
-        let a = Mag::scaled(0.75, -1000);
-        let b = Mag::scaled(0.625, -1000);
-        let p = a.times(b);
-        // The exact product, one relative step below, must be strictly under the bound.
-        let exact_lo = Mag::scaled(0.46875 * (1.0 - 4.0 * f64::EPSILON), -2000);
-        assert!(exact_lo.lt(p), "product bound fell below the exact value");
-        // Adding a far smaller term never shrinks the sum.
-        let s = p.plus(Mag::pow2(-9000));
-        assert!(!s.lt(p));
-    }
-
-    /// Addition across a small exponent gap is a real sum, not a shortcut to the larger term.
-    #[test]
-    fn addition_across_a_small_gap_sums_both_terms() {
-        let s = Mag::pow2(-100).plus(Mag::pow2(-101)); // = 0.75 · 2^-99
-        assert!(Mag::scaled(0.7, -99).lt(s), "the smaller term was dropped");
-        assert!(s.lt(Mag::scaled(0.8, -99)), "the sum overshot");
-    }
-
-    /// `pow2_f64` stands in for `2f64.powi`, so what matters is that it agrees exactly — every
-    /// exponent a caller can reach must give the bit-identical `powi` value.
-    #[test]
-    fn the_power_of_two_shortcut_is_bit_identical() {
-        for k in -GAP..=GAP {
-            assert_eq!(
-                pow2_f64(k).to_bits(),
-                2f64.powi(k as i32).to_bits(),
-                "2^{k}"
-            );
-        }
-    }
-
-    /// `upper_f64` answers `2^e` itself over the normal range and floors at the smallest normal
-    /// below it. `black_box` keeps `e` a runtime value: folded as a constant, `2f64.powi` is right
-    /// and its runtime zero does not show. The oracle doubles or halves `1.0`, exact for every
-    /// power of two an `f64` holds.
-    #[test]
-    fn an_upper_bound_below_the_normal_range_floors_at_the_smallest_normal() {
-        for e in [1023i64, 0, -1021, -1022] {
-            let bound = std::hint::black_box(Mag::pow2(e - 1)); // exp2() == e
-            let step = if e >= 0 { 2.0 } else { 0.5 };
-            let want = (0..e.abs()).fold(1.0f64, |x, _| x * step);
-            assert_eq!(bound.upper_f64().to_bits(), want.to_bits(), "2^{e}");
-        }
-        for e in [-1023i64, -1050, -1074, -1075, -4000] {
-            let bound = std::hint::black_box(Mag::pow2(e - 1));
-            assert_eq!(bound.upper_f64(), f64::MIN_POSITIVE, "2^{e}");
-        }
-    }
-
-    /// A `BigFloat`'s size reads the same way: its octave's top `2^exponent` (so a power of two
-    /// reads one octave high), the smallest normal below the normal range, and infinity for a
-    /// value with no exponent. `2^-1050` is the case `2f64.powi` gets wrong: its octave's
-    /// top `2^-1049` is an `f64` (a subnormal), yet `2f64.powi(-1049)` with a runtime exponent reads
-    /// `0.0`. `2^-1100` is past every `f64`, so there any `f64` reading of `2^e` is `0.0`.
-    #[test]
-    fn a_bigfloats_size_floors_at_the_smallest_normal_and_never_reads_zero() {
-        let p = 64;
-        let big = |x: f64| BigFloat::from_f64(x, p);
-        assert_eq!(bigfloat_upper_f64(&big(0.0)), 0.0);
-        assert_eq!(bigfloat_upper_f64(&big(0.75)), 1.0);
-        assert_eq!(bigfloat_upper_f64(&big(-0.75)), 1.0);
-        assert_eq!(bigfloat_upper_f64(&big(1.0)), 2.0);
-        for k in [28, 78] {
-            // 2^-1022 · 2^-k, exact in a BigFloat and below the normal range.
-            let tiny = big(f64::MIN_POSITIVE).mul(&big(2f64.powi(-k)), p, crate::HP_RM);
-            let e = std::hint::black_box(tiny.exponent().expect("finite"));
-            if k == 28 {
-                let top = f64::MIN_POSITIVE * 2f64.powi(e + 1022); // 2^-1049, exactly
-                assert!(top > 0.0, "the octave's top is an f64");
-                assert_eq!(2f64.powi(e), 0.0, "runtime 2f64.powi reads it as zero");
-            }
-            assert_eq!(
-                bigfloat_upper_f64(&tiny),
-                f64::MIN_POSITIVE,
-                "2^-(1022 + {k})"
-            );
-        }
-        assert_eq!(bigfloat_upper_f64(&big(f64::INFINITY)), f64::INFINITY);
-    }
-
-    /// `Mag::of` round-trips ordinary magnitudes without collapsing them.
-    #[test]
-    fn ordinary_magnitudes_survive_the_split_representation() {
-        // Including the smallest subnormal, where `f64` has no room left below.
-        for x in [1.0, 0.5, 1e-300, 5e-324, 1e300] {
-            let b = Mag::of(x);
-            assert!(!b.is_zero(), "{x} became a zero bound");
-            // Halve via the exponent, so the comparison stays meaningful where `x · 0.9` would
-            // round back onto `x`.
-            assert!(Mag::scaled(x, -1).lt(b), "{x} lost its ordering");
-        }
-        assert!(Mag::of(0.0).is_zero());
-    }
-}
+#[path = "tests/mag.rs"]
+mod tests;

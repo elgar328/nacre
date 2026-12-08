@@ -10,6 +10,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Added
 
+- `exact::MagLo` is a lower bound, the twin of `exact::Mag`: its arithmetic rounds toward zero, and `exact::MagLo::exceeds` and `exact::MagLo::covers` compare it with an upper bound. A divisor, a magnitude shown to clear its error radius and a limit a gap is proved within are this type, so an upper bound in their place does not compile.
 - `topo::SurfaceCache::distance_and_allowance` gives a point's distance from a realized surface cache and how far it may be while the point still lies on the true surface, given the point's proven bound.
 - A realized surface cache carries its proven bound, as a realized vertex cache does: `topo::PlaneCache` and `topo::CylinderCache` are `topo::Cache`s whose `Realized` carries `topo::PlaneBound` (the anchor's and the unit normal's) or `topo::CylinderBound` (the axis point's, the unit axis's and the radius's) — how far each number is proven to sit from the truth's. `exact::half_ulp` is the bound of a correctly rounded `f64`.
 - `topo::Model::he_ends` gives the two vertices a half-edge runs between, in the order its loop walks them (`topo::Model::he_start` is the first), and `topo::HalfEdge::end_slots` says which of its edge's two ends those are.
@@ -44,6 +45,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Changed
 
+- **Breaking:** `exact::Mag::over` divides only by an `exact::MagLo` — dividing by an upper bound would understate the quotient.
 - **Breaking:** `topo::PointCache` is `topo::Cache<Point3, [Mag; 3]>` — one type, `topo::Cache`, says what a cache knows about the value it holds: `Realized { value, bound }`, `Ceiling { value }` or `Unrealized { value }`. A vertex cache's field `coord` is `value`, and `PointCache::coord()` is `Cache::value()`, which returns a reference.
 - **Breaking:** `validate` holds a vertex to a surface by what their caches prove: `validate::Violation::VertexOffSurface` and `validate::Violation::VertexOffDefinition` are reported where the vertex's cache and the surface's are realized and their distance is proven past what the bounds they carry allow, the distance's own rounding included (`topo::SurfaceCache::distance_and_allowance`) — `tol` is that allowance. These two no longer flag a correct model far from the origin, and they catch a vertex off a model smaller than `1e-9`. `validate::Violation::VertexOffCurve` keeps the constant `validate::EPS_CONSTRUCTED`, so it can still flag a correct model far from the origin.
 - **Breaking:** `topo::Model::push_plane`, `topo::Model::push_plane_through` and `topo::Model::push_cylinder` no longer take a `topo::CacheStanding`: what a producer brings is never realized yet, and only the cache's derivation from the truth realizes it. `topo::Model::refine_surface_cache` takes a `topo::SurfaceKindCache` — one kind's cache, a realized one with its bound.
@@ -113,6 +115,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Removed
 
+- **Breaking:** `exact::Mag::below` and `exact::Mag::minus`, which gave lower bounds in the upper-bound type: they are `exact::MagLo::below` and `exact::MagLo::minus`.
 - **Breaking:** `topo::Model::chain_point_rat_inverse` and `topo::Model::chain_dir_rat_inverse`, which carried a world statement back before a motion chain: a face's sketch frame no longer asks it (it is stated from the world name). `exact::ChainFold::point_rat_inverse` and `exact::ChainFold::dir_along_inverse` carry back along a fold.
 - **Breaking:** `tess::BridgeReport`, `tess::Split` and `tess::Declined`, the report of the mesh's pass that joined touching loops, which is gone.
 - **Breaking:** `topo::Model::rebuild_adjacency` and the index it filled, which nothing read: `validate` builds its own `topo::Adjacency`, and the boolean and `tess` keep their own edge tables. Delete the call.
