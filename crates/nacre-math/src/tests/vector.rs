@@ -46,6 +46,10 @@ fn norm_and_normalize_values() {
     assert_eq!(v.norm(), 5.0);
     assert_eq!(v.normalize().unwrap().as_array(), [0.6, 0.8]);
     assert_eq!(Vector::<2>::zero().normalize(), None);
+    // `|v|²` overflows: a zero vector would come back, which is no unit vector.
+    assert_eq!(Vector::from_array([1e160, 0.0, 1.0]).normalize(), None);
+    // `|v|²` is subnormal: its root is far from the length, so the quotient is no unit vector.
+    assert_eq!(Vector::from_array([1.58e-162, 0.0, 0.0]).normalize(), None);
 }
 
 #[test]

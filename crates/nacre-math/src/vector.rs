@@ -67,17 +67,19 @@ impl<const D: usize> Vector<D> {
         self.norm_squared().sqrt()
     }
 
-    /// Unit vector in the same direction, or `None` for the zero vector.
+    /// Unit vector in the same direction, or `None`.
     ///
-    /// Returns `None` iff `norm_squared` is not positive. Ordered `> 0.0` (not
-    /// `== 0.0`) both avoids `clippy::float_cmp` and reads as "only normalize a
-    /// positive-length vector". Note: components so small that `norm_squared`
-    /// underflows to `0.0` also yield `None` — outside the finite,
-    /// normally-scaled inputs in scope.
+    /// `None` iff `norm_squared` is not a normal number: the zero vector,
+    /// components so small that it underflows to `0.0` or into the subnormals
+    /// (whose fixed step leaves the root far from the length — `[1.58e-162, 0, 0]`
+    /// would come back at length 0.71), or so large that it overflows (where
+    /// dividing by an infinite norm would answer the zero vector). `Some` is
+    /// always a unit vector. Scaling such vectors into range first is outside
+    /// the finite, normally-scaled inputs in scope.
     #[inline]
     pub fn normalize(self) -> Option<Vector<D>> {
         let n2 = self.norm_squared();
-        if n2 > 0.0 {
+        if n2.is_normal() {
             Some(self / n2.sqrt())
         } else {
             None

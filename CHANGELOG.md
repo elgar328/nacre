@@ -45,6 +45,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Changed
 
+- `math::Vector::normalize` answers `None` for a vector whose squared length is not a normal number — where it overflows it answered the zero vector, and where it is subnormal a vector far from unit length; a `Some` is always a unit vector.
 - **Breaking:** `exact::Mag::over` divides only by an `exact::MagLo` — dividing by an upper bound would understate the quotient.
 - **Breaking:** `topo::PointCache` is `topo::Cache<Point3, [Mag; 3]>` — one type, `topo::Cache`, says what a cache knows about the value it holds: `Realized { value, bound }`, `Ceiling { value }` or `Unrealized { value }`. A vertex cache's field `coord` is `value`, and `PointCache::coord()` is `Cache::value()`, which returns a reference.
 - **Breaking:** `validate` holds a vertex to a surface by what their caches prove: `validate::Violation::VertexOffSurface` and `validate::Violation::VertexOffDefinition` are reported where the vertex's cache and the surface's are realized and their distance is proven past what the bounds they carry allow, the distance's own rounding included (`topo::SurfaceCache::distance_and_allowance`) — `tol` is that allowance. These two no longer flag a correct model far from the origin, and they catch a vertex off a model smaller than `1e-9`. `validate::Violation::VertexOffCurve` keeps the constant `validate::EPS_CONSTRUCTED`, so it can still flag a correct model far from the origin.
