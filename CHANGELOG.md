@@ -139,6 +139,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Fixed
 
+- A cylinder moved through a chain deeper than a push replays, whose statement's arithmetic leaves `exact::Rat` (the part of its reference direction across the axis, its square, or the point a direction ends at), has an `Unrealized` cache: no realization can answer it. It was a `Ceiling`, which says a paid one can.
 - `geom::Cylinder::distance_eps` bounds the rounding of `geom::Cylinder::distance` at points far along a tilted axis from its origin, where it fell short (from 25 along it).
 - A boolean on a solid with a flat face along a line of a cylinder where the solid's side face on that cylinder across the line changes — a block notched by a pin with a shorter rod of the pin fused back into the notch — builds; it was refused with `ops::RejectReason::TraceDeclined`, whatever the other solid, even one far away.
 - A boolean on a solid whose cylindrical side face stops on one of its straight lines over part of its height — a rod notched from one side, or a rod whose side a box buries — with another flat face through that line builds; it was refused with `ops::RejectReason::EdgeOccupancyConflict` or `ops::RejectReason::LabelConflict`.
