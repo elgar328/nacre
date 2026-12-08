@@ -285,6 +285,7 @@ impl Model {
                         bound: CylinderBound {
                             origin: ulps(origin),
                             axis: ulps(axis),
+                            ref_dir: ulps(ref_dir),
                             radius: nacre_exact::half_ulp(radius),
                         },
                     })

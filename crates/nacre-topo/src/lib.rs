@@ -989,6 +989,7 @@ impl SurfaceCache {
                                 origin,
                                 axis,
                                 radius,
+                                ..
                             },
                     },
             } => {
@@ -1085,14 +1086,17 @@ pub struct PlaneBound {
 }
 
 /// **How far each number of a realized cylinder cache sits from the truth's** — as
-/// [`PlaneBound`]. The truth's origin lies on the true axis, and its axis is a unit vector. The
-/// `ref_dir` has no bound: no distance from the surface depends on it.
+/// [`PlaneBound`]. The truth's origin lies on the true axis, and its axis and `ref_dir` are unit
+/// vectors. No distance from the surface depends on the `ref_dir`; a tilted rim's does, since its
+/// curve is parameterized from it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CylinderBound {
     /// The axis point's, per axis.
     pub origin: [Mag; 3],
     /// The unit axis direction's, per component.
     pub axis: [Mag; 3],
+    /// The unit `ref_dir`'s, per component.
+    pub ref_dir: [Mag; 3],
     /// The radius's.
     pub radius: Mag,
 }

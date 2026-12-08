@@ -900,6 +900,7 @@ pub fn audit_surface_bound(model: &Model, h: Handle<Surface>) -> Option<bool> {
                             CylinderBound {
                                 origin,
                                 axis,
+                                ref_dir,
                                 radius,
                             },
                     },
@@ -908,9 +909,10 @@ pub fn audit_surface_bound(model: &Model, h: Handle<Surface>) -> Option<bool> {
             let Half::Got(c) = cylinder_realization(model, def, *motion, Budget::Audit) else {
                 return None;
             };
-            let (o, d, r) = &c.interval;
+            let (o, d, e, r) = &c.interval;
             let off = past3(cylinder.axis().origin().as_array(), o, origin)?
                 || past3(cylinder.axis().direction().as_array(), d, axis)?
+                || past3(cylinder.ref_dir().as_array(), e, ref_dir)?
                 || past(cylinder.radius(), r, *radius)?;
             Some(!off)
         }
@@ -919,12 +921,12 @@ pub fn audit_surface_bound(model: &Model, h: Handle<Surface>) -> Option<bool> {
 }
 
 /// A cylinder realized: the cache, the proven bound of its parts, and — in a test build, for
-/// `audit_surface_bound` — the intervals of its origin, unit axis and radius.
+/// `audit_surface_bound` — the intervals of its origin, unit axis, unit `ref_dir` and radius.
 struct CylinderRead {
     cylinder: nacre_geom::Cylinder,
     bound: CylinderBound,
     #[cfg(any(test, feature = "test-util"))]
-    interval: ([HpBounded; 3], [HpBounded; 3], HpBounded),
+    interval: ([HpBounded; 3], [HpBounded; 3], [HpBounded; 3], HpBounded),
 }
 
 /// The cache [`push_cylinder_realized`] describes, on `budget`'s rungs.
@@ -956,7 +958,10 @@ fn cylinder_realization(
             let kept = (hp.origin.clone(), unit_axis.clone());
             let (origin, origin_bound) = read(hp.origin)?;
             let (axis, axis_bound) = read(unit_axis)?;
-            let (ref_dir, _) = read(unit(hp.seam, bits)?)?;
+            let unit_seam = unit(hp.seam, bits)?;
+            #[cfg(any(test, feature = "test-util"))]
+            let kept_seam = unit_seam.clone();
+            let (ref_dir, ref_dir_bound) = read(unit_seam)?;
             let cylinder = nacre_geom::Cylinder::from_unit_frame(
                 Point3::from_array(origin),
                 nacre_math::Vector3::from_array(axis),
@@ -966,13 +971,14 @@ fn cylinder_realization(
             #[cfg(any(test, feature = "test-util"))]
             let interval = {
                 let r2 = HpBounded::of_rat(def.r2().narrow()?, bits);
-                (kept.0, kept.1, r2.mul(&r2.inv_sqrt(bits)?, bits))
+                (kept.0, kept.1, kept_seam, r2.mul(&r2.inv_sqrt(bits)?, bits))
             };
             Some(CylinderRead {
                 cylinder,
                 bound: CylinderBound {
                     origin: origin_bound,
                     axis: axis_bound,
+                    ref_dir: ref_dir_bound,
                     radius: nacre_exact::half_ulp(radius),
                 },
                 #[cfg(any(test, feature = "test-util"))]

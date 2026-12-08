@@ -65,10 +65,29 @@ fn a_realized_surface_bound_covers_its_truth_on_both_roads() {
     assert_eq!((planes, cylinders), (6, 0), "the stated block");
     let [planes, cylinders, ..] = hold(&m, rod);
     assert_eq!((planes, cylinders), (2, 1), "the stated rod");
+    // A seam off the coordinate axes: `0.6` and `0.8` have no exact `f64`, so the `ref_dir`'s bound
+    // is asked on the door's road too.
+    let seamed = nacre_ops::fixtures::cylinder_with_seam(
+        &mut m,
+        Point3::from_array([3.0, 0.5, -1.0]),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+        Vector3::from_array([0.6, 0.8, 0.0]),
+        0.5,
+        2.0,
+    )
+    .solid;
+    let [planes, cylinders, _, unstated] = hold(&m, seamed);
+    assert_eq!(
+        (planes, cylinders, unstated),
+        (2, 1, 0),
+        "the stated rod with its seam off the axes"
+    );
 
     // Off the quarters, so no world name or statement: the funnel realizes these.
     let block = turned(&mut m, block, Axis::Z, 30);
     let block = turned(&mut m, block, Axis::X, 37);
+    // About its own axis first, so its `ref_dir` leaves the coordinate axes and its bound is asked.
+    let rod = turned(&mut m, rod, Axis::Z, 30);
     let rod = turned(&mut m, rod, Axis::X, 30);
     let [planes, _, unnamed, _] = hold(&m, block);
     assert!(

@@ -1240,8 +1240,8 @@ pub enum SurfaceCache {
     Plane    { cache: PlaneCache, name: Option<PlaneName> },
     Cylinder { cache: CylinderCache },
 }   // .plane() · .cylinder() · .name() · .standing() · .to_geom() -> nacre_geom::Surface
-pub type PlaneCache = Cache<nacre_geom::Plane, PlaneBound>;        // { anchor, normal }
-pub type CylinderCache = Cache<nacre_geom::Cylinder, CylinderBound>;  // { origin, axis, radius }
+pub type PlaneCache = Cache<nacre_geom::Plane, PlaneBound>;
+pub type CylinderCache = Cache<nacre_geom::Cylinder, CylinderBound>;
 pub enum SurfaceKindCache { Plane(PlaneCache), Cylinder(CylinderCache) }  // 쓰는 문의 값, 이름 없이
 pub enum CacheStanding { Unrealized, Ceiling, Realized }  // 표지 — 순서가 앎, 오르기만 한다
 //   팔마다 제 종류의 조각을 든다 — geom 의 `Surface` 를 통째로 들면 평면 팔에 원통이 들어갈 수 있다(경계도
@@ -1305,7 +1305,7 @@ f64 는 둘이고 둘은 만나지 않는다 — 모델의 캐시(표시·tess·
 | 무엇 | 성질 | 어디 사나 |
 |---|---|---|
 | `Plane::distance_eps(p)` | **이 거리 계산**의 f64 반올림, `3ε·Σ\|pᵢ−oᵢ\|` — `p` 에 의존(두 연산자). 원통판은 `2ε·(‖p−o‖₁‖d‖₁ + 축거리 + 반지름)` | 호출할 때마다 계산, **저장 불가** |
-| `PointCache::Realized.bound`·`PlaneBound`·`CylinderBound` | 실현의 수마다 경계 — 좌표·앵커·법선·축·반지름이 참값에서 얼마나(결정된 수는 반 ulp, 일치 정밀도로 0 이 된 수는 그 구간), **잔차가 아니다** | 모델과 같이 |
+| `PointCache::Realized.bound`·`PlaneBound`·`CylinderBound` | 실현의 수마다 경계 — 좌표·앵커·법선·축·`ref_dir`·반지름이 참값에서 얼마나(결정된 수는 반 ulp, 일치 정밀도로 0 이 된 수는 그 구간), **잔차가 아니다** | 모델과 같이 |
 
 「곡면당 저장하는 tol 은 틀린 양」은 첫째 줄에만 맞다: 거리 계산의 반올림은 `p` 에 달려 있어 곡면의
 성질이 아니다 — 평면 위에 정확히 있는 점도 0이 아닌 잔차를 낼 수 있고, 그 잔차가 주장된 허용오차와
