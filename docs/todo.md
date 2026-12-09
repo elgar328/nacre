@@ -358,13 +358,6 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 방어 가드가 울렸거나 병합했어야 할 간선이 남음)도 결함을 말한다. `VertexNamesAbsentSurface` 는 결과 검사인데 그 짝
 `EdgeCarrierMismatch`(`SuspectedDefect`)와 클래스가 갈린다. 클래스를 바꾸면 kit 의 `class_sentence` 문장이 따라 바뀐다.
 
-### `validate` 는 `Ceiling` 캐시를 재지 않는다
-
-정점의 곡면·곡선 검사는 두 캐시가 실현됐을 때만 잰다(design 「위상 층」) — 경계 없는 캐시에서는 허락치를 유도할 수 없다.
-그래서 싼 예산이 멈춘 `Ceiling` 정점·곡선은 정련(`refine_caches`) 전까지 어느 검사에도 안 잡힌다 — 스위트에서 재지 않는
-정점–곡선 쌍 114(정점이 `Ceiling` 112). 정련을 지난 모델은 모두 잰다. 상수로 재는 길은 「가지 말 것」. 그 정점이 틀린 자리에
-서는 결함이 나오면 다시 연다.
-
 ### 큰 좌표에서 우는 debug 단언 둘
 
 `prism.rs` 의 `oriented_ring` 은 프로필이 원점에서 ~3.9·10⁸ 떨어지면 f64 넓이가 상쇄로 무너져 감김 대조가 패닉하고,
@@ -790,3 +783,21 @@ invariants» 와 어긋난다. 제품 생산자가 0 이라(geom 과 그 테스�
 ### v2 로 미룬 것
 
 design 「미결」의 계보 참조(`OpRef`)·op 로그 소유자(`Document`)·`Store` 스냅샷·직렬화 포맷과 세션 메모리 관리·M7 SSI 방법 선택.
+
+### `validate` 는 `Ceiling` 캐시를 재지 않는다 — 인구가 생기면
+
+정점의 곡면·곡선 검사는 두 캐시가 실현됐을 때만 잰다(design 「위상 층」) — 경계 없는 캐시에서는 허락치를 유도할 수 없다.
+그래서 싼 예산이 멈춘 `Ceiling` 정점·곡선은 정련(`refine_caches`) 전까지 어느 검사에도 안 잡힌다. 정련을 지난 모델은 모두
+잰다(`the_refine_door_leaves_every_deep_line_and_circle_nearest`). 상수로 재는 길은 「가지 말 것」.
+
+검사가 재지 않고 넘기는 쌍은 스위트에서 453 이고 모두 그 꼴을 겨눈 픽스처다 — 비용 한계·비트 벽 픽스처의 334(곡면 220·곡선
+114), `nacre-validate` 가 손으로 지은 `Unrealized` 모델의 111, 아래 datum 의 8. census 는 0 이다. 넘긴 수치가 틀린 자리에 서지도
+않았다: `Ceiling` 정점의 구성 수치를 치른 실현(`Precision::NearestF64`)과 축마다 대면 비용 한계를 넘긴 상자 가족
+(`unstated_classes.rs`)이 1 ulp, 비트 벽이 0, 이동 사슬 200 이 2 ulp, 7° 뒤 1/7 이동 300 이 37 ulp(치른 경계 밖의 축 736)다 —
+사슬이 길수록 밀리지만 `Ceiling` 은 경계를 주장하지 않는다. 자연스러운 이력의 `Ceiling` 이 검사에 서면 연다.
+
+넓은 만남 위 datum 평면의 앵커는 첫 꼭짓점을 실현하지 않고 그 캐시를 읽는다(`plane_realization`). 정련은 살아 있는 솔리드가
+닿는 꼭짓점만 올리므로, 그 꼭짓점이 실현되지 않은 채 밖에 있으면 평면도 정련 뒤에 실현되지 않고 보고에 남는다 — 꼭짓점이
+`Unrealized` 면 `left_unrealized`, `Ceiling` 이면 법선이 `Unrealized` 가 아닐 때 `left_undecided` 다.
+`a_datum_through_wide_meets_keeps_its_name` 이 그 꼴이지만, 치른 실현이 답하는 꼭짓점을 픽스처가 손으로 `Unrealized` 로
+넣은 것이다 — 제품 도로의 인구는 재지 않았다.
