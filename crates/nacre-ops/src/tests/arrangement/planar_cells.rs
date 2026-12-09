@@ -686,35 +686,6 @@ fn a_circle_meeting_a_ruling_is_refused_by_name() {
         // `r` is the radius; the truth takes its square.
         nacre_topo::CylinderDef::new(o, dir, e, nacre_exact::BigRat::square_of(r)).unwrap()
     };
-    // A class table for hand-stated cylinders: the pieces index it for their statement. Its
-    // surfaces live in a scratch model — only `def` is read on this road.
-    let table = |defs: &[nacre_topo::CylinderDef]| -> Vec<crate::planes::WorkingCyl> {
-        let mut scratch = Model::new();
-        defs.iter()
-            .map(|d| {
-                let f = |x: [nacre_exact::Rat; 3]| x.map(|c| c.to_f64());
-                let figure = nacre_geom::Cylinder::from_axis(
-                    Point3::from_array(f(d.origin())),
-                    nacre_math::Vector3::from_array(f(d.dir())),
-                    nacre_math::Vector3::from_array(f(d.ref_dir())),
-                    d.radius_f64().expect("a radius an f64 says"),
-                )
-                .expect("a well-formed cylinder");
-                crate::planes::WorkingCyl {
-                    surf: scratch.push_cylinder_unregistered(figure, d.clone(), None),
-                    def: d.clone(),
-                    realized: figure,
-                    solids: [true, false],
-                    shared: Vec::new(),
-                    grazed: Vec::new(),
-                    records: Vec::new(),
-                    boxes: Vec::new(),
-                    parting: Vec::new(),
-                    through: Vec::new(),
-                }
-            })
-            .collect()
-    };
     // ⊥ the shared cap: a circle of radius 6/5 about `(3/2, 3/2)` on that plane.
     //
     // The contribution is stated **whole** rather than left empty: the check reads
@@ -753,7 +724,7 @@ fn a_circle_meeting_a_ruling_is_refused_by_name() {
         merged: Vec::new(),
         orient: 1,
     };
-    let crossing = table(&[circle_def, ruling_def.clone()]);
+    let crossing = crate::tests::hand_stated_cyls(&[circle_def, ruling_def.clone()]);
     let out = split_edges(
         &jd,
         &crossing,
@@ -775,9 +746,15 @@ fn a_circle_meeting_a_ruling_is_refused_by_name() {
         ),
         "a circle across a ruling must be refused by name"
     );
+    // A proved crossing is a broken invariant, not a coverage end: the pair rule had parted the
+    // two lateral faces these edges bound.
+    assert_eq!(
+        RejectReason::CircleCrossesRuling.class(),
+        crate::RejectClass::SuspectedDefect
+    );
     // And a circle that stays clear of both rulings is not refused — without this the check
     // could be a constant and still be green.
-    let clear_table = table(&[
+    let clear_table = crate::tests::hand_stated_cyls(&[
         def(
             [q(3, 2), z(10), z(0)],
             [z(0), z(0), z(1)],

@@ -130,6 +130,18 @@ fn an_edge_stated_on_a_pair_its_faces_do_not_keep_is_refused() {
         matches!(got, Some((RejectReason::EdgeCarrierMismatch, Some(_)))),
         "{got:?}"
     );
+    // Both halves of the guard state a rule the assembly keeps, so both are defects: the carrier
+    // half, and the plane-self half — the merge that should have folded the edge away.
+    for reason in [
+        RejectReason::EdgeCarrierMismatch,
+        RejectReason::CoplanarMerge,
+    ] {
+        assert_eq!(
+            reason.class(),
+            crate::RejectClass::SuspectedDefect,
+            "{reason:?}"
+        );
+    }
 }
 
 /// **The closing fence asks the faces at each vertex, not the solid's**
@@ -223,6 +235,11 @@ fn a_vertex_named_by_a_face_away_from_it_is_refused() {
         super::vertex_named_off_its_faces(&m, solid),
         Some(restated),
         "Right is on no face at the corner"
+    );
+    // A vertex named off its faces is a result the assembly built against its own rule.
+    assert_eq!(
+        crate::RejectReason::VertexNamesAbsentSurface.class(),
+        crate::RejectClass::SuspectedDefect
     );
 }
 

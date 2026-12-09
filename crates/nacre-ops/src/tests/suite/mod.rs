@@ -1061,6 +1061,37 @@ fn wall_and_gusset_operand() -> (Model, Handle<Solid>, Handle<Solid>) {
     (m, wg, g2)
 }
 
+/// A class table for hand-stated cylinders: a test's hand-made pieces index it for their
+/// statement. Its surfaces live in a scratch model — only `def` is read on the roads these tests
+/// walk. Reached from the arrangement's and `per_class`' tests.
+pub(crate) fn hand_stated_cyls(defs: &[nacre_topo::CylinderDef]) -> Vec<crate::planes::WorkingCyl> {
+    let mut scratch = Model::new();
+    defs.iter()
+        .map(|d| {
+            let f = |x: [nacre_exact::Rat; 3]| x.map(|c| c.to_f64());
+            let figure = nacre_geom::Cylinder::from_axis(
+                Point3::from_array(f(d.origin())),
+                nacre_math::Vector3::from_array(f(d.dir())),
+                nacre_math::Vector3::from_array(f(d.ref_dir())),
+                d.radius_f64().expect("a radius an f64 says"),
+            )
+            .expect("a well-formed cylinder");
+            crate::planes::WorkingCyl {
+                surf: scratch.push_cylinder_unregistered(figure, d.clone(), None),
+                def: d.clone(),
+                realized: figure,
+                solids: [true, false],
+                shared: Vec::new(),
+                grazed: Vec::new(),
+                records: Vec::new(),
+                boxes: Vec::new(),
+                parting: Vec::new(),
+                through: Vec::new(),
+            }
+        })
+        .collect()
+}
+
 /// The rounded plate: a 90 × 50 × 12 plate whose corners are filleted (r 5) and which carries four
 /// bores (d 7). With every corner rounded its cap ring has **no three-plane corner at all** — eight
 /// fillet tangencies and nothing else.

@@ -72,16 +72,15 @@ pub(crate) fn check_result_topology(
         }
         // **No edge may say it separates one plane from itself.** An edge whose *stated*
         // surface pair is one plane twice is an interior boundary the coplanar cleaning was
-        // obliged to erase. When the merge abstains instead — a 2-node cap's chord and its
-        // arcs collide in the node-pair key, so the group ships as-is — the pair would sail
-        // through without this, and `validate` names the spelling a producer bug
-        // (`EdgeCarrierMismatch`: no edge separates a surface from itself). Measured on the
-        // straddling flush boss (`rul flush` Fuse). An *arc*-carried boundary between two
-        // coplanar faces states a cylinder in its pair and ships by design, so only a stated
-        // plane-self pair is asked here — a cylinder-self pair is refused one door earlier, by
-        // the edge push (`TwoCylinders`). The reject is the cleaning's own name: an abstention that
-        // leaves this shape is a merge that was mandatory and did not happen. Witness: the
-        // offending edge's first vertex, smallest edge handle for replay determinism.
+        // obliged to erase. When the merge abstains instead — `merge_component`'s `Ok(None)`,
+        // whose doc lists the shapes — the group ships as-is and the pair would sail through
+        // without this, and `validate` names the spelling a producer bug
+        // (`EdgeCarrierMismatch`: no edge separates a surface from itself). An *arc*-carried
+        // boundary between two coplanar faces states a cylinder in its pair and ships by design,
+        // so only a stated plane-self pair is asked here — a cylinder-self pair is refused one
+        // door earlier, by the edge push (`TwoCylinders`). The reject is the cleaning's own name:
+        // an abstention that leaves this shape is a merge that was mandatory and did not happen.
+        // Witness: the offending edge's first vertex, smallest edge handle for replay determinism.
         let mut same_plane: Vec<Handle<Edge>> = Vec::new();
         for &eh in edge_uses.keys() {
             let e = model.edge(eh);

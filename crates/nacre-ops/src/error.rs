@@ -833,9 +833,11 @@ pub enum RejectReason {
     // a cap's circle on a lateral, a lateral's rim on a plane face), the split and the chart's
     // cell reader (a present cell with no circle at an end, a station the split placed that is no
     // crossing of its wall, two chart lines on one rim node), a stored pierce definition and its
-    // own re-solved meet, and the face reading and the self-touch check's lateral readers (a
+    // own re-solved meet, the face reading and the self-touch check's lateral readers (a
     // lateral loop's curve along the axis or a plane carrier on it, an edge whose two planes are
-    // parallel, a lateral face read with no lateral loops).
+    // parallel, a lateral face read with no lateral loops), and the gate's section records and the
+    // circle–ruling net's class coefficients (a ruling on a class not parallel to its axis, an
+    // ellipse on a class no record says sections its cylinder obliquely).
     //
     // One name for the class rather than one per guard: a coverage name (`CylinderGateUndecided`,
     // `RulingBoundNotYet`, `ArcBoundNotYet`) would say something false of each, and none of the
@@ -1146,7 +1148,6 @@ impl RejectReason {
             | Self::ThreePlanes
             | Self::FourPlane
             | Self::PierceVertexUnnamed
-            | Self::VertexNamesAbsentSurface
             | Self::ObliqueCylinderCut
             | Self::CylinderPairContact
             | Self::CylinderPairEdge
@@ -1180,14 +1181,16 @@ impl RejectReason {
             | Self::ArcBoundNotYet
             | Self::RulingBoundNotYet
             | Self::CurvedOperandBoundary
-            | Self::CircleCrossesRuling
             | Self::PointOnRing
-            | Self::HoleDepth
-            | Self::CoplanarMerge => RejectClass::NotSupported,
+            | Self::HoleDepth => RejectClass::NotSupported,
             // An invariant broke: malformed assembly, or a backstop that should be unreachable.
             Self::OpenResultShell
             | Self::FaceBoundsMeet
             | Self::EdgeCarrierMismatch
+            // The result breaks a rule the assembly keeps: a vertex named by a surface it is not
+            // on, or a group of same-class faces the merge should have folded.
+            | Self::VertexNamesAbsentSurface
+            | Self::CoplanarMerge
             | Self::EulerParity
             | Self::NegativeGenus
             | Self::CavityNoOwner
@@ -1205,6 +1208,8 @@ impl RejectReason {
             | Self::PartialCircleUncut
             | Self::ObliqueCircleClass
             | Self::EdgeCurveUnderived
+            // A crossing the pair rule proved could not happen, measured on the drawn edges.
+            | Self::CircleCrossesRuling
             | Self::MissingSeam
             // Two stages of the cylinder road disagree about a fact an earlier one settled.
             | Self::CylinderStagesDisagree => RejectClass::SuspectedDefect,

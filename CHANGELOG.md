@@ -119,6 +119,7 @@ While the version is `0.0.z`, every release may break anything.
 - `props::centroid` gives the centroid of a solid with cylindrical faces — a bore, a fillet, an arc in its profile — where it refused with `props::PropsError::CentroidOfCurvedFace`. Like the volume, it is an `f64` measurement.
 - `OpError::VerticesInMixedFrames` displays what it names, `the datum names a vertex on a nameless datum` — it read `the datum's vertices' carriers do not share one motion`, which vertices in two frames no longer are refused for.
 - A union of two bodies touching along a line only plane faces hold, with no plane of either body across it — a half-disk pin under its half-disk bore through a round rod — is refused as `ops::RejectReason::UnorderedEdges` (not supported: the order of the faces round that line is not read), where it was refused as `ops::RejectReason::OpenResultShell`.
+- `ops::RejectReason::CircleCrossesRuling`, `ops::RejectReason::CoplanarMerge` and `ops::RejectReason::VertexNamesAbsentSurface` are `RejectClass::SuspectedDefect`, where they were `RejectClass::NotSupported`: each says the result broke a rule the kernel keeps. A circle and a ruling whose crossing the boolean cannot measure, off an oblique section, are refused by what stopped the measure — `ops::RejectReason::WitnessNotRational`, `ops::RejectReason::CylinderGateUndecided`, or `ops::RejectReason::CylinderStagesDisagree` — where they were refused as `ops::RejectReason::CircleCrossesRuling`.
 
 ### Removed
 

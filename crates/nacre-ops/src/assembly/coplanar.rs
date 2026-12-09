@@ -502,7 +502,8 @@ fn merge_component(
                         crate::nesting::Cell::Disk(&cyls[*cyl].def),
                     )? {
                         if owner.is_some() {
-                            return Err(reject(RejectReason::CoplanarMerge)); // nested deeper than this brick names
+                            // Two outers hold this hole: the joined regions overlap.
+                            return Err(reject(RejectReason::CoplanarMerge));
                         }
                         owner = Some(i);
                     }
@@ -539,7 +540,8 @@ fn merge_component(
             )?;
             if hit {
                 if owner.is_some() {
-                    return Err(reject(RejectReason::CoplanarMerge)); // nested deeper than this brick names
+                    // Two outers hold this hole: the joined regions overlap.
+                    return Err(reject(RejectReason::CoplanarMerge));
                 }
                 owner = Some(i);
             }

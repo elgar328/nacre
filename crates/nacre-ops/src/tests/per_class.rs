@@ -104,6 +104,126 @@ fn an_oblique_section_its_pieces_do_not_part_is_not_measured() {
     }
 }
 
+/// **A pair the net cannot measure is refused by what stopped it, never by the net's name.** The
+/// cross of two boxes, whose shared cap `z = 1` carries a circle about `(3/2, 3/2)` and the ruling of
+/// a cylinder along `x` at `y = 3/2, z = 1/2` (radius 1) — the pair
+/// `a_circle_meeting_a_ruling_is_refused_by_name` walks. At radius `6/5` the net measures a
+/// crossing. At `(6·2⁶⁴ + 1)/(5·2⁶⁴)`, a hair wider, the square needs more than `i128`'s width, so
+/// the strip's arc ends cannot be stated (`arc_extent`) while the class's world statement holds:
+/// the question could not be stated exactly (`WitnessNotRational`), which says nothing of a
+/// crossing. And a ruling whose cylinder stands across the class is two stages disagreeing, as is
+/// an ellipse on a class the table records no oblique section for. Called
+/// directly: the net's audit counts the pairs it cannot measure, and the suite asserts that count
+/// is zero.
+#[test]
+fn a_pair_too_wide_to_measure_is_refused_by_its_cause() {
+    let mut m = Model::new();
+    let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
+    let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
+    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let (q, z) = (|n: i128, d: i128| Rat::new(n, d).unwrap(), Rat::from_int);
+    let wc = (0..setup.geom.len())
+        .find(|&c| {
+            jd.world_rat(c).is_some_and(|w| {
+                w[0] == z(0) && w[1] == z(0) && w[2] != z(0) && w[2].checked_add(w[3]) == Some(z(0))
+            })
+        })
+        .expect("the shared cap class");
+    let def = |o: [Rat; 3], dir: [Rat; 3], e: [Rat; 3], r: Rat| {
+        nacre_topo::CylinderDef::new(o, dir, e, nacre_exact::BigRat::square_of(r)).unwrap()
+    };
+    let ruling_def = def(
+        [z(0), q(3, 2), q(1, 2)],
+        [z(1), z(0), z(0)],
+        [z(0), z(0), z(1)],
+        z(1),
+    );
+    let ruling = MergedRuling {
+        cyl: 1,
+        side: 1,
+        end: [
+            crate::combinatorics::NodeId::three_planes(crate::combinatorics::Canon3::three([
+                0, 1, 2,
+            ])),
+            crate::combinatorics::NodeId::three_planes(crate::combinatorics::Canon3::three([
+                0, 1, 3,
+            ])),
+        ],
+        merged: Vec::new(),
+        orient: 1,
+    };
+    let circle = MergedCircle {
+        cyl: 0,
+        merged: vec![(
+            crate::planes::SolidSide::A,
+            SegKind::Seated { body_above: true },
+            None,
+        )],
+    };
+    let at = |r: Rat| {
+        let cyls = crate::tests::hand_stated_cyls(&[
+            def(
+                [q(3, 2), q(3, 2), z(0)],
+                [z(0), z(0), z(1)],
+                [z(1), z(0), z(0)],
+                r,
+            ),
+            ruling_def.clone(),
+        ]);
+        circle_crosses_ruling(&jd, &cyls, wc, &circle, &ruling)
+    };
+    assert_eq!(at(q(6, 5)), Ok(true), "the narrow radius is measured");
+    let wide = 1i128 << 64;
+    assert_eq!(
+        at(q(6 * wide + 1, 5 * wide)),
+        Err(RejectReason::WitnessNotRational),
+        "the wide one is not, and the refusal names why"
+    );
+    // A ruling of a cylinder across the class is no ruling the class can carry: the record that
+    // put it there and the class's coefficients disagree, which no input should reach.
+    let across = def(
+        [q(3, 2), q(3, 2), z(0)],
+        [z(0), z(0), z(1)],
+        [z(1), z(0), z(0)],
+        z(1),
+    );
+    let cyls = crate::tests::hand_stated_cyls(&[
+        def(
+            [q(3, 2), q(3, 2), z(0)],
+            [z(0), z(0), z(1)],
+            [z(1), z(0), z(0)],
+            q(6, 5),
+        ),
+        across,
+    ]);
+    assert_eq!(
+        circle_crosses_ruling(&jd, &cyls, wc, &circle, &ruling),
+        Err(RejectReason::CylinderStagesDisagree),
+        "a ruling across its class is two stages disagreeing"
+    );
+    // A cylinder the class sections obliquely, on a table that records no oblique section: the
+    // ellipse the coefficients say and the record that says nothing disagree, whether the circle
+    // states no contribution or one whole one.
+    let cyls = crate::tests::hand_stated_cyls(&[
+        def(
+            [q(3, 2), q(1, 2), z(0)],
+            [z(0), z(1), z(1)],
+            [z(1), z(0), z(0)],
+            q(6, 5),
+        ),
+        ruling_def,
+    ]);
+    for merged in [Vec::new(), circle.merged.clone()] {
+        let whole = merged.is_empty();
+        assert_eq!(
+            circle_crosses_ruling(&jd, &cyls, wc, &MergedCircle { cyl: 0, merged }, &ruling),
+            Err(RejectReason::CylinderStagesDisagree),
+            "an ellipse no record states is two stages disagreeing (no contribution: {whole})"
+        );
+    }
+}
+
 /// A knife of `solid` whose two faces leave the plane toward `above`.
 fn knife_of(
     solid: crate::planes::SolidSide,

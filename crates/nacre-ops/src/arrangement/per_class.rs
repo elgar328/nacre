@@ -413,14 +413,14 @@ fn knives_as_edges(split: &ClassSplit, candidates: Vec<usize>) -> Vec<usize> {
 }
 
 /// **Does this circle actually meet that ruling?** — asked of the class's own tables: `Ok` is the
-/// measured answer ([`crossing_measured`]), `Err` the name a pair that could not be measured is
+/// measured answer ([`crossing_measured`]), `Err` the cause a pair that could not be measured is
 /// refused by. On a class sectioning the circle's cylinder obliquely
-/// ([`crate::planes::CylRecord::Sections`]) that is the oblique coverage's end
-/// (`ObliqueCylinderCut` — an ellipse against a ruling is not measured yet), and anywhere else the
-/// net's own backstop (`CircleCrossesRuling`). Named here, once, so every way the measure can fail
-/// carries the same name.
+/// ([`crate::planes::CylRecord::Sections`]) that is the oblique coverage's end whatever stopped
+/// the measure (`ObliqueCylinderCut` — an ellipse against a ruling is not measured yet), and
+/// anywhere else the measure's own cause. Never `CircleCrossesRuling`: that name says a crossing
+/// was proved, and a measure that did not finish proved nothing.
 ///
-/// This is the check `RejectReason::CircleCrossesRuling` is raised from, so it ships.
+/// Its `Ok(true)` is what `RejectReason::CircleCrossesRuling` is raised on, so it ships.
 fn circle_crosses_ruling(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -428,12 +428,13 @@ fn circle_crosses_ruling(
     circle: &MergedCircle,
     ruling: &MergedRuling,
 ) -> Result<bool, RejectReason> {
-    let unmeasured = if cyls[circle.cyl].sections_oblique(wc) {
-        RejectReason::ObliqueCylinderCut
-    } else {
-        RejectReason::CircleCrossesRuling
-    };
-    crossing_measured(jd, cyls, wc, circle, ruling).ok_or(unmeasured)
+    crossing_measured(jd, cyls, wc, circle, ruling).map_err(|cause| {
+        if cyls[circle.cyl].sections_oblique(wc) {
+            RejectReason::ObliqueCylinderCut
+        } else {
+            cause
+        }
+    })
 }
 
 /// **[`circle_crosses_ruling`]'s measure.**
@@ -455,24 +456,29 @@ fn circle_crosses_ruling(
 /// across the strip, against the one named ruling's line — which reads a tangency as no crossing,
 /// as this net must (a disjointness proof is about closed sets and cannot). The strip's arc ends
 /// are a circle's ([`crate::planes::arc_ends_along`]), so an ellipse the pieces do not part is not
-/// measured. `None` stays "could not be measured", never "no"; a piece that cannot be stated only
-/// skips the first question.
+/// measured. A measure that cannot finish is `Err`, never "no", named by what stopped it: a class
+/// with no world statement, or arithmetic past the narrow width, is the question that could not
+/// be stated ([`combinatorics::undecided_reason`]); a ruling on a class not parallel to its axis,
+/// or an ellipse the pieces do not part, is two stages stating one fact differently
+/// (`CylinderStagesDisagree`) — the caller answers the ellipse first where the class's record says
+/// the section is oblique. A piece that cannot be stated only skips the first question.
 fn crossing_measured(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     wc: usize,
     circle: &MergedCircle,
     ruling: &MergedRuling,
-) -> Option<bool> {
-    let coeffs = jd.world_rat(wc)?;
+) -> Result<bool, RejectReason> {
+    let unmeasured = || combinatorics::undecided_reason(cyls, &[wc]);
+    let coeffs = jd.world_rat(wc).ok_or_else(unmeasured)?;
     let (circle_def, ruling_def) = (&cyls[circle.cyl].def, &cyls[ruling.cyl].def);
-    let centre = combinatorics::circle_centre_rat(jd, wc, circle_def)?;
+    let centre = combinatorics::circle_centre_rat(jd, wc, circle_def).ok_or_else(unmeasured)?;
     let (o, m, r2) = (ruling_def.origin(), ruling_def.dir(), ruling_def.r2());
     let n = [coeffs[0], coeffs[1], coeffs[2]];
     // The predicate's own precondition, asked rather than assumed: a class that is not parallel
     // to the axis carries no ruling of it, and the decomposition would be about other geometry.
     if nacre_exact::dot_sign_rat(&n, &m) != nacre_exact::Orient::Zero {
-        return None;
+        return Err(RejectReason::CylinderStagesDisagree);
     }
     // The ruling as a piece: how far it reaches along the axis — each end stands on its section
     // ([`combinatorics::section_of`]), within the band that section sweeps, so the hull of the two
@@ -504,11 +510,12 @@ fn crossing_measured(
         }
     };
     // The strip runs along `e = n × m`, so that is the direction a piece states its reach in.
-    let e = nacre_exact::cross3_rat(&n, &m)?;
-    let ask = |theta: &crate::planes::Theta| -> Option<bool> {
+    let e = nacre_exact::cross3_rat(&n, &m).ok_or_else(unmeasured)?;
+    let ask = |theta: &crate::planes::Theta| -> Result<bool, RejectReason> {
         let (lo, hi) =
-            crate::planes::arc_ends_along(&centre, circle_def.r2(), &circle_def.dir(), theta, &e)?;
-        Some(nacre_exact::cylinder_ruling_reached_extent(
+            crate::planes::arc_ends_along(&centre, circle_def.r2(), &circle_def.dir(), theta, &e)
+                .ok_or_else(unmeasured)?;
+        Ok(nacre_exact::cylinder_ruling_reached_extent(
             &coeffs,
             &nacre_exact::StripReach {
                 lo: (&nacre_exact::MeetPoint::Narrow(lo.0), &lo.1),
@@ -541,9 +548,9 @@ fn crossing_measured(
     if circle.merged.is_empty() {
         let whole = crate::planes::Theta::Whole;
         return if apart(whole) {
-            Some(false)
+            Ok(false)
         } else if oblique {
-            None
+            Err(RejectReason::CylinderStagesDisagree)
         } else {
             ask(&whole)
         };
@@ -556,13 +563,13 @@ fn crossing_measured(
             continue;
         }
         if oblique {
-            return None;
+            return Err(RejectReason::CylinderStagesDisagree);
         }
         if ask(&theta)? {
-            return Some(true);
+            return Ok(true);
         }
     }
-    Some(false)
+    Ok(false)
 }
 
 /// How many `(circle, ruling)` pairs the net above looked at, and how many it **could not
@@ -643,8 +650,9 @@ pub(super) fn split_class_edges(
     // pair has a cheap exact predicate; building detectors for populations that cannot arrive
     // measures nothing.
     //
-    // A pair that could not be measured refuses too — by the net's name, or on an oblique
-    // section by the coverage's (`circle_crosses_ruling`): honest-reject over silent-wrong, and
+    // A pair that could not be measured refuses too — by what stopped the measure
+    // (`circle_crosses_ruling`), never by the net's name, which says a crossing was proved:
+    // honest-reject over silent-wrong, and
     // measured to fire on nothing today (`unmeasured` is 0 across the corpus, the census and
     // the kit).
     if !rulings.is_empty() && !circles.is_empty() {

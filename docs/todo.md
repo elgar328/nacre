@@ -345,6 +345,10 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 - `combinatorics::shared_line` 이 선의 쪽을 못 읽으면 차트 정거장(`stations_of_lines`)은 두 클래스의 `undecided_reason`, 접선
   기록(`tangent_records`)과 룰링 분할(`crossings`)은 한 클래스의 것, 성분 결합(`ruling_spokes`)은 제 클래스의 `world_absent` 로
   이름 짓는다. 갈리는 입력은 지어 보지 않았다.
+- `combinatorics::circle_centre_rat` 의 `None` 은 세계 진술 없음·넘침과 «클래스가 원의 원통 축에 평행하다»(그 클래스에 원이
+  없다 — `CylinderStagesDisagree` 의 자리)를 가르지 않아, 거절하는 독자는 폭의 이름을 낸다(`nesting`·`direction` 은
+  `WitnessNotRational`, `crossing_measured` 는 `undecided_reason`). 같은 꼴의 룰링 전제는 `crossing_measured` 가 따로 묻는다.
+  여는 길은 `circle_centre_rat` 이 원인을 돌려주는 것이다.
 
 ### 자기접촉 옆면 팔이 접선 행 벽 위 룰링 간선을 넓게 든다
 
@@ -352,11 +356,16 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 면도 읽지 않는다. 간선의 주인 면이 그 벽 위면 `tangent_hand` 가 한 점을 접선 판정의 몫으로 읽는 근거가 있는데도 묻지 않는다.
 스위트에서 7 검사 9번 들고, 모두 다른 증인이 자기접촉을 증명하는 창 시험(`a_window_held_by_the_tangent_walls_builds`) 안이다.
 
-### `RejectReason::class()` 가 제 doc 과 어긋나는 이름
+### 결과 울타리가 위에서 삼킨 «못 셈»을 증상으로 말한다
 
-`CircleCrossesRuling` 은 doc 이 백스톱이자 «kernel defect worth reporting» 이라 하는데 `NotSupported` 다. `CoplanarMerge` 의 doc(병합의
-방어 가드가 울렸거나 병합했어야 할 간선이 남음)도 결함을 말한다. `VertexNamesAbsentSurface` 는 결과 검사인데 그 짝
-`EdgeCarrierMismatch`(`SuspectedDefect`)와 클래스가 갈린다. 클래스를 바꾸면 kit 의 `class_sentence` 문장이 따라 바뀐다.
+결과 울타리 둘(`VertexNamesAbsentSurface`·`CoplanarMerge` 의 위상 가드, `SuspectedDefect`)은 답하지 못한 물음을 원인으로
+이름 짓지 않고 넘긴 자리 뒤에 선다. 그래서 산술이 멈춘 입력을 «엔진 결함»으로 거절할 수 있다. 인구는 둘 다 스위트·census 0.
+- **관통점 이름 짓기** — `restate_pierce`(`combinatorics::pierce_of_pair`)의 `None` 은 «그 쌍이 이 점이 아닌 곳에서 만난다»와
+  «산술이 말하지 못한다»를 가르지 않는다(`assembly/naming.rs` 의 그 주석). 여는 길: `None` 을 원인으로 갈라, 산술 쪽은 이름
+  짓기가 `undecided_reason` 으로 거절한다.
+- **병합의 겹 노드 순서** — `merge_component` 은 순서 읽기(간선의 진술 `edge_of`·`dir_at`·`way_out`)의 오류를 기권에 접는다. 기권한 그룹은 그대로
+  서기도 하므로 오류를 바로 올리면 오늘 서는 몸이 거절된다. 원인을 실어 두고 그 그룹에서 울타리가 울릴 때만 원인으로 낸다
+  — 울타리마다 배관이 든다.
 
 ### 큰 좌표에서 우는 debug 단언 둘
 
