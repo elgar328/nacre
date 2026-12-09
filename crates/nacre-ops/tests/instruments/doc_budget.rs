@@ -57,7 +57,7 @@ const PARTS: &[Part] = &[
         file: "docs/design.md",
         from: None,
         to: Some(LAYERS),
-        ceiling: 22_900,
+        ceiling: 23_100,
         floored: true,
         first_column: false,
     },

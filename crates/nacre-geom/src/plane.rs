@@ -136,6 +136,9 @@ impl Plane {
     /// A loose vertex tolerance absorbs an under-estimate here. The one place it shows — a
     /// four-plane concurrency whose vertex is genuinely *on* the plane — puts the residual *exactly
     /// equal* to the claimed tolerance, saved only by the comparison being strict.
+    ///
+    /// Assumes the values and their products stay in `f64`'s normal range: below it a rounding errs
+    /// by a fixed half step, not a fraction of its result, and no term here charges that.
     #[inline]
     pub fn distance_eps(self, p: Point3) -> f64 {
         let d = p - self.origin;
