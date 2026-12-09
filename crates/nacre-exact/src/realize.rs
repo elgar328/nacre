@@ -60,7 +60,7 @@ pub(crate) fn interval_ends(mid: &BigFloat, rad: Mag) -> Option<(BigFloat, BigFl
 
 /// Is every value in `mid ± rad` one whose nearest `f64` is not normal, **on one side** — below the
 /// range or above it, with one sign? Then no precision makes [`round_to_f64`] decide it, and
-/// [`ladder_f64`] decides it as `NaN` instead.
+/// [`ladder_f64`] answers `None` for it instead.
 ///
 /// Near the range the ends are formed as [`round_to_f64`] forms them and read the way
 /// [`bigfloat_to_f64`] reads them: both refused, both on the same side. Far from it (`|exponent| >
@@ -127,9 +127,12 @@ pub(crate) fn separation_cap(max_bits: u64) -> usize {
 /// branches round a rational once, by `Rat::to_f64` or [`nearest_normal_f64`]).
 ///
 /// `realize(prec)` gives the values at `prec` bits. A value is decided when [`round_to_f64`] names
-/// its nearest `f64`, or when every value its interval holds has a nearest `f64` that is not
-/// normal, on one side ([`outside_normal_range`]) — then it is `NaN`, a value an `f64` cannot say.
-/// A rung answers when it decides every value. `None` when a realization is `None`.
+/// its nearest `f64`; it is outside the range when every value its interval holds has a nearest
+/// `f64` that is not normal, on one side ([`outside_normal_range`]) — no `f64` says it. A rung
+/// answers when it decides every value, or `None` as soon as one is outside the range: that is a
+/// property of the truth, so the answer is the same at every rung, and only which rung gives it
+/// depends on the values' order (a value after the first undecided one is not asked at that rung).
+/// `None` too when a realization is `None`.
 ///
 /// **Why it terminates, and where.** A rung fails to decide only a value within its radius of a
 /// rounding boundary (the midpoint between two neighbouring `f64`s), of an edge of the range — both
@@ -162,54 +165,67 @@ pub(crate) fn ladder_f64<const N: usize>(
     cap: usize,
     mut realize: impl FnMut(usize) -> Option<[HpBounded; N]>,
 ) -> Option<[f64; N]> {
+    /// Why a rung stopped short of deciding every value.
+    enum Short {
+        Outside,
+        Undecided,
+    }
     let mut prec = 128;
     loop {
         let r = realize(prec)?;
         let mut out = [0.0; N];
-        let decided = out.iter_mut().zip(&r).all(|(o, x)| {
+        let rung = out.iter_mut().zip(&r).try_for_each(|(o, x)| {
             // Rounding first: a decided value has both ends normal (or zero), so it is never also
             // wholly outside the range, and the common case forms its ends once.
-            let v = match round_to_f64(&x.value, x.error) {
-                Some(v) => v,
-                None if outside_normal_range(&x.value, x.error) => f64::NAN,
-                None => return false,
-            };
-            *o = v;
-            true
-        });
-        if decided {
-            #[cfg(test)]
-            match prec {
-                128 => {}
-                256 => LADDER_CLIMBED.with_borrow_mut(|(at, _)| *at += 1),
-                _ => LADDER_CLIMBED.with_borrow_mut(|(_, past)| *past += 1),
+            match round_to_f64(&x.value, x.error) {
+                Some(v) => {
+                    *o = v;
+                    Ok(())
+                }
+                None if outside_normal_range(&x.value, x.error) => Err(Short::Outside),
+                None => Err(Short::Undecided),
             }
-            return Some(out);
+        });
+        let answer = match rung {
+            Ok(()) => Some(out),
+            Err(Short::Outside) => None,
+            Err(Short::Undecided) => {
+                assert!(
+                    prec < cap,
+                    "the nearest-f64 ladder reached its cap ({cap} bits) undecided: a value on a \
+                     rounding boundary, a normal-range edge or zero reached it, or one closer to \
+                     such a point than its caller's bound allows"
+                );
+                prec *= 2;
+                continue;
+            }
+        };
+        #[cfg(test)]
+        match prec {
+            128 => {}
+            256 => LADDER_CLIMBED.with_borrow_mut(|(at, _)| *at += 1),
+            _ => LADDER_CLIMBED.with_borrow_mut(|(_, past)| *past += 1),
         }
-        assert!(
-            prec < cap,
-            "the nearest-f64 ladder reached its cap ({cap} bits) undecided: a value on a \
-             rounding boundary, a normal-range edge or zero reached it, or one closer to such a \
-             point than its caller's bound allows"
-        );
-        prec *= 2;
+        return answer;
     }
 }
 
-/// The nearest `f64` to the exact rational `num/den`, or `NaN` when it is nonzero and that `f64` is
-/// not normal — the exact branches' reading, the rule [`ladder_f64`] decides by too, so a value
+/// The nearest `f64` to the exact rational `num/den`, or `None` when it is nonzero and that `f64`
+/// is not normal — the exact branches' reading, the rule [`ladder_f64`] decides by too, so a value
 /// gets one answer whichever road decided it. [`nearest_f64_big`] rounds once, on the subnormal
 /// grid below the range, so the `f64` it names is the nearest even there and `is_normal` on it is
 /// the rule. Zero is read off the numerator, not the result: [`nearest_f64_big`] rounds a nonzero
 /// value below the subnormals to `0.0`.
-pub(crate) fn nearest_normal_f64(num: &num_bigint::BigInt, den: &num_bigint::BigInt) -> f64 {
+pub(crate) fn nearest_normal_f64(
+    num: &num_bigint::BigInt,
+    den: &num_bigint::BigInt,
+) -> Option<f64> {
     if num.sign() == num_bigint::Sign::NoSign {
-        return 0.0;
+        return Some(0.0);
     }
-    match nearest_f64_big(num, den) {
-        Some((v, _)) if v.is_normal() => v,
-        _ => f64::NAN,
-    }
+    nearest_f64_big(num, den)
+        .map(|(v, _)| v)
+        .filter(|v| v.is_normal())
 }
 
 /// `2^exp2()` as a `BigFloat` — an **upper bound** on the radius, exactly representable.
@@ -256,7 +272,8 @@ fn rad_upper_bigfloat(rad: Mag, prec: usize) -> Option<BigFloat> {
 ///
 /// Restricted to a normal nearest on purpose: an `f64` cannot hold a subnormal at full precision
 /// nor an overflow at all, and `None` says so rather than handing back a rounded-away answer.
-/// [`round_to_f64`] then decides at no precision, and [`ladder_f64`] decides such a value as `NaN`.
+/// [`round_to_f64`] then decides at no precision, and [`ladder_f64`] answers `None` for such a
+/// value.
 ///
 /// **The bottom edge is IEEE's, not 53 bits'.** Below `2⁻¹⁰²²` the `f64` grid is the subnormals',
 /// so a value rounds up to `MIN_POSITIVE` from as low as that grid's midpoint `(2⁵³ − 1)·2⁻¹⁰⁷⁵` (a

@@ -235,7 +235,8 @@ impl Model {
     ///
     /// `None` — the caller keeps the cache it has — for a plane with no world name: an unnamed
     /// one, a chain that does not carry it to the rationals, a moved `Wide` name, or an overflow in
-    /// the carry.
+    /// the carry; and for a statement with a number no normal `f64` says (an `_f64` realization's
+    /// `None`).
     ///
     /// **One door still bypasses this entirely** — `Model::push_plane_unregistered`, which
     /// skips the name and therefore the derivation. It is the only remaining way for a surface's
@@ -272,7 +273,7 @@ impl Model {
                 let def = self.world_cylinder_def_unchecked(h).ok()?;
                 let (axis, ref_dir) = nacre_exact::cyl_unit_frame_f64(&def.dir(), &def.ref_dir())?;
                 let origin = rat3(def.origin());
-                let radius = def.radius_f64();
+                let radius = def.radius_f64()?;
                 Cylinder::from_unit_frame(
                     Point3::from_array(origin),
                     Vector3::from_array(axis),
@@ -294,8 +295,9 @@ impl Model {
         }
     }
 
-    /// The plane's unit normal realized from its world name and the name's sense — `None` exactly
-    /// where the plane has no world name.
+    /// The plane's unit normal realized from its world name and the name's sense — `None` where the
+    /// plane has no world name, or a component no normal `f64` says
+    /// ([`nacre_exact::unit_vector_f64`]).
     fn world_unit_normal_f64(&self, h: Handle<Surface>) -> Option<Vector3> {
         let name = self.world_plane_name(h).ok()?;
         let sense = self.world_plane_name_sense(h)?;

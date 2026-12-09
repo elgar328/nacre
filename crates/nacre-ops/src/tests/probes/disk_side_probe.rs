@@ -92,7 +92,7 @@ impl SectionFrame {
             o: def.origin().map(|x| x.to_f64()),
             m,
             e: [e1, e2],
-            r: def.radius_f64(),
+            r: def.radius_f64().expect("a radius an f64 says"),
             plane,
         }
     }

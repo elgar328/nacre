@@ -512,8 +512,9 @@ impl Model {
 
     /// **The direction two planes meet in, from their world names** — the nearest `f64` unit
     /// vector of their normals' exact cross product ([`nacre_exact::meet_direction_f64`]), unsigned
-    /// (a line edge turns it toward its end vertex). `None` where either is not a plane with a
-    /// world name: that direction needs the plane's chain replayed, which a caller that can do it
+    /// (a line edge turns it toward its end vertex). `None` where a component is one no normal
+    /// `f64` says, and where either is not a plane with a world name: that direction needs the
+    /// plane's chain replayed, which a caller that can do it
     /// hands to [`Model::derive_edge_curve`] as [`EdgeGiven::direction`] — and the derivation asks
     /// this first ([`Model::known_piece`]), so the one spelling of «the names answer» is here.
     pub fn world_line_direction_f64(&self, surfaces: [Handle<Surface>; 2]) -> Option<[f64; 3]> {
@@ -579,7 +580,8 @@ impl Model {
 
     /// **A tilted rim's tilt, realized from the truth** — the cylinder's world statement and its
     /// plane's world name ([`nacre_exact::rim_tilt_f64`], the nearest `f64`s). `None` where either has
-    /// no world statement or the plane holds the axis direction.
+    /// no world statement, the plane holds the axis direction, or a component is one no normal
+    /// `f64` says.
     fn world_rim_tilt_f64(&self, cyl: Handle<Surface>, plane: Handle<Surface>) -> Option<[f64; 2]> {
         let def = self.world_cylinder_def_unchecked(cyl).ok()?;
         nacre_exact::rim_tilt_f64(&self.world_plane_name(plane).ok()?, &def)

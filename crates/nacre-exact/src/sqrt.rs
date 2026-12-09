@@ -312,7 +312,7 @@ pub fn inv_sqrt_f64(v: Rat) -> Option<f64> {
 fn inv_sqrt_f64_uncached(v: Rat) -> f64 {
     let cap = separation_cap(u64::from(v.bit_width()));
     let [z] = ladder_f64(cap, |prec| inv_sqrt_hp(v, prec).map(|z| [z]))
-        .expect("v > 0 checked by the caller");
+        .expect("v > 0 checked by the caller, and 1/√v of a Rat is normal");
     z
 }
 
@@ -323,14 +323,14 @@ fn inv_sqrt_f64_uncached(v: Rat) -> f64 {
 /// (every radius a user writes as a decimal lands here, and comes back as the nearest `f64` to the
 /// rational it is) — and only an irrational root reaches the ladder (`ladder_f64`), which
 /// decides it: an irrational number is never a rounding boundary, and the separation bound
-/// (`separation_cap`) proves the depth its radicand's width earns is enough. A nonzero root whose
-/// nearest `f64` is not normal is `NaN` on either road.
+/// (`separation_cap`) proves the depth its radicand's width earns is enough. `None`, too, for a
+/// nonzero root whose nearest `f64` is not normal, on either road: no `f64` says it.
 pub fn sqrt_f64(v: &BigRat) -> Option<f64> {
     if v.is_negative() {
         return None;
     }
     if let Some((rn, rd)) = exact_root(&v.0) {
-        return Some(nearest_normal_f64(&rn, &rd));
+        return nearest_normal_f64(&rn, &rd);
     }
     let cap = separation_cap(v.numer().bits().max(v.denom().bits()));
     let [z] = ladder_f64(cap, |prec| sqrt_hp_big(v, prec).map(|z| [z]))?;
@@ -347,8 +347,8 @@ pub fn sqrt_f64(v: &BigRat) -> Option<f64> {
 /// ladder (`ladder_f64`) — through the memoized [`inv_sqrt_hp`] where `n·n` fits `Rat`, and
 /// [`inv_sqrt_hp_big`] where it does not — and each product rounded; with `n·n` not a square, a
 /// nonzero component is irrational and a zero one is an exact zero, so the ladder decides both, at
-/// the depth the separation bound (`separation_cap`) proves for `nₖ²/(n·n)`: `n·n`'s width. A
-/// nonzero component whose nearest `f64` is not normal is `NaN` on either road.
+/// the depth the separation bound (`separation_cap`) proves for `nₖ²/(n·n)`: `n·n`'s width.
+/// `None`, too, where a nonzero component's nearest `f64` is not normal, on either road.
 ///
 /// **A zero component is `+0.0`.** The sign of the vector belongs to the integers handed in, so
 /// a caller that turns the direction negates them before asking — negating the `f64` afterwards
@@ -362,7 +362,7 @@ pub fn unit_vector_f64(n: &[num_bigint::BigInt; 3]) -> Option<[f64; 3]> {
     let root = nn.sqrt();
     if &root * &root == nn {
         let c = |k: usize| nearest_normal_f64(&n[k], &root);
-        return Some([c(0), c(1), c(2)]);
+        return Some([c(0)?, c(1)?, c(2)?]);
     }
     let inv = |prec: usize| match nn.to_i128() {
         Some(v) => inv_sqrt_hp(Rat::from_int(v), prec),

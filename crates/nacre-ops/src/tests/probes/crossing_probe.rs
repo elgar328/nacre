@@ -62,7 +62,7 @@ pub(crate) fn record(
     let h = d[0] * m[0] + d[1] * m[1] + d[2] * m[2];
     let perp: [f64; 3] = core::array::from_fn(|i| d[i] - h * m[i]);
     let rho = (perp[0] * perp[0] + perp[1] * perp[1] + perp[2] * perp[2]).sqrt();
-    let cyl_off = (rho - def.radius_f64()).abs();
+    let cyl_off = (rho - def.radius_f64().expect("a radius an f64 says")).abs();
     let c = [
         m[1] * v[2] - m[2] * v[1],
         m[2] * v[0] - m[0] * v[2],

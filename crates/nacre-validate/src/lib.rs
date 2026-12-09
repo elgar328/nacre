@@ -1046,7 +1046,9 @@ fn check_cylinder_truth(m: &Model, reach: &Reachable, out: &mut Vec<Violation>) 
                 });
             }
         };
-        flag("radius", def.radius_f64(), cy.radius());
+        if let Some(r) = def.radius_f64() {
+            flag("radius", r, cy.radius());
+        }
         if motion.is_some() {
             continue;
         }

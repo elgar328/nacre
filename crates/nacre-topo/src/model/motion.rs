@@ -420,7 +420,9 @@ impl Model {
                 cache.axis().distance(o) <= 1e-9 * scale
                     && cache.axis().direction().cross(d).norm() <= 1e-9 * d.norm()
                     && cache.axis().direction().dot(d) > 0.0
-                    && (cache.radius() - out.radius_f64()).abs() <= 1e-9 * scale
+                    && out
+                        .radius_f64()
+                        .is_none_or(|r| (cache.radius() - r).abs() <= 1e-9 * scale)
             },
             "the world statement and the realized cache describe one cylinder"
         );

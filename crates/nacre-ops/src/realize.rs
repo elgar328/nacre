@@ -924,8 +924,10 @@ fn cylinder_realization(
     motion: Option<Handle<nacre_topo::MotionNode>>,
     budget: Budget,
 ) -> Road<CylinderRead> {
-    // No road, read off the statement before any cost is weighed.
-    let Some(statement) = CylinderStatement::read(def) else {
+    // No road, read off the statement before any cost is weighed — a radius no `f64` says
+    // included. The radius is the statement's (the chain is an isometry), its `f64` a correct
+    // rounding.
+    let (Some(statement), Some(radius)) = (CylinderStatement::read(def), def.radius_f64()) else {
         return Road::Unrealized;
     };
     if budget == Budget::Cheap
@@ -934,8 +936,6 @@ fn cylinder_realization(
         return Road::Ceiling;
     }
     let read = |v: [HpBounded; 3]| Realization(Arm::Approached(v)).to_f64();
-    // The radius is the statement's (the chain is an isometry), its `f64` a correct rounding.
-    let radius = def.radius_f64();
     for &bits in budget.rungs() {
         let Some(hp) = world_cylinder_hp(model, def, &statement, motion, bits) else {
             return Road::Unrealized;

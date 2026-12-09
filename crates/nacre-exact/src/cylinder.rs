@@ -39,13 +39,13 @@ pub fn cyl_unit_frame(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([Rat; 3], [
 /// reference direction `e₁/‖e₁‖`, `e₁ = (dir·dir)·ref_dir − (ref_dir·dir)·dir` the part of `ref_dir`
 /// perpendicular to the axis, each component the `f64` nearest the true value
 /// ([`unit_vector_f64`]). The cache's twin of [`cyl_unit_frame`], which answers only where the
-/// norms are rational; this one always does, because an `f64` names every unit vector.
+/// norms are rational; this one answers where they are irrational too.
 ///
 /// Projected, not refused: the cache's `ref_dir` is the seam's direction across the axis, and a
 /// statement whose `ref_dir` leans along the axis still names that direction. The two vectors are
 /// lifted to integers first (a positive common denominator does not move a direction), so a wide
-/// statement does not fall out of `Rat` on the way. `None` for a zero axis or a `ref_dir` parallel
-/// to it.
+/// statement does not fall out of `Rat` on the way. `None` for a zero axis, a `ref_dir` parallel
+/// to it, or a component whose nearest `f64` is not normal ([`unit_vector_f64`]).
 pub fn cyl_unit_frame_f64(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([f64; 3], [f64; 3])> {
     let (m, e1, _) = axis_and_across_ints(dir, ref_dir);
     Some((unit_vector_f64(&m)?, unit_vector_f64(&e1)?))
@@ -86,9 +86,9 @@ fn dot_ints(a: &[num_bigint::BigInt; 3], b: &[num_bigint::BigInt; 3]) -> num_big
 /// `name` names, whose length and sign cancel. With `A` the axis and `U` the `ref_dir`'s part across it, both at any
 /// scale, each is a rational times a root: `t₀ = −(n·U)/(n·A)·√(r²·A·A/U·U)` and
 /// `t₁ = −(n·(A×U))/(n·A)·√(r²/U·U)`, read as the nearest `f64` of `±√(q²s)` ([`sqrt_f64`]) — so
-/// a zero is `+0.0` exactly, and a component whose nearest `f64` is not normal is `NaN`, as
-/// every `_f64` realization's is. `None` where the plane holds the axis direction (`n·A = 0`: no
-/// section); a zero axis or a `ref_dir` along it is no statement ([`CylinderDef::new`]).
+/// a zero is `+0.0` exactly. `None` where the plane holds the axis direction (`n·A = 0`: no
+/// section), or where a component's nearest `f64` is not normal, as every `_f64` realization
+/// answers; a zero axis or a `ref_dir` along it is no statement ([`CylinderDef::new`]).
 pub fn rim_tilt_f64(name: &PlaneName, def: &CylinderDef) -> Option<[f64; 2]> {
     use num_bigint::BigInt;
     use num_traits::{Signed, Zero};
@@ -886,9 +886,10 @@ impl CylinderDef {
     }
 
     /// The radius realized as an `f64`, correctly rounded — `√r²`'s nearest `f64`, exact or
-    /// approached ([`sqrt_f64`]). The cache's number.
-    pub fn radius_f64(&self) -> f64 {
-        sqrt_f64(&self.r2).expect("r² > 0 by construction")
+    /// approached ([`sqrt_f64`]). The cache's number. `None` where that `f64` is not normal (a
+    /// radius below `2⁻¹⁰²²` or past `f64::MAX`): no `f64` says it.
+    pub fn radius_f64(&self) -> Option<f64> {
+        sqrt_f64(&self.r2)
     }
 }
 

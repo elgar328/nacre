@@ -27,19 +27,19 @@ fn a_tilt_is_the_truths_nearest_f64s() {
     assert_eq!(rim_tilt_f64(&along, &rod3), None);
 }
 
-/// **A component whose nearest `f64` is not normal is `NaN`**, as every `_f64` realization's is —
-/// `x + z = 0` tilts a rod by `t₀ = −r`, so `r = 10⁻³¹⁰` (below the normal range) and `r = 10³¹⁰`
-/// (above it) read `NaN`, while the exact zero `t₁` stays `+0.0`.
+/// **A tilt with a component whose nearest `f64` is not normal has no answer**, as every `_f64`
+/// realization — `x + z = 0` tilts a rod by `t₀ = −r`, so `r = 10⁻³¹⁰` (below the normal range)
+/// and `r = 10³¹⁰` (above it) give `None` though `t₁` is an exact zero; so does the radius itself.
 #[test]
-fn a_tilt_past_the_normal_range_is_nan() {
+fn a_tilt_past_the_normal_range_is_no_answer() {
     use num_bigint::BigInt;
     let ten = BigInt::from(10).pow(620);
     for r2 in [
         num_rational::Ratio::new(BigInt::from(1), ten.clone()),
         num_rational::Ratio::from_integer(ten),
     ] {
-        let t = rim_tilt_f64(&slope(1), &rod(BigRat(r2))).expect("oblique");
-        assert!(t[0].is_nan(), "{t:?}");
-        assert_eq!(t[1].to_bits(), 0.0f64.to_bits());
+        let def = rod(BigRat(r2));
+        assert_eq!(rim_tilt_f64(&slope(1), &def), None);
+        assert_eq!(def.radius_f64(), None);
     }
 }

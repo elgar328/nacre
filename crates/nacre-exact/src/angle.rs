@@ -186,7 +186,7 @@ impl Angle {
             let (c, s) = self.cos_sin_hp(prec);
             Some([c, s])
         })
-        .expect("cos_sin_hp always realizes");
+        .expect("cos_sin_hp always realizes, and a non-quadrantal cosine and sine are normal");
         (c, s)
     }
 

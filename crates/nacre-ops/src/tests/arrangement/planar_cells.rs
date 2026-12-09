@@ -697,7 +697,7 @@ fn a_circle_meeting_a_ruling_is_refused_by_name() {
                     Point3::from_array(f(d.origin())),
                     nacre_math::Vector3::from_array(f(d.dir())),
                     nacre_math::Vector3::from_array(f(d.ref_dir())),
-                    d.radius_f64(),
+                    d.radius_f64().expect("a radius an f64 says"),
                 )
                 .expect("a well-formed cylinder");
                 crate::planes::WorkingCyl {

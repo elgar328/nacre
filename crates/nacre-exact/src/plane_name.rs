@@ -295,7 +295,8 @@ pub fn same_sense(a: &[num_bigint::BigInt; 3], b: &[num_bigint::BigInt; 3]) -> b
 /// the cross product of their normals, in exact integers at any width, then
 /// [`unit_vector_f64`]. Its sign is the names': a canonical name carries no direction, so a
 /// caller that wants the line to run a particular way turns the result (`0.0 - c` turns it
-/// exactly and keeps a zero `+0.0`). `None` for parallel planes, which meet in no line.
+/// exactly and keeps a zero `+0.0`). `None` for parallel planes, which meet in no line, and where a
+/// component's nearest `f64` is not normal ([`unit_vector_f64`]).
 pub fn meet_direction_f64(a: &PlaneName, b: &PlaneName) -> Option<[f64; 3]> {
     let (p, q) = (a.coeff_ints(), b.coeff_ints());
     unit_vector_f64(&[

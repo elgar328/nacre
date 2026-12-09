@@ -156,7 +156,6 @@ fn sqrt_f64_is_exact_on_squares_and_correctly_rounded_otherwise() {
     // The edges, collected so that one wrong row does not hide the next.
     let big = |n: BigInt, d: BigInt| BigRat(Ratio::new(n, d));
     let two = |e: usize| BigInt::from(1) << e;
-    let nan = f64::NAN.to_bits();
     let wrong: Vec<_> = [
         (
             // An exact root too wide for `Rat`, sitting exactly on a rounding boundary: the
@@ -177,8 +176,6 @@ fn sqrt_f64_is_exact_on_squares_and_correctly_rounded_otherwise() {
             ),
             (1.0 + 2f64.powi(-52)).to_bits(),
         ),
-        // An exact root whose nearest `f64` is not normal: `NaN`, as the ladder decides one.
-        ("2⁻²²⁰⁰", big(BigInt::from(1), two(2200)), nan),
     ]
     .into_iter()
     .filter_map(|(what, v, want)| {
@@ -187,6 +184,8 @@ fn sqrt_f64_is_exact_on_squares_and_correctly_rounded_otherwise() {
     })
     .collect();
     assert!(wrong.is_empty(), "{wrong:#?}");
+    // An exact root whose nearest `f64` is not normal has no answer, as the ladder decides one.
+    assert_eq!(sqrt_f64(&big(BigInt::from(1), two(2200))), None);
 }
 
 /// **A radicand's width bounds its climb.** `(1+2⁻⁵³)² + 2⁻⁴⁰⁰⁰⁰` has its root about `2⁻⁴⁰⁰⁰¹`
@@ -230,8 +229,8 @@ fn the_tightest_radicand_needs_the_whole_separation_margin() {
 
 /// **The bottom of the range is where the nearest `f64` stops being normal**, on every road.
 /// `x₀ = 2⁻¹⁰²² − 2⁻¹⁰⁷⁵` is the subnormal-grid midpoint below `MIN_POSITIVE` and ties up to it, so
-/// `x₀` and the band above it read `MIN_POSITIVE` and a value below it reads `NaN` — through an
-/// exact root (`v = x²`), through `round_to_f64` itself (`None` there), and through the ladder.
+/// `x₀` and the band above it read `MIN_POSITIVE` and a value below it has no answer (`None`) —
+/// through an exact root (`v = x²`), through `round_to_f64` itself, and through the ladder.
 #[test]
 fn the_bottom_edge_is_where_the_nearest_f64_stops_being_normal() {
     let mp = f64::MIN_POSITIVE;
@@ -246,12 +245,12 @@ fn the_bottom_edge_is_where_the_nearest_f64_stops_being_normal() {
     let at = |n: &BigInt, p: usize| bigint_to_bigfloat(n, p).mul(&pow2(-1100, p), p, HP_RM);
     let mut wrong = Vec::new();
     for (what, n, rad, want) in &rows {
-        let read = want.unwrap_or(f64::NAN).to_bits();
+        let read = want.map(f64::to_bits);
         if n.sign() == num_bigint::Sign::Plus {
             let v = BigRat(Ratio::new(n * n, BigInt::from(1) << 2200));
             let got = sqrt_f64(&v).map(f64::to_bits);
-            if got != Some(read) {
-                wrong.push(format!("sqrt_f64 {what}: got {got:?}, want {read}"));
+            if got != read {
+                wrong.push(format!("sqrt_f64 {what}: got {got:?}, want {read:?}"));
             }
         }
         let got = round_to_f64(&at(n, 256), *rad);
@@ -259,8 +258,8 @@ fn the_bottom_edge_is_where_the_nearest_f64_stops_being_normal() {
             wrong.push(format!("round_to_f64 {what}: got {got:?}, want {want:?}"));
         }
         let got = climb(|p| Some([HpBounded::new(at(n, p), *rad)]));
-        if got != (Some(vec![read]), (0, 0)) {
-            wrong.push(format!("ladder {what}: got {got:?}, want {read}"));
+        if got != (read.map(|r| vec![r]), (0, 0)) {
+            wrong.push(format!("ladder {what}: got {got:?}, want {read:?}"));
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
@@ -624,7 +623,7 @@ fn the_exact_door_ends_only_above_and_never_claims_a_rounded_zero() {
     assert!(wrong.is_empty(), "{wrong:#?}");
 }
 
-/// What one climb gave, as bits — `NaN` equals itself and `+0.0` differs from `-0.0` — and how much
+/// What one climb gave, as bits — `+0.0` differs from `-0.0` — and how much
 /// it moved [`LADDER_CLIMBED`]: `(decided at 256, decided past 256)`.
 type Climbed = (Option<Vec<u64>>, (usize, usize));
 
@@ -666,13 +665,12 @@ fn above_boundary(e: i64, prec: usize) -> BigFloat {
 /// but unlucky: each rung's midpoint lies below the boundary by more than the truth lies above it,
 /// within its radius, so a ladder that stopped at 256 and read the midpoint would say `1.0`; its
 /// midpoints are built at `p + 64` bits so that offset survives. A value outside `f64`'s normal
-/// range is decided as `NaN` at the first rung its interval clears the range on one side.
+/// range has no answer (`None`) from the first rung its interval clears the range on one side.
 #[test]
 fn the_ladder_climbs_until_each_value_is_decided() {
     let hp = |v: BigFloat, radius: i64| HpBounded::new(v, Mag::pow2(radius));
     let bits = |v: &[f64]| Some(v.iter().map(|x| x.to_bits()).collect::<Vec<_>>());
     let p2 = |e: i32| 2f64.powi(e);
-    let nan = f64::NAN;
     // 128 bits' radius straddles `b`, 256 bits' does not.
     let late = |p: usize| {
         hp(
@@ -723,7 +721,7 @@ fn the_ladder_climbs_until_each_value_is_decided() {
                     rel(1030, true),
                 ])
             }),
-            bits(&[nan, nan, nan, nan]),
+            None,
             (0, 0),
         ),
         (
@@ -735,7 +733,7 @@ fn the_ladder_climbs_until_each_value_is_decided() {
                 let r = if p == 128 { -1050 } else { -1100 - p as i64 };
                 Some([hp(pow2(-1100, p), r)])
             }),
-            bits(&[nan]),
+            None,
             (1, 0),
         ),
         (
@@ -758,7 +756,7 @@ fn the_ladder_climbs_until_each_value_is_decided() {
                 let rel = |e: i64| hp(pow2(e, p), e - p as i64);
                 Some([rel(-1_000_100), rel(1_000_100)])
             }),
-            bits(&[nan, nan]),
+            None,
             (0, 0),
         ),
         ("no realization", climb::<1>(|_| None), None, (0, 0)),
@@ -770,6 +768,17 @@ fn the_ladder_climbs_until_each_value_is_decided() {
             format!("{what}: got {got:?}, want {:?}", (want, counted))
         })
         .collect();
+    // A unit vector with a component whose nearest `f64` is not normal has no answer, on either
+    // road: `(2m, m² − 1, 0)` has the length `m² + 1`, so its first component, about `2/m`, is
+    // below the range for `m = 2¹¹⁰⁰`; `(1, 2²⁰⁰⁰, 0)` has an irrational length.
+    let m = BigInt::from(1) << 1100;
+    let square = [BigInt::from(2) * &m, &m * &m - 1, BigInt::from(0)];
+    let irrational = [BigInt::from(1), BigInt::from(1) << 2000, BigInt::from(0)];
+    for (what, n) in [("perfect square", square), ("irrational", irrational)] {
+        if let Some(v) = unit_vector_f64(&n) {
+            wrong.push(format!("{what}: got {v:?}, want None"));
+        }
+    }
     // A zero component is an exact zero — radius `0` — and the first rung decides it as `+0.0`.
     let before = LADDER_CLIMBED.with_borrow(|c| *c);
     let n = [BigInt::from(1), BigInt::from(1), BigInt::from(0)];

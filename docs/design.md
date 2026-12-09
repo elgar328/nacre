@@ -165,7 +165,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 | `_rat` | 정확한 `Rat`. 무리수이거나 넘칠 수 있으면 `Option`, 독자가 그 둘을 가르면 `Result`. 앞의 낱말이 약속을 바꾸면 그 낱말이 말한다 — `sqrt_upper_rat` 은 그 근 이상인 `Rat` | `cos_sin_rat`·`sqrt_rat`·`chain_point_rat`·`sqrt_upper_rat` |
 | `_hp` | 호출자의 `prec` 에서의 `HpBounded` — 값과 건전한 반지름 | `cos_sin_hp`·`inv_sqrt_hp`·`quad_hp`·`coord_hp` |
 | `_iv` | f64 구간 `Bounded` — 값과 증명된 반지름 | `orient3d_iv`·`det3_iv`·`coord_iv` |
-| `_f64` | 참값의 최근접 `f64`(규칙 4), 또는 반올림 없이 정확한 `f64`. `nacre-exact` 의 근사 실현(`cos_sin_f64`·`inv_sqrt_f64`·`sqrt_f64`·`unit_vector_f64`)은 값이 정해질 때까지 사다리(`ladder_f64`)를 오르고, 0 이 아닌 값의 최근접 `f64` 가 정상수가 아니면(정상 범위 밖) `NaN` 이다 — 정확 갈래도 같다(`nearest_normal_f64`). ops 의 `Realization::to_f64` 는 이 규칙 밖이다(정확 갈래는 subnormal 을 통과시키고 근사 갈래는 `+0.0` — 그 doc). 앞의 낱말이 약속을 바꾸면 그 낱말이 말한다 — `upper_f64` 는 그 경계 이상인 `f64` | `cos_sin_f64`·`sqrt_f64`·`unit_vector_f64`·`Rat::to_f64`·`Mag::upper_f64` |
+| `_f64` | 참값의 최근접 `f64`(규칙 4), 또는 반올림 없이 정확한 `f64`. `nacre-exact` 의 근사 실현(`cos_sin_f64`·`inv_sqrt_f64`·`sqrt_f64`·`unit_vector_f64`)은 값이 정해질 때까지 사다리(`ladder_f64`)를 오르고, 0 이 아닌 값의 최근접 `f64` 가 정상수가 아니면 답이 없다(`None`) — 정확 갈래도 같다(`nearest_normal_f64`). ops 의 `Realization::to_f64` 는 이 규칙 밖이다(정확 갈래는 subnormal 을 통과시키고 근사 갈래는 `+0.0` — 그 doc). 앞의 낱말이 약속을 바꾸면 그 낱말이 말한다 — `upper_f64` 는 그 경계 이상인 `f64` | `cos_sin_f64`·`sqrt_f64`·`unit_vector_f64`·`Rat::to_f64`·`Mag::upper_f64` |
 | `_approx` | 약속 없는 `f64` — 여러 번 반올림했거나 캐시·대략값을 `f64` 로 계산했다 | `QuadVal::to_f64_approx`·`Isometry::point_approx`·`coord_approx` |
 | `_big` | 좁은 쌍둥이가 있을 때의 넓은 입력판, 숫자 타입 뒤에 둔다. BigFloat 출력은 `_bigfloat` | `sqrt_rat_big`·`inv_sqrt_hp_big`·`rat_to_bigfloat` |
 | `_uncached` | memo 문 뒤의 본체 | `cos_sin_hp_uncached`·`coord_hp_uncached` |
