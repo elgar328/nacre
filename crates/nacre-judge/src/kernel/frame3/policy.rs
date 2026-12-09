@@ -259,7 +259,8 @@ pub fn trial_bound(p: &WitnessPoint) -> Mag {
 ///
 /// Exactly `scale · 2⁻¹⁸⁰` — a power-of-two part of the size, which needs no rounding — as the
 /// lower bound a limit is held as (a gap is proved within it when the gap's upper bound is at or
-/// below it).
+/// below it). A `scale` with no bound (an infinite or NaN reading) gives a limit of zero, which no
+/// gap reaches: a judgement against it is [`Decision::Exhausted`], never `Coincident`.
 ///
 /// The one spelling of the rule: the judges' [`ProofStandard::coincidence`] (the model's size)
 /// and the realization's reading of a coordinate as `+0.0` (the point's own size, which is never

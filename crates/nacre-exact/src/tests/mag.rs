@@ -258,3 +258,43 @@ fn ordinary_magnitudes_survive_the_split_representation() {
     }
     assert!(Mag::of(0.0).is_zero());
 }
+
+/// **What has no bound is not bounded by zero.** An infinite or NaN `f64`, and a `BigFloat` with
+/// no exponent, read past every `f64` — never [`Mag::ZERO`], which says the quantity is exact —
+/// and what they enter stays there, but for a product with an exact zero, which is zero.
+#[test]
+fn a_reading_that_is_not_a_number_is_unbounded() {
+    let p = 64;
+    for b in [
+        Mag::of(f64::INFINITY),
+        Mag::of(f64::NEG_INFINITY),
+        Mag::of(f64::NAN),
+        Mag::scaled(f64::INFINITY, -2000),
+        Mag::above(&BigFloat::from_f64(f64::INFINITY, p)),
+        Mag::above(&BigFloat::from_f64(f64::NAN, p)),
+        half_ulp(f64::NAN),
+    ] {
+        assert!(!b.is_zero(), "{b:?}");
+        assert_eq!(b.upper_f64(), f64::INFINITY, "{b:?}");
+        assert!(Mag::of(f64::MAX).lt(b));
+        assert_eq!(Mag::of(1.0).plus(b).upper_f64(), f64::INFINITY);
+        assert_eq!(b.times(Mag::pow2(-2000)).upper_f64(), f64::INFINITY);
+        assert!(Mag::ZERO.times(b).is_zero());
+        // It absorbs at any distance: a product or a quotient could carry it back into range.
+        assert_eq!(b.plus(b).upper_f64(), f64::INFINITY);
+        assert_eq!(b.times(Mag::pow2(-(1 << 40))).upper_f64(), f64::INFINITY);
+        assert_eq!(
+            b.over(MagLo::pow2(1 << 40)).map(Mag::upper_f64),
+            Some(f64::INFINITY)
+        );
+        // A lower bound read from it is zero, so it clears nothing and covers nothing — read
+        // from a sum too, which renormalizes past its exponent.
+        assert!(MagLo::fraction_of(b, -180).is_zero(), "{b:?}");
+        assert!(MagLo::fraction_of(b.plus(b), -180).is_zero(), "{b:?}");
+        assert_eq!(MagLo::of(1.0).over(b), Some(MagLo::ZERO));
+        assert_eq!(MagLo::pow2(0).minus(b), None);
+        assert!(!MagLo::pow2(0).exceeds(b));
+        assert!(!MagLo::pow2(1 << 39).covers(b));
+    }
+    assert!(Mag::above(&BigFloat::from_f64(0.0, p)).is_zero());
+}

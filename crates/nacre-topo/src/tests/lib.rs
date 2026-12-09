@@ -1533,6 +1533,34 @@ fn a_locus_with_no_difference_loses_the_furthest_past_choice() {
     assert_eq!(furthest_past([(f64::NAN, 0.0), real]), real);
 }
 
+/// **A reading that overflows proves nothing apart.** A point exactly on a plane and one exactly on
+/// a round surface, so far out that the distance computed for them overflows: the distance's own
+/// rounding (`distance_eps`) is infinite, so the allowance is too, and neither point is off its
+/// locus — every bound zero, so nothing else could carry the overflow. Were an infinite rounding
+/// bounded by zero, both would be proven off.
+#[test]
+fn a_distance_that_overflows_has_no_allowance_to_be_past() {
+    let zero = [Mag::ZERO; 3];
+    let plane = nacre_geom::Plane::from_point_unit_normal(
+        Point3::from_array([-1e308, 0.75e308, 0.0]),
+        Vector3::from_array([0.6, 0.8, 0.0]),
+    );
+    let bound = PlaneBound {
+        anchor: zero,
+        normal: zero,
+    };
+    let on_plane = Point3::from_array([1e308, -0.75e308, 0.0]);
+    let (d, a) = plane_form(plane, &bound, on_plane, &zero);
+    assert!(d.is_infinite() && a.is_infinite(), "{d} within {a}");
+    let axis = nacre_geom::Line::from_point_unit_direction(
+        Point3::origin(),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+    );
+    let on_round = Point3::from_array([1e155, 0.0, 0.0]);
+    let (d, a) = axis_form(axis, 1e155, [&zero, &zero], Mag::ZERO, on_round, &zero);
+    assert!(d.is_infinite() && a.is_infinite(), "{d} within {a}");
+}
+
 /// **A tilted rim's plane normal is held within its bound of the truth's** — `tilted_normal` on a
 /// rim whose numbers sit well inside their claimed bounds of the truth's: a cylinder whose axis
 /// `(1, 2, 2)/3` and seam `(2, 1, −2)/3` are rational units, its tilt the truth's, each number its

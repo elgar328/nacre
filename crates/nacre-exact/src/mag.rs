@@ -44,6 +44,14 @@ fn frexp(x: f64) -> (f64, i64) {
     }
 }
 
+/// **The bound of what has none** — an infinite or NaN reading. Its exponent is past every `f64`
+/// (so [`Mag::upper_f64`] reads it as infinite, and an allowance built on it proves nothing apart)
+/// and far inside `i64`. It absorbs: a sum or product it enters, or a quotient it is the dividend
+/// of, is itself, whatever the other operand — except a product with an exact zero, which is zero
+/// (an exact quantity's error times anything is none). A lower bound read from it is zero
+/// ([`MagLo::fraction_of`], [`MagLo::over`]): what has no bound clears no threshold.
+const UNBOUNDED: Mag = Mag { m: 0.5, e: 1 << 40 };
+
 /// One step of relative inflation — enough to absorb the `f64` rounding of a single operation on
 /// the mantissa, so a rounded-to-nearest result still bounds the true one.
 const UP: f64 = 1.0 + 2.0 * f64::EPSILON;
@@ -90,9 +98,8 @@ fn pow2_upper_f64(e: i64) -> f64 {
 /// reading of the bound [`Mag::above`] carries, for the `f64` error arithmetic of the trig and
 /// inverse-square-root realizations and of the judge's witness tol.
 ///
-/// Not `Mag::above(x).upper_f64()`: that reads one octave high for a power of two. And
-/// [`Mag::above`] gives a value with no exponent the bound zero, where this gives infinity — a
-/// `Mag` has no infinity to give.
+/// Not `Mag::above(x).upper_f64()`: [`Mag::above`] holds `2^exponent` with a mantissa of `0.5`,
+/// which [`Mag::upper_f64`] reads as `2^(exponent + 1)` — one octave high for every nonzero `x`.
 pub fn bigfloat_upper_f64(x: &BigFloat) -> f64 {
     if x.is_zero() {
         return 0.0;
@@ -111,12 +118,16 @@ impl Mag {
         Mag { m: 0.5, e: e + 1 }
     }
 
-    /// An upper bound on `|x| · 2^e`, one rounding step above it even where `x` is exact. Zero,
-    /// infinite and NaN `x` all give [`Mag::ZERO`].
+    /// An upper bound on `|x| · 2^e`, one rounding step above it even where `x` is exact. Zero `x`
+    /// gives [`Mag::ZERO`]; an infinite or NaN `x` has no bound, and gives one past every `f64`
+    /// ([`Mag::upper_f64`] reads it as infinite) — a zero would say the quantity is exact.
     pub fn scaled(x: f64, e: i64) -> Mag {
         let x = x.abs();
-        if x == 0.0 || !x.is_finite() {
-            return Mag { m: 0.0, e: 0 };
+        if x == 0.0 {
+            return Mag::ZERO;
+        }
+        if !x.is_finite() {
+            return UNBOUNDED;
         }
         let (m, me) = frexp(x);
         Mag { m, e: me + e }.inflate()
@@ -128,14 +139,16 @@ impl Mag {
     }
 
     /// An upper bound on `|x|` from its exponent (`|x| < 2^exponent`) — [`Mag::ZERO`] for an
-    /// exact zero, which has no magnitude to bound. **The one `Mag` spelling of this reading**
+    /// exact zero, which has no magnitude to bound, and one past every `f64` for a value with no
+    /// exponent (infinite or NaN), which has no bound. **The one `Mag` spelling of this reading**
     /// ([`bigfloat_upper_f64`] is its `f64` twin): the interval arithmetic, the trig and the
     /// inverse-square-root realizations all charge their rounding as a multiple of it. (A spelling
     /// without the zero guard charges an exact zero a rounding it never paid.)
     pub fn above(x: &BigFloat) -> Mag {
         match x.exponent() {
-            Some(e) if !x.is_zero() => Mag::pow2(i64::from(e)),
-            _ => Mag::ZERO,
+            _ if x.is_zero() => Mag::ZERO,
+            Some(e) => Mag::pow2(i64::from(e)),
+            None => UNBOUNDED,
         }
     }
 
@@ -143,6 +156,13 @@ impl Mag {
     /// that must not produce one.
     pub fn is_zero(self) -> bool {
         self.m == 0.0
+    }
+
+    /// Is this the bound of what has none ([`UNBOUNDED`]), or one past it? A sum never falls below
+    /// its larger operand, so it stays here without asking; a product or a quotient can, so they
+    /// ask before the arithmetic.
+    fn is_unbounded(self) -> bool {
+        self.e >= UNBOUNDED.e
     }
 
     /// Round the mantissa away from zero by one relative step.
@@ -193,6 +213,9 @@ impl Mag {
         if self.m == 0.0 || other.m == 0.0 {
             return Mag::ZERO;
         }
+        if self.is_unbounded() || other.is_unbounded() {
+            return UNBOUNDED;
+        }
         let (m, e) = frexp(self.m * other.m);
         Mag {
             m,
@@ -203,11 +226,15 @@ impl Mag {
 
     /// An upper bound on `self / d`, rounded away from zero. The divisor is a [`MagLo`]: dividing
     /// by an upper bound would understate the quotient. `None` when `d` is zero — there is no
-    /// bound to give, and returning a large one would be a guess.
+    /// bound to give, and returning a large one would be a guess. A dividend with no bound gives
+    /// none.
     pub fn over(self, d: MagLo) -> Option<Mag> {
         let d = d.0;
         if d.m == 0.0 {
             return None;
+        }
+        if self.is_unbounded() {
+            return Some(UNBOUNDED);
         }
         if self.m == 0.0 {
             return Some(Mag::ZERO);
@@ -290,8 +317,10 @@ impl MagLo {
     /// coincidence limit is. Scaling by a power of two is exact, so the value is its own lower
     /// bound. It bounds the threshold `size` defines, not the quantity `size` bounds from above;
     /// that is why the one way from a [`Mag`] to a [`MagLo`] takes a power of two and nothing else.
+    /// [`MagLo::ZERO`] for a `size` with no bound (an infinite or NaN reading): a threshold read
+    /// from it would let every gap through.
     pub fn fraction_of(size: Mag, e: i64) -> MagLo {
-        if size.m == 0.0 {
+        if size.m == 0.0 || size.is_unbounded() {
             return MagLo::ZERO;
         }
         MagLo(Mag {
@@ -383,13 +412,13 @@ impl MagLo {
 
     /// A lower bound on `self / upper` — dividing by an upper bound is what keeps the quotient
     /// low. `q·d − a` is exact in one fused multiply-add, so the result steps down only when the
-    /// quotient rounded up. `None` when `upper` is zero.
+    /// quotient rounded up. `None` when `upper` is zero; [`MagLo::ZERO`] when it has no bound.
     pub fn over(self, upper: Mag) -> Option<MagLo> {
         let (a, d) = (self.0, upper);
         if d.m == 0.0 {
             return None;
         }
-        if a.m == 0.0 {
+        if a.m == 0.0 || d.is_unbounded() {
             return Some(MagLo::ZERO);
         }
         let q = a.m / d.m;

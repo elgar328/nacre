@@ -48,6 +48,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Changed
 
+- `exact::Mag::of`, `exact::Mag::scaled` and `exact::Mag::above` bound an infinite or NaN value by a bound past every `f64` (`exact::Mag::upper_f64` reads it as infinite, and sums, products and quotients keep it there), where they gave `exact::Mag::ZERO`, the bound of an exact quantity; `exact::MagLo::fraction_of` and `exact::MagLo::over` read a lower bound of zero from it.
 - `math::Vector::normalize` answers `None` for a vector whose squared length is not a normal number — where it overflows it answered the zero vector, and where it is subnormal a vector far from unit length; a `Some` is always a unit vector.
 - **Breaking:** `exact::Mag::over` divides only by an `exact::MagLo` — dividing by an upper bound would understate the quotient.
 - **Breaking:** `topo::PointCache` is `topo::Cache<Point3, [Mag; 3]>` — one type, `topo::Cache`, says what a cache knows about the value it holds: `Realized { value, bound }`, `Ceiling { value }` or `Unrealized { value }`. A vertex cache's field `coord` is `value`, and `PointCache::coord()` is `Cache::value()`, which returns a reference.

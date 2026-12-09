@@ -161,6 +161,29 @@ fn a_gap_that_never_reaches_the_limit_is_exhausted_not_coincident() {
     );
 }
 
+/// **A model with no bound on its size coincides with nothing.** An infinite scale has no
+/// threshold below it, so the coincidence limit it gives is zero and a gap far inside any finite
+/// model's limit still comes back exhausted — a limit read as huge would call every gap a
+/// coincidence and merge things that are apart.
+#[test]
+fn an_unbounded_scale_proves_no_coincidence() {
+    let scale = Mag::of(f64::INFINITY);
+    let j = ProofStandard {
+        prec: 256,
+        coincidence: coincidence_for(scale),
+        scale,
+        cap: 512,
+    };
+    let out = escalate(j, j.coincidence, |_| Err(Gap::Of(Mag::pow2(-1000))));
+    assert_eq!(
+        out,
+        Decision::Exhausted {
+            at: 256,
+            within: Some(Mag::pow2(-1000)),
+        }
+    );
+}
+
 /// **A degenerate witness is a different answer from an exhausted one, and must not climb.**
 ///
 /// No gap at all means the quantity that turns the determinant into a distance could not be
