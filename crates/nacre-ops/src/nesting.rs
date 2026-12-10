@@ -86,9 +86,10 @@ pub(crate) fn disk_in_disk(
     a: &nacre_topo::CylinderDef,
     b: &nacre_topo::CylinderDef,
 ) -> Result<bool, BoolError> {
-    let undecided = || reject(RejectReason::WitnessNotRational);
-    let pa = combinatorics::circle_centre_rat(jd, wc, a).ok_or_else(undecided)?;
-    let pb = combinatorics::circle_centre_rat(jd, wc, b).ok_or_else(undecided)?;
+    let centre = |def: &nacre_topo::CylinderDef| {
+        combinatorics::circle_centre_rat(jd, wc, def).map_err(|f| reject(f.reason()))
+    };
+    let (pa, pb) = (centre(a)?, centre(b)?);
     // **The axes must be parallel.** Across two axes that are not parallel the sections are
     // ellipses of different shapes on the class (or an ellipse and a circle), and neither the radii
     // nor the axis distance says whether one holds the other; the gate refuses a class that would
@@ -152,8 +153,30 @@ enum Witness {
     On(Where),
     In(Where),
     /// A witness this cell *has* but whose value could not be formed exactly — checked-`Rat`
-    /// overflow, a class with no rational description. Not the same as having none.
-    Unformed,
+    /// overflow, a class with no rational description — and what that says
+    /// ([`combinatorics::CentreFail::said`]: [`Said::Silent`] or [`Said::Unformed`], never an
+    /// answer). Not the same as having none.
+    Unformed(Said),
+    /// A witness this cell cannot have, because two stages disagree about the cell — a circle on a
+    /// class its cylinder's axis runs along ([`combinatorics::CentreFail::Along`]). Raised, not
+    /// noted: the next witness would answer about a cell the class does not carry. **Only where it
+    /// is reached**: a ring's supply runs names, then coordinates, then its circle's centre, then
+    /// pierce names ([`witnesses`]), so a witness before the centre that answers leaves the fault
+    /// unseen.
+    Fault(RejectReason),
+}
+
+impl Witness {
+    /// A centre, or the witness its failure is.
+    fn centre(c: Result<[nacre_exact::Rat; 3], combinatorics::CentreFail>) -> Witness {
+        match c {
+            Ok(c) => Witness::In(Where::Coord(c)),
+            Err(f) => match f.said() {
+                Ok(said) => Witness::Unformed(said),
+                Err(defect) => Witness::Fault(defect),
+            },
+        }
+    }
 }
 
 impl Said {
@@ -200,33 +223,32 @@ impl Said {
 ///
 /// **The premise that makes these boundary points is guarded, not assumed.** A rim point lies on
 /// the *cell* — not merely on the cylinder — because the class plane is ⊥ the axis:
-/// `circle_centre_rat` answers for a tilted axis too (it declines only on `n·m = 0`), and `û ⊥ m`
-/// does not give `û ⊥ n` unless `m ∥ n`. So the rim is offered only to a class that carries the
-/// circle ([`class_carries_circle`]). On an oblique class `ask`'s radial arm is **right** (it
-/// reads the solid cylinder, and an elliptical section is exactly the plane's points within `r` of
-/// the axis), and so is `disk_in_disk` for parallel axes, which measures the distance between the
-/// axes rather than anything in the plane.
+/// `circle_centre_rat` answers for a tilted axis too (it refuses only a class along the axis, a
+/// class with no world statement, and width), and `û ⊥ m` does not give `û ⊥ n` unless `m ∥ n`.
+/// So the rim is offered only to a class that carries the circle ([`class_carries_circle`]). On an
+/// oblique class `ask`'s radial arm is **right** (it reads the solid cylinder, and an elliptical
+/// section is exactly the plane's points within `r` of the axis), and so is `disk_in_disk` for
+/// parallel axes, which measures the distance between the axes rather than anything in the plane.
 ///
-/// A centre that cannot be formed keeps its own name ([`Witness::Unformed`] →
-/// [`crate::RejectReason::WitnessNotRational`]); a frame that cannot be formed suppresses the
-/// **rim only**, because "this class has no rational description" and "this cylinder's frame has
-/// an irrational norm" are different sentences and only the first is that reason's.
+/// A centre that cannot be formed keeps its own cause ([`Witness::centre`]: a class along the
+/// axis is a [`Witness::Fault`], geometry and width are [`Witness::Unformed`] saying which); a
+/// frame that cannot be formed suppresses the **rim only**, because "this class has no rational
+/// description" and "this cylinder's frame has an irrational norm" are different sentences and
+/// only the first is the centre's.
 fn rim_and_centre<'a>(
     jd: &Judge<'a, WorkingPlane>,
     wc: usize,
     def: &nacre_topo::CylinderDef,
 ) -> Vec<Witness> {
-    let Some(centre) = combinatorics::circle_centre_rat(jd, wc, def) else {
-        return vec![Witness::Unformed];
+    let centre = match combinatorics::circle_centre_rat(jd, wc, def) {
+        Ok(c) => c,
+        failed => return vec![Witness::centre(failed)],
     };
     let mut out = Vec::with_capacity(5);
     // The rim's guard (`class_carries_circle`) is total and fires on a class sectioning the
     // cylinder obliquely (`CylRecord::Sections`), whose ellipse is offered its centre alone (the
     // centre is the ellipse's either way).
-    // `is_some_and` folds a *second* cause in — a class with no rational description also loses
-    // its rim. That population is empty: such a class passes the gate only as silent about every
-    // cylinder (`WorkingCyl::is_silent`), and a silent class carries no circle. If it ever stops
-    // being empty the cell falls to `RingHasNoWitness` rather than to a wrong answer.
+    // The centre formed, so the class has a narrow world statement and `is_some_and` reads it.
     let carries = jd
         .world_rat(wc)
         .is_some_and(|c| class_carries_circle(&[c[0], c[1], c[2]], &def.dir()));
@@ -327,11 +349,9 @@ fn witnesses<'a>(
 ) -> Box<dyn Iterator<Item = Witness> + 'a> {
     // The interior witness of a ring that turned out to be a whole circle: its centre. (A
     // `Cell::Disk` goes through `rim_and_centre`.)
-    let centre_of =
-        |def: &nacre_topo::CylinderDef| match combinatorics::circle_centre_rat(jd, wc, def) {
-            Some(c) => Witness::In(Where::Coord(c)),
-            None => Witness::Unformed,
-        };
+    let centre_of = |def: &nacre_topo::CylinderDef| {
+        Witness::centre(combinatorics::circle_centre_rat(jd, wc, def))
+    };
     match cell {
         // A circle's rim points are exact, so a disk's supply is not the centre alone. The
         // wrapper does **not** buy laziness: `inside`'s `for` always polls once, so the closure
@@ -481,10 +501,11 @@ fn inside(
     let mut said = WitnessTally::default();
     for w in witnesses(jd, cyls, wc, a) {
         let (p, interior) = match w {
-            Witness::Unformed => {
-                said.note(&Said::Unformed);
+            Witness::Unformed(s) => {
+                said.note(&s);
                 continue;
             }
+            Witness::Fault(defect) => return Err(reject(defect)),
             Witness::On(p) => (p, false),
             Witness::In(p) => {
                 if !may_ask_interior {

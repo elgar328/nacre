@@ -1321,7 +1321,7 @@ fn an_oblique_class_carries_no_circle_and_so_offers_no_rim() {
         nacre_exact::cyl_unit_frame(&slanted.dir(), &slanted.ref_dir()).is_some(),
         "the fixture must be one where the frame stands, or it measures nothing"
     );
-    assert!(combinatorics::circle_centre_rat(&jd, wall, &slanted).is_some());
+    assert!(combinatorics::circle_centre_rat(&jd, wall, &slanted).is_ok());
     assert_eq!(
         crate::nesting::rim_witness_count(&jd, wall, &slanted),
         0,

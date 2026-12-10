@@ -201,7 +201,10 @@ fn ring_interior_candidates(
 ///
 /// **Which candidate is on the face is one question for every cap**, the one coordinate reading
 /// of a face ([`rational_point_in_face`]): the first it says [`Said::In`] of is the witness, and
-/// every other answer moves to the next candidate. `Err` is that reading's, a producer defect.
+/// every other answer moves to the next candidate. `Err` is that reading's, a producer defect, or
+/// a cap disk on a class its cylinder's axis runs along — two stages disagreeing
+/// ([`CentreFail::Along`]); a centre the class's width or geometry could not form passes the face
+/// over.
 ///
 /// Several directions per point, because one ray can graze and the remedy is another direction;
 /// the order is not load-bearing.
@@ -229,8 +232,12 @@ pub(crate) fn coord_probes(
             },
             _ => continue,
         };
-        let Some(centre) = circle_centre_rat(jd, *q, def) else {
-            continue;
+        let centre = match circle_centre_rat(jd, *q, def) {
+            Ok(c) => c,
+            Err(f) => match f.said() {
+                Err(defect) => return Err(reject(defect)),
+                Ok(_) => continue,
+            },
         };
         let cand = if !f.inner.is_empty() {
             holed_cap_candidates(def, &centre, f)

@@ -835,9 +835,12 @@ pub enum RejectReason {
     // crossing of its wall, two chart lines on one rim node), a stored pierce definition and its
     // own re-solved meet, the face reading and the self-touch check's lateral readers (a
     // lateral loop's curve along the axis or a plane carrier on it, an edge whose two planes are
-    // parallel, a lateral face read with no lateral loops), and the gate's section records and the
+    // parallel, a lateral face read with no lateral loops), the gate's section records and the
     // circle–ruling net's class coefficients (a ruling on a class not parallel to its axis, an
-    // ellipse on a class no record says sections its cylinder obliquely).
+    // ellipse on a class no record says sections its cylinder obliquely), and the stage that put a
+    // circle on a class and that class's coefficients (a circle on a class its axis runs along —
+    // the disk nesting, the witness supply, an arc's direction, the circle–ruling net, a
+    // whole-circle cap's probes).
     //
     // One name for the class rather than one per guard: a coverage name (`CylinderGateUndecided`,
     // `RulingBoundNotYet`, `ArcBoundNotYet`) would say something false of each, and none of the

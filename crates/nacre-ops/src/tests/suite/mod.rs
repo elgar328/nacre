@@ -1293,6 +1293,7 @@ fn turned_cylinder(m: &mut Model, r: f64, h: f64, shift: [f64; 3]) -> Handle<Sol
 
 mod arc_corners;
 mod carrier_readings;
+mod circle_centre;
 mod common_kind;
 mod commuting_oracle;
 mod contact_faces;

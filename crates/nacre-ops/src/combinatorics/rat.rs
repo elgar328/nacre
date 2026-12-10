@@ -117,7 +117,7 @@ pub(crate) fn pierce_name_from_def(
 /// on the plane, exact.
 ///
 /// It is rational **whatever way the axis points**: the class has rational coefficients or this
-/// says nothing, and the meet is one division. That is why a circle can always name a witness of
+/// forms nothing, and the meet is one division. That is why a circle can always name a witness of
 /// its own where a *ring* cannot — a ring's corners are pierce points and carry radicals.
 ///
 /// It takes the cylinder's **statement**, not an arrangement element: the coplanar merge asks
@@ -131,12 +131,78 @@ pub(crate) fn pierce_name_from_def(
 /// [`nacre_exact::axis_plane_meet`], the one spelling of «where a plane meets an axis».
 /// Keeping it inside `nesting` would have meant either a second spelling or opening that module's
 /// witness atoms, and both are the shape those atoms were made private to prevent.
+///
+/// **It answers why when it cannot** ([`CentreFail`]). A class along the axis meets it nowhere,
+/// and that is not width: such a class carries no circle of that cylinder, so the stage that put
+/// one there and the class disagree. The meet is formed first: it fails only where the class runs
+/// along the axis or on width, so the class's relation to the axis — asked as the other readers of
+/// a section on a class ask it (`planes::class_carries_circle`, `nacre_exact::axis_relation`) — is
+/// needed only to tell those two apart, and the common road skips the relation's integer lift.
 pub(crate) fn circle_centre_rat(
     jd: &Judge<'_, WorkingPlane>,
     wc: usize,
     def: &nacre_topo::CylinderDef,
-) -> Option<[nacre_exact::Rat; 3]> {
-    nacre_exact::axis_plane_meet(&jd.world_rat(wc)?, &def.origin(), &def.dir())
+) -> Result<[nacre_exact::Rat; 3], CentreFail> {
+    let plane = jd
+        .world_rat(wc)
+        .ok_or_else(|| CentreFail::from(jd.planes[wc].world_absent_cause()))?;
+    let dir = def.dir();
+    if let Some(p) = nacre_exact::axis_plane_meet(&plane, &def.origin(), &dir) {
+        return Ok(p);
+    }
+    if nacre_exact::axis_relation(&[plane[0], plane[1], plane[2]], &dir)
+        == nacre_exact::AxisRelation::Along
+    {
+        Err(CentreFail::Along)
+    } else {
+        Err(CentreFail::Width)
+    }
+}
+
+/// **Why [`circle_centre_rat`] formed no centre.**
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CentreFail {
+    /// The class runs along the cylinder's axis: it carries no circle of that cylinder, so the
+    /// stage that put one there and the class disagree.
+    Along,
+    /// The class has no rational world statement — geometry.
+    Unstated,
+    /// A world statement `Rat` cannot hold, or the meet's arithmetic past `i128` — width.
+    Width,
+}
+
+impl From<nacre_topo::WorldFail> for CentreFail {
+    fn from(f: nacre_topo::WorldFail) -> Self {
+        match f {
+            nacre_topo::WorldFail::Unstated => Self::Unstated,
+            nacre_topo::WorldFail::Width => Self::Width,
+        }
+    }
+}
+
+impl CentreFail {
+    /// **What a witness whose centre this is says** — the one table from cause to name. A class
+    /// along the axis is a defect, raised rather than said
+    /// ([`RejectReason::CylinderStagesDisagree`]); geometry is [`Said::Silent`] and width
+    /// [`Said::Unformed`].
+    ///
+    /// **Silent is the class's own truth here** ([`WorkingPlane::world_absent_cause`]), where
+    /// [`Said::undecided`] reads the gate's records: there a class recorded silent about any
+    /// cylinder is `Silent` whatever stopped its statement, and a class with no statement on a
+    /// table with no records is `Unformed`.
+    pub(crate) fn said(self) -> Result<Said, RejectReason> {
+        match self {
+            Self::Along => Err(RejectReason::CylinderStagesDisagree),
+            Self::Unstated => Ok(Said::Silent),
+            Self::Width => Ok(Said::Unformed),
+        }
+    }
+
+    /// The refusal of a reader that stops on this cause — [`Self::said`]'s, named by the one rule
+    /// ([`Said::reason`]).
+    pub(crate) fn reason(self) -> RejectReason {
+        self.said().map_or_else(|r| r, Said::reason)
+    }
 }
 
 /// **How the line `a ∩ b` of two plane classes meets a cylinder** — the meet
@@ -269,9 +335,11 @@ pub(crate) fn arc_edge_box_rat(
     def: &nacre_topo::CylinderDef,
     ends: [NodeId; 2],
 ) -> Option<[[nacre_exact::Rat; 3]; 2]> {
-    let theta = circle_centre_rat(jd, wc, def).map_or(crate::planes::Theta::Whole, |c| {
-        rim_arc_of(jd, cyls, &c, &def.dir(), ends)
-    });
+    let theta = circle_centre_rat(jd, wc, def)
+        .ok()
+        .map_or(crate::planes::Theta::Whole, |c| {
+            rim_arc_of(jd, cyls, &c, &def.dir(), ends)
+        });
     arc_box_rat(jd, wc, def, theta)
         .or_else(|| arc_box_rat(jd, wc, def, crate::planes::Theta::Whole))
 }

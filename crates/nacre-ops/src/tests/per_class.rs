@@ -212,7 +212,7 @@ fn a_pair_too_wide_to_measure_is_refused_by_its_cause() {
             [z(1), z(0), z(0)],
             q(6, 5),
         ),
-        ruling_def,
+        ruling_def.clone(),
     ]);
     for merged in [Vec::new(), circle.merged.clone()] {
         let whole = merged.is_empty();
@@ -222,6 +222,22 @@ fn a_pair_too_wide_to_measure_is_refused_by_its_cause() {
             "an ellipse no record states is two stages disagreeing (no contribution: {whole})"
         );
     }
+    // A circle of a cylinder whose axis runs along the class is no circle the class can carry:
+    // there is no centre to measure from, and no width stopped the question.
+    let cyls = crate::tests::hand_stated_cyls(&[
+        def(
+            [z(0), q(3, 2), z(1)],
+            [z(1), z(0), z(0)],
+            [z(0), z(0), z(1)],
+            q(6, 5),
+        ),
+        ruling_def,
+    ]);
+    assert_eq!(
+        circle_crosses_ruling(&jd, &cyls, wc, &circle, &ruling),
+        Err(RejectReason::CylinderStagesDisagree),
+        "a circle along its class is two stages disagreeing"
+    );
 }
 
 /// A knife of `solid` whose two faces leave the plane toward `above`.

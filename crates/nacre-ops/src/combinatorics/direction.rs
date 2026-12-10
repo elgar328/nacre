@@ -50,9 +50,8 @@ pub(crate) fn edge_dir(
     to: (NodeId, EndPin),
 ) -> Result<EdgeDir, BoolError> {
     // **`None` is `WitnessNotRational`, not `RingNaming`.** A cylinder-pinned end is answered,
-    // so what reaches here is [`order_pinned`]'s own `None`: a class with no narrow rational
-    // description, a coordinate past `Rat`. The names chain perfectly; the *value* could not be
-    // formed. That is the sentence `arc_at` next door uses for the same cause.
+    // so what reaches here is `order_pinned`'s own `None` — its doc names the causes. The names
+    // chain perfectly; the *value* could not be formed.
     let sense = match order_pinned(jd, cyls, p, wall, from, to) {
         Some(-1) => 1,
         Some(1) => -1,
@@ -146,13 +145,17 @@ fn arc_at(
         NodeKind::Pierce { .. } => {}
         NodeKind::ThreePlane(_) => return Err(reject(RejectReason::RingNaming)),
     }
-    let at = pierce_meet(jd, a.cyl, &a.def, node)
-        .and_then(PiercePoint::into_exact)
-        .ok_or_else(undecided)?;
     // The circle's centre: where the axis pierces this plane. The canonical sign the coefficients
     // carry cancels in the parameter (numerator and denominator both flip), so this one does not
     // need the stored-frame turn that `arc_side` does.
-    let centre = circle_centre_rat(jd, p, &a.def).ok_or_else(undecided)?;
+    //
+    // Asked before the end because it is `p`'s own question (along the axis, no world
+    // statement): the end's name usually carries `p` too, and its meet would call the same cause
+    // width. A refusal from the end's other class is not answered here.
+    let centre = circle_centre_rat(jd, p, &a.def).map_err(|f| reject(f.reason()))?;
+    let at = pierce_meet(jd, a.cyl, &a.def, node)
+        .and_then(PiercePoint::into_exact)
+        .ok_or_else(undecided)?;
     Ok(EdgeDir::Arc(Box::new(ArcDir {
         cyl: a.cyl,
         at,

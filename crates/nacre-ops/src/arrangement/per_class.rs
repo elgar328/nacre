@@ -458,10 +458,12 @@ fn circle_crosses_ruling(
 /// are a circle's ([`crate::planes::arc_ends_along`]), so an ellipse the pieces do not part is not
 /// measured. A measure that cannot finish is `Err`, never "no", named by what stopped it: a class
 /// with no world statement, or arithmetic past the narrow width, is the question that could not
-/// be stated ([`combinatorics::undecided_reason`]); a ruling on a class not parallel to its axis,
-/// or an ellipse the pieces do not part, is two stages stating one fact differently
-/// (`CylinderStagesDisagree`) — the caller answers the ellipse first where the class's record says
-/// the section is oblique. A piece that cannot be stated only skips the first question.
+/// be stated ([`combinatorics::undecided_reason`]), save the circle's centre, which names its own
+/// cause ([`combinatorics::CentreFail::reason`]); a ruling on a class not parallel to its axis, a
+/// circle on a class along its axis, or an ellipse the pieces do not part, is two stages stating
+/// one fact differently (`CylinderStagesDisagree`) — the caller answers the ellipse first where
+/// the class's record says the section is oblique. A piece that cannot be stated only skips the
+/// first question.
 fn crossing_measured(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -472,7 +474,7 @@ fn crossing_measured(
     let unmeasured = || combinatorics::undecided_reason(cyls, &[wc]);
     let coeffs = jd.world_rat(wc).ok_or_else(unmeasured)?;
     let (circle_def, ruling_def) = (&cyls[circle.cyl].def, &cyls[ruling.cyl].def);
-    let centre = combinatorics::circle_centre_rat(jd, wc, circle_def).ok_or_else(unmeasured)?;
+    let centre = combinatorics::circle_centre_rat(jd, wc, circle_def).map_err(|f| f.reason())?;
     let (o, m, r2) = (ruling_def.origin(), ruling_def.dir(), ruling_def.r2());
     let n = [coeffs[0], coeffs[1], coeffs[2]];
     // The predicate's own precondition, asked rather than assumed: a class that is not parallel

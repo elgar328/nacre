@@ -94,9 +94,10 @@ pub(crate) enum Said {
     /// The value needed to ask could not be formed. The next witness may still answer, but if
     /// none does, the honest name is the arithmetic one and not "no clear ray".
     Unformed,
-    /// The question reads a plane class the gate proved silent about the cylinders
-    /// ([`crate::planes::WorkingCyl::is_silent`]) — a class with no world statement — and nothing
-    /// here could answer it without one. Not [`Said::Unformed`]: the same arithmetic also fails on
+    /// The question reads a plane class with no world statement, and nothing here could answer it
+    /// without one — a class the gate proved silent about the cylinders
+    /// ([`crate::planes::WorkingCyl::is_silent`], read by [`Said::undecided`]), or one whose own
+    /// truth states none ([`CentreFail::said`]). Not [`Said::Unformed`]: the same arithmetic also fails on
     /// a `Wide` name or an overflow, and those are width, where this is the gate's own
     /// undecidedness carried to the place that met it.
     Silent,

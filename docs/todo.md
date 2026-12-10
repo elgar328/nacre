@@ -297,8 +297,10 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
   `WitnessNotRational` 로 거절하고(`class_meet`), 접히는 사슬이 옮긴 넓은 이름은 `WorldName::of` 가 `Err` 라
   이름 없는 클래스의 길(`nameless_stance`)로 가서 설 수 있다(논증 — 그 꼴은 지어 보지 않았다). 원인은 같은 폭이다(`world_narrow` 는
   둘 다 `Width` — 프레임 뒤에서 상이 무리수면 `Unstated`). 원통이 낀
-  불리언의 인구 0 — 접히는 사슬 위 움직인 넓은 이름의 클래스는 스위트에 한 시험(원통 없음), census·무시 스윕·kit 0. 이름을
-  폭으로 맞추면 오늘 서는 몸이 거절로 바뀔 수 있어, 이 항목이 넓은 계수를 읽게 될 때 함께 정한다.
+  불리언의 인구 0 — 접히는 사슬 위 움직인 넓은 이름의 클래스는 스위트에 한 시험(원통 없음), census·무시 스윕·kit 0. 그 클래스
+  위 원의 중심은 `CentreFail::Width` 라 `WitnessNotRational` 이고 말 없음 기록을 읽는 `undecided_reason` 은
+  `CylinderGateUndecided` 다 — 같은 클래스에서 독자마다 이름이 갈린다. 이름을 폭으로 맞추면 오늘 서는
+  몸이 거절로 바뀔 수 있어, 이 항목이 넓은 계수를 읽게 될 때 함께 정한다.
 
 ### 불리언이 이름 붙여 거절하는 인구
 
@@ -345,10 +347,6 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
 - `combinatorics::shared_line` 이 선의 쪽을 못 읽으면 차트 정거장(`stations_of_lines`)은 두 클래스의 `undecided_reason`, 접선
   기록(`tangent_records`)과 룰링 분할(`crossings`)은 한 클래스의 것, 성분 결합(`ruling_spokes`)은 제 클래스의 `world_absent` 로
   이름 짓는다. 갈리는 입력은 지어 보지 않았다.
-- `combinatorics::circle_centre_rat` 의 `None` 은 세계 진술 없음·넘침과 «클래스가 원의 원통 축에 평행하다»(그 클래스에 원이
-  없다 — `CylinderStagesDisagree` 의 자리)를 가르지 않아, 거절하는 독자는 폭의 이름을 낸다(`nesting`·`direction` 은
-  `WitnessNotRational`, `crossing_measured` 는 `undecided_reason`). 같은 꼴의 룰링 전제는 `crossing_measured` 가 따로 묻는다.
-  여는 길은 `circle_centre_rat` 이 원인을 돌려주는 것이다.
 
 ### 자기접촉 옆면 팔이 접선 행 벽 위 룰링 간선을 넓게 든다
 
