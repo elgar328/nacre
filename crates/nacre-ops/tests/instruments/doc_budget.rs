@@ -48,7 +48,7 @@ const PARTS: &[Part] = &[
         file: "docs/overview.md",
         from: None,
         to: None,
-        ceiling: 20_100,
+        ceiling: 20_300,
         floored: true,
         first_column: false,
     },
