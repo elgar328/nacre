@@ -31,7 +31,7 @@ use std::collections::{HashMap, HashSet};
 /// (M5), so a discovered vertex must carry it.
 ///
 /// M5 polyhedral vertices are three-plane intersections; later milestones add
-/// variants (a line∩plane point, quadric intersections). `Handle<Surface>` is
+/// variants (a line∩plane point, analytic-surface intersections). `Handle<Surface>` is
 /// `Copy` regardless of `Surface`, so this stays `Copy`.
 ///
 /// **A 0-cell is its definition and nothing else.** The

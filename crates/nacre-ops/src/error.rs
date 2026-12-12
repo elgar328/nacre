@@ -1145,7 +1145,7 @@ impl RejectReason {
             | Self::NonManifoldResultEdge
             | Self::SelfTouchingResult
             | Self::DegenerateFace => RejectClass::Impossible,
-            // Coverage limits: quadrics, deeper nesting, rotated-chain witnesses, degenerate
+            // Coverage limits: curved surfaces, deeper nesting, rotated-chain witnesses, degenerate
             // arrangements the substrate cannot name yet.
             Self::TraceDeclined { .. }
             | Self::ThreePlanes

@@ -89,8 +89,8 @@ fn circle_spans(
     let shape = lateral_shape(jd, fl, def, cyl)?;
     let mut rings: Vec<(bool, &combinatorics::NamedRing)> = Vec::with_capacity(shape.cycles.len());
     for (inner, ring) in &shape.cycles {
-        // A one-edge loop whose far face is a cylinder is two laterals meeting: M6b's pair, not
-        // this road's. It has no ring to walk, so it declines rather than passing unread.
+        // A one-edge loop whose far face is a cylinder is two laterals meeting: a cylinder pair,
+        // not this road's. It has no ring to walk, so it declines rather than passing unread.
         rings.push((*inner, ring.poly().ok_or(DeclineKind::CylFaceHole)?));
     }
     let read = trace_on_face(

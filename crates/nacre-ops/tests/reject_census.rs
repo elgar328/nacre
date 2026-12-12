@@ -535,7 +535,7 @@ const CORPUS: [Fixture; 14] = [
     },
     Fixture {
         name: "cylinder-pair",
-        // Two overlapping parallel cylinders: axis distance 0.6 < r₁+r₂ = 1 (M6b).
+        // Two overlapping parallel cylinders: axis distance 0.6 < r₁+r₂ = 1.
         expect: Some(RejectReason::CylinderPairContact),
         run: cylinder_pair,
         raised: &[(

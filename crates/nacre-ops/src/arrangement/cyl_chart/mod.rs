@@ -292,8 +292,8 @@ fn ruling_side_of(
 ) -> Result<i8, RejectReason> {
     // A ruling piece's node is a pierce name of this chart's own cylinder, and every class has a
     // narrow world statement past the cylinder gate — so a node of another kind or another
-    // cylinder (M6b's pair, which no piece carries), or a class with none, is the split and the
-    // chart disagreeing. What is left is `pierce_meet`'s and the side's `None`: an overflow.
+    // cylinder (a cylinder pair, which no piece carries), or a class with none, is the split and
+    // the chart disagreeing. What is left is `pierce_meet`'s and the side's `None`: an overflow.
     let stages = RejectReason::CylinderStagesDisagree;
     let (_, cyl, _) = combinatorics::pierce_name(n).ok_or(stages)?;
     if cyl != k {

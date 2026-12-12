@@ -107,7 +107,7 @@ pub(super) fn rulings_on_class(
     let LateralShape { rims, cycles, .. } = lateral_shape(jd, fl, def, k)?;
     let mut read: Vec<(&combinatorics::NamedRing, WallCycle)> = Vec::with_capacity(cycles.len());
     for (inner, ring) in &cycles {
-        // A one-edge loop whose far face is a cylinder is two laterals meeting: M6b's pair.
+        // A one-edge loop whose far face is a cylinder is two laterals meeting: a cylinder pair.
         let Some(nr) = ring.poly() else {
             return Err(DeclineKind::CylFaceHole);
         };

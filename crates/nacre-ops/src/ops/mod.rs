@@ -211,7 +211,7 @@ pub enum OpError {
     /// zero-length profile edge).
     DegenerateGeometry,
     /// A sketch asked to stand on a face or surface that is not planar (only planar faces carry a
-    /// sketch frame; curved-face features arrive with the quadric milestones).
+    /// sketch frame; curved-face features arrive with the analytic-surface milestone).
     NonPlanarFace,
     /// A face asked for its sketch frame belongs to no live solid's outer shell (a stale or
     /// non-live handle).
@@ -227,8 +227,8 @@ pub enum OpError {
     /// representative surface).
     OriginNotOnSolid,
     /// A `Mirror` input carries curved geometry (a cylindrical face, a circular edge). A
-    /// reflection reverses a circle's parametrisation, and which convention a mirrored quadric
-    /// should take is a curved-geometry decision, so it is declined rather than guessed.
+    /// reflection reverses a circle's parametrisation, and which convention a mirrored curved
+    /// surface should take is not decided, so it is declined rather than guessed.
     MirrorNotPlanar,
     /// A datum offset of zero. **It is a reject, not a no-op**: the plane it names is one the
     /// model already holds, but stated in a different coordinate system — and `push_plane` keys on

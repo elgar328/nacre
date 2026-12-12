@@ -380,8 +380,8 @@ pub(crate) fn cylinder_gate(
     // line for a proposition of its own: a class may carry a circle (⊥ one cylinder) and rulings (∥
     // another) at once, and that is safe **only while the two never meet** — neither split cuts the
     // other's kind, so a crossing they both walked past would be a node no road mints, and the
-    // point is `plane ∩ cylinder ∩ cylinder`, a nested radical with no name. Two such edges meeting
-    // means two lateral faces share a point, which is exactly what this refusal denies.
+    // point is `plane ∩ cylinder ∩ cylinder`, in general a nested radical, with no name. Two such
+    // edges meeting means two lateral faces share a point, which is exactly what this refusal denies.
     // `split_class_edges` carries the derivation and a shipped check for the circle × ruling pair, the
     // one of the three that has a cheap exact predicate; when this population is admitted, the
     // other two pairs need theirs.

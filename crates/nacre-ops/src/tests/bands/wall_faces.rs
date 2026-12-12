@@ -416,7 +416,7 @@ fn the_users_cross_studs_build_in_either_order() {
 }
 
 /// **The same two studs without the cube really cross**, and the gate still says so: their
-/// faces meet along a quartic curve (M6b). This is the negative control of the face-level
+/// faces meet along a quartic curve. This is the negative control of the face-level
 /// clearance — letting perpendicular pairs through blindly makes this fixture come back as
 /// two separate, individually valid solids, which is wrong.
 #[test]

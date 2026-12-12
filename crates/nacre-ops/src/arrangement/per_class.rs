@@ -612,7 +612,7 @@ pub(super) fn split_class_edges(
     // **meeting**: neither split cuts the other's kind — [`split_circles`] cuts circles
     // against segments, [`split_rulings`] cuts rulings against segments — so a crossing they
     // both walked past would be a node no road ever mints, and the point itself is
-    // `plane ∩ cylinder ∩ cylinder`, a nested radical with no name.
+    // `plane ∩ cylinder ∩ cylinder`, in general a nested radical, with no name.
     //
     // **That population cannot reach here, by two layers.** A circle only becomes an edge
     // *whole* (a partial trace forces its own cut, and `PartialCircleUncut` names the

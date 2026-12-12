@@ -151,8 +151,8 @@ impl Surface {
     ///
     /// A reflection reverses the sense of a circle: `R(n × ref) = −(R(n) × R(ref))`, so the image
     /// of a cylinder's parametrisation runs the opposite way round its axis. Which convention a
-    /// mirrored quadric should take is not decided, and is not guessed here, so the function does
-    /// not exist for that variant instead of existing and being wrong.
+    /// mirrored curved surface should take is not decided, and is not guessed here, so the
+    /// function does not exist for that variant instead of existing and being wrong.
     #[inline]
     pub fn mirrored(&self, m: AxisMirror) -> Option<Surface> {
         match self {
@@ -165,9 +165,10 @@ impl Surface {
 /// A curve, realized — the **cache** side of an edge's geometry, [`Surface`]'s sibling: the
 /// carriers and endpoints an edge records are the truth, and this is derived from them.
 ///
-/// `Line` and `Ellipse` (a rim's carrier — a circle) are the variants; a marched intersection wants a
-/// shape this crate cannot spell — see the crate doc. **Not `Copy`**, same as [`Surface`], so a
-/// heap-backed variant can be added without changing the type's contract.
+/// `Line` and `Ellipse` (a rim's carrier — a circle) are the variants; a curve past these (M6's
+/// algebraic intersections, M7's marched ones) is planned as a new arm of the edge's cache, added
+/// with its producer (`nacre_topo::EdgeCache`; design 「STEP 연결(계획)」). **Not `Copy`**, same as
+/// [`Surface`], so a heap-backed variant can be added without changing the type's contract.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Curve {
     Line(Line),
