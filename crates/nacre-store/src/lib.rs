@@ -6,7 +6,8 @@
 //! coordinate comparison.
 //!
 //! The crate knows nothing of what it stores: a [`Store<T>`] holds any `T`, and a
-//! [`Handle<T>`] names one slot of one store.
+//! [`Handle<T>`] names one slot of one store. A caller reads the stores the kernel hands it (a
+//! mesh's, through `get`, `iter` and `len`); filling one is the kernel's, `#[doc(hidden)]`.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 use core::cmp::Ordering;
@@ -102,6 +103,7 @@ pub struct Store<T> {
 impl<T> Store<T> {
     /// Create an empty store.
     #[inline]
+    #[doc(hidden)]
     pub fn new() -> Self {
         Store {
             items: Vec::new(),
@@ -113,6 +115,7 @@ impl<T> Store<T> {
     /// Append `item` and return a handle to it. The handle's index is the item's
     /// position, so replaying the same pushes reproduces identical handles.
     #[inline]
+    #[doc(hidden)]
     pub fn push(&mut self, item: T) -> Handle<T> {
         let index =
             u32::try_from(self.items.len()).expect("Store overflow: more than u32::MAX items");
@@ -191,6 +194,7 @@ impl<T> Store<T> {
     }
 }
 
+#[doc(hidden)]
 impl<T> Default for Store<T> {
     #[inline]
     fn default() -> Self {
