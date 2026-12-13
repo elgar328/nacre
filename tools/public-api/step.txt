@@ -1,0 +1,32 @@
+enum step::NotProven
+enum step::StepError
+enum step::Uncertainty
+function step::to_step
+function step::to_step_solids
+function step::uncertainty
+function step::write_step
+impl Clone for step::NotProven
+impl Clone for step::Uncertainty
+impl Copy for step::NotProven
+impl Copy for step::Uncertainty
+impl Debug for step::NotProven
+impl Debug for step::StepError
+impl Debug for step::Uncertainty
+impl Display for step::StepError
+impl Eq for step::NotProven
+impl Error for step::StepError
+impl From<brep_to_step::error::Error> for step::StepError
+impl PartialEq for step::NotProven
+impl PartialEq for step::Uncertainty
+impl StructuralPartialEq for step::NotProven
+impl StructuralPartialEq for step::Uncertainty
+struct_field step::StepError::Backend::0
+struct_field step::StepError::Io::0
+struct_field step::Uncertainty::NotProven::0
+struct_field step::Uncertainty::Proven::0
+variant step::NotProven::NothingExported
+variant step::NotProven::Undecided
+variant step::StepError::Backend
+variant step::StepError::Io
+variant step::Uncertainty::NotProven
+variant step::Uncertainty::Proven

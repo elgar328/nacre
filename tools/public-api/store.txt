@@ -1,0 +1,20 @@
+function store::Handle::index
+function store::Store::get
+function store::Store::handle_at
+function store::Store::is_empty
+function store::Store::iter
+function store::Store::len
+function store::Store::new
+function store::Store::push
+impl Clone for store::Handle<T>
+impl Copy for store::Handle<T>
+impl Debug for store::Handle<T>
+impl Debug for store::Store<T>
+impl Default for store::Store<T>
+impl Eq for store::Handle<T>
+impl Hash for store::Handle<T>
+impl Ord for store::Handle<T>
+impl PartialEq for store::Handle<T>
+impl PartialOrd for store::Handle<T>
+struct store::Handle
+struct store::Store

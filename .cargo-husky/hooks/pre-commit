@@ -21,6 +21,7 @@ cargo test --workspace -q
 # Private items too: the public build does not render their docs, so a broken link there would
 # pass. Every doc warning is an error except a public doc linking a private item, which stays a
 # link so a rename still breaks it (overview's gate paragraph on `cargo doc`; the gate also runs
-# the same line with --all-features).
+# the same line with --all-features). A `#[doc(hidden)]` item is not built here even so: the gate's
+# `tools/public_api.py` line builds its doc.
 echo '+RUSTDOCFLAGS="-D warnings -A rustdoc::private_intra_doc_links" cargo doc --workspace --no-deps --document-private-items'
 RUSTDOCFLAGS="-D warnings -A rustdoc::private_intra_doc_links" cargo doc --workspace --no-deps --document-private-items

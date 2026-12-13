@@ -1,0 +1,51 @@
+function math::Point::as_array
+function math::Point::centroid
+function math::Point::distance
+function math::Point::distance_squared
+function math::Point::from_array
+function math::Point::get
+function math::Point::lerp
+function math::Point::origin
+function math::Vector::any_perpendicular
+function math::Vector::as_array
+function math::Vector::cross
+function math::Vector::dot
+function math::Vector::from_array
+function math::Vector::get
+function math::Vector::norm
+function math::Vector::norm_squared
+function math::Vector::normalize
+function math::Vector::zero
+impl Add for math::Vector<D>
+impl Add<math::Vector<D>> for math::Point<D>
+impl AddAssign for math::Vector<D>
+impl AddAssign<math::Vector<D>> for math::Point<D>
+impl Clone for math::Point<D>
+impl Clone for math::Vector<D>
+impl Copy for math::Point<D>
+impl Copy for math::Vector<D>
+impl Debug for math::Point<D>
+impl Debug for math::Vector<D>
+impl Div<f64> for math::Vector<D>
+impl DivAssign<f64> for math::Vector<D>
+impl Index<usize> for math::Point<D>
+impl Index<usize> for math::Vector<D>
+impl Mul<f64> for math::Vector<D>
+impl Mul<math::Vector<D>> for f64
+impl MulAssign<f64> for math::Vector<D>
+impl Neg for math::Vector<D>
+impl PartialEq for math::Point<D>
+impl PartialEq for math::Vector<D>
+impl StructuralPartialEq for math::Point<D>
+impl StructuralPartialEq for math::Vector<D>
+impl Sub for math::Point<D>
+impl Sub for math::Vector<D>
+impl Sub<math::Vector<D>> for math::Point<D>
+impl SubAssign for math::Vector<D>
+impl SubAssign<math::Vector<D>> for math::Point<D>
+struct math::Point
+struct math::Vector
+type_alias math::Point2
+type_alias math::Point3
+type_alias math::Vector2
+type_alias math::Vector3

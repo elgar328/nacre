@@ -5,7 +5,16 @@
 
 ## 지금
 
-비어 있다.
+### 파사드의 약속을 추린다 — 층 배관에 `#[doc(hidden)]`
+
+규칙과 잠금은 design 「파사드 `nacre`」과 `tools/public_api.py`. 오늘 `tools/public-api/` 의 선언은 층의 `pub` 전부다 — 남은 일:
+
+- 모든 층의 공개 항목을 규칙의 가족으로 가른 표를 지어 사용자에게 보인다.
+- 정의가 사는 층마다 한 커밋, 위에서 아래로(ops → tess·props·step·validate → topo → geom → exact → math·store): 배관에 표시,
+  선언 갱신, CHANGELOG(Added 에서 지우거나 Changed 의 철회 항목).
+- 남은 외부 크레이트 타입(`num_bigint`·`astro_float_num`·`brep_to_step`)은 그 층이 재수출하고, 남은 문의 `Err`(`WorldFail`·
+  `Carry`·`LineShape` 가운데 약속에 남는 것)에 `Display`·`Error` — 도구의 두 시작 목록(`CRATES_NOT_YET_REEXPORTED`·
+  `ERRORS_NOT_YET_LISTED`)이 비면 목록째 지운다.
 
 ## 다음 — 사용자가 만나는 한계
 

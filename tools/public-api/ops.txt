@@ -1,0 +1,510 @@
+enum ops::BoolError
+enum ops::BoolKind
+enum ops::CacheDecline
+enum ops::DatumDef
+enum ops::Decision
+enum ops::DeclineKind
+enum ops::LogCell
+enum ops::OpError
+enum ops::OpOutput
+enum ops::Operation
+enum ops::Precision
+enum ops::ProfileRing
+enum ops::RealizeError
+enum ops::RejectClass
+enum ops::RejectReason
+enum ops::RejectWhere
+enum ops::Site
+enum ops::SketchError
+function ops::Decision::orient
+function ops::DeclineKind::as_str
+function ops::PlaneDef::origin
+function ops::PlaneDef::points
+function ops::PlaneDef::ref_dir
+function ops::Profile2d::check
+function ops::Profile2d::has_arcs
+function ops::Profile2d::holes
+function ops::Profile2d::outer
+function ops::Profile2d::polygon
+function ops::Profile2d::with_holes
+function ops::Realization::is_exact
+function ops::Realization::to_decimal
+function ops::Realization::to_f64
+function ops::RejectReason::as_str
+function ops::RejectReason::class
+function ops::Ring2d::circle
+function ops::Ring2d::circle_rat
+function ops::Ring2d::edges
+function ops::Ring2d::is_empty
+function ops::Ring2d::is_polygon
+function ops::Ring2d::len
+function ops::Ring2d::new
+function ops::Ring2d::polygon_decimal
+function ops::Ring2d::vertices
+function ops::SketchFrame::canonical
+function ops::SketchFrame::flip
+function ops::SketchFrame::named
+function ops::SketchFrame::placement
+function ops::SketchFrame::plane
+function ops::SketchFrame::world
+function ops::SketchPlane::from_axes
+function ops::SketchPlane::from_origin_normal
+function ops::SketchPlane::normal
+function ops::SketchPlane::origin
+function ops::SketchPlane::point
+function ops::SketchPlane::through_points
+function ops::SketchPlane::with_origin
+function ops::SketchPlane::world_xy
+function ops::SketchPlane::world_yz
+function ops::SketchPlane::world_zx
+function ops::SketchPlane::x_axis
+function ops::SketchPlane::y_axis
+function ops::apply
+function ops::arc_to_rat
+function ops::arc_turns
+function ops::arc_turns_rat
+function ops::boolean
+function ops::boolean_with_report
+function ops::face_plane
+function ops::face_sketch_frame
+function ops::frame_plane
+function ops::from_paths
+function ops::from_rings
+function ops::realize_vertex
+function ops::realize_vertex_decimal
+function ops::refine_caches
+function ops::refine_caches_of
+function ops::replay
+impl Clone for ops::BoolError
+impl Clone for ops::BoolKind
+impl Clone for ops::BoolReport
+impl Clone for ops::CacheDecline
+impl Clone for ops::DatumDef
+impl Clone for ops::Decision
+impl Clone for ops::DeclineKind
+impl Clone for ops::Evidence
+impl Clone for ops::LogCell
+impl Clone for ops::OpOutput
+impl Clone for ops::Operation
+impl Clone for ops::PlaneDef
+impl Clone for ops::Precision
+impl Clone for ops::Profile2d
+impl Clone for ops::ProfileRing
+impl Clone for ops::Realization
+impl Clone for ops::RealizeError
+impl Clone for ops::RefineReport
+impl Clone for ops::Refined
+impl Clone for ops::RejectClass
+impl Clone for ops::RejectReason
+impl Clone for ops::RejectWhere
+impl Clone for ops::Ring2d
+impl Clone for ops::Site
+impl Clone for ops::SketchError
+impl Clone for ops::SketchFrame
+impl Clone for ops::SketchPlane
+impl Copy for ops::BoolError
+impl Copy for ops::BoolKind
+impl Copy for ops::CacheDecline
+impl Copy for ops::Decision
+impl Copy for ops::DeclineKind
+impl Copy for ops::Evidence
+impl Copy for ops::LogCell
+impl Copy for ops::PlaneDef
+impl Copy for ops::Precision
+impl Copy for ops::ProfileRing
+impl Copy for ops::RealizeError
+impl Copy for ops::RefineReport
+impl Copy for ops::Refined
+impl Copy for ops::RejectClass
+impl Copy for ops::RejectReason
+impl Copy for ops::RejectWhere
+impl Copy for ops::Site
+impl Copy for ops::SketchFrame
+impl Copy for ops::SketchPlane
+impl Debug for ops::BoolError
+impl Debug for ops::BoolKind
+impl Debug for ops::BoolReport
+impl Debug for ops::CacheDecline
+impl Debug for ops::DatumDef
+impl Debug for ops::Decision
+impl Debug for ops::DeclineKind
+impl Debug for ops::Evidence
+impl Debug for ops::LogCell
+impl Debug for ops::OpError
+impl Debug for ops::OpOutput
+impl Debug for ops::Operation
+impl Debug for ops::PlaneDef
+impl Debug for ops::Precision
+impl Debug for ops::Profile2d
+impl Debug for ops::ProfileRing
+impl Debug for ops::Realization
+impl Debug for ops::RealizeError
+impl Debug for ops::RefineReport
+impl Debug for ops::Refined
+impl Debug for ops::RejectClass
+impl Debug for ops::RejectReason
+impl Debug for ops::RejectWhere
+impl Debug for ops::Ring2d
+impl Debug for ops::Site
+impl Debug for ops::SketchError
+impl Debug for ops::SketchFrame
+impl Debug for ops::SketchPlane
+impl Default for ops::BoolReport
+impl Default for ops::RefineReport
+impl Default for ops::Refined
+impl Display for ops::BoolError
+impl Display for ops::CacheDecline
+impl Display for ops::DeclineKind
+impl Display for ops::OpError
+impl Display for ops::RealizeError
+impl Display for ops::RejectReason
+impl Display for ops::SketchError
+impl Eq for ops::BoolKind
+impl Eq for ops::DeclineKind
+impl Eq for ops::LogCell
+impl Eq for ops::Precision
+impl Eq for ops::ProfileRing
+impl Eq for ops::RealizeError
+impl Eq for ops::RefineReport
+impl Eq for ops::Refined
+impl Eq for ops::RejectClass
+impl Eq for ops::RejectReason
+impl Eq for ops::Site
+impl Error for ops::BoolError
+impl Error for ops::CacheDecline
+impl Error for ops::OpError
+impl Error for ops::RealizeError
+impl Error for ops::SketchError
+impl Ord for ops::Site
+impl PartialEq for ops::BoolError
+impl PartialEq for ops::BoolKind
+impl PartialEq for ops::CacheDecline
+impl PartialEq for ops::DatumDef
+impl PartialEq for ops::Decision
+impl PartialEq for ops::DeclineKind
+impl PartialEq for ops::Evidence
+impl PartialEq for ops::LogCell
+impl PartialEq for ops::OpError
+impl PartialEq for ops::OpOutput
+impl PartialEq for ops::Operation
+impl PartialEq for ops::PlaneDef
+impl PartialEq for ops::Precision
+impl PartialEq for ops::Profile2d
+impl PartialEq for ops::ProfileRing
+impl PartialEq for ops::RealizeError
+impl PartialEq for ops::RefineReport
+impl PartialEq for ops::Refined
+impl PartialEq for ops::RejectClass
+impl PartialEq for ops::RejectReason
+impl PartialEq for ops::RejectWhere
+impl PartialEq for ops::Ring2d
+impl PartialEq for ops::Site
+impl PartialEq for ops::SketchError
+impl PartialEq for ops::SketchFrame
+impl PartialEq for ops::SketchPlane
+impl PartialOrd for ops::Site
+impl StructuralPartialEq for ops::BoolError
+impl StructuralPartialEq for ops::BoolKind
+impl StructuralPartialEq for ops::CacheDecline
+impl StructuralPartialEq for ops::DatumDef
+impl StructuralPartialEq for ops::Decision
+impl StructuralPartialEq for ops::DeclineKind
+impl StructuralPartialEq for ops::Evidence
+impl StructuralPartialEq for ops::LogCell
+impl StructuralPartialEq for ops::OpError
+impl StructuralPartialEq for ops::OpOutput
+impl StructuralPartialEq for ops::Operation
+impl StructuralPartialEq for ops::PlaneDef
+impl StructuralPartialEq for ops::Precision
+impl StructuralPartialEq for ops::Profile2d
+impl StructuralPartialEq for ops::ProfileRing
+impl StructuralPartialEq for ops::RealizeError
+impl StructuralPartialEq for ops::RefineReport
+impl StructuralPartialEq for ops::Refined
+impl StructuralPartialEq for ops::RejectClass
+impl StructuralPartialEq for ops::RejectReason
+impl StructuralPartialEq for ops::RejectWhere
+impl StructuralPartialEq for ops::Ring2d
+impl StructuralPartialEq for ops::Site
+impl StructuralPartialEq for ops::SketchError
+impl StructuralPartialEq for ops::SketchFrame
+impl StructuralPartialEq for ops::SketchPlane
+struct ops::BoolReport
+struct ops::Evidence
+struct ops::PlaneDef
+struct ops::Profile2d
+struct ops::Realization
+struct ops::RefineReport
+struct ops::Refined
+struct ops::Ring2d
+struct ops::SketchFrame
+struct ops::SketchPlane
+struct_field ops::BoolError::Rejected::at
+struct_field ops::BoolError::Rejected::reason
+struct_field ops::BoolReport::coincidences
+struct_field ops::BoolReport::loosest
+struct_field ops::BoolReport::merges
+struct_field ops::CacheDecline::Cannot::0
+struct_field ops::DatumDef::Offset::dist
+struct_field ops::DatumDef::Offset::frame
+struct_field ops::DatumDef::Stated::0
+struct_field ops::DatumDef::ThroughVertices::0
+struct_field ops::Decision::Coincident::within
+struct_field ops::Decision::Exhausted::at
+struct_field ops::Decision::Exhausted::within
+struct_field ops::Decision::Sign::0
+struct_field ops::Evidence::outcome
+struct_field ops::Evidence::site
+struct_field ops::OpError::Boolean::0
+struct_field ops::OpError::HoleNotInsideOuter::hole
+struct_field ops::OpError::LogHandleOutOfRange::cell
+struct_field ops::OpError::LogHandleOutOfRange::index
+struct_field ops::OpError::NestedHole::inner
+struct_field ops::OpError::NestedHole::outer
+struct_field ops::OpError::ProfileOutsideDecimalWindow::point
+struct_field ops::OpError::ProfileOutsideDecimalWindow::ring
+struct_field ops::OpError::ProfileRingsMeet::a
+struct_field ops::OpError::ProfileRingsMeet::b
+struct_field ops::OpError::SelfIntersectingProfile::edges
+struct_field ops::OpError::SelfIntersectingProfile::ring
+struct_field ops::OpError::ZeroLengthProfileEdge::edge
+struct_field ops::OpError::ZeroLengthProfileEdge::ring
+struct_field ops::OpOutput::Boolean::solids
+struct_field ops::OpOutput::Copy::solid
+struct_field ops::OpOutput::DatumPlane::frame
+struct_field ops::OpOutput::DatumPlane::plane
+struct_field ops::OpOutput::Extrude::faces
+struct_field ops::OpOutput::Extrude::solid
+struct_field ops::OpOutput::Mirror::solid
+struct_field ops::OpOutput::Transform::solid
+struct_field ops::Operation::Boolean::a
+struct_field ops::Operation::Boolean::b
+struct_field ops::Operation::Boolean::kind
+struct_field ops::Operation::Copy::solid
+struct_field ops::Operation::DatumPlane::def
+struct_field ops::Operation::Extrude::dist
+struct_field ops::Operation::Extrude::frame
+struct_field ops::Operation::Extrude::profile
+struct_field ops::Operation::Mirror::axis
+struct_field ops::Operation::Mirror::offset
+struct_field ops::Operation::Mirror::solid
+struct_field ops::Operation::Transform::isometry
+struct_field ops::Operation::Transform::solid
+struct_field ops::Precision::Bits::0
+struct_field ops::ProfileRing::Hole::0
+struct_field ops::RefineReport::edges
+struct_field ops::RefineReport::surfaces
+struct_field ops::RefineReport::vertices
+struct_field ops::Refined::left_undecided
+struct_field ops::Refined::left_unrealized
+struct_field ops::Refined::refined
+struct_field ops::RejectReason::PrecisionBudget::cap
+struct_field ops::RejectReason::PrecisionBudget::needed
+struct_field ops::RejectReason::TraceDeclined::face
+struct_field ops::RejectReason::TraceDeclined::kind
+struct_field ops::RejectWhere::Point::0
+struct_field ops::RejectWhere::Segment::0
+struct_field ops::Site::CmpCoord::a
+struct_field ops::Site::CmpCoord::axis
+struct_field ops::Site::CmpCoord::b
+struct_field ops::Site::DirSign::a
+struct_field ops::Site::DirSign::b
+struct_field ops::Site::DirSign::p
+struct_field ops::Site::FacesAgree::class
+struct_field ops::Site::FacesAgree::face
+struct_field ops::Site::LinePairDir::a
+struct_field ops::Site::LinePairDir::b
+struct_field ops::Site::LinePairDir::p
+struct_field ops::Site::LinePairDir::q
+struct_field ops::Site::Orient3d::j
+struct_field ops::Site::Orient3d::p
+struct_field ops::Site::Orient3d::q
+struct_field ops::Site::Orient3d::r
+struct_field ops::Site::PlanesCoplanar::i
+struct_field ops::Site::PlanesCoplanar::j
+struct_field ops::SketchError::ArcEndOffCircle::center
+struct_field ops::SketchError::ArcEndOffCircle::end
+struct_field ops::SketchError::ArcEndOffCircle::start
+struct_field ops::SketchError::ArcRadiusMismatch::center
+struct_field ops::SketchError::ArcRadiusMismatch::start
+struct_field ops::SketchError::ArcRadiusMismatch::stated
+struct_field ops::SketchError::ArcTurnsOutOfRange::turns
+struct_field ops::SketchError::DegenerateRing::ring
+struct_field ops::SketchError::NonPositiveRadius::center
+struct_field ops::SketchError::NonPositiveRadius::radius
+struct_field ops::SketchError::OutsideDecimalWindow::at
+struct_field ops::SketchError::RingSelfIntersects::at
+struct_field ops::SketchError::RingSelfIntersects::ring
+struct_field ops::SketchError::RingsMeet::a
+struct_field ops::SketchError::RingsMeet::b
+struct_field ops::SketchError::UnevenRing::edges
+struct_field ops::SketchError::UnevenRing::vertices
+struct_field ops::SketchError::ZeroLengthArc::at
+struct_field ops::SketchError::ZeroLengthEdge::edge
+use ops::Edge2d = geom::mixed::Edge2d
+variant ops::BoolError::InputNotLive
+variant ops::BoolError::Rejected
+variant ops::BoolKind::Common
+variant ops::BoolKind::Cut
+variant ops::BoolKind::Fuse
+variant ops::CacheDecline::Cannot
+variant ops::CacheDecline::CostCap
+variant ops::DatumDef::Offset
+variant ops::DatumDef::Stated
+variant ops::DatumDef::ThroughVertices
+variant ops::Decision::Coincident
+variant ops::Decision::Degenerate
+variant ops::Decision::Exhausted
+variant ops::Decision::Sign
+variant ops::DeclineKind::AllOnPlane
+variant ops::DeclineKind::CoincidentFeatures
+variant ops::DeclineKind::CollapsedTriple
+variant ops::DeclineKind::CurvedRingWall
+variant ops::DeclineKind::CylFaceHole
+variant ops::DeclineKind::CylHoleFeature
+variant ops::DeclineKind::CylSpan
+variant ops::DeclineKind::CylinderPair
+variant ops::DeclineKind::FourPlane
+variant ops::DeclineKind::HoleRing
+variant ops::DeclineKind::NoPinOnLine
+variant ops::DeclineKind::ObliqueSection
+variant ops::DeclineKind::OddParity
+variant ops::DeclineKind::OuterRing
+variant ops::DeclineKind::PierceNode
+variant ops::DeclineKind::Ruling
+variant ops::DeclineKind::RunName
+variant ops::DeclineKind::RunSplit
+variant ops::DeclineKind::SeatedCurveUnbacked
+variant ops::DeclineKind::SeatedEdgeNaming
+variant ops::DeclineKind::Width
+variant ops::LogCell::Solid
+variant ops::LogCell::Surface
+variant ops::LogCell::Vertex
+variant ops::OpError::ArcSweepNotQuarterTurn
+variant ops::OpError::Boolean
+variant ops::OpError::CollinearVertices
+variant ops::OpError::DegenerateGeometry
+variant ops::OpError::DegenerateProfile
+variant ops::OpError::DistOutsideDecimalWindow
+variant ops::OpError::DuplicateVertex
+variant ops::OpError::FaceNotInLiveSolid
+variant ops::OpError::FrameOutsideDecimalWindow
+variant ops::OpError::HoleNotInsideOuter
+variant ops::OpError::LogHandleOutOfRange
+variant ops::OpError::MirrorNotPlanar
+variant ops::OpError::NestedHole
+variant ops::OpError::NonPlanarFace
+variant ops::OpError::OriginNotOnPlane
+variant ops::OpError::OriginNotOnSolid
+variant ops::OpError::PlaneWithoutExactForm
+variant ops::OpError::ProfileOutsideDecimalWindow
+variant ops::OpError::ProfileRingsMeet
+variant ops::OpError::ProfileUndecidable
+variant ops::OpError::RefDirParallelToNormal
+variant ops::OpError::SelfIntersectingProfile
+variant ops::OpError::SolidNotLive
+variant ops::OpError::ThroughFrameUndecided
+variant ops::OpError::VertexNotThreePlane
+variant ops::OpError::VerticesInMixedFrames
+variant ops::OpError::ZeroDistance
+variant ops::OpError::ZeroLengthProfileEdge
+variant ops::OpError::ZeroOffset
+variant ops::OpOutput::Boolean
+variant ops::OpOutput::Copy
+variant ops::OpOutput::DatumPlane
+variant ops::OpOutput::Extrude
+variant ops::OpOutput::Mirror
+variant ops::OpOutput::Transform
+variant ops::Operation::Boolean
+variant ops::Operation::Copy
+variant ops::Operation::DatumPlane
+variant ops::Operation::Extrude
+variant ops::Operation::Mirror
+variant ops::Operation::Transform
+variant ops::Precision::Bits
+variant ops::Precision::NearestF64
+variant ops::ProfileRing::Hole
+variant ops::ProfileRing::Outer
+variant ops::RealizeError::NoCurvedPoint
+variant ops::RealizeError::NoMeet
+variant ops::RealizeError::NoMotionChain
+variant ops::RealizeError::NoPoint
+variant ops::RealizeError::Undecided
+variant ops::RealizeError::Unrepresentable
+variant ops::RejectClass::Impossible
+variant ops::RejectClass::NotSupported
+variant ops::RejectClass::SuspectedDefect
+variant ops::RejectReason::ArcBoundNotYet
+variant ops::RejectReason::CavityNoOwner
+variant ops::RejectReason::CircleCrossesRuling
+variant ops::RejectReason::CoincidentNodes
+variant ops::RejectReason::CoplanarMerge
+variant ops::RejectReason::CurvedOperandBoundary
+variant ops::RejectReason::CylinderFaceUndecided
+variant ops::RejectReason::CylinderGateUndecided
+variant ops::RejectReason::CylinderPairContact
+variant ops::RejectReason::CylinderPairEdge
+variant ops::RejectReason::CylinderStagesDisagree
+variant ops::RejectReason::DegenerateFace
+variant ops::RejectReason::DegenerateRing
+variant ops::RejectReason::DegenerateWitness
+variant ops::RejectReason::EdgeCarrierMismatch
+variant ops::RejectReason::EdgeCurveUnderived
+variant ops::RejectReason::EdgeOccupancyConflict
+variant ops::RejectReason::EulerParity
+variant ops::RejectReason::FaceBoundsMeet
+variant ops::RejectReason::FourPlane
+variant ops::RejectReason::FrameOutOfRange
+variant ops::RejectReason::HoleDepth
+variant ops::RejectReason::HoleRoots
+variant ops::RejectReason::JudgeExhausted
+variant ops::RejectReason::LabelConflict
+variant ops::RejectReason::MissingSeam
+variant ops::RejectReason::NegativeGenus
+variant ops::RejectReason::NoClearRay
+variant ops::RejectReason::NoOutwardShell
+variant ops::RejectReason::NonManifoldEdge
+variant ops::RejectReason::NonManifoldResultEdge
+variant ops::RejectReason::NonManifoldVertex
+variant ops::RejectReason::ObliqueCircleClass
+variant ops::RejectReason::ObliqueCylinderCut
+variant ops::RejectReason::OpenResultShell
+variant ops::RejectReason::PartialCircleUncut
+variant ops::RejectReason::PierceVertexUnnamed
+variant ops::RejectReason::PointOnRing
+variant ops::RejectReason::PrecisionBudget
+variant ops::RejectReason::RingHasNoWitness
+variant ops::RejectReason::RingNaming
+variant ops::RejectReason::RingOrientation
+variant ops::RejectReason::RingParity
+variant ops::RejectReason::RulingBoundNotYet
+variant ops::RejectReason::SeamAlias
+variant ops::RejectReason::SelfTouchingResult
+variant ops::RejectReason::StraightAngle
+variant ops::RejectReason::ThreePlanes
+variant ops::RejectReason::TraceDeclined
+variant ops::RejectReason::UnorderedEdges
+variant ops::RejectReason::UnreachedCell
+variant ops::RejectReason::VertexNamesAbsentSurface
+variant ops::RejectReason::WitnessNotRational
+variant ops::RejectReason::ZeroLengthEdge
+variant ops::RejectWhere::Point
+variant ops::RejectWhere::Segment
+variant ops::Site::CmpCoord
+variant ops::Site::DirSign
+variant ops::Site::FacesAgree
+variant ops::Site::LinePairDir
+variant ops::Site::Orient3d
+variant ops::Site::PlanesCoplanar
+variant ops::SketchError::ArcEndOffCircle
+variant ops::SketchError::ArcRadiusMismatch
+variant ops::SketchError::ArcTurnsOutOfRange
+variant ops::SketchError::DegenerateRing
+variant ops::SketchError::NonPositiveRadius
+variant ops::SketchError::OutsideDecimalWindow
+variant ops::SketchError::RingSelfIntersects
+variant ops::SketchError::RingsMeet
+variant ops::SketchError::Undecidable
+variant ops::SketchError::UnevenRing
+variant ops::SketchError::ZeroLengthArc
+variant ops::SketchError::ZeroLengthEdge

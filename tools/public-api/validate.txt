@@ -1,0 +1,121 @@
+constant validate::CYL_TRUTH_EPS
+enum validate::LoopKind
+enum validate::RefKind
+enum validate::ShellRole
+enum validate::Violation
+function validate::validate
+impl Clone for validate::LoopKind
+impl Clone for validate::RefKind
+impl Clone for validate::ShellRole
+impl Clone for validate::Violation
+impl Copy for validate::LoopKind
+impl Copy for validate::RefKind
+impl Copy for validate::ShellRole
+impl Debug for validate::LoopKind
+impl Debug for validate::RefKind
+impl Debug for validate::ShellRole
+impl Debug for validate::Violation
+impl Eq for validate::LoopKind
+impl Eq for validate::RefKind
+impl Eq for validate::ShellRole
+impl PartialEq for validate::LoopKind
+impl PartialEq for validate::RefKind
+impl PartialEq for validate::ShellRole
+impl PartialEq for validate::Violation
+impl StructuralPartialEq for validate::LoopKind
+impl StructuralPartialEq for validate::RefKind
+impl StructuralPartialEq for validate::ShellRole
+impl StructuralPartialEq for validate::Violation
+struct_field validate::LoopKind::Inner::0
+struct_field validate::Violation::CylinderTruthCacheMismatch::cache_value
+struct_field validate::Violation::CylinderTruthCacheMismatch::def_value
+struct_field validate::Violation::CylinderTruthCacheMismatch::field
+struct_field validate::Violation::CylinderTruthCacheMismatch::surface_index
+struct_field validate::Violation::DanglingReference::kind
+struct_field validate::Violation::DanglingReference::owner_index
+struct_field validate::Violation::DanglingReference::target_index
+struct_field validate::Violation::DanglingReference::target_len
+struct_field validate::Violation::DuplicateSurface::kept
+struct_field validate::Violation::DuplicateSurface::twin
+struct_field validate::Violation::EdgeAcrossShells::edge
+struct_field validate::Violation::EdgeAcrossShells::shells
+struct_field validate::Violation::EdgeCarrierMismatch::edge
+struct_field validate::Violation::EdgeCarrierMismatch::observed
+struct_field validate::Violation::EdgeCarrierMismatch::stated
+struct_field validate::Violation::EulerParity::e
+struct_field validate::Violation::EulerParity::f
+struct_field validate::Violation::EulerParity::inner_loops
+struct_field validate::Violation::EulerParity::s
+struct_field validate::Violation::EulerParity::v
+struct_field validate::Violation::FaceMisoriented::cos
+struct_field validate::Violation::FaceMisoriented::face
+struct_field validate::Violation::NegativeGenus::e
+struct_field validate::Violation::NegativeGenus::f
+struct_field validate::Violation::NegativeGenus::genus
+struct_field validate::Violation::NegativeGenus::inner_loops
+struct_field validate::Violation::NegativeGenus::s
+struct_field validate::Violation::NegativeGenus::v
+struct_field validate::Violation::NonManifoldEdge::edge
+struct_field validate::Violation::NonManifoldEdge::use_count
+struct_field validate::Violation::NonManifoldVertex::vertex
+struct_field validate::Violation::NonOpposedEdge::edge
+struct_field validate::Violation::NonOpposedEdge::faces
+struct_field validate::Violation::OpenLoop::at
+struct_field validate::Violation::OpenLoop::face
+struct_field validate::Violation::OpenLoop::loop_kind
+struct_field validate::Violation::ShellMisoriented::role
+struct_field validate::Violation::ShellMisoriented::shell
+struct_field validate::Violation::ShellMisoriented::signed_volume
+struct_field validate::Violation::ShellMisoriented::solid
+struct_field validate::Violation::SurfaceNameMismatch::derived
+struct_field validate::Violation::SurfaceNameMismatch::stored
+struct_field validate::Violation::SurfaceNameMismatch::surface
+struct_field validate::Violation::VertexCarrierMismatch::vertex
+struct_field validate::Violation::VertexNamesAbsentSurface::surface
+struct_field validate::Violation::VertexNamesAbsentSurface::vertex
+struct_field validate::Violation::VertexNoPoint::vertex
+struct_field validate::Violation::VertexOffCurve::edge
+struct_field validate::Violation::VertexOffCurve::point
+struct_field validate::Violation::VertexOffCurve::residual
+struct_field validate::Violation::VertexOffCurve::tol
+struct_field validate::Violation::VertexOffCurve::vertex
+struct_field validate::Violation::VertexOffDefinition::point
+struct_field validate::Violation::VertexOffDefinition::residual
+struct_field validate::Violation::VertexOffDefinition::surface_index
+struct_field validate::Violation::VertexOffDefinition::tol
+struct_field validate::Violation::VertexOffDefinition::vertex
+struct_field validate::Violation::VertexOffSurface::face
+struct_field validate::Violation::VertexOffSurface::point
+struct_field validate::Violation::VertexOffSurface::residual
+struct_field validate::Violation::VertexOffSurface::tol
+struct_field validate::Violation::VertexOffSurface::vertex
+variant validate::LoopKind::Inner
+variant validate::LoopKind::Outer
+variant validate::RefKind::EdgeBoundVertex
+variant validate::RefKind::FaceSurface
+variant validate::RefKind::HalfEdgeEdge
+variant validate::RefKind::ShellFace
+variant validate::RefKind::SolidShell
+variant validate::RefKind::VertexSurface
+variant validate::ShellRole::Cavity
+variant validate::ShellRole::Outer
+variant validate::Violation::CylinderTruthCacheMismatch
+variant validate::Violation::DanglingReference
+variant validate::Violation::DuplicateSurface
+variant validate::Violation::EdgeAcrossShells
+variant validate::Violation::EdgeCarrierMismatch
+variant validate::Violation::EulerParity
+variant validate::Violation::FaceMisoriented
+variant validate::Violation::NegativeGenus
+variant validate::Violation::NonManifoldEdge
+variant validate::Violation::NonManifoldVertex
+variant validate::Violation::NonOpposedEdge
+variant validate::Violation::OpenLoop
+variant validate::Violation::ShellMisoriented
+variant validate::Violation::SurfaceNameMismatch
+variant validate::Violation::VertexCarrierMismatch
+variant validate::Violation::VertexNamesAbsentSurface
+variant validate::Violation::VertexNoPoint
+variant validate::Violation::VertexOffCurve
+variant validate::Violation::VertexOffDefinition
+variant validate::Violation::VertexOffSurface

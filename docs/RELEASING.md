@@ -54,10 +54,16 @@ cargo check --workspace                                # updates Cargo.lock
 It contains release notes for people using the `nacre` facade; it is not a development log.
 The reasoning behind each change is in the commit bodies.
 
-- Write the entries at release time from `git log vA.B.C..`. Include anything a `nacre` user
+- Keep `## [Unreleased]` current as changes land, and read it against `git log vA.B.C..` at
+  release time. Include anything a `nacre` user
   can observe — a new operation, a refusal that now succeeds, a changed result — regardless of
   which layer the change is in. Leave out tests, instruments, docs and refactors with no
   visible effect.
+- Name only what the facade promises. No entry of `## [Unreleased]` names a `#[doc(hidden)]` item
+  (the gate's `tools/public_api.py` reads every code span that is a whole path), except in a
+  withdrawal: an item that shipped visible and is now hidden still compiles, so it goes under
+  **Changed** as **Breaking:** — the promise is withdrawn — and its names, and a shipped name
+  renamed to a hidden one, stand after `Hidden:` in that entry.
 - Write from the user's point of view: one concise, complete sentence per entry, **on a single
   line**, because GitHub release notes render every line break. Start an entry with
   **Breaking:** when existing code has to change, and explain how.

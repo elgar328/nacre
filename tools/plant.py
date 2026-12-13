@@ -54,7 +54,8 @@ SKIP_DIRS = {".git", "target", "node_modules"}
 CARGO_TEST = re.compile(r"^test (.+?) \.\.\. (ok|FAILED|ignored)\b", re.M)
 CARGO_TOTAL = re.compile(r"^test result: \w+\. (\d+) passed; (\d+) failed", re.M)
 COMPILE_FAILED = re.compile(r"^error: could not compile", re.M)
-COMPILING = re.compile(r"^\s*Compiling (\S+) v", re.M)
+# A test build names the crates it rebuilt `Compiling`; a rustdoc build, `Documenting` and `Checking`.
+COMPILING = re.compile(r"^\s*(?:Compiling|Documenting|Checking) (\S+) v", re.M)
 UNIT_HEAD = re.compile(r"^(\w+) \(([\w.]+)\)(.*)$")
 UNIT_STATUS = re.compile(r"\.\.\. (ok|FAIL|ERROR|skipped|expected failure|unexpected success)")
 UNIT_TOTAL = re.compile(r"^Ran (\d+) tests?\b", re.M)

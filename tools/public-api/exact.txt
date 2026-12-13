@@ -1,0 +1,587 @@
+assoc_const exact::Mag::ZERO
+assoc_const exact::MagLo::ZERO
+constant exact::HP_RM
+enum exact::Axis
+enum exact::AxisRelation
+enum exact::Carry
+enum exact::MeetPoint
+enum exact::Orient
+enum exact::PlaneName
+enum exact::StripSide
+enum exact::quad::CylinderMeet
+enum exact::quad::LineShape
+enum exact::quad::QuadRoot
+enum exact::quad::RadicalPlane
+enum exact::quad::SeamOrder
+enum exact::quad::SectionMeet
+enum exact::quad::SectionOrder
+enum exact::quad::Toward
+function exact::Angle::checked_add
+function exact::Angle::cos_sin_error_of
+function exact::Angle::cos_sin_f64
+function exact::Angle::cos_sin_hp
+function exact::Angle::cos_sin_rat
+function exact::Angle::deg
+function exact::Angle::from_deg
+function exact::Axis::index
+function exact::Axis::plane
+function exact::AxisAffine::det
+function exact::AxisAffine::dir_f64
+function exact::AxisAffine::dir_rat
+function exact::AxisAffine::inverse
+function exact::AxisAffine::mirror
+function exact::AxisAffine::plane_coeffs
+function exact::AxisAffine::point_rat
+function exact::AxisAffine::rotation
+function exact::AxisAffine::then
+function exact::AxisAffine::translation
+function exact::BigRat::denom
+function exact::BigRat::from_rat
+function exact::BigRat::is_negative
+function exact::BigRat::is_positive
+function exact::BigRat::is_zero
+function exact::BigRat::mul_rat
+function exact::BigRat::narrow
+function exact::BigRat::numer
+function exact::BigRat::square_of
+function exact::BigRat::zero
+function exact::Bounded::add
+function exact::Bounded::mul
+function exact::Bounded::new
+function exact::Bounded::of_rat
+function exact::Bounded::round_off
+function exact::Bounded::sign
+function exact::Bounded::sub
+function exact::ChainFold::axis
+function exact::ChainFold::cylinder
+function exact::ChainFold::det
+function exact::ChainFold::dir_along
+function exact::ChainFold::dir_along_inverse
+function exact::ChainFold::dir_f64
+function exact::ChainFold::dir_rat
+function exact::ChainFold::frame
+function exact::ChainFold::plane_coeffs
+function exact::ChainFold::plane_name
+function exact::ChainFold::point_rat
+function exact::ChainFold::point_rat_inverse
+function exact::ChainFold::then
+function exact::ChainFold::then_axis
+function exact::CylinderDef::dir
+function exact::CylinderDef::new
+function exact::CylinderDef::origin
+function exact::CylinderDef::r2
+function exact::CylinderDef::radius_f64
+function exact::CylinderDef::radius_rat
+function exact::CylinderDef::ref_dir
+function exact::CylinderDef::same_surface
+function exact::HpBounded::abs_lower_f64
+function exact::HpBounded::abs_upper_f64
+function exact::HpBounded::add
+function exact::HpBounded::div
+function exact::HpBounded::div_exact
+function exact::HpBounded::exact
+function exact::HpBounded::inv_sqrt
+function exact::HpBounded::mul
+function exact::HpBounded::new
+function exact::HpBounded::of_bigint
+function exact::HpBounded::of_f64
+function exact::HpBounded::of_rat
+function exact::HpBounded::sign
+function exact::HpBounded::sub
+function exact::Isometry::dir_approx
+function exact::Isometry::dir_rat
+function exact::Isometry::fixes_plane
+function exact::Isometry::is_exact
+function exact::Isometry::offset_f64
+function exact::Isometry::plane_coeffs
+function exact::Isometry::point_approx
+function exact::Isometry::point_rat
+function exact::Isometry::rigid
+function exact::Isometry::rotation
+function exact::Isometry::translation
+function exact::LineDir::is_z
+function exact::LineDir::mirrored
+function exact::LineDir::normal_of
+function exact::LineDir::of_rat
+function exact::LineDir::relation_to
+function exact::LineDir::turned
+function exact::LineDir::z
+function exact::Mag::above
+function exact::Mag::exp2
+function exact::Mag::is_zero
+function exact::Mag::lt
+function exact::Mag::of
+function exact::Mag::over
+function exact::Mag::plus
+function exact::Mag::pow2
+function exact::Mag::scaled
+function exact::Mag::times
+function exact::Mag::upper_f64
+function exact::MagLo::below
+function exact::MagLo::covers
+function exact::MagLo::exceeds
+function exact::MagLo::exp2
+function exact::MagLo::fraction_of
+function exact::MagLo::is_zero
+function exact::MagLo::max
+function exact::MagLo::minus
+function exact::MagLo::of
+function exact::MagLo::over
+function exact::MagLo::pow2
+function exact::MagLo::times
+function exact::MagLo::upper_f64
+function exact::MeetPoint::lift
+function exact::MeetPoint::narrow
+function exact::MeetPoint::width_bits
+function exact::PlaneName::coeff_ints
+function exact::PlaneName::narrow
+function exact::PlaneName::normal_zeros
+function exact::QuadVal::a
+function exact::QuadVal::as_rat
+function exact::QuadVal::b
+function exact::QuadVal::c
+function exact::QuadVal::checked_add
+function exact::QuadVal::checked_mul
+function exact::QuadVal::checked_mul_rat
+function exact::QuadVal::checked_neg
+function exact::QuadVal::checked_sub
+function exact::QuadVal::cmp_value
+function exact::QuadVal::from_rat
+function exact::QuadVal::new
+function exact::QuadVal::sign
+function exact::QuadVal::to_f64_approx
+function exact::Rat::as_f64
+function exact::Rat::bit_width
+function exact::Rat::checked_add
+function exact::Rat::checked_mul
+function exact::Rat::checked_sub
+function exact::Rat::denom
+function exact::Rat::from_decimal
+function exact::Rat::from_int
+function exact::Rat::new
+function exact::Rat::numer
+function exact::Rat::to_f64
+function exact::Rat::try_from_f64
+function exact::affine_hp
+function exact::axis_param_of_plane
+function exact::axis_plane_meet
+function exact::axis_relation
+function exact::axis_rotation_fixes_plane
+function exact::bigfloat_upper_f64
+function exact::bigint_to_bigfloat
+function exact::biquad_sign
+function exact::canonical_plane_coeffs
+function exact::cross3_hp
+function exact::cross3_rat
+function exact::cyl_unit_frame
+function exact::cyl_unit_frame_f64
+function exact::cylinder_radial_side
+function exact::cylinder_ruling_reached
+function exact::cylinder_ruling_reached_extent
+function exact::cylinder_strip_side
+function exact::cylinder_strip_side_branch
+function exact::cylinder_strip_side_extent
+function exact::cylinder_strip_side_margin
+function exact::cylinders_clear
+function exact::cylinders_nested
+function exact::decimals_of_ratio
+function exact::dot3_hp
+function exact::dot3_rat
+function exact::dot_sign_rat
+function exact::exceeds_root_sum
+function exact::half_ulp
+function exact::int_cmp_coord
+function exact::int_dir_sign
+function exact::int_plane_side
+function exact::inv_sqrt_error_of
+function exact::inv_sqrt_f64
+function exact::inv_sqrt_hp
+function exact::inv_sqrt_hp_big
+function exact::inv_sqrt_rat
+function exact::meet_direction_f64
+function exact::mirror_fixes_plane
+function exact::mirror_plane_coeffs
+function exact::mirror_point_rat
+function exact::name_along_points
+function exact::nearest_f64_big
+function exact::normal_sense
+function exact::normal_zeros
+function exact::off_axis_rat
+function exact::orient2d_rat
+function exact::parallel_rat
+function exact::plane_frame
+function exact::plane_frame_default
+function exact::plane_frame_named
+function exact::plane_frame_placed
+function exact::plane_from_point_normal
+function exact::plane_name_exact
+function exact::plane_name_from_meets
+function exact::plane_offset
+function exact::plane_origin_projection
+function exact::plane_residual_sign
+function exact::plane_through_points
+function exact::point_axis_side
+function exact::point_axis_side_branch
+function exact::point_on_plane_exact
+function exact::point_plane_clearance_rat
+function exact::quad::LineQuadHp::disc
+function exact::quad::LineQuadHp::root
+function exact::quad::LineShape::of
+function exact::quad::MeetLine::base
+function exact::quad::MeetLine::dir
+function exact::quad::MeetLine::point_at
+function exact::quad::QuadRoot::along
+function exact::quad::QuadRoot::canonical
+function exact::quad::QuadRoot::crossing
+function exact::quad::QuadRoot::flipped
+function exact::quad::SeamOrder::seam_first
+function exact::quad::axial_side
+function exact::quad::branch_point_approx
+function exact::quad::ccw_tangent_side
+function exact::quad::circular_order_about_seam
+function exact::quad::cmp_coord_branch
+function exact::quad::cmp_coord_meet_branch
+function exact::quad::line_meet_exact
+function exact::quad::line_meet_shape
+function exact::quad::plane_plane_cylinder
+function exact::quad::plane_plane_cylinder_hp
+function exact::quad::plane_side
+function exact::quad::radial_side_signed
+function exact::quad::radical_plane
+function exact::quad::ruling_side_signed
+function exact::quad::seam_ranked
+function exact::quad::section_height_order
+function exact::quad::section_meet
+function exact::quad_hp
+function exact::rat_to_bigfloat
+function exact::rim_tilt_f64
+function exact::round_to_digits
+function exact::round_to_f64
+function exact::same_sense
+function exact::seam_point_hp
+function exact::segment_meets_cylinder
+function exact::sign_a_plus_b_pi
+function exact::sign_a_plus_b_pi_int
+function exact::sqrt_f64
+function exact::sqrt_hp_big
+function exact::sqrt_rat
+function exact::sqrt_rat_big
+function exact::sqrt_upper_rat
+function exact::three_planes_big
+function exact::three_planes_rat
+function exact::translation_fixes_plane
+function exact::triple_normal
+function exact::unit_vector_f64
+function exact::winding_sign_quarter_arcs
+impl Clone for exact::Angle
+impl Clone for exact::Axis
+impl Clone for exact::AxisAffine
+impl Clone for exact::AxisRelation
+impl Clone for exact::BigRat
+impl Clone for exact::Bounded
+impl Clone for exact::Carry
+impl Clone for exact::ChainFold
+impl Clone for exact::CylinderDef
+impl Clone for exact::HpBounded
+impl Clone for exact::Isometry
+impl Clone for exact::LineDir
+impl Clone for exact::Mag
+impl Clone for exact::MagLo
+impl Clone for exact::MeetPoint
+impl Clone for exact::Orient
+impl Clone for exact::PlaneFrame
+impl Clone for exact::PlaneName
+impl Clone for exact::QuadVal
+impl Clone for exact::QuarterArc
+impl Clone for exact::Rat
+impl Clone for exact::Rotation
+impl Clone for exact::StripSide
+impl Clone for exact::quad::CylinderMeet
+impl Clone for exact::quad::LineQuadHp
+impl Clone for exact::quad::LineShape
+impl Clone for exact::quad::MeetLine
+impl Clone for exact::quad::QuadRoot
+impl Clone for exact::quad::RadicalPlane
+impl Clone for exact::quad::SeamOrder
+impl Clone for exact::quad::SectionMeet
+impl Clone for exact::quad::SectionOrder
+impl Clone for exact::quad::Toward
+impl Copy for exact::Angle
+impl Copy for exact::Axis
+impl Copy for exact::AxisAffine
+impl Copy for exact::AxisRelation
+impl Copy for exact::Bounded
+impl Copy for exact::Carry
+impl Copy for exact::Isometry
+impl Copy for exact::Mag
+impl Copy for exact::MagLo
+impl Copy for exact::Orient
+impl Copy for exact::PlaneFrame
+impl Copy for exact::QuadVal
+impl Copy for exact::QuarterArc
+impl Copy for exact::Rat
+impl Copy for exact::Rotation
+impl Copy for exact::StripSide
+impl Copy for exact::quad::LineShape
+impl Copy for exact::quad::QuadRoot
+impl Copy for exact::quad::SeamOrder
+impl Copy for exact::quad::SectionMeet
+impl Copy for exact::quad::SectionOrder
+impl Copy for exact::quad::Toward
+impl Debug for exact::Angle
+impl Debug for exact::Axis
+impl Debug for exact::AxisAffine
+impl Debug for exact::AxisRelation
+impl Debug for exact::BigRat
+impl Debug for exact::Bounded
+impl Debug for exact::Carry
+impl Debug for exact::ChainFold
+impl Debug for exact::CylinderDef
+impl Debug for exact::HpBounded
+impl Debug for exact::Isometry
+impl Debug for exact::LineDir
+impl Debug for exact::Mag
+impl Debug for exact::MagLo
+impl Debug for exact::MeetPoint
+impl Debug for exact::Orient
+impl Debug for exact::PlaneFrame
+impl Debug for exact::PlaneName
+impl Debug for exact::QuadVal
+impl Debug for exact::QuarterArc
+impl Debug for exact::Rat
+impl Debug for exact::Rotation
+impl Debug for exact::StripSide
+impl Debug for exact::quad::CylinderMeet
+impl Debug for exact::quad::LineQuadHp
+impl Debug for exact::quad::LineShape
+impl Debug for exact::quad::MeetLine
+impl Debug for exact::quad::QuadRoot
+impl Debug for exact::quad::RadicalPlane
+impl Debug for exact::quad::SeamOrder
+impl Debug for exact::quad::SectionMeet
+impl Debug for exact::quad::SectionOrder
+impl Debug for exact::quad::Toward
+impl Eq for exact::Angle
+impl Eq for exact::Axis
+impl Eq for exact::AxisAffine
+impl Eq for exact::AxisRelation
+impl Eq for exact::BigRat
+impl Eq for exact::Carry
+impl Eq for exact::ChainFold
+impl Eq for exact::CylinderDef
+impl Eq for exact::LineDir
+impl Eq for exact::MeetPoint
+impl Eq for exact::Orient
+impl Eq for exact::PlaneFrame
+impl Eq for exact::PlaneName
+impl Eq for exact::QuarterArc
+impl Eq for exact::Rat
+impl Eq for exact::StripSide
+impl Eq for exact::quad::LineShape
+impl Eq for exact::quad::QuadRoot
+impl Eq for exact::quad::RadicalPlane
+impl Eq for exact::quad::SeamOrder
+impl Eq for exact::quad::SectionMeet
+impl Eq for exact::quad::SectionOrder
+impl Eq for exact::quad::Toward
+impl From<exact::Rat> for exact::BigRat
+impl Hash for exact::Angle
+impl Hash for exact::Axis
+impl Hash for exact::AxisRelation
+impl Hash for exact::BigRat
+impl Hash for exact::CylinderDef
+impl Hash for exact::PlaneFrame
+impl Hash for exact::PlaneName
+impl Hash for exact::Rat
+impl Hash for exact::quad::QuadRoot
+impl Ord for exact::BigRat
+impl Ord for exact::Rat
+impl Ord for exact::quad::QuadRoot
+impl PartialEq for exact::Angle
+impl PartialEq for exact::Axis
+impl PartialEq for exact::AxisAffine
+impl PartialEq for exact::AxisRelation
+impl PartialEq for exact::BigRat
+impl PartialEq for exact::Carry
+impl PartialEq for exact::ChainFold
+impl PartialEq for exact::CylinderDef
+impl PartialEq for exact::Isometry
+impl PartialEq for exact::LineDir
+impl PartialEq for exact::Mag
+impl PartialEq for exact::MagLo
+impl PartialEq for exact::MeetPoint
+impl PartialEq for exact::Orient
+impl PartialEq for exact::PlaneFrame
+impl PartialEq for exact::PlaneName
+impl PartialEq for exact::QuarterArc
+impl PartialEq for exact::Rat
+impl PartialEq for exact::Rotation
+impl PartialEq for exact::StripSide
+impl PartialEq for exact::quad::LineShape
+impl PartialEq for exact::quad::QuadRoot
+impl PartialEq for exact::quad::RadicalPlane
+impl PartialEq for exact::quad::SeamOrder
+impl PartialEq for exact::quad::SectionMeet
+impl PartialEq for exact::quad::SectionOrder
+impl PartialEq for exact::quad::Toward
+impl PartialOrd for exact::BigRat
+impl PartialOrd for exact::Rat
+impl PartialOrd for exact::quad::QuadRoot
+impl StructuralPartialEq for exact::Angle
+impl StructuralPartialEq for exact::Axis
+impl StructuralPartialEq for exact::AxisAffine
+impl StructuralPartialEq for exact::AxisRelation
+impl StructuralPartialEq for exact::BigRat
+impl StructuralPartialEq for exact::Carry
+impl StructuralPartialEq for exact::ChainFold
+impl StructuralPartialEq for exact::CylinderDef
+impl StructuralPartialEq for exact::Isometry
+impl StructuralPartialEq for exact::LineDir
+impl StructuralPartialEq for exact::Mag
+impl StructuralPartialEq for exact::MagLo
+impl StructuralPartialEq for exact::MeetPoint
+impl StructuralPartialEq for exact::Orient
+impl StructuralPartialEq for exact::PlaneFrame
+impl StructuralPartialEq for exact::PlaneName
+impl StructuralPartialEq for exact::QuarterArc
+impl StructuralPartialEq for exact::Rat
+impl StructuralPartialEq for exact::Rotation
+impl StructuralPartialEq for exact::StripSide
+impl StructuralPartialEq for exact::quad::LineShape
+impl StructuralPartialEq for exact::quad::QuadRoot
+impl StructuralPartialEq for exact::quad::RadicalPlane
+impl StructuralPartialEq for exact::quad::SeamOrder
+impl StructuralPartialEq for exact::quad::SectionMeet
+impl StructuralPartialEq for exact::quad::SectionOrder
+impl StructuralPartialEq for exact::quad::Toward
+module exact::bounded
+module exact::mag
+module exact::quad
+struct exact::Angle
+struct exact::AxisAffine
+struct exact::BigRat
+struct exact::Bounded
+struct exact::ChainFold
+struct exact::CylinderDef
+struct exact::HpBounded
+struct exact::Isometry
+struct exact::LineDir
+struct exact::Mag
+struct exact::MagLo
+struct exact::PlaneFrame
+struct exact::QuadVal
+struct exact::QuarterArc
+struct exact::Rat
+struct exact::Rotation
+struct exact::StripReach
+struct exact::quad::LineQuadHp
+struct exact::quad::MeetLine
+struct_field exact::Bounded::error
+struct_field exact::Bounded::value
+struct_field exact::HpBounded::error
+struct_field exact::HpBounded::value
+struct_field exact::Isometry::rotate
+struct_field exact::Isometry::translate
+struct_field exact::MeetPoint::Narrow::0
+struct_field exact::MeetPoint::Wide::0
+struct_field exact::PlaneFrame::n
+struct_field exact::PlaneFrame::nn
+struct_field exact::PlaneFrame::origin
+struct_field exact::PlaneFrame::u_raw
+struct_field exact::PlaneFrame::uu
+struct_field exact::PlaneFrame::v
+struct_field exact::PlaneName::Narrow::0
+struct_field exact::PlaneName::Wide::0
+struct_field exact::QuarterArc::ccw
+struct_field exact::QuarterArc::center
+struct_field exact::QuarterArc::end
+struct_field exact::QuarterArc::r2
+struct_field exact::QuarterArc::start
+struct_field exact::Rotation::angle
+struct_field exact::Rotation::axis
+struct_field exact::Rotation::pivot
+struct_field exact::StripReach::hi
+struct_field exact::StripReach::lo
+struct_field exact::quad::CylinderMeet::AxisParallelMiss::0
+struct_field exact::quad::CylinderMeet::Miss::0
+struct_field exact::quad::CylinderMeet::OnRuling::0
+struct_field exact::quad::CylinderMeet::Pair::line
+struct_field exact::quad::CylinderMeet::Pair::s
+struct_field exact::quad::CylinderMeet::Tangent::line
+struct_field exact::quad::CylinderMeet::Tangent::s
+struct_field exact::quad::LineQuadHp::a
+struct_field exact::quad::LineQuadHp::b
+struct_field exact::quad::LineQuadHp::base
+struct_field exact::quad::LineQuadHp::c
+struct_field exact::quad::LineQuadHp::dir
+struct_field exact::quad::RadicalPlane::Plane::0
+struct_field exact::quad::SeamOrder::Ordered::0
+struct_field exact::quad::SeamOrder::SeamIncident::first
+struct_field exact::quad::SeamOrder::SeamIncident::second
+struct_field exact::quad::SectionOrder::Ordered::0
+use exact::bounded::Bounded = exact::Bounded
+use exact::bounded::HpBounded = exact::HpBounded
+use exact::bounded::cross3_hp = exact::cross3_hp
+use exact::bounded::dot3_hp = exact::dot3_hp
+use exact::bounded::rat_to_bigfloat = exact::rat_to_bigfloat
+use exact::mag::Mag = exact::Mag
+use exact::mag::MagLo = exact::MagLo
+use exact::mag::bigfloat_upper_f64 = exact::bigfloat_upper_f64
+use exact::mag::half_ulp = exact::half_ulp
+use exact::quad::QuadVal = exact::QuadVal
+use exact::quad::biquad_sign = exact::biquad_sign
+use exact::quad::cylinder_radial_side = exact::cylinder_radial_side
+use exact::quad::cylinders_clear = exact::cylinders_clear
+use exact::quad::cylinders_nested = exact::cylinders_nested
+use exact::quad::exceeds_root_sum = exact::exceeds_root_sum
+use exact::quad::segment_meets_cylinder = exact::segment_meets_cylinder
+variant exact::Axis::X
+variant exact::Axis::Y
+variant exact::Axis::Z
+variant exact::AxisRelation::Across
+variant exact::AxisRelation::Along
+variant exact::AxisRelation::Oblique
+variant exact::Carry::Irrational
+variant exact::Carry::Width
+variant exact::MeetPoint::Narrow
+variant exact::MeetPoint::Wide
+variant exact::Orient::Negative
+variant exact::Orient::Positive
+variant exact::Orient::Zero
+variant exact::PlaneName::Narrow
+variant exact::PlaneName::Wide
+variant exact::StripSide::Crosses
+variant exact::StripSide::Inside
+variant exact::StripSide::Minus
+variant exact::StripSide::Plus
+variant exact::quad::CylinderMeet::AxisParallelMiss
+variant exact::quad::CylinderMeet::CoincidentPlanes
+variant exact::quad::CylinderMeet::Miss
+variant exact::quad::CylinderMeet::OnRuling
+variant exact::quad::CylinderMeet::Pair
+variant exact::quad::CylinderMeet::ParallelPlanes
+variant exact::quad::CylinderMeet::Tangent
+variant exact::quad::LineShape::AxisParallelMiss
+variant exact::quad::LineShape::CoincidentPlanes
+variant exact::quad::LineShape::Miss
+variant exact::quad::LineShape::OnRuling
+variant exact::quad::LineShape::Pair
+variant exact::quad::LineShape::ParallelPlanes
+variant exact::quad::LineShape::Tangent
+variant exact::quad::QuadRoot::Double
+variant exact::quad::QuadRoot::Hi
+variant exact::quad::QuadRoot::Lo
+variant exact::quad::RadicalPlane::Coaxial
+variant exact::quad::RadicalPlane::NotParallel
+variant exact::quad::RadicalPlane::Plane
+variant exact::quad::SeamOrder::Ordered
+variant exact::quad::SeamOrder::SeamIncident
+variant exact::quad::SectionMeet::Apart
+variant exact::quad::SectionMeet::Cross
+variant exact::quad::SectionMeet::Same
+variant exact::quad::SectionMeet::Touch
+variant exact::quad::SectionOrder::Crosses
+variant exact::quad::SectionOrder::Ordered
+variant exact::quad::Toward::After
+variant exact::quad::Toward::At
+variant exact::quad::Toward::Before

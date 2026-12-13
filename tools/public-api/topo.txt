@@ -1,0 +1,434 @@
+assoc_const topo::EdgeGiven::NONE
+enum topo::Cache
+enum topo::CacheStanding
+enum topo::EdgeCache
+enum topo::EdgeDecline
+enum topo::FramePlacement
+enum topo::Motion
+enum topo::NamedMeet
+enum topo::Orientation
+enum topo::PlanePoints
+enum topo::Road
+enum topo::Surface
+enum topo::SurfaceCache
+enum topo::SurfaceKey
+enum topo::SurfaceKindCache
+enum topo::Vertex
+enum topo::WorldFail
+function topo::Adjacency::rebuild
+function topo::Cache::bound
+function topo::Cache::known
+function topo::Cache::road
+function topo::Cache::standing
+function topo::Cache::value
+function topo::Edge::carrier_pair
+function topo::EdgeCache::distance_and_allowance
+function topo::EdgeCache::ellipse
+function topo::EdgeCache::line
+function topo::EdgeCache::standing
+function topo::EdgeCache::to_geom
+function topo::HalfEdge::end_slots
+function topo::Loop::reversed
+function topo::Model::chain_continues
+function topo::Model::chain_deeper_than
+function topo::Model::chain_depth_up_to
+function topo::Model::chain_dir_along
+function topo::Model::chain_dir_rat
+function topo::Model::chain_fixes_plane
+function topo::Model::chain_plane_coeffs
+function topo::Model::chain_point_rat
+function topo::Model::chain_preserves_plane_row
+function topo::Model::cylinder_before_chain
+function topo::Model::cylinder_pair_relation
+function topo::Model::derive_edge_curve
+function topo::Model::edge
+function topo::Model::edge_cache
+function topo::Model::edge_count
+function topo::Model::edge_curve
+function topo::Model::edge_handle_at
+function topo::Model::face
+function topo::Model::face_count
+function topo::Model::face_handle_at
+function topo::Model::frame_fold
+function topo::Model::frame_name
+function topo::Model::frame_tail
+function topo::Model::hand_over_prefix_hp
+function topo::Model::he_ends
+function topo::Model::he_start
+function topo::Model::live_solids
+function topo::Model::motion
+function topo::Model::new
+function topo::Model::placed_frame
+function topo::Model::plane_cylinder_relation
+function topo::Model::plane_hinge
+function topo::Model::plane_name_sense
+function topo::Model::plane_replay_depth
+function topo::Model::prefix_hp
+function topo::Model::push_cylinder
+function topo::Model::push_edge
+function topo::Model::push_face
+function topo::Model::push_motion
+function topo::Model::push_plane
+function topo::Model::push_plane_through
+function topo::Model::push_shell
+function topo::Model::push_solid
+function topo::Model::push_vertex
+function topo::Model::reachable
+function topo::Model::reachable_from
+function topo::Model::rebuild_edge_cache
+function topo::Model::refine_surface_cache
+function topo::Model::refine_vertex_cache
+function topo::Model::restore_live
+function topo::Model::seeded_plane
+function topo::Model::shell
+function topo::Model::shell_count
+function topo::Model::shell_handle_at
+function topo::Model::solid
+function topo::Model::solid_count
+function topo::Model::solid_handle_at
+function topo::Model::supersede_live
+function topo::Model::surface
+function topo::Model::surface_cache
+function topo::Model::surface_cache_standing
+function topo::Model::surface_count
+function topo::Model::surface_handle_at
+function topo::Model::surface_key
+function topo::Model::surface_motion
+function topo::Model::surface_name
+function topo::Model::through_meets
+function topo::Model::through_points_rat
+function topo::Model::vertex
+function topo::Model::vertex_cache
+function topo::Model::vertex_count
+function topo::Model::vertex_handle_at
+function topo::Model::vertex_meet
+function topo::Model::vertex_meet_of
+function topo::Model::vertex_named_meet
+function topo::Model::vertex_point
+function topo::Model::world_cylinder_def
+function topo::Model::world_line_direction_f64
+function topo::Model::world_plane_name
+function topo::Model::world_plane_name_sense
+function topo::Motion::exact_affine
+function topo::Orientation::flipped
+function topo::Orientation::sign
+function topo::Road::and
+function topo::Road::from_stopped
+function topo::Road::map
+function topo::Road::realized
+function topo::Road::standing
+function topo::SurfaceCache::cylinder
+function topo::SurfaceCache::distance_and_allowance
+function topo::SurfaceCache::name
+function topo::SurfaceCache::plane
+function topo::SurfaceCache::standing
+function topo::SurfaceCache::to_geom
+function topo::SurfaceKindCache::standing
+function topo::SurfaceKindCache::to_geom
+function topo::Vertex::carriers
+function topo::nonmanifold_vertices
+impl Clone for topo::Adjacency
+impl Clone for topo::Cache<V, B>
+impl Clone for topo::CacheStanding
+impl Clone for topo::CylinderBound
+impl Clone for topo::Edge
+impl Clone for topo::EdgeCache
+impl Clone for topo::EdgeDecline
+impl Clone for topo::EdgeGiven
+impl Clone for topo::EllipseBound
+impl Clone for topo::Face
+impl Clone for topo::FramePlacement
+impl Clone for topo::HalfEdge
+impl Clone for topo::LineBound
+impl Clone for topo::Loop
+impl Clone for topo::Motion
+impl Clone for topo::MotionNode
+impl Clone for topo::NamedMeet
+impl Clone for topo::Orientation
+impl Clone for topo::PlaneBound
+impl Clone for topo::PlanePoints
+impl Clone for topo::Road<T>
+impl Clone for topo::Shell
+impl Clone for topo::Solid
+impl Clone for topo::Surface
+impl Clone for topo::SurfaceCache
+impl Clone for topo::SurfaceKey
+impl Clone for topo::SurfaceKindCache
+impl Clone for topo::Vertex
+impl Clone for topo::WorldFail
+impl Copy for topo::Cache<V, B>
+impl Copy for topo::CacheStanding
+impl Copy for topo::CylinderBound
+impl Copy for topo::Edge
+impl Copy for topo::EdgeDecline
+impl Copy for topo::EdgeGiven
+impl Copy for topo::EllipseBound
+impl Copy for topo::FramePlacement
+impl Copy for topo::HalfEdge
+impl Copy for topo::LineBound
+impl Copy for topo::Motion
+impl Copy for topo::MotionNode
+impl Copy for topo::Orientation
+impl Copy for topo::PlaneBound
+impl Copy for topo::Road<T>
+impl Copy for topo::SurfaceKindCache
+impl Copy for topo::Vertex
+impl Copy for topo::WorldFail
+impl Debug for topo::Adjacency
+impl Debug for topo::Cache<V, B>
+impl Debug for topo::CacheStanding
+impl Debug for topo::CylinderBound
+impl Debug for topo::Edge
+impl Debug for topo::EdgeCache
+impl Debug for topo::EdgeDecline
+impl Debug for topo::EdgeGiven
+impl Debug for topo::EllipseBound
+impl Debug for topo::Face
+impl Debug for topo::FramePlacement
+impl Debug for topo::HalfEdge
+impl Debug for topo::LineBound
+impl Debug for topo::Loop
+impl Debug for topo::Model
+impl Debug for topo::Motion
+impl Debug for topo::MotionNode
+impl Debug for topo::NamedMeet
+impl Debug for topo::Orientation
+impl Debug for topo::PlaneBound
+impl Debug for topo::PlanePoints
+impl Debug for topo::Reachable
+impl Debug for topo::Road<T>
+impl Debug for topo::Shell
+impl Debug for topo::Solid
+impl Debug for topo::Surface
+impl Debug for topo::SurfaceCache
+impl Debug for topo::SurfaceKey
+impl Debug for topo::SurfaceKindCache
+impl Debug for topo::Vertex
+impl Debug for topo::WorldFail
+impl Default for topo::Adjacency
+impl Default for topo::Model
+impl Default for topo::Reachable
+impl Display for topo::EdgeDecline
+impl Eq for topo::CacheStanding
+impl Eq for topo::EdgeDecline
+impl Eq for topo::FramePlacement
+impl Eq for topo::HalfEdge
+impl Eq for topo::Motion
+impl Eq for topo::MotionNode
+impl Eq for topo::Orientation
+impl Eq for topo::SurfaceKey
+impl Eq for topo::WorldFail
+impl Error for topo::EdgeDecline
+impl From<exact::Carry> for topo::WorldFail
+impl Hash for topo::FramePlacement
+impl Hash for topo::HalfEdge
+impl Hash for topo::Motion
+impl Hash for topo::MotionNode
+impl Hash for topo::Orientation
+impl Hash for topo::SurfaceKey
+impl Ord for topo::CacheStanding
+impl PartialEq for topo::Cache<V, B>
+impl PartialEq for topo::CacheStanding
+impl PartialEq for topo::CylinderBound
+impl PartialEq for topo::Edge
+impl PartialEq for topo::EdgeCache
+impl PartialEq for topo::EdgeDecline
+impl PartialEq for topo::EdgeGiven
+impl PartialEq for topo::EllipseBound
+impl PartialEq for topo::Face
+impl PartialEq for topo::FramePlacement
+impl PartialEq for topo::HalfEdge
+impl PartialEq for topo::LineBound
+impl PartialEq for topo::Loop
+impl PartialEq for topo::Motion
+impl PartialEq for topo::MotionNode
+impl PartialEq for topo::NamedMeet
+impl PartialEq for topo::Orientation
+impl PartialEq for topo::PlaneBound
+impl PartialEq for topo::PlanePoints
+impl PartialEq for topo::Road<T>
+impl PartialEq for topo::Shell
+impl PartialEq for topo::Solid
+impl PartialEq for topo::Surface
+impl PartialEq for topo::SurfaceCache
+impl PartialEq for topo::SurfaceKey
+impl PartialEq for topo::SurfaceKindCache
+impl PartialEq for topo::Vertex
+impl PartialEq for topo::WorldFail
+impl PartialOrd for topo::CacheStanding
+impl StructuralPartialEq for topo::Cache<V, B>
+impl StructuralPartialEq for topo::CacheStanding
+impl StructuralPartialEq for topo::CylinderBound
+impl StructuralPartialEq for topo::Edge
+impl StructuralPartialEq for topo::EdgeCache
+impl StructuralPartialEq for topo::EdgeDecline
+impl StructuralPartialEq for topo::EdgeGiven
+impl StructuralPartialEq for topo::EllipseBound
+impl StructuralPartialEq for topo::Face
+impl StructuralPartialEq for topo::FramePlacement
+impl StructuralPartialEq for topo::HalfEdge
+impl StructuralPartialEq for topo::LineBound
+impl StructuralPartialEq for topo::Loop
+impl StructuralPartialEq for topo::Motion
+impl StructuralPartialEq for topo::MotionNode
+impl StructuralPartialEq for topo::NamedMeet
+impl StructuralPartialEq for topo::Orientation
+impl StructuralPartialEq for topo::PlaneBound
+impl StructuralPartialEq for topo::PlanePoints
+impl StructuralPartialEq for topo::Road<T>
+impl StructuralPartialEq for topo::Shell
+impl StructuralPartialEq for topo::Solid
+impl StructuralPartialEq for topo::Surface
+impl StructuralPartialEq for topo::SurfaceCache
+impl StructuralPartialEq for topo::SurfaceKey
+impl StructuralPartialEq for topo::SurfaceKindCache
+impl StructuralPartialEq for topo::Vertex
+impl StructuralPartialEq for topo::WorldFail
+struct topo::Adjacency
+struct topo::CylinderBound
+struct topo::Edge
+struct topo::EdgeGiven
+struct topo::EllipseBound
+struct topo::Face
+struct topo::HalfEdge
+struct topo::LineBound
+struct topo::Loop
+struct topo::Model
+struct topo::MotionNode
+struct topo::PlaneBound
+struct topo::Reachable
+struct topo::Shell
+struct topo::Solid
+struct_field topo::Adjacency::edge_uses
+struct_field topo::Adjacency::vertex_edges
+struct_field topo::Cache::Ceiling::value
+struct_field topo::Cache::Realized::bound
+struct_field topo::Cache::Realized::value
+struct_field topo::Cache::Unrealized::value
+struct_field topo::CylinderBound::axis
+struct_field topo::CylinderBound::origin
+struct_field topo::CylinderBound::radius
+struct_field topo::CylinderBound::ref_dir
+struct_field topo::Edge::surfaces
+struct_field topo::Edge::vertices
+struct_field topo::EdgeCache::Ellipse::cache
+struct_field topo::EdgeCache::Line::cache
+struct_field topo::EdgeGiven::centre
+struct_field topo::EdgeGiven::direction
+struct_field topo::EdgeGiven::tilt
+struct_field topo::EllipseBound::axis
+struct_field topo::EllipseBound::centre
+struct_field topo::EllipseBound::radius
+struct_field topo::EllipseBound::ref_dir
+struct_field topo::EllipseBound::tilt
+struct_field topo::Face::inner
+struct_field topo::Face::orientation
+struct_field topo::Face::outer
+struct_field topo::Face::surface
+struct_field topo::FramePlacement::Named::origin
+struct_field topo::FramePlacement::Named::ref_dir
+struct_field topo::HalfEdge::edge
+struct_field topo::HalfEdge::forward
+struct_field topo::LineBound::direction
+struct_field topo::LineBound::point
+struct_field topo::Loop::half_edges
+struct_field topo::Motion::Frame::flip
+struct_field topo::Motion::Frame::placement
+struct_field topo::Motion::Frame::plane
+struct_field topo::Motion::Mirror::axis
+struct_field topo::Motion::Mirror::offset
+struct_field topo::Motion::Rotate::angle
+struct_field topo::Motion::Rotate::axis
+struct_field topo::Motion::Rotate::pivot
+struct_field topo::Motion::Translate::offset
+struct_field topo::MotionNode::motion
+struct_field topo::MotionNode::parent
+struct_field topo::NamedMeet::Point::0
+struct_field topo::NamedMeet::Point::1
+struct_field topo::PlaneBound::anchor
+struct_field topo::PlaneBound::normal
+struct_field topo::PlanePoints::Known::0
+struct_field topo::PlanePoints::Through::0
+struct_field topo::Reachable::edges
+struct_field topo::Reachable::faces
+struct_field topo::Reachable::shells
+struct_field topo::Reachable::vertices
+struct_field topo::Road::Realized::0
+struct_field topo::Shell::faces
+struct_field topo::Solid::cavities
+struct_field topo::Solid::outer
+struct_field topo::Surface::Cylinder::def
+struct_field topo::Surface::Cylinder::motion
+struct_field topo::Surface::Plane::motion
+struct_field topo::Surface::Plane::points
+struct_field topo::Surface::Plane::sense
+struct_field topo::SurfaceCache::Cylinder::cache
+struct_field topo::SurfaceCache::Plane::cache
+struct_field topo::SurfaceCache::Plane::name
+struct_field topo::SurfaceKey::Cylinder::0
+struct_field topo::SurfaceKey::Cylinder::1
+struct_field topo::SurfaceKey::Name::0
+struct_field topo::SurfaceKey::Name::1
+struct_field topo::SurfaceKey::Through::0
+struct_field topo::SurfaceKey::Through::1
+struct_field topo::SurfaceKindCache::Cylinder::0
+struct_field topo::SurfaceKindCache::Plane::0
+struct_field topo::Vertex::CylinderPair::cylinders
+struct_field topo::Vertex::CylinderPair::plane
+struct_field topo::Vertex::CylinderPair::rank
+struct_field topo::Vertex::OnSeam::0
+struct_field topo::Vertex::Pierce::cylinder
+struct_field topo::Vertex::Pierce::planes
+struct_field topo::Vertex::Pierce::rank
+struct_field topo::Vertex::ThreePlane::0
+type_alias topo::CylinderCache
+type_alias topo::EllipseCache
+type_alias topo::LineCache
+type_alias topo::PlaneCache
+type_alias topo::PointCache
+type_alias topo::PrefixKey
+type_alias topo::PrefixValue
+use topo::CylinderDef = exact::CylinderDef
+variant topo::Cache::Ceiling
+variant topo::Cache::Realized
+variant topo::Cache::Unrealized
+variant topo::CacheStanding::Ceiling
+variant topo::CacheStanding::Realized
+variant topo::CacheStanding::Unrealized
+variant topo::EdgeCache::Ellipse
+variant topo::EdgeCache::Line
+variant topo::EdgeDecline::Coincident
+variant topo::EdgeDecline::Degenerate
+variant topo::EdgeDecline::TwoCylinders
+variant topo::EdgeDecline::Unstated
+variant topo::FramePlacement::Canonical
+variant topo::FramePlacement::Named
+variant topo::FramePlacement::World
+variant topo::Motion::Frame
+variant topo::Motion::Mirror
+variant topo::Motion::Rotate
+variant topo::Motion::Translate
+variant topo::NamedMeet::NoPoint
+variant topo::NamedMeet::Point
+variant topo::Orientation::Forward
+variant topo::Orientation::Reversed
+variant topo::PlanePoints::Known
+variant topo::PlanePoints::Through
+variant topo::Road::Ceiling
+variant topo::Road::Realized
+variant topo::Road::Unrealized
+variant topo::Surface::Cylinder
+variant topo::Surface::Plane
+variant topo::SurfaceCache::Cylinder
+variant topo::SurfaceCache::Plane
+variant topo::SurfaceKey::Cylinder
+variant topo::SurfaceKey::Name
+variant topo::SurfaceKey::Through
+variant topo::SurfaceKindCache::Cylinder
+variant topo::SurfaceKindCache::Plane
+variant topo::Vertex::CylinderPair
+variant topo::Vertex::OnSeam
+variant topo::Vertex::Pierce
+variant topo::Vertex::ThreePlane
+variant topo::WorldFail::Unstated
+variant topo::WorldFail::Width

@@ -62,6 +62,12 @@ elif mode == "unittest":
     print("test_other (tests.test_x.T.test_other) ... ok")
     print("-" * 70)
     print("Ran 2 tests in 0.1s")
+elif mode == "rustdoc":
+    # A rustdoc build names the crates it rebuilt `Documenting` and `Checking`, not `Compiling`.
+    print("    Checking demo v0.1.0 (/x/crates/demo)" if sys.argv[2:] == ["dep"] else "   Documenting demo v0.1.0 (/x/crates/demo)")
+    print(f"test_guard (tests.test_x.T.test_guard) ... {'FAIL' if planted else 'ok'}")
+    print("-" * 70)
+    print("Ran 1 test in 0.1s")
 elif mode == "unittest39":
     # Python 3.9 and 3.10 name only the class in the parentheses.
     data_planted = "planted" in Path("data.txt").read_text()
@@ -194,6 +200,14 @@ class Verdicts(Repo):
         self.assertEqual(self.plant(spec("nobuild")), ("unmeasured", "not rebuilt: demo"))
         # A file under no crate's source is not compiled, so nothing is asked of the build.
         self.assertEqual(self.plant(spec("nobuild", file="data.txt", old="data", new="planted"))[0], "misses")
+
+    def test_a_rustdoc_build_names_its_rebuilt_crates_too(self):
+        for arg in ([], ["dep"]):
+            s = spec("rustdoc", expect=["test_guard"])
+            s["command"] += arg
+            word, _ = self.plant(s)
+            self.assertEqual(word, "bites", arg)
+        self.assertClean()
 
     def test_a_python_suite_with_a_docstring_line(self):
         p = spec("unittest", expect=["test_guard"], file="data.txt", old="data", new="planted")

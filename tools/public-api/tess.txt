@@ -1,0 +1,60 @@
+enum tess::TessError
+enum tess::TessOrigin
+function tess::Tessellation::to_obj
+function tess::tessellate
+function tess::tessellate_solids
+impl Clone for tess::TessConfig
+impl Clone for tess::TessError
+impl Clone for tess::TessOrigin
+impl Clone for tess::TessTriangle
+impl Clone for tess::TessVertex
+impl Copy for tess::TessConfig
+impl Copy for tess::TessError
+impl Copy for tess::TessOrigin
+impl Copy for tess::TessTriangle
+impl Copy for tess::TessVertex
+impl Debug for tess::TessConfig
+impl Debug for tess::TessError
+impl Debug for tess::TessOrigin
+impl Debug for tess::TessTriangle
+impl Debug for tess::TessVertex
+impl Debug for tess::Tessellation
+impl Default for tess::TessConfig
+impl Default for tess::Tessellation
+impl Display for tess::TessError
+impl Eq for tess::TessError
+impl Error for tess::TessError
+impl PartialEq for tess::TessError
+impl PartialEq for tess::TessOrigin
+impl PartialEq for tess::TessTriangle
+impl PartialEq for tess::TessVertex
+impl StructuralPartialEq for tess::TessError
+impl StructuralPartialEq for tess::TessOrigin
+impl StructuralPartialEq for tess::TessTriangle
+impl StructuralPartialEq for tess::TessVertex
+struct tess::TessConfig
+struct tess::TessTriangle
+struct tess::TessVertex
+struct tess::Tessellation
+struct_field tess::TessConfig::max_angle_deg
+struct_field tess::TessConfig::tol
+struct_field tess::TessOrigin::OnEdge::edge
+struct_field tess::TessOrigin::OnEdge::t
+struct_field tess::TessOrigin::OnFace::face
+struct_field tess::TessOrigin::OnFace::uv
+struct_field tess::TessOrigin::OnVertex::0
+struct_field tess::TessTriangle::face
+struct_field tess::TessTriangle::vertices
+struct_field tess::TessVertex::origin
+struct_field tess::TessVertex::pos
+struct_field tess::Tessellation::by_edge
+struct_field tess::Tessellation::by_face
+struct_field tess::Tessellation::triangles
+struct_field tess::Tessellation::vertices
+variant tess::TessError::DegenerateRing
+variant tess::TessError::HoleWinding
+variant tess::TessError::OverBudget
+variant tess::TessError::SelfTouchingBoundary
+variant tess::TessOrigin::OnEdge
+variant tess::TessOrigin::OnFace
+variant tess::TessOrigin::OnVertex

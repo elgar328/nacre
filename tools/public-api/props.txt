@@ -1,0 +1,23 @@
+enum props::PropsError
+function props::bounds
+function props::centroid
+function props::face_normal_at
+function props::face_props
+function props::mass_props
+impl Clone for props::FaceProps
+impl Clone for props::MassProps
+impl Copy for props::FaceProps
+impl Copy for props::MassProps
+impl Debug for props::FaceProps
+impl Debug for props::MassProps
+impl Debug for props::PropsError
+impl Display for props::PropsError
+impl Error for props::PropsError
+struct props::FaceProps
+struct props::MassProps
+struct_field props::FaceProps::area
+struct_field props::FaceProps::centroid
+struct_field props::FaceProps::normal
+struct_field props::MassProps::area
+struct_field props::MassProps::volume
+variant props::PropsError::UnsupportedBoundary
