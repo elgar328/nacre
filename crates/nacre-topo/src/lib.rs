@@ -4,8 +4,9 @@
 //! and to their surfaces by `Handle`. A [`Model`] holds the **truth** — each surface's exact
 //! statement, each vertex's definition, the motion history, the topology — and what derives
 //! from it: each surface's, edge's and vertex's `f64` realization and the interning tables. It
-//! holds no mesh, no operation log and no reverse index — a consumer that walks adjacency builds an
-//! [`Adjacency`] when it needs one. The model is what replaying a log builds.
+//! holds no mesh, no operation log and no reverse index — a consumer that walks adjacency builds
+//! its own index when it needs one. The model is what replaying a log builds: it is built and
+//! edited through `ops`, and the doors that write one are the kernel's, `#[doc(hidden)]`.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 // Test fixtures build models through the cache write doors directly; product code is linted
@@ -217,6 +218,7 @@ impl Motion {
     /// **This motion as an exact rational map**, where it is one — a translation, an axis mirror,
     /// a rotation by a quarter-turn multiple. `None` for a turn off the quarters and for a frame,
     /// whose basis is `1/√rational`.
+    #[doc(hidden)]
     pub fn exact_affine(&self) -> Option<nacre_exact::AxisAffine> {
         match *self {
             Motion::Translate { offset } => Some(nacre_exact::AxisAffine::translation(offset)),
@@ -331,6 +333,7 @@ pub struct MotionNode {
 /// records its own orientation against the survivor. A key that held the sense would make the
 /// opposite statement of one plane a second handle.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
+#[doc(hidden)]
 pub enum SurfaceKey {
     /// A plane's canonical name ([`nacre_exact::PlaneName`] — `Narrow | Wide`): **derived**, so
     /// two statements of one plane merge whichever points they use.
@@ -741,6 +744,7 @@ pub struct Model {
 ///
 /// Spelled here rather than in `nacre-ops` because this is the table's own shape, and the reader
 /// and the writer live in different crates. Two spellings of one key are two keys that drift.
+#[doc(hidden)]
 pub type PrefixKey = ([Rat; 3], Handle<MotionNode>, usize);
 
 /// A remembered prefix: **how many chain nodes were folded to reach it**, and the point.
@@ -750,6 +754,7 @@ pub type PrefixKey = ([Rat; 3], Handle<MotionNode>, usize);
 /// steps would slice the wrong suffix the moment a frame is in the history — and a solid built on a
 /// sketch frame and then moved has exactly that shape. The length is what the reader needs and what
 /// the writer already knows, so it travels with the value.
+#[doc(hidden)]
 pub type PrefixValue = (usize, [HpBounded; 3]);
 
 /// **What a cache knows about the value it holds** — one shape for every cache the kernel realizes
@@ -796,6 +801,7 @@ impl<V, B> Cache<V, B> {
 
     /// The cache built from `value` and what the road to it came to: realized, `bound` bounds it.
     #[inline]
+    #[doc(hidden)]
     pub fn known(value: V, road: Road<B>) -> Self {
         match road {
             Road::Realized(bound) => Cache::Realized { value, bound },
@@ -932,6 +938,7 @@ impl EdgeCache {
     /// unless the cache is realized.
     ///
     /// One-sided: `distance > allowance` proves the point's truth is not on this curve's truth.
+    #[doc(hidden)]
     pub fn distance_and_allowance(&self, p: Point3, beta: &[Mag; 3]) -> Option<(f64, f64)> {
         match self {
             EdgeCache::Line {
@@ -1104,6 +1111,7 @@ pub struct EllipseBound {
 /// itself first, so «the truth answers here» is spelled in this crate alone and a piece it answers
 /// is never read from this.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[doc(hidden)]
 pub struct EdgeGiven {
     /// The unit direction two planes meet in, for a line one of whose planes has no world name —
     /// the nearest `f64` of the truth's, unsigned, with its bound per component.
@@ -1205,6 +1213,7 @@ impl SurfaceCache {
     /// One-sided: `distance > allowance` proves the point's truth is not on this surface's truth.
     /// The converse proves nothing — the allowance can be up to about twice its exact sum. It
     /// scales with the coordinates and the cache's numbers, so it holds at any size.
+    #[doc(hidden)]
     pub fn distance_and_allowance(&self, p: Point3, beta: &[Mag; 3]) -> Option<(f64, f64)> {
         match self {
             SurfaceCache::Plane {
@@ -1341,6 +1350,7 @@ fn sum3(v: [Mag; 3]) -> Mag {
 /// **One kind of surface's [`Cache`], without a plane's name** — what a writer of the surface cache
 /// hands over ([`Model::refine_surface_cache`]): the name is the truth's and stays where it is.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[doc(hidden)]
 pub enum SurfaceKindCache {
     Plane(PlaneCache),
     Cylinder(CylinderCache),
@@ -1432,6 +1442,7 @@ pub enum Road<T> {
 impl<T> Road<T> {
     /// A road that answers or stops: `None` is `Ceiling`.
     #[inline]
+    #[doc(hidden)]
     pub fn from_stopped(v: Option<T>) -> Self {
         v.map_or(Road::Ceiling, Road::Realized)
     }

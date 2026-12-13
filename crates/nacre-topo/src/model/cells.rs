@@ -41,6 +41,7 @@ impl Model {
     /// lifts a `Ceiling` to `Realized` by paying for the realization this road would not. It cannot
     /// reach the other variants and cannot move a coordinate anywhere but closer to the truth, so
     /// what stays true of the cache behind this door is *append-only in accuracy*, not in bytes.
+    #[doc(hidden)]
     pub fn push_vertex(&mut self, def: Vertex, cache: PointCache) -> Handle<Vertex> {
         match def {
             Vertex::ThreePlane([a, b, c]) => debug_assert!(
@@ -84,6 +85,7 @@ impl Model {
     /// **Anything derived from this coordinate is now stale**, starting with the edge curves the
     /// endpoints decide ([`Model::rebuild_edge_cache`]). The paying caller is responsible for that,
     /// because it is the one that knows whether it moved anything at all.
+    #[doc(hidden)]
     pub fn refine_vertex_cache(&mut self, vh: Handle<Vertex>, coord: Point3, bound: [Mag; 3]) {
         #[cfg(debug_assertions)]
         Self::debug_guard(&self.vertices, vh);
@@ -128,6 +130,7 @@ impl Model {
     /// ([`EdgeGiven`]) — asked only when this crate's own roads do not answer, so «what the truth
     /// answers here» is decided in one place; a pusher that realizes nothing answers
     /// [`EdgeGiven::NONE`].
+    #[doc(hidden)]
     pub fn push_edge(
         &mut self,
         surfaces: [Handle<Surface>; 2],
@@ -155,6 +158,7 @@ impl Model {
     ///
     /// **Measured**: every face the production road builds satisfies this, live or superseded,
     /// across the boolean / twice-cut / cylinder / tilted-frame fixtures, with no fixture exempted.
+    #[doc(hidden)]
     pub fn push_face(&mut self, face: Face) -> Handle<Face> {
         debug_assert!(
             (face.surface.index() as usize) < self.surfaces.len(),
@@ -186,6 +190,7 @@ impl Model {
     ///
     /// **Measured before it shipped**: across the same fixtures no shell the production road
     /// builds is empty or names a face outside the arena, live or superseded (36 shells, 0 and 0).
+    #[doc(hidden)]
     pub fn push_shell(&mut self, shell: Shell) -> Handle<Shell> {
         debug_assert!(
             !shell.faces.is_empty(),
@@ -223,6 +228,7 @@ impl Model {
     /// write. An edge outside keeps its curve, so a hidden edge on a surface the caller refined first
     /// (surfaces are shared: a copy restates its source's) keeps the bits it was derived with — the
     /// same truth, rounded from the cache that stood then.
+    #[doc(hidden)]
     pub fn rebuild_edge_cache(
         &mut self,
         solids: &[Handle<Solid>],
@@ -332,6 +338,7 @@ impl Model {
     ///   one cylinder twice (no edge separates a surface from itself) is
     ///   [`EdgeDecline::TwoCylinders`]; a pair whose truths cannot be placed in one frame is
     ///   [`EdgeDecline::Unstated`].
+    #[doc(hidden)]
     pub fn derive_edge_curve(
         &self,
         surfaces: [Handle<Surface>; 2],
@@ -517,6 +524,7 @@ impl Model {
     /// plane's chain replayed, which a caller that can do it
     /// hands to [`Model::derive_edge_curve`] as [`EdgeGiven::direction`] — and the derivation asks
     /// this first ([`Model::known_piece`]), so the one spelling of «the names answer» is here.
+    #[doc(hidden)]
     pub fn world_line_direction_f64(&self, surfaces: [Handle<Surface>; 2]) -> Option<[f64; 3]> {
         let a = self.world_plane_name(surfaces[0]).ok()?;
         let b = self.world_plane_name(surfaces[1]).ok()?;

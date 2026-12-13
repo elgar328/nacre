@@ -119,6 +119,7 @@ impl Model {
     /// # Panics
     ///
     /// If `cache` is not the kind of surface `h` is.
+    #[doc(hidden)]
     pub fn refine_surface_cache(&mut self, h: Handle<Surface>, cache: SurfaceKindCache) {
         #[cfg(debug_assertions)]
         Self::debug_guard(&self.surfaces, h);

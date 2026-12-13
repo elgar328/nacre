@@ -29,6 +29,7 @@ impl Model {
     /// **It is not a dormant path.** Measured over the census corpus, interning hits 3,281
     /// times and **297 of those report `flipped`** — a boss meeting the plate it sits on is one
     /// plane approached from both sides, which is as ordinary as it sounds.
+    #[doc(hidden)]
     pub fn push_plane(
         &mut self,
         figure: nacre_geom::Plane,
@@ -58,6 +59,7 @@ impl Model {
     /// `Through` statement's vertex definitions and their carriers' names, the motion chain's
     /// folds — is written once and exists before the key is asked, so a later recomputation
     /// (`validate`) answers what the door answered.
+    #[doc(hidden)]
     pub fn surface_key(&self, truth: &Surface) -> Option<SurfaceKey> {
         match truth {
             Surface::Plane { points, motion, .. } => {
@@ -323,6 +325,7 @@ impl Model {
     /// frame — this door stores; it does not validate framability.
     ///
     /// [`push_plane`]: Model::push_plane
+    #[doc(hidden)]
     pub fn push_plane_through(
         &mut self,
         figure: nacre_geom::Plane,
@@ -375,6 +378,7 @@ impl Model {
     /// `None` on any of: a vertex that is not a three-plane point, a vertex [`Model::vertex_meet`]
     /// cannot place in one frame, a carrier with no recorded name, or three vertices whose frames
     /// disagree.
+    #[doc(hidden)]
     pub fn through_meets(
         &self,
         vertices: [Handle<Vertex>; 3],
@@ -412,6 +416,7 @@ impl Model {
     /// motion histories; a world-stated carrier the shared chain does not fix (or whose name is
     /// `Wide`, since the licence reads narrow coefficients — conservative, and recorded); a
     /// carrier with no recorded name; or three carriers that meet in no point.
+    #[doc(hidden)]
     pub fn vertex_meet(
         &self,
         v: Handle<Vertex>,
@@ -421,6 +426,7 @@ impl Model {
 
     /// [`Model::vertex_meet`] on a definition that has not been pushed yet — what an operation
     /// asks before it states a vertex, so the cache it pushes is already the realization.
+    #[doc(hidden)]
     pub fn vertex_meet_of(
         &self,
         def: &Vertex,
@@ -440,6 +446,7 @@ impl Model {
     /// Asked in the pre-motion frame where the carriers share a chain: a rigid motion keeps three
     /// planes meeting in a point, so the shared frame answers for the world. `validate` and the
     /// realization read this, so "does this definition name a point" is decided here alone.
+    #[doc(hidden)]
     pub fn vertex_named_meet(&self, def: &Vertex) -> Option<NamedMeet> {
         let tri = match *def {
             Vertex::ThreePlane(tri) => tri,
@@ -522,6 +529,7 @@ impl Model {
     /// since a witness base is a `[Rat; 3]` by type. `None` additionally when any meet is
     /// [`nacre_exact::MeetPoint::Wide`]; the judging table then builds its witness another way
     /// (the plane's own frame probes), so this is a road fork, not a refusal.
+    #[doc(hidden)]
     pub fn through_points_rat(
         &self,
         vertices: [Handle<Vertex>; 3],
@@ -547,6 +555,7 @@ impl Model {
     /// deliberately that literal: merging two `ref_dir`s would split the seam). No `flipped` report — a
     /// literal-identical statement realizes to a literal-identical cache, so there is no other
     /// way round to report.
+    #[doc(hidden)]
     pub fn push_cylinder(
         &mut self,
         figure: nacre_geom::Cylinder,

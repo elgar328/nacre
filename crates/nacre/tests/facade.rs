@@ -279,7 +279,6 @@ fn every_error_type_is_a_std_error() {
     is_error::<nacre::step::StepError>();
     is_error::<nacre::tess::TessError>();
     is_error::<nacre::props::PropsError>();
-    is_error::<nacre::topo::EdgeDecline>();
     is_error::<nacre::geom::mixed::Undecidable>();
 }
 
@@ -401,7 +400,6 @@ fn every_error_line_follows_the_std_convention() {
     use nacre::props::PropsError;
     use nacre::step::StepError;
     use nacre::tess::TessError;
-    use nacre::topo::EdgeDecline;
 
     let p = Point3::from_array([1.0, 2.0, 3.0]);
     let rejected = |at| BoolError::Rejected {
@@ -531,16 +529,6 @@ fn every_error_line_follows_the_std_convention() {
         [PropsError::UnsupportedBoundary]
             .iter()
             .map(ToString::to_string),
-    )
-    .chain(
-        [
-            EdgeDecline::Coincident,
-            EdgeDecline::Unstated,
-            EdgeDecline::TwoCylinders,
-            EdgeDecline::Degenerate,
-        ]
-        .iter()
-        .map(ToString::to_string),
     )
     .chain([nacre::geom::mixed::Undecidable.to_string()])
     .collect();

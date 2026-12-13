@@ -239,19 +239,18 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 - **캐시** — `surface_cache(h) -> &SurfaceCache`(종류마다 팔; 조각은 체이닝 — `.plane()`·`.cylinder()`·`.name()`·
   `.standing()`·`.to_geom()`), `edge_cache(e) -> &EdgeCache`(같은 꼴), `vertex_cache(v) -> &PointCache`(`Realized | Ceiling | Unrealized`; `.value()`·`.bound()`).
   조각의 지름길: `surface_cache_standing`·`surface_name`·`vertex_point`·`edge_curve`.
-- **세계 진술** — 진술된 프레임에서 세계로, 모션 사슬을 접어 정확히: `world_plane_name`·`chain_plane_coeffs`·
+- **세계 진술** — 진술된 프레임에서 세계로, 모션 사슬을 접어 정확히: `world_plane_name`·`world_cylinder_def`·`chain_plane_coeffs`·
   `chain_point_rat`·`chain_dir_rat`. 없으면 원인을 돌려준다(`WorldFail` — 기하가 먼저, 폭은 그다음).
 - **쓰기 문** — `push_*`(곡면은 진실을 진술하며 들어온다 — 생산자의 그림은 «아직 묻지 않음»으로 곁에; `push_motion` 은 intern),
   캐시의 둘째 쓰기 문 `refine_vertex_cache`·`refine_surface_cache`(오르기만 한다 — 정점은 `Ceiling` 을 `Realized` 로),
-  통째 재생 `rebuild_edge_cache`.
+  통째 재생 `rebuild_edge_cache`. 이 문들과 계산하는 도우미(`frame_fold` …)는 `#[doc(hidden)]` 배관이다.
 
 분류·비교·갈래는 진실에 묻고, 표시·tess·경계·측정은 캐시에 묻는다(`Model::surface` doc).
 
 **캐시에 쓰는 문은 깔때기만 부른다.** f64 캐시에 쓰는 topo 의 문(`push_vertex`·`refine_vertex_cache`·`push_plane`·
 `push_plane_through`·`push_cylinder`·`refine_surface_cache`·`push_edge`·`rebuild_edge_cache`)과 픽스처용 셋(`*_unregistered`
 둘·이름을 심는 `plant_surface_name`), 그리고 깔때기가 다 지은 캐시를 받는 `push_vertex_prerealized` 를 워크스페이스 루트의
-`clippy.toml`(`disallowed-methods`)이 막는다 — 크레이트 경계 때문에 `pub` 인 문을 ops 의 깔때기(`realize.rs`) 밖에서 부르면
-clippy 가 거절한다. 그래서 «STEP 이 읽는 `f64` 는 실현 길을 지났거나, 지나지 않았다고 표시돼 있다»가 약속이 아니라
+`clippy.toml`(`disallowed-methods`)이 막는다 — ops 의 깔때기(`realize.rs`) 밖에서 부르면 clippy 가 거절한다. 그래서 «STEP 이 읽는 `f64` 는 실현 길을 지났거나, 지나지 않았다고 표시돼 있다»가 약속이 아니라
 잠금이다. 제품에서 부르는 자리(깔때기 모듈, 빈 모델의 세계 평면 씨앗 — 이름이 캐시를 유도한다, seam 표가 실현한 캐시를
 넘기는 `reconstruct.rs`)는 `#[expect]` 에 이유를 적고, 테스트 빌드는 크레이트마다 허용한다(픽스처는 문으로 짓는다).
 같은 `clippy.toml` 이 rayon 의 병렬 입구를 `par.rs` 에, 링 술어 셋을 제 주인 아래 묶는다 — `point_in_ring` 은

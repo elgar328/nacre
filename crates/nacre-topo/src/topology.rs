@@ -45,6 +45,7 @@ pub struct Edge {
 /// **Why an edge's curve does not derive** ([`crate::Model::derive_edge_curve`]) — one name per
 /// cause, so a caller can say which promise broke.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum EdgeDecline {
     /// A straight edge (two planes, or a ruling) whose endpoints are one point: zero length.
     Coincident,

@@ -14,6 +14,7 @@ use std::collections::HashMap;
 /// Uses plain `Vec` rather than the design's `SmallVec<[_; 2]>` / `[_; 4]`: one fewer dependency,
 /// and the inline-storage win is left for a profile to ask for.
 #[derive(Clone, Debug, Default)]
+#[doc(hidden)]
 pub struct Adjacency {
     /// Edge → every `(face, half-edge.forward)` that uses it. A manifold edge
     /// has exactly two entries with opposite `bool`s.
@@ -109,6 +110,7 @@ fn uf_union(parent: &mut [usize], a: usize, b: usize) {
 /// loop, a ring through the point twice. Where a face meets one vertex with two separate loops the
 /// answer there is not to be trusted either way: a pinch can be missed and a 2-manifold point
 /// reported.
+#[doc(hidden)]
 pub fn nonmanifold_vertices(
     model: &Model,
     faces: impl IntoIterator<Item = Handle<Face>>,

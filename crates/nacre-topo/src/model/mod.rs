@@ -92,6 +92,7 @@ impl Model {
     /// The prefix accelerator's value at one chain node — `(nodes folded, the point)` — if it is
     /// remembered. `None` is never an error: the caller folds from the base instead.
     #[inline]
+    #[doc(hidden)]
     pub fn prefix_hp(
         &self,
         base: [Rat; 3],
@@ -111,6 +112,7 @@ impl Model {
     /// **Only a caller that is extending a chain may insert**, which is why this is one door and
     /// not two: a vertex minted fresh by an arrangement is nobody's prefix, and remembering it
     /// would grow the table by one entry per boolean, forever.
+    #[doc(hidden)]
     pub fn hand_over_prefix_hp(
         &mut self,
         used: Option<PrefixKey>,
@@ -151,6 +153,7 @@ impl Model {
     /// blessed way for a producer to add a solid; the reachable closure
     /// ([`Model::reachable`]) grows to include it. An editing op pushes its result here and
     /// retires what it supersedes ([`Model::supersede_live`]).
+    #[doc(hidden)]
     pub fn push_solid(&mut self, solid: Solid) -> Handle<Solid> {
         let h = self.solids.push(solid);
         self.live_solids.push(h);
@@ -173,6 +176,7 @@ impl Model {
     ///
     /// Takes what to **drop**, not a keep-predicate: every caller reads "supersede these", and a
     /// predicate would make the call site say the opposite of the name.
+    #[doc(hidden)]
     pub fn supersede_live(&mut self, drop: &[Handle<Solid>]) {
         self.live_solids.retain(|h| !drop.contains(h));
     }
@@ -182,6 +186,7 @@ impl Model {
     /// This exists so the transaction has a name: a bare `let snapshot = …clone()` …
     /// `model.live_solids = snapshot` is syntactically just an assignment and says nothing about
     /// what it is for.
+    #[doc(hidden)]
     pub fn restore_live(&mut self, snapshot: Vec<Handle<Solid>>) {
         self.live_solids = snapshot;
     }
@@ -203,6 +208,7 @@ impl Model {
     ///
     /// Interning gives both. It also keeps the forest small, since a chain shared by many solids
     /// is stored once.
+    #[doc(hidden)]
     pub fn push_motion(
         &mut self,
         motion: Motion,

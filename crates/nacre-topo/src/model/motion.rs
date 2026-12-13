@@ -27,6 +27,7 @@ impl Model {
     /// ([`Model::chain_depth_up_to`]). Each step hands the budget that is left down to what it
     /// unfolds into, and the walk stops once past `n`, so asking about a 4,000-deep history costs
     /// about `n` steps.
+    #[doc(hidden)]
     pub fn chain_deeper_than(&self, leaf: Handle<MotionNode>, n: usize) -> bool {
         self.chain_depth_up_to(leaf, n) > n
     }
@@ -35,6 +36,7 @@ impl Model {
     /// `leaf` or one of its ancestors, and the world (`None`) is continued by every chain. Nodes are
     /// interned by `(motion, parent)`, so this is chain-prefix equality, asked of handles. Walks
     /// `leaf`'s ancestors only when the two differ.
+    #[doc(hidden)]
     pub fn chain_continues(
         &self,
         leaf: Option<Handle<MotionNode>>,
@@ -64,6 +66,7 @@ impl Model {
     /// [`Model::plane_replay_depth`] there and one step for a `World` frame. Counted once, a sketch
     /// on a face of a 7°-and-200-translations box replayed 201 nodes behind a chain of depth one.
     /// The walk stops once past `n`, through the frames too.
+    #[doc(hidden)]
     pub fn chain_depth_up_to(&self, leaf: Handle<MotionNode>, n: usize) -> usize {
         let mut depth = 0;
         let mut cur = Some(leaf);
@@ -92,6 +95,7 @@ impl Model {
     /// meet of its carriers' witness triangles, three points through each carrier's replay — the
     /// count the mixed vertex road's cap keeps too. (A nameless statement's carriers are named: the
     /// datum door refuses one on a nameless carrier.)
+    #[doc(hidden)]
     pub fn plane_replay_depth(&self, plane: Handle<Surface>, n: usize) -> usize {
         let own = self
             .surface_motion(plane)
@@ -144,6 +148,7 @@ impl Model {
     ///
     /// Conservative by construction — `Frame` nodes are never fixed (their basis is
     /// irrational), and the scalar atoms answer `false` on overflow.
+    #[doc(hidden)]
     pub fn chain_fixes_plane(
         &self,
         leaf: Handle<MotionNode>,
@@ -168,6 +173,7 @@ impl Model {
     /// transform carries an exact motion into a plane's statement instead while the plane has no
     /// history), two turns about different lines, a line off the name, an overflow. Nothing is read from an
     /// approximation.
+    #[doc(hidden)]
     pub fn plane_hinge(
         &self,
         plane: Handle<Surface>,
@@ -241,6 +247,7 @@ impl Model {
     ///
     /// `None` where that is not shown: a turn about another line, a frame node, an overflow.
     /// Nothing is read from an approximation.
+    #[doc(hidden)]
     pub fn cylinder_before_chain(
         &self,
         plane: Handle<Surface>,
@@ -351,6 +358,7 @@ impl Model {
     /// ([`nacre_exact::name_along_points`]): the answer is a fact about the truth, never read off
     /// the `f64` cache. `None` for a surface with no name (a mixed-frame `Through` statement, a
     /// cylinder) or a `Through` statement whose meets cannot be placed in one frame.
+    #[doc(hidden)]
     pub fn plane_name_sense(&self, surf: Handle<Surface>) -> Option<Orientation> {
         let Surface::Plane { points, sense, .. } = self.surface(surf) else {
             return None;
@@ -373,6 +381,7 @@ impl Model {
     /// is exact, and every one exists wherever the world name does: `None` exactly where
     /// [`Model::world_plane_name`] has no name (for a named plane), so a caller that holds the
     /// world name always holds its sense.
+    #[doc(hidden)]
     pub fn world_plane_name_sense(&self, surf: Handle<Surface>) -> Option<Orientation> {
         let own = self.plane_name_sense(surf)?;
         let Some(leaf) = self.surface_motion(surf) else {
@@ -470,6 +479,7 @@ impl Model {
     /// to learn whether a frame's basis is rational in the world before deciding to push a node at
     /// all. The plane's name is read now: a name planted on the plane later (`plant_surface_name`,
     /// a test door) leaves a born node's fold describing the plane as it was.
+    #[doc(hidden)]
     pub fn frame_fold(
         &self,
         plane: Handle<Surface>,
@@ -488,6 +498,7 @@ impl Model {
     /// [`Model::frame_name`]'s name, its sign spent with `flip`, and the placement's stated values.
     /// Every reader of a frame node derives its narrow frame here. `None` where the name is wide
     /// or absent, or the narrow derivation overflows.
+    #[doc(hidden)]
     pub fn placed_frame(
         &self,
         plane: Handle<Surface>,
@@ -504,6 +515,7 @@ impl Model {
     /// ([`nacre_exact::ChainFold::plane_name`]). Spending that sign before `flip` is what keeps every
     /// frame on one plane at one `ŵ` before its `flip` ([`Motion::Frame`]). `None` for a plane with no
     /// name — and, for `World`, no world name.
+    #[doc(hidden)]
     pub fn frame_name(
         &self,
         plane: Handle<Surface>,
@@ -520,6 +532,7 @@ impl Model {
     /// **The chain that carries a frame on `plane` to the world** — the plane's own for `Canonical`
     /// and `Named`, which are stated where the plane's points are written, and none for `World`,
     /// which is stated in the world.
+    #[doc(hidden)]
     pub fn frame_tail(
         &self,
         plane: Handle<Surface>,
@@ -567,6 +580,7 @@ impl Model {
     /// **The direction `d`, stated before `leaf`'s chain, carried to the world as a line** — some
     /// positive multiple of its image: where it points, for a caller that asks only that (a line's
     /// meet with a plane does not change with the length of its direction).
+    #[doc(hidden)]
     pub fn chain_dir_along(
         &self,
         leaf: Handle<MotionNode>,
@@ -592,6 +606,7 @@ impl Model {
     ///
     /// `None` when the two cannot be placed in one frame — a relation the truth does not state,
     /// which a caller refuses by that name rather than reading the cache.
+    #[doc(hidden)]
     pub fn plane_cylinder_relation(
         &self,
         plane: Handle<Surface>,
@@ -661,6 +676,7 @@ impl Model {
     /// Asked in the frame the two statements share — one motion, or both carried whole to the
     /// world (a rigid motion keeps the relation). `None` when neither holds: a relation the truth
     /// does not state.
+    #[doc(hidden)]
     pub fn cylinder_pair_relation(&self, a: Handle<Surface>, b: Handle<Surface>) -> Option<bool> {
         let (
             Surface::Cylinder {
@@ -764,6 +780,7 @@ impl Model {
     /// solve (both determinants negate, the ratio stands), fatal to a determinant *sign* read.
     /// So [`Model::chain_fixes_plane`] licenses solving, and this licenses judging-table
     /// descriptions (`nacre_ops`' mirror re-chaining).
+    #[doc(hidden)]
     pub fn chain_preserves_plane_row(
         &self,
         leaf: Handle<MotionNode>,
