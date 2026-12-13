@@ -279,7 +279,6 @@ fn every_error_type_is_a_std_error() {
     is_error::<nacre::step::StepError>();
     is_error::<nacre::tess::TessError>();
     is_error::<nacre::props::PropsError>();
-    is_error::<nacre::geom::mixed::Undecidable>();
 }
 
 /// A unit disk about `(x, 0)`, extruded 1.
@@ -530,7 +529,6 @@ fn every_error_line_follows_the_std_convention() {
             .iter()
             .map(ToString::to_string),
     )
-    .chain([nacre::geom::mixed::Undecidable.to_string()])
     .collect();
 
     let broken: Vec<&String> = lines

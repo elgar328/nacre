@@ -33,6 +33,7 @@ impl Line {
     /// a unit `f64` vector again rounds twice, and a caller holding a correctly rounded direction
     /// wants it kept.
     #[inline]
+    #[doc(hidden)]
     pub fn from_point_unit_direction(origin: Point3, direction: Vector3) -> Line {
         debug_assert!(
             (direction.dot(direction) - 1.0).abs() < 1e-12,
@@ -118,6 +119,7 @@ impl Line {
     /// Assumes the values and their products stay in `f64`'s normal range: below it a rounding errs
     /// by a fixed half step, not a fraction of its result, and no term here charges that.
     #[inline]
+    #[doc(hidden)]
     pub fn offset_distance_eps(self, p: Point3, radius: f64) -> f64 {
         let w = p - self.origin;
         let d = self.direction;

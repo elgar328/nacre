@@ -1,12 +1,14 @@
 //! Closed-form intersections among analytic surfaces.
 //!
-//! This module holds the closed-form intersections and the ring predicates over straight steps,
-//! kept as `pub mod` so callers write `intersect::three_planes(..)`. It is not the one home of
-//! robustness-sensitive code: rings with arcs are [`crate::mixed`]'s. The intersections are the
-//! **construction (coordinate)** side of the precision split: the returned `Point3` is an f64
-//! *cache* — the defining surfaces are the truth. So near-degenerate inputs are gated by a
-//! conditioning threshold (there is no exact answer to cache). The ring predicates decide on the
-//! rational truth, by `nacre_exact::orient2d_rat`'s exact signs.
+//! This module holds the ring predicates over straight steps — the exact questions a sketch asks
+//! of its rational points ([`point_in_ring_2d_rat`], [`rings_cross_rat`],
+//! [`ring_self_intersection_rat`]) — and the kernel's closed-form intersections, which are plumbing
+//! between layers (`#[doc(hidden)]`). It is not the one home of robustness-sensitive code: rings
+//! with arcs are [`crate::mixed`]'s. The intersections are the **construction (coordinate)** side
+//! of the precision split: the returned `Point3` is an f64 *cache* — the defining surfaces are the
+//! truth. So near-degenerate inputs are gated by a conditioning threshold (there is no exact answer
+//! to cache). The ring predicates decide on the rational truth, by `nacre_exact::orient2d_rat`'s
+//! exact signs.
 
 use crate::{Line, Plane};
 use nacre_math::Point3;
@@ -22,6 +24,7 @@ pub use nacre_exact::{Orient, Rat, orient2d_rat};
 /// derivation, cylinder axis × cap plane) is perpendicular by construction, so `n·d ≈ ±|n|` is
 /// far from zero; a near-parallel pair would give a far-away but well-defined crossing, which
 /// is the honest answer to the question asked.
+#[doc(hidden)]
 pub fn line_plane(l: &Line, p: &Plane) -> Option<Point3> {
     let n = p.normal();
     let denom = n.dot(l.direction());
@@ -54,6 +57,7 @@ const COPLANAR_DET_EPS: f64 = 1e-9;
 /// an inexact coordinate, so an exact existence test would be the wrong gate.
 /// (The exact predicate is used where a *decision* must be exact — the
 /// combinatorial "do these meet".)
+#[doc(hidden)]
 pub fn three_planes(a: &Plane, b: &Plane, c: &Plane) -> Option<Point3> {
     let n1 = a.normal();
     let n2 = b.normal();
@@ -93,6 +97,7 @@ pub enum RingSide {
 ///
 /// `None`: the step does not straddle. `Some(upward)`: it does, going up (`b` strictly above) or
 /// down.
+#[doc(hidden)]
 pub fn ray_straddle(ya: Orient, yb: Orient) -> Option<bool> {
     let above = |y: Orient| y == Orient::Positive;
     (above(ya) != above(yb)).then(|| above(yb))
@@ -103,6 +108,7 @@ pub fn ray_straddle(ya: Orient, yb: Orient) -> Option<bool> {
 /// which a caller may compute only once [`ray_straddle`] says the step straddles. `Some(false)`
 /// for a step that does not straddle; `None` when a straddling step has `side == Zero`: the probe
 /// is on the step, a boundary and not a crossing.
+#[doc(hidden)]
 pub fn ray_step_crossing(ya: Orient, yb: Orient, side: Orient) -> Option<bool> {
     match ray_straddle(ya, yb) {
         None => Some(false),
@@ -254,6 +260,7 @@ pub fn ring_self_intersection_rat(ring: &[[Rat; 2]]) -> Option<(usize, usize)> {
 ///
 /// Exact, on the rational truth: three points collinear in decimal are often a hair off the line
 /// in binary, and the decimal is the author's meaning.
+#[doc(hidden)]
 pub fn flat_corner(prev: [Rat; 2], p: [Rat; 2], next: [Rat; 2]) -> bool {
     p != prev && p != next && orient2d_rat(prev, p, next) == 0 && on_segment_2d_rat(prev, next, p)
 }

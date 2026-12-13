@@ -12,10 +12,8 @@ function geom::Curve::translated
 function geom::Cylinder::axis
 function geom::Cylinder::contains
 function geom::Cylinder::distance
-function geom::Cylinder::distance_eps
 function geom::Cylinder::du
 function geom::Cylinder::from_axis
-function geom::Cylinder::from_unit_frame
 function geom::Cylinder::normal_at
 function geom::Cylinder::normal_toward
 function geom::Cylinder::point_at
@@ -24,67 +22,34 @@ function geom::Cylinder::ref_dir
 function geom::Cylinder::translated
 function geom::Ellipse::angle_of
 function geom::Ellipse::area
-function geom::Ellipse::axial_trig
 function geom::Ellipse::axis
 function geom::Ellipse::center
 function geom::Ellipse::contains
 function geom::Ellipse::derivative
 function geom::Ellipse::distance
 function geom::Ellipse::from_center_normal
-function geom::Ellipse::from_unit_frame
-function geom::Ellipse::half_extent
 function geom::Ellipse::is_circle
-function geom::Ellipse::pace_over
 function geom::Ellipse::plane_normal
-function geom::Ellipse::plane_normal_eps
 function geom::Ellipse::point_at
 function geom::Ellipse::radius
 function geom::Ellipse::ref_dir
-function geom::Ellipse::segment_area
-function geom::Ellipse::segment_centroid
 function geom::Ellipse::semi_major
 function geom::Ellipse::tilt
-function geom::Ellipse::tilted_into
 function geom::Ellipse::translated
-function geom::Ellipse::with_tilt
 function geom::Ellipse::written
 function geom::Ellipse::z_at
 function geom::Line::contains
 function geom::Line::direction
 function geom::Line::distance
 function geom::Line::from_point_direction
-function geom::Line::from_point_unit_direction
 function geom::Line::mirrored
-function geom::Line::offset_distance_eps
 function geom::Line::origin
 function geom::Line::point_at
 function geom::Line::through_points
 function geom::Line::translated
-function geom::NurbsCurve::control_points
-function geom::NurbsCurve::degree
-function geom::NurbsCurve::derivative
-function geom::NurbsCurve::domain
-function geom::NurbsCurve::knots
-function geom::NurbsCurve::new
-function geom::NurbsCurve::point_at
-function geom::NurbsCurve::weights
-function geom::NurbsSurface::control_points
-function geom::NurbsSurface::degree_u
-function geom::NurbsSurface::degree_v
-function geom::NurbsSurface::domain
-function geom::NurbsSurface::du
-function geom::NurbsSurface::dv
-function geom::NurbsSurface::knots_u
-function geom::NurbsSurface::knots_v
-function geom::NurbsSurface::new
-function geom::NurbsSurface::normal_at
-function geom::NurbsSurface::point_at
-function geom::NurbsSurface::weights
 function geom::Plane::contains
 function geom::Plane::distance
-function geom::Plane::distance_eps
 function geom::Plane::from_point_normal
-function geom::Plane::from_point_unit_normal
 function geom::Plane::mirrored
 function geom::Plane::normal
 function geom::Plane::origin
@@ -95,38 +60,22 @@ function geom::Plane::through_points
 function geom::Plane::translated
 function geom::Surface::contains
 function geom::Surface::distance
-function geom::Surface::distance_eps
 function geom::Surface::mirrored
 function geom::Surface::normal_at
 function geom::Surface::translated
-function geom::intersect::flat_corner
-function geom::intersect::line_plane
 function geom::intersect::point_in_ring_2d_rat
-function geom::intersect::ray_step_crossing
-function geom::intersect::ray_straddle
 function geom::intersect::ring_self_intersection_rat
 function geom::intersect::rings_cross_rat
-function geom::intersect::three_planes
-function geom::mixed::arcs_share_a_point
-function geom::mixed::mixed_ring_self_intersection
-function geom::mixed::mixed_rings_cross
-function geom::mixed::point_in_mixed_ring
-function geom::planar_region_area_centroid
 impl Clone for geom::AxisMirror
 impl Clone for geom::Curve
 impl Clone for geom::Cylinder
 impl Clone for geom::Ellipse
 impl Clone for geom::Line
-impl Clone for geom::NurbsCurve
-impl Clone for geom::NurbsSurface
 impl Clone for geom::Plane
 impl Clone for geom::Surface
 impl Clone for geom::Written
 impl Clone for geom::intersect::RingSide
-impl Clone for geom::mixed::ArcSpec
 impl Clone for geom::mixed::Edge2d
-impl Clone for geom::mixed::MixedRing<'a>
-impl Clone for geom::mixed::Undecidable
 impl Copy for geom::AxisMirror
 impl Copy for geom::Cylinder
 impl Copy for geom::Ellipse
@@ -134,69 +83,47 @@ impl Copy for geom::Line
 impl Copy for geom::Plane
 impl Copy for geom::Written
 impl Copy for geom::intersect::RingSide
-impl Copy for geom::mixed::ArcSpec
 impl Copy for geom::mixed::Edge2d
-impl Copy for geom::mixed::MixedRing<'a>
-impl Copy for geom::mixed::Undecidable
 impl Debug for geom::AxisMirror
 impl Debug for geom::Curve
 impl Debug for geom::Cylinder
 impl Debug for geom::Ellipse
 impl Debug for geom::Line
-impl Debug for geom::NurbsCurve
-impl Debug for geom::NurbsSurface
 impl Debug for geom::Plane
 impl Debug for geom::Surface
 impl Debug for geom::Written
 impl Debug for geom::intersect::RingSide
-impl Debug for geom::mixed::ArcSpec
 impl Debug for geom::mixed::Edge2d
-impl Debug for geom::mixed::MixedRing<'a>
-impl Debug for geom::mixed::Undecidable
-impl Display for geom::mixed::Undecidable
 impl Eq for geom::intersect::RingSide
 impl Eq for geom::mixed::Edge2d
-impl Eq for geom::mixed::Undecidable
-impl Error for geom::mixed::Undecidable
 impl PartialEq for geom::AxisMirror
 impl PartialEq for geom::Curve
 impl PartialEq for geom::Cylinder
 impl PartialEq for geom::Ellipse
 impl PartialEq for geom::Line
-impl PartialEq for geom::NurbsCurve
-impl PartialEq for geom::NurbsSurface
 impl PartialEq for geom::Plane
 impl PartialEq for geom::Surface
 impl PartialEq for geom::Written
 impl PartialEq for geom::intersect::RingSide
 impl PartialEq for geom::mixed::Edge2d
-impl PartialEq for geom::mixed::Undecidable
 impl StructuralPartialEq for geom::AxisMirror
 impl StructuralPartialEq for geom::Curve
 impl StructuralPartialEq for geom::Cylinder
 impl StructuralPartialEq for geom::Ellipse
 impl StructuralPartialEq for geom::Line
-impl StructuralPartialEq for geom::NurbsCurve
-impl StructuralPartialEq for geom::NurbsSurface
 impl StructuralPartialEq for geom::Plane
 impl StructuralPartialEq for geom::Surface
 impl StructuralPartialEq for geom::Written
 impl StructuralPartialEq for geom::intersect::RingSide
 impl StructuralPartialEq for geom::mixed::Edge2d
-impl StructuralPartialEq for geom::mixed::Undecidable
 module geom::intersect
 module geom::mixed
 struct geom::AxisMirror
 struct geom::Cylinder
 struct geom::Ellipse
 struct geom::Line
-struct geom::NurbsCurve
-struct geom::NurbsSurface
 struct geom::Plane
 struct geom::Written
-struct geom::mixed::ArcSpec
-struct geom::mixed::MixedRing
-struct geom::mixed::Undecidable
 struct_field geom::Curve::Ellipse::0
 struct_field geom::Curve::Line::0
 struct_field geom::Surface::Cylinder::0
@@ -206,15 +133,9 @@ struct_field geom::Written::normal
 struct_field geom::Written::ref_dir
 struct_field geom::Written::semi_1
 struct_field geom::Written::semi_2
-struct_field geom::mixed::ArcSpec::centre
-struct_field geom::mixed::ArcSpec::end
-struct_field geom::mixed::ArcSpec::r2
-struct_field geom::mixed::ArcSpec::start
 struct_field geom::mixed::Edge2d::Arc::ccw
 struct_field geom::mixed::Edge2d::Arc::center
 struct_field geom::mixed::Edge2d::Arc::r2
-struct_field geom::mixed::MixedRing::segs
-struct_field geom::mixed::MixedRing::vertices
 use geom::intersect::Orient = exact::Orient
 use geom::intersect::Rat = exact::Rat
 use geom::intersect::orient2d_rat = exact::orient2d_rat

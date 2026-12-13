@@ -91,6 +91,7 @@ impl Ellipse {
     /// [`Cylinder::from_unit_frame`](crate::Cylinder::from_unit_frame). `None` for a radius that is
     /// not positive.
     #[inline]
+    #[doc(hidden)]
     pub fn from_unit_frame(
         center: Point3,
         normal: Vector3,
@@ -118,6 +119,7 @@ impl Ellipse {
     /// no curve), where the tilt is not finite, or where it comes out `[0, 0]` or leaves a major
     /// direction that does not normalize (a plane the numbers cannot tell from one across the axis
     /// — the curve has no major direction to write), so every tilted curve has one.
+    #[doc(hidden)]
     pub fn tilted_into(self, normal: Vector3) -> Option<Ellipse> {
         let na = normal.dot(self.axis);
         if na == 0.0 {
@@ -133,6 +135,7 @@ impl Ellipse {
     /// **This circle with the tilt `[t₀, t₁]`** — a tilt realized elsewhere (the truth's, correctly
     /// rounded), stored bit for bit. `None` where the tilt is not finite, is `[0, 0]` or leaves a
     /// major direction that does not normalize — as [`Ellipse::tilted_into`].
+    #[doc(hidden)]
     pub fn with_tilt(self, tilt: [f64; 2]) -> Option<Ellipse> {
         if !tilt.iter().all(|t| t.is_finite()) || tilt == [0.0, 0.0] {
             return None;
@@ -200,6 +203,7 @@ impl Ellipse {
     ///
     /// Assumes the values and their products stay in `f64`'s normal range: below it a rounding errs
     /// by a fixed half step, not a fraction of its result, and no term here charges that.
+    #[doc(hidden)]
     pub fn plane_normal_eps(&self) -> f64 {
         let Some([t0, t1]) = self.tilt else {
             return 0.0;
@@ -254,6 +258,7 @@ impl Ellipse {
     /// `[t₀, t₁]`: the curve's height along the axis above `center` is `t₀ cos θ + t₁ sin θ` —
     /// `[0, 0]` for a circle.
     #[inline]
+    #[doc(hidden)]
     pub fn axial_trig(&self) -> [f64; 2] {
         self.tilt.unwrap_or([0.0, 0.0])
     }
@@ -305,6 +310,7 @@ impl Ellipse {
     /// consecutive chords inside the range turn by at most `R` times their two half-steps, and
     /// each sags at most `ρ(1 − cos(h/2))`.
     #[inline]
+    #[doc(hidden)]
     pub fn pace_over(&self, theta0: f64, theta1: f64) -> (f64, f64) {
         match self.tilt {
             None => (self.radius, 1.0),
@@ -329,6 +335,7 @@ impl Ellipse {
     /// (`n` its axis), `√(U_i² + V_i²)` for an ellipse with conjugate semi-diameters `U`, `V` at
     /// θ = 0 and 90°.
     #[inline]
+    #[doc(hidden)]
     pub fn half_extent(&self) -> [f64; 3] {
         match self.tilt {
             None => {
@@ -442,6 +449,7 @@ impl Ellipse {
     /// boolean's `outer_area`), about [`Ellipse::plane_normal`]; the sign — does this traversal add
     /// or remove the bulge — is the caller's, read from the `[from, to]`-CCW convention.
     #[inline]
+    #[doc(hidden)]
     pub fn segment_area(self, dtheta: f64) -> f64 {
         match self.tilt {
             None => 0.5 * self.radius * self.radius * (dtheta - dtheta.sin()),
@@ -456,6 +464,7 @@ impl Ellipse {
     /// the circle's segment centroid carried along the axis onto the plane (a centroid follows an
     /// affine map).
     #[inline]
+    #[doc(hidden)]
     pub fn segment_centroid(self, theta0: f64, dtheta: f64) -> Point3 {
         let denom = 3.0 * (dtheta - dtheta.sin());
         let dist = if denom > 0.0 {

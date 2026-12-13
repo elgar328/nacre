@@ -45,6 +45,7 @@ impl Plane {
     /// normal, or one read off another plane) hands it here rather than to
     /// [`Plane::from_point_normal`].
     #[inline]
+    #[doc(hidden)]
     pub fn from_point_unit_normal(origin: Point3, normal: Vector3) -> Plane {
         debug_assert!(
             (normal.dot(normal) - 1.0).abs() < 1e-12,
@@ -140,6 +141,7 @@ impl Plane {
     /// Assumes the values and their products stay in `f64`'s normal range: below it a rounding errs
     /// by a fixed half step, not a fraction of its result, and no term here charges that.
     #[inline]
+    #[doc(hidden)]
     pub fn distance_eps(self, p: Point3) -> f64 {
         let d = p - self.origin;
         let spread: f64 = (0..3).map(|i| d[i].abs()).sum();

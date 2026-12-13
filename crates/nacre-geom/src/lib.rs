@@ -7,9 +7,9 @@
 //! is closed-form and stores **no** tolerance: every containment query takes the
 //! caller's epsilon.
 //!
-//! The types are [`Plane`], [`Line`], [`Ellipse`] (a rim's carrier — a circle), [`Cylinder`], and
-//! the standalone rational B-spline evaluators [`NurbsCurve`]/[`NurbsSurface`]. A `Curve` or
-//! `Surface` variant is added with the producer that makes it.
+//! The types are [`Plane`], [`Line`], [`Ellipse`] (a rim's carrier — a circle) and [`Cylinder`]. A
+//! `Curve` or `Surface` variant is added with the producer that makes it; the standalone rational
+//! B-spline evaluators (`NurbsCurve`, `NurbsSurface`) wait for one, `#[doc(hidden)]` until then.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 mod cylinder;
@@ -125,6 +125,7 @@ impl Surface {
     /// that residual against a tolerance that describes only where `p` came from. See
     /// `Plane::distance_eps`.
     #[inline]
+    #[doc(hidden)]
     pub fn distance_eps(&self, p: Point3) -> f64 {
         match self {
             Surface::Plane(s) => s.distance_eps(p),

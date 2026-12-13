@@ -64,6 +64,7 @@ impl Cylinder {
     /// correctly, which [`Cylinder::from_axis`] would round again (it normalizes both and strips
     /// the axial part of `ref_dir` in `f64`). `None` for a radius that is not positive.
     #[inline]
+    #[doc(hidden)]
     pub fn from_unit_frame(
         origin: Point3,
         direction: Vector3,
@@ -177,6 +178,7 @@ impl Cylinder {
     /// axis's [`Line::offset_distance_eps`] at the radius; see `Plane::distance_eps` for why the
     /// term exists at all.
     #[inline]
+    #[doc(hidden)]
     pub fn distance_eps(self, p: Point3) -> f64 {
         self.axis.offset_distance_eps(p, self.radius)
     }

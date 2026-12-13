@@ -18,6 +18,9 @@
 //! rings over named nodes (`nacre-ops`, the mixed-ring parity); this module is that rule over
 //! rational 2-D data, spelled here because the two cannot share code.
 //!
+//! The predicates are the kernel's (`#[doc(hidden)]`): a sketch asks them through `nacre-ops`'s
+//! profile checks. What a caller reads here is [`Edge2d`], the step a ring hands out.
+//!
 //! **Contract on arcs.** A [`Edge2d::Arc`] states its centre and squared radius `r2`; both of the
 //! step's vertices lie on that circle and `r2` is positive. That is the caller's contract
 //! (`nacre-ops` checks it once, at construction), `debug_assert`ed here.
@@ -51,6 +54,7 @@ pub enum Edge2d {
 /// A ring as its vertices and the step leaving each: `segs[i]` runs
 /// `vertices[i] → vertices[(i + 1) % n]`. `vertices.len() == segs.len()`.
 #[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
 pub struct MixedRing<'a> {
     pub vertices: &'a [[Rat; 2]],
     pub segs: &'a [Edge2d],
@@ -59,6 +63,7 @@ pub struct MixedRing<'a> {
 /// Checked `Rat`/`QuadVal` arithmetic overflowed: the question has an answer this arithmetic
 /// cannot state. Callers refuse by name; nothing here guesses.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub struct Undecidable;
 
 impl std::fmt::Display for Undecidable {
@@ -327,6 +332,7 @@ fn skipped(x: &QPt, skip: &[[Rat; 2]]) -> Option<bool> {
 /// the truth holds — and `start == end` is the whole circle. The points are on the circle — the
 /// caller's contract, as for every arc in this module.
 #[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
 pub struct ArcSpec {
     pub centre: [Rat; 2],
     pub r2: Rat,
@@ -338,6 +344,7 @@ pub struct ArcSpec {
 /// asks of two arc steps ([`arcs_meet`]), opened for the cylinder gate: two lateral faces
 /// on parallel axes share a point iff their rims' arcs do in the common cross-section. Touching
 /// counts as sharing. `None` is overflow.
+#[doc(hidden)]
 pub fn arcs_share_a_point(a: &ArcSpec, b: &ArcSpec) -> Option<bool> {
     let arc = |x: &ArcSpec| Arc {
         c: x.centre,
@@ -423,6 +430,7 @@ fn steps_meet(a: &Step, b: &Step, skip: &[[Rat; 2]]) -> Option<bool> {
 /// Where a point sits relative to a mixed ring — [`crate::intersect::point_in_ring_2d_rat`] for
 /// rings with arcs. Even-odd parity of the rightward ray, half-open as documented on
 /// [`crate::intersect::ray_straddle`]; only meaningful on a simple ring.
+#[doc(hidden)]
 pub fn point_in_mixed_ring(p: [Rat; 2], ring: MixedRing<'_>) -> Result<RingSide, Undecidable> {
     point_in_mixed_ring_opt(p, ring).ok_or(Undecidable)
 }
@@ -518,6 +526,7 @@ fn point_in_mixed_ring_opt(p: [Rat; 2], ring: MixedRing<'_>) -> Option<RingSide>
 }
 
 /// Do two mixed rings touch or cross — [`crate::intersect::rings_cross_rat`] for rings with arcs.
+#[doc(hidden)]
 pub fn mixed_rings_cross(a: MixedRing<'_>, b: MixedRing<'_>) -> Result<bool, Undecidable> {
     let (n, m) = (a.len(), b.len());
     for i in 0..n {
@@ -534,6 +543,7 @@ pub fn mixed_rings_cross(a: MixedRing<'_>, b: MixedRing<'_>) -> Result<bool, Und
 /// with arcs. Two steps that share a vertex may meet there and nowhere else; a straight step of
 /// zero length, or a whole-circle step in a ring of more than one step, is reported against
 /// itself. Returns the two offending step indices.
+#[doc(hidden)]
 pub fn mixed_ring_self_intersection(
     ring: MixedRing<'_>,
 ) -> Result<Option<(usize, usize)>, Undecidable> {

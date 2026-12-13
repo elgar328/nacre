@@ -15,6 +15,7 @@ use nacre_math::{Point3, Vector3};
 /// (`n` = last control-point index); knots non-decreasing. **Not `Copy`** (heap
 /// control points), same rationale as the `Curve`/`Surface` enums.
 #[derive(Clone, Debug, PartialEq)]
+#[doc(hidden)]
 pub struct NurbsCurve {
     degree: usize,
     control_points: Vec<Point3>,
@@ -267,6 +268,7 @@ type ControlGrid = Vec<Vec<Point3>>;
 /// construction in u and v. Same invariants as [`NurbsCurve`] in
 /// each direction, over a rectangular control grid. **Not `Copy`** (heap grid).
 #[derive(Clone, Debug, PartialEq)]
+#[doc(hidden)]
 pub struct NurbsSurface {
     degree_u: usize,
     degree_v: usize,

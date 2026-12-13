@@ -19,6 +19,7 @@ use nacre_math::{Point3, Vector3};
 /// mean of the corners would not. The distinction matters beyond accuracy: the area centroid is a
 /// property of the *region*, so inserting extra vertices along a straight edge does not move it,
 /// while a vertex average shifts with every such change.
+#[doc(hidden)]
 pub fn planar_region_area_centroid(outer: &[Point3], holes: &[&[Point3]]) -> Option<(f64, Point3)> {
     let (mut area, c_out) = ring_area_centroid(outer)?;
     // Area and first moment are both additive, so a hole subtracts each. Accumulate the moment
