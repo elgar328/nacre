@@ -1,3 +1,5 @@
+//! Plumbing between the kernel's layers: everything here is `#[doc(hidden)]`.
+//!
 //! [`QuadVal`] — a quadratic algebraic scalar `a + b·√c` (a, b, c rational, c ≥ 0), and the
 //! exact sign tower over it.
 //!
@@ -38,6 +40,7 @@ use num_bigint::BigInt;
 /// spell different radicals are compared by [`QuadVal::cmp_value`], or by [`biquad_sign`] on the
 /// caller's own bilinear form.
 #[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
 pub struct QuadVal {
     a: Rat,
     b: Rat,
@@ -297,6 +300,7 @@ fn axis_coord(line: &MeetLine, s: &QuadVal, axis: usize) -> AxisCoord {
 /// of them, so nothing exceeds about `10^190`. ⇒ the bound is the argument type's, not this
 /// function's: an input carrying `BigInt` coefficients would break it, and the `expect` below is
 /// where that would be heard rather than silently returning `NaN`.
+#[doc(hidden)]
 pub fn branch_point_approx(line: &MeetLine, s: &QuadVal) -> [f64; 3] {
     core::array::from_fn(|axis| {
         let k = axis_coord(line, s, axis);
@@ -331,6 +335,7 @@ pub fn branch_point_approx(line: &MeetLine, s: &QuadVal) -> [f64; 3] {
 /// comparison. When rotation opens the answer is the toleranced ladder in `nacre-judge`,
 /// which escalates precision and abstains *by name* rather than guessing, not this function
 /// stretched to fit.
+#[doc(hidden)]
 pub fn cmp_coord_meet_branch(m: &MeetPoint, line: &MeetLine, s: &QuadVal, axis: usize) -> Orient {
     let (mm, dm) = m.lift();
     let k = axis_coord(line, s, axis);
@@ -346,6 +351,7 @@ pub fn cmp_coord_meet_branch(m: &MeetPoint, line: &MeetLine, s: &QuadVal, axis: 
 /// Different radicands (two different segments cutting one circle, or two circles) land on the
 /// second storey, and `biquad_sign_int` answers there without declining either — the `None` on its
 /// public entry is a *domain* answer (a negative radicand), which a discriminant cannot be.
+#[doc(hidden)]
 pub fn cmp_coord_branch(
     first: (&MeetLine, &QuadVal),
     second: (&MeetLine, &QuadVal),
@@ -417,6 +423,7 @@ pub(crate) fn sign1_int(a: &BigInt, b: &BigInt, c: &BigInt) -> Orient {
 /// - same sign → that sign;
 /// - opposite → `sign(P) · sign(P² − v·Q²)`, where `P² − vQ² ∈ ℚ(√u)` exactly:
 ///   `(A²+B²u − v(C²+D²u)) + (2AB − 2vCD)·√u` — one more [`sign1_int`] call.
+#[doc(hidden)]
 pub fn biquad_sign(a: Rat, b: Rat, c: Rat, d: Rat, u: Rat, v: Rat) -> Option<Orient> {
     let zero = Rat::from_int(0);
     if u < zero || v < zero {
@@ -490,6 +497,7 @@ pub(crate) fn sqrt_root_sum_cmp(a: &BigInt, b: &BigInt, c: &BigInt, strict: bool
 /// second spelling here and no branch to keep in step.
 ///
 /// `None` only if a radicand is negative — the value asked about is not real.
+#[doc(hidden)]
 pub fn exceeds_root_sum(g: Rat, p: Rat, q: Rat) -> Option<bool> {
     let zero = Rat::from_int(0);
     if p < zero || q < zero {
@@ -585,6 +593,7 @@ fn rat_div(x: Rat, y: Rat) -> Option<Rat> {
 /// so recomputing the meet reproduces the same parameters `s` bit-for-bit; the *order* of the
 /// two roots along `dir` is base-independent either way.
 #[derive(Clone, Debug)]
+#[doc(hidden)]
 pub struct MeetLine {
     base: V3,
     dir: V3,
@@ -615,6 +624,7 @@ impl MeetLine {
 /// fallback. `Pair`'s parameters are in ascending order along [`MeetLine::dir`] (`A > 0` by
 /// Cauchy–Schwarz once the degenerate arms are peeled off, so the ordering is well-defined).
 #[derive(Clone, Debug)]
+#[doc(hidden)]
 pub enum CylinderMeet {
     /// The planes are one plane (proportional 4-vectors) — their meet is a plane, not a line.
     /// Reachable: a nameless/`Through` population can hold one geometric plane as two handles.
@@ -642,6 +652,7 @@ pub enum CylinderMeet {
 ///
 /// The derived `Ord` is `Lo < Hi < Double`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+#[doc(hidden)]
 pub enum QuadRoot {
     /// The smaller parameter along the meet-line direction.
     Lo,
@@ -741,6 +752,7 @@ impl QuadRoot {
 /// `w` — read off a name of any other pair it is wrong.
 ///
 /// `None` is checked-`Rat` overflow only.
+#[doc(hidden)]
 pub fn ruling_side_signed(
     w: &[Rat; 4],
     def: &crate::CylinderDef,
@@ -765,6 +777,7 @@ pub fn ruling_side_signed(
 /// and so does [`ruling_side_signed`] (`v = m × n_w`, already off the axis).
 ///
 /// `None` is checked-`Rat` overflow only.
+#[doc(hidden)]
 pub fn axial_side(
     v: &[Rat; 3],
     o: &[Rat; 3],
@@ -798,6 +811,7 @@ fn side_of_axis_plane(w: &[Rat; 3], o: &[Rat; 3], at: (&MeetLine, &QuadVal)) -> 
 ///
 /// `None` for a plane along the axis (`n · m = 0` — it meets the cylinder in rulings, not a
 /// section) or checked-`Rat` overflow.
+#[doc(hidden)]
 pub fn ccw_tangent_side(
     n: &[Rat; 3],
     d: &[Rat; 3],
@@ -818,6 +832,7 @@ pub fn ccw_tangent_side(
 /// counter-clockwise about the axis — the way [`circular_order_about_seam`] counts θ — or just
 /// before.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum Toward {
     Before,
     At,
@@ -826,6 +841,7 @@ pub enum Toward {
 
 /// What [`section_height_order`] says of two plane sections.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum SectionOrder {
     /// The first section's height against the second's along the axis `m`; `Equal` exactly when
     /// the two planes are one plane, or, asked [`Toward::At`] a generator, when the sections meet
@@ -866,6 +882,7 @@ pub enum SectionOrder {
 ///
 /// Exact — it does not overflow. `None` is a plane along the axis only: its section is rulings,
 /// not a graph.
+#[doc(hidden)]
 pub fn section_height_order(
     p: &[Rat; 4],
     q: &[Rat; 4],
@@ -945,6 +962,7 @@ pub fn section_height_order(
 /// **How two plane sections of a cylinder meet**: nowhere, touching at one generator, crossing at
 /// two — or not at all apart, being one plane.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum SectionMeet {
     Same,
     Apart,
@@ -956,6 +974,7 @@ pub enum SectionMeet {
 /// pierces the cylinder along: none, one (a touch) or two. Exact; `None` only for a plane along
 /// the axis, whose section is no graph over θ — the section readers lean on that `None`, and the
 /// shape of the line of any two planes is [`line_meet_shape`]'s.
+#[doc(hidden)]
 pub fn section_meet(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderDef) -> Option<SectionMeet> {
     let sp = SectionPair::of(p, q, def)?;
     Some(meet_of(&sp.nr, &sp.r_o, &sp.o_den, def))
@@ -1041,6 +1060,7 @@ fn meet_of(
 /// any width ([`line_meet_shape`]); the values (the line's base point, the roots) are carried only
 /// where checked `Rat` holds them ([`line_meet_exact`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum LineShape {
     /// [`CylinderMeet::CoincidentPlanes`].
     CoincidentPlanes,
@@ -1083,6 +1103,7 @@ impl LineShape {
 /// when its distance to the axis is the radius. Parallel normals are one plane or no line. All in
 /// `BigInt` — [`plane_plane_cylinder`] is the checked filter in front of it
 /// ([`line_meet_exact`]).
+#[doc(hidden)]
 pub fn line_meet_shape(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderDef) -> LineShape {
     let zero = BigInt::from(0);
     let (pi, qi, mi) = (int_scaled(p), int_scaled(q), int_scaled(&def.dir()));
@@ -1147,6 +1168,7 @@ pub fn line_meet_shape(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderDef) -> 
 /// ([`line_meet_shape`]), which a reader that needs no value answers from. The checked road is the
 /// filter and the `BigInt` shape runs behind it only; debug builds check that the two give one
 /// shape wherever the checked road answers.
+#[doc(hidden)]
 pub fn line_meet_exact(
     p: &[Rat; 4],
     q: &[Rat; 4],
@@ -1187,6 +1209,7 @@ fn int_scaled_with<const N: usize>(v: &[Rat; N]) -> ([BigInt; N], BigInt) {
 /// this pure-numeric door is outside `CylinderDef::new`'s guard).
 ///
 /// `None` means checked-`Rat` overflow — an honest decline, never a wrong variant.
+#[doc(hidden)]
 pub fn plane_plane_cylinder(
     p1: &[Rat; 4],
     p2: &[Rat; 4],
@@ -1300,6 +1323,7 @@ fn line_cylinder_quadratic(
 /// rational point.
 ///
 /// `None` means checked-`Rat` overflow, or a squared radius too wide for `Rat`.
+#[doc(hidden)]
 pub fn radial_side_signed(
     def: &crate::CylinderDef,
     (line, s): (&MeetLine, &QuadVal),
@@ -1315,6 +1339,7 @@ pub fn radial_side_signed(
 
 /// What two cylinders' equations share when one is subtracted from the other.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum RadicalPlane {
     /// The axes are parallel and apart: every point on both cylinders lies on this plane
     /// `[a, b, c, d]` (`a·x + b·y + c·z + d = 0`), so the cylinders' common points are the
@@ -1335,6 +1360,7 @@ pub enum RadicalPlane {
 /// `plane_plane_cylinder(that plane, the radical plane, either cylinder)` gives.
 ///
 /// `None` means checked-`Rat` overflow, or a squared radius too wide for `Rat`.
+#[doc(hidden)]
 pub fn radical_plane(
     o1: &V3,
     m1: &V3,
@@ -1397,6 +1423,7 @@ pub fn radical_plane(
 /// parallel), or a divisor the precision cannot keep from zero. An interval proves `≠`, never `=`,
 /// so there is no `OnRuling`/`Tangent` answer here: the caller asks [`LineQuadHp::root`], which
 /// declines unless the line provably crosses the surface twice.
+#[doc(hidden)]
 pub fn plane_plane_cylinder_hp(
     p1: &[HpBounded; 4],
     p2: &[HpBounded; 4],
@@ -1460,6 +1487,7 @@ pub fn plane_plane_cylinder_hp(
 /// The line and quadratic [`plane_plane_cylinder_hp`] forms: `base + s·dir` meets the cylinder where
 /// `A·s² + B·s + C = 0`.
 #[derive(Clone, Debug)]
+#[doc(hidden)]
 pub struct LineQuadHp {
     pub base: [HpBounded; 3],
     pub dir: [HpBounded; 3],
@@ -1519,6 +1547,7 @@ impl LineQuadHp {
 /// makes the expression inhomogeneous in `w`, so `w`'s denominator `Dw` and the squared radius'
 /// `S` ride in — `sign(S(|W|²|M|² − (W·M)²) − R|M|²Dw²)` for `r² = R/S`, with `Dm²` cancelling as
 /// a positive factor.
+#[doc(hidden)]
 pub fn cylinder_radial_side(p: &V3, origin: &V3, dir: &V3, r2: &BigRat) -> Orient {
     debug_assert!(!is_zero3(dir), "cylinder axis must be nonzero");
     debug_assert!(r2.is_positive(), "cylinder squared radius must be positive");
@@ -1543,6 +1572,7 @@ pub fn cylinder_radial_side(p: &V3, origin: &V3, dir: &V3, r2: &BigRat) -> Orien
 /// segment makes the comparison `0 vs 0` and would answer "meets", which is a degeneracy, not a
 /// verdict; a segment that is not perpendicular to the axis breaks the constant-term argument
 /// this rests on.
+#[doc(hidden)]
 pub fn segment_meets_cylinder(p0: &V3, p1: &V3, origin: &V3, dir: &V3, r2: &BigRat) -> bool {
     use num_bigint::BigInt;
     use num_integer::Integer;
@@ -1715,6 +1745,7 @@ fn root_sum_side(num: &BigInt, den: &BigInt, a: &BigRat, b: &BigRat) -> Orient {
 /// no span and `planes::separated` along `C` reduces to `|W·C| > (r_a + r_b)|C|`, which is the
 /// line below; a face that reaches less than its circle — a fillet's quarter — then clears where
 /// the surface cannot. Same question, one rung down, and `nacre-ops` freezes the agreement.
+#[doc(hidden)]
 pub fn cylinders_clear(
     o_a: &V3,
     m_a: &V3,
@@ -1746,6 +1777,7 @@ pub fn cylinders_clear(
 /// [`cylinders_clear`]'s `dist > r_a + r_b`; the caller establishes parallelism. With the radii
 /// stated as squares, `|√a − √b|` is `√big − √small`, so `dist < |r_a − r_b|` reads
 /// `√big > √dist² + √small` — [`sqrt_root_sum_cmp`] again, the difference never formed.
+#[doc(hidden)]
 pub fn cylinders_nested(o_a: &V3, m_a: &V3, r2_a: &BigRat, o_b: &V3, r2_b: &BigRat) -> Orient {
     debug_assert!(!is_zero3(m_a), "cylinder axis must be nonzero");
     debug_assert!(
@@ -1812,6 +1844,7 @@ fn skew_axes_clear(o_a: &V3, m_a: &V3, r2_a: &BigRat, o_b: &V3, m_b: &V3, r2_b: 
 /// `sign(P + Q·√c)` with `P`, `Q` rational becomes `sign1_int` on
 /// `(P.num·Q.den·c.den, Q.num·P.den, c.num·c.den)` — the same `√(p/q) = √(pq)/q` fold
 /// [`integerize`] uses.
+#[doc(hidden)]
 pub fn plane_side(plane: &[Rat; 4], line: &MeetLine, s: &QuadVal) -> Orient {
     plane_side_big(&plane.map(big_q), line, s)
 }
@@ -1867,6 +1900,7 @@ enum SeamClass {
 /// convention are the sweep's to finalize; what is fixed here is the class ladder and the
 /// sign conventions, property-locked below.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum SeamOrder {
     /// At least one point lies on the seam generator (θ = 0) — outside the chart's total
     /// order, answered by name; the rank a cyclic order gives it is [`SeamOrder::seam_first`]'s.
@@ -1911,6 +1945,7 @@ impl SeamOrder {
 /// - within one open half: `sign((w₁×w₂)·m)` — positive ⇔ θ₁ < θ₂ (right-handed, |Δθ| < π).
 ///
 /// `None` on checked-`Rat` overflow (honest decline).
+#[doc(hidden)]
 pub fn circular_order_about_seam(
     origin: &V3,
     dir: &V3,
@@ -2014,6 +2049,7 @@ pub fn circular_order_about_seam(
 /// `origin`/`dir`/`ref_dir` are the cylinder `meet` was solved against, raw rational. A `Pair`
 /// gives its two points ranked, a `Tangent` its one point, and every other meet none. `None` on
 /// checked-`Rat` overflow.
+#[doc(hidden)]
 pub fn seam_ranked(
     meet: CylinderMeet,
     origin: &V3,

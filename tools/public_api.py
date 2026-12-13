@@ -72,16 +72,12 @@ TOOLCHAIN = "nightly"
 
 # Visible doors whose `Err` type is not yet in the facade's error list -- the third check's starting
 # debt, which the work that gives each an `Error` impl (or hides its door) empties.
-ERRORS_NOT_YET_LISTED = {
-    ("nacre_exact", "Carry"),
-    ("nacre_exact", "LineShape"),
-    ("nacre_topo", "WorldFail"),
-}
+ERRORS_NOT_YET_LISTED = {("nacre_topo", "WorldFail")}
 
 # Crates whose types visible signatures name though no layer re-exports them -- the closure check's
 # starting debt. Each leaves when the items naming it are hidden, or its layer re-exports it
 # (design 「파사드 `nacre`」: a type in the public API is re-exported by someone).
-CRATES_NOT_YET_REEXPORTED = {"num_bigint", "astro_float_num", "brep_to_step"}
+CRATES_NOT_YET_REEXPORTED = {"num_bigint", "brep_to_step"}
 
 # A code span that is a whole path; `f(x)` and `T<..>` spans are not read.
 PATH_SPAN = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)`")

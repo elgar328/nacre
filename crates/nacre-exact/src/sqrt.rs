@@ -61,6 +61,7 @@ impl From<Rat> for BigRat {
 
 /// [`sqrt_rat`] for a wide radicand: the root, when it is rational **and** fits `Rat` —
 /// which every stated radius does, its square being what widened.
+#[doc(hidden)]
 pub fn sqrt_rat_big(v: &BigRat) -> Option<Rat> {
     let (rn, rd) = exact_root(&v.0)?;
     BigRat(Ratio::new_raw(rn, rd)).narrow()
@@ -87,6 +88,7 @@ pub(crate) fn exact_root(
 /// width. An `f64` estimate searched over a few neighbours is the rejected alternative: its error
 /// grows with the root, past `2⁵⁵` it would leave the ±2 window searched, and it would
 /// answer «irrational» for 168 of 20,000 radii written to f64's last digit (measured).
+#[doc(hidden)]
 pub fn sqrt_rat(v: Rat) -> Option<Rat> {
     let (num, den) = (*v.0.numer(), *v.0.denom());
     if num < 0 {
@@ -104,6 +106,7 @@ pub fn sqrt_rat(v: Rat) -> Option<Rat> {
 /// The result has about 53 significant bits: it is never below `√x` and exceeds it by less than
 /// one part in `2⁵²`. Where `√x` itself has that few bits it is the root exactly
 /// (`√(9/4) = 3/2`). Every non-negative `Rat` has one.
+#[doc(hidden)]
 pub fn sqrt_upper_rat(x: Rat) -> Option<Rat> {
     use num_bigint::BigInt;
     use num_integer::Integer;
@@ -150,6 +153,7 @@ pub fn sqrt_upper_rat(x: Rat) -> Option<Rat> {
 /// **This branch is why an axis-aligned model pays nothing.** A frame normal of `(0, 0, 1)` has
 /// `n·n = 1` and lands here with `1.0`, exactly, without touching arbitrary precision — the same
 /// role [`Angle::cos_sin_rat`] plays for a quadrantal rotation.
+#[doc(hidden)]
 pub fn inv_sqrt_rat(v: Rat) -> Option<Rat> {
     if v <= Rat::from_int(0) {
         return None;
@@ -179,6 +183,7 @@ pub fn inv_sqrt_rat(v: Rat) -> Option<Rat> {
 ///
 /// `None` when `v ≤ 0` — there is no frame normal with a non-positive squared length, so that is a
 /// broken premise rather than an unusual input.
+#[doc(hidden)]
 pub fn inv_sqrt_hp(v: Rat, prec: usize) -> Option<HpBounded> {
     if v <= Rat::from_int(0) {
         return None;
@@ -203,6 +208,7 @@ pub fn inv_sqrt_hp(v: Rat, prec: usize) -> Option<HpBounded> {
 /// words to `max(bits, prec_floor, 128)` bits rounded up to whole words, and astro-float
 /// normalizes it. Measured on an 80,001-bit integer (native release): a Horner loop at full width
 /// takes 0.18 s — paid on every rung of a wide radicand's climb — and the words under 0.1 ms.
+#[doc(hidden)]
 pub fn bigint_to_bigfloat(x: &num_bigint::BigInt, prec_floor: usize) -> BigFloat {
     use astro_float::{Exponent, WORD_BIT_SIZE, Word};
     let bits = x.magnitude().bits() as usize;
@@ -242,6 +248,7 @@ pub fn bigint_to_bigfloat(x: &num_bigint::BigInt, prec_floor: usize) -> BigFloat
 ///
 /// **Uncached** — the wide population is a fraction of a percent of pushes and the memo key
 /// would be a `BigInt`; measured before optimizing, per the cache philosophy.
+#[doc(hidden)]
 pub fn inv_sqrt_hp_big(v: &num_bigint::BigInt, prec: usize) -> Option<HpBounded> {
     if v.sign() != num_bigint::Sign::Plus {
         return None;
@@ -292,6 +299,7 @@ fn inv_sqrt_hp_uncached(v: Rat, prec: usize) -> HpBounded {
 /// alone, whatever route or precision computed it; a value that depended on the computation would
 /// let two builds disagree by an ulp, which is the failure `f64::sin` shows (`sin 27°`, see
 /// [`Angle::cos_sin_f64`]).
+#[doc(hidden)]
 pub fn inv_sqrt_f64(v: Rat) -> Option<f64> {
     if v <= Rat::from_int(0) {
         return None;
@@ -325,6 +333,7 @@ fn inv_sqrt_f64_uncached(v: Rat) -> f64 {
 /// decides it: an irrational number is never a rounding boundary, and the separation bound
 /// (`separation_cap`) proves the depth its radicand's width earns is enough. `None`, too, for a
 /// nonzero root whose nearest `f64` is not normal, on either road: no `f64` says it.
+#[doc(hidden)]
 pub fn sqrt_f64(v: &BigRat) -> Option<f64> {
     if v.is_negative() {
         return None;
@@ -353,6 +362,7 @@ pub fn sqrt_f64(v: &BigRat) -> Option<f64> {
 /// **A zero component is `+0.0`.** The sign of the vector belongs to the integers handed in, so
 /// a caller that turns the direction negates them before asking — negating the `f64` afterwards
 /// would write `-0.0`, a different bit pattern for the same value.
+#[doc(hidden)]
 pub fn unit_vector_f64(n: &[num_bigint::BigInt; 3]) -> Option<[f64; 3]> {
     use num_traits::ToPrimitive;
     let nn = &n[0] * &n[0] + &n[1] * &n[1] + &n[2] * &n[2];
@@ -398,6 +408,7 @@ pub fn unit_vector_f64(n: &[num_bigint::BigInt; 3]) -> Option<[f64; 3]> {
 ///
 /// The reading is at octave granularity, so it can sit up to 2× above the true error —
 /// conservative in the sound direction, and still a measurement. `None` when `v ≤ 0`.
+#[doc(hidden)]
 pub fn inv_sqrt_error_of(v: Rat, f: f64) -> Option<f64> {
     if v <= Rat::from_int(0) {
         return None;

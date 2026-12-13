@@ -147,7 +147,6 @@ impl Eq for topo::Motion
 impl Eq for topo::MotionNode
 impl Eq for topo::Orientation
 impl Eq for topo::WorldFail
-impl From<exact::Carry> for topo::WorldFail
 impl Hash for topo::FramePlacement
 impl Hash for topo::HalfEdge
 impl Hash for topo::Motion

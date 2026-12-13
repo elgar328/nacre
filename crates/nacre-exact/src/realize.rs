@@ -42,6 +42,7 @@ use super::*;
 /// a link.) Cheaper ways to shrink that arithmetic (an FMA, a compensated
 /// evaluation) stay in `f64` and keep the laziness, so they are the candidates if the term ever
 /// needs to move.
+#[doc(hidden)]
 pub fn round_to_f64(mid: &BigFloat, rad: Mag) -> Option<f64> {
     if mid.is_nan() || mid.is_inf() {
         return None;
@@ -463,6 +464,7 @@ fn round_shifted(num: &num_bigint::BigInt, den: &num_bigint::BigInt, k: i64) -> 
 /// `0.13086419695308637578…`.
 ///
 /// `true` means the `f64` **is** the rational, so a caller may honestly say its error is zero.
+#[doc(hidden)]
 pub fn nearest_f64_big(num: &num_bigint::BigInt, den: &num_bigint::BigInt) -> Option<(f64, bool)> {
     if num.sign() == num_bigint::Sign::NoSign {
         return Some((0.0, true));
@@ -528,6 +530,7 @@ pub fn nearest_f64_big(num: &num_bigint::BigInt, den: &num_bigint::BigInt) -> Op
 /// For a value that really is rational — a three-plane meet, a `QuadVal` whose radical vanishes
 /// — every digit this prints is a digit of the coordinate itself, not of an approximation to it.
 /// That is the thing an exact kernel can say and a floating-point one cannot.
+#[doc(hidden)]
 pub fn decimals_of_ratio(
     num: &num_bigint::BigInt,
     den: &num_bigint::BigInt,
@@ -556,6 +559,7 @@ pub fn decimals_of_ratio(
 /// `ladder_f64` climbs. That is why this reports undecided rather than picking:
 /// a digit invented here would be indistinguishable, to everything downstream, from one the
 /// definition actually determines.
+#[doc(hidden)]
 pub fn round_to_digits(mid: &BigFloat, rad: Mag, places: usize) -> Option<String> {
     if mid.is_nan() || mid.is_inf() {
         return None;
@@ -598,6 +602,7 @@ pub(crate) fn sqrt_hp(v: Rat, prec: usize) -> Option<HpBounded> {
 
 /// [`sqrt_hp`] for a wide radicand — `√(n/d) = n · (1/√(n·d))`, so the one `BigInt` radical
 /// primitive ([`inv_sqrt_hp_big`]) is the only place a root is approached.
+#[doc(hidden)]
 pub fn sqrt_hp_big(v: &BigRat, prec: usize) -> Option<HpBounded> {
     if v.is_negative() {
         return None;
@@ -615,6 +620,7 @@ pub fn sqrt_hp_big(v: &BigRat, prec: usize) -> Option<HpBounded> {
 /// Exact when the radical vanishes or resolves ([`quad::QuadVal::as_rat`]) — the value is asked,
 /// not its provenance, so a tangency's rational root takes the rational road even though it
 /// arrived through the same variant as an irrational one.
+#[doc(hidden)]
 pub fn quad_hp(q: &quad::QuadVal, prec: usize) -> Option<HpBounded> {
     if let Some(r) = q.as_rat() {
         // The rational is the value; the only error is this realization's own rounding — charged
@@ -631,6 +637,7 @@ pub fn quad_hp(q: &quad::QuadVal, prec: usize) -> Option<HpBounded> {
 
 /// `base + dir·s` for exact rational `base`/`dir` and a realized `s` — the last step of a point
 /// that lives at a parameter along an exactly-stated line.
+#[doc(hidden)]
 pub fn affine_hp(base: Rat, dir: Rat, s: &HpBounded, prec: usize) -> Option<HpBounded> {
     let term = HpBounded::of_rat(dir, prec).mul(s, prec);
     Some(HpBounded::of_rat(base, prec).add(&term, prec))
@@ -647,6 +654,7 @@ pub fn affine_hp(base: Rat, dir: Rat, s: &HpBounded, prec: usize) -> Option<HpBo
 /// rationals. When `r2` is a rational's square — every radius a user writes — the single irrational
 /// step is `1/|e₁|`, one `inv_sqrt_hp` with exact arithmetic around it; otherwise `√r2` is realized
 /// beside it.
+#[doc(hidden)]
 pub fn seam_point_hp(
     centre: [Rat; 3],
     e1: [Rat; 3],

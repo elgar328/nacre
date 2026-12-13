@@ -15,6 +15,7 @@ use super::*;
 /// composition overflows `i128`. A direction reads `M` alone, so it still answers there — only
 /// points and planes need the offset.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub struct AxisAffine {
     m: [[i8; 3]; 3],
     t: Option<[Rat; 3]>,

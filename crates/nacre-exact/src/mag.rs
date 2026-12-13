@@ -1,5 +1,6 @@
 //! [`Mag`] — a non-negative upper bound that does not run out of exponent range — and
-//! [`MagLo`], its lower-bound twin.
+//! [`MagLo`], its lower-bound twin. A caller reads a `Mag` ([`Mag::upper_f64`], [`Mag::exp2`],
+//! [`Mag::lt`]); its arithmetic and `MagLo` are the judge's, `#[doc(hidden)]`.
 //!
 //! **Why not `f64`.** Every error radius in the judgment path is proportional to `2⁻ᵖʳᵉᶜ`, and the
 //! precision ladder climbs. At 2048 bits that factor is `≈1e-617`, which underflows an `f64` to
@@ -100,6 +101,7 @@ fn pow2_upper_f64(e: i64) -> f64 {
 ///
 /// Not `Mag::above(x).upper_f64()`: [`Mag::above`] holds `2^exponent` with a mantissa of `0.5`,
 /// which [`Mag::upper_f64`] reads as `2^(exponent + 1)` — one octave high for every nonzero `x`.
+#[doc(hidden)]
 pub fn bigfloat_upper_f64(x: &BigFloat) -> f64 {
     if x.is_zero() {
         return 0.0;
@@ -114,6 +116,7 @@ impl Mag {
     pub const ZERO: Mag = Mag { m: 0.0, e: 0 };
 
     /// Exactly `2^e`.
+    #[doc(hidden)]
     pub fn pow2(e: i64) -> Mag {
         Mag { m: 0.5, e: e + 1 }
     }
@@ -121,6 +124,7 @@ impl Mag {
     /// An upper bound on `|x| · 2^e`, one rounding step above it even where `x` is exact. Zero `x`
     /// gives [`Mag::ZERO`]; an infinite or NaN `x` has no bound, and gives one past every `f64`
     /// ([`Mag::upper_f64`] reads it as infinite) — a zero would say the quantity is exact.
+    #[doc(hidden)]
     pub fn scaled(x: f64, e: i64) -> Mag {
         let x = x.abs();
         if x == 0.0 {
@@ -134,6 +138,7 @@ impl Mag {
     }
 
     /// An upper bound on `|x|` — [`Mag::scaled`] at `e = 0`.
+    #[doc(hidden)]
     pub fn of(x: f64) -> Mag {
         Mag::scaled(x, 0)
     }
@@ -144,6 +149,7 @@ impl Mag {
     /// ([`bigfloat_upper_f64`] is its `f64` twin): the interval arithmetic, the trig and the
     /// inverse-square-root realizations all charge their rounding as a multiple of it. (A spelling
     /// without the zero guard charges an exact zero a rounding it never paid.)
+    #[doc(hidden)]
     pub fn above(x: &BigFloat) -> Mag {
         match x.exponent() {
             _ if x.is_zero() => Mag::ZERO,
@@ -184,6 +190,7 @@ impl Mag {
 
     /// An upper bound on `self + other`. Named apart from `std::ops::Add` on purpose: this
     /// rounds **away from zero**, which an operator would not lead a reader to expect.
+    #[doc(hidden)]
     pub fn plus(self, other: Mag) -> Mag {
         if self.m == 0.0 {
             return other;
@@ -209,6 +216,7 @@ impl Mag {
     }
 
     /// An upper bound on `self · other`, rounded away from zero. See [`plus`](Self::plus).
+    #[doc(hidden)]
     pub fn times(self, other: Mag) -> Mag {
         if self.m == 0.0 || other.m == 0.0 {
             return Mag::ZERO;
@@ -228,6 +236,7 @@ impl Mag {
     /// by an upper bound would understate the quotient. `None` when `d` is zero — there is no
     /// bound to give, and returning a large one would be a guess. A dividend with no bound gives
     /// none.
+    #[doc(hidden)]
     pub fn over(self, d: MagLo) -> Option<Mag> {
         let d = d.0;
         if d.m == 0.0 {
@@ -291,6 +300,7 @@ fn step_down(x: f64) -> f64 {
 /// Every operation rounds toward zero, and only by the step the `f64` arithmetic actually took
 /// upward: an exact result (a power of two, a quotient of equals) stays exact.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[doc(hidden)]
 pub struct MagLo(Mag);
 
 impl MagLo {
@@ -460,6 +470,7 @@ impl MagLo {
 /// rounded to `0.0` would otherwise carry a proven zero. As a [`Mag`], so the bound of a tiny
 /// number cannot vanish on the way out. The one rule for every cache number that is a correct
 /// rounding: a realized coordinate and each part of a realized surface or edge.
+#[doc(hidden)]
 pub fn half_ulp(v: f64) -> Mag {
     let relative = Mag::of(v).times(Mag::pow2(-53));
     let floor = Mag::of(f64::MIN_POSITIVE);

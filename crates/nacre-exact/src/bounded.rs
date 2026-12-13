@@ -1,4 +1,5 @@
-//! **A value and the error it is caught in** — one machine at two precisions.
+//! **A value and the error it is caught in** — one machine at two precisions. Plumbing between
+//! the kernel's layers: both types are `#[doc(hidden)]`.
 //!
 //! [`Bounded`] is the `f64` filter: a value with an error radius, propagated through every
 //! operation, whose sign is only reported when the interval clears zero. [`HpBounded`] is the same
@@ -33,6 +34,7 @@ use crate::{HP_RM, Mag, MagLo, Rat};
 /// denominator of `2⁵⁴+1` took a coordinate's error bound from `2⁻²⁵¹` to `2⁻⁵⁰`. Chained exact
 /// rational arithmetic multiplies denominators, so that is not an exotic input; it is what the
 /// crate's own bit-growth note is about.
+#[doc(hidden)]
 pub fn rat_to_bigfloat(r: Rat, prec: usize) -> BigFloat {
     // `from_i128` needs at least 128 bits to hold the integer before the division rounds it.
     let p = prec.max(128);
@@ -42,6 +44,7 @@ pub fn rat_to_bigfloat(r: Rat, prec: usize) -> BigFloat {
 /// A value with a symmetric error radius (`value ± error`, `error ≥ 0`). Arithmetic keeps
 /// `error` a sound upper bound (worst case), plus a per-op f64-rounding inflation.
 #[derive(Clone, Copy, Debug)]
+#[doc(hidden)]
 pub struct Bounded {
     pub value: f64,
     pub error: f64,
@@ -147,6 +150,7 @@ impl Bounded {
 /// decoration: [`crate::round_to_f64`] and [`crate::round_to_digits`] both need it to say whether
 /// an answer is determined — a value without it can only be rounded by guessing.
 #[derive(Clone, Debug)]
+#[doc(hidden)]
 pub struct HpBounded {
     pub value: BigFloat,
     pub error: Mag,
@@ -370,6 +374,7 @@ impl HpBounded {
 /// `x·y` for two interval vectors at `prec`, with the error its products and sums carry. Either
 /// vector may hold its components or borrow them (`&[&HpBounded; 3]`), so a row read out of a
 /// matrix is not copied.
+#[doc(hidden)]
 pub fn dot3_hp<A, B>(x: &[A; 3], y: &[B; 3], prec: usize) -> HpBounded
 where
     A: core::borrow::Borrow<HpBounded>,
@@ -382,6 +387,7 @@ where
 
 /// `x × y` for two interval vectors at `prec`, with the error its products and differences carry.
 /// Either vector may hold its components or borrow them, as in [`dot3_hp`].
+#[doc(hidden)]
 pub fn cross3_hp<A, B>(x: &[A; 3], y: &[B; 3], prec: usize) -> [HpBounded; 3]
 where
     A: core::borrow::Borrow<HpBounded>,

@@ -14,6 +14,7 @@ use super::*;
 ///
 /// The consumer is the prism builder's winding question: a ring whose arcs are quarter turns has
 /// twice its signed area equal to such a sum (`nacre-ops`, `Ring2d::winding_sign`).
+#[doc(hidden)]
 pub fn sign_a_plus_b_pi_int(a: &num_bigint::BigInt, b: &num_bigint::BigInt) -> Option<Orient> {
     use num_bigint::BigInt;
     use num_traits::{Signed, Zero};
@@ -48,6 +49,7 @@ pub fn sign_a_plus_b_pi_int(a: &num_bigint::BigInt, b: &num_bigint::BigInt) -> O
 /// counter-clockwise when `ccw`; `start == end` is the whole circle. `r2` is the squared radius —
 /// the form the sketch truth holds, and the one the area term wants.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub struct QuarterArc {
     pub center: [Rat; 2],
     pub r2: Rat,
@@ -70,6 +72,7 @@ pub struct QuarterArc {
 /// quarter-turn multiple (no producer makes one today — the kit's fillet is axis-aligned, so its
 /// `arc_to_rat` arcs are quarter-turns; the type allows more) or for a sum that lands inside the π
 /// bracket.
+#[doc(hidden)]
 pub fn winding_sign_quarter_arcs(lines: &[[[Rat; 2]; 2]], arcs: &[QuarterArc]) -> Option<Orient> {
     use num_bigint::{BigInt, Sign};
     use num_integer::Integer;
@@ -127,6 +130,7 @@ pub fn winding_sign_quarter_arcs(lines: &[[[Rat; 2]; 2]], arcs: &[QuarterArc]) -
 
 /// [`sign_a_plus_b_pi_int`] for rationals: `a + b·π` and `(a·db + b·da·π)` share a sign since
 /// `da·db > 0`.
+#[doc(hidden)]
 pub fn sign_a_plus_b_pi(a: Rat, b: Rat) -> Option<Orient> {
     use num_bigint::BigInt;
     let (an, ad) = (BigInt::from(a.numer()), BigInt::from(a.denom()));

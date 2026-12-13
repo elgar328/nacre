@@ -252,6 +252,7 @@ pub enum WorldFail {
     Width,
 }
 
+#[doc(hidden)]
 impl From<nacre_exact::Carry> for WorldFail {
     fn from(c: nacre_exact::Carry) -> Self {
         match c {

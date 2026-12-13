@@ -1,6 +1,5 @@
-//! Exact arithmetic for the nacre kernel — rational values, the exact questions asked of
-//! planes and points, and the realization of an exact value as an `f64` or at a chosen
-//! precision.
+//! Exact arithmetic for the nacre kernel — rational values, the names and motions a model is
+//! stated in, and the exact sign a sketch asks of its points.
 //!
 //! - **Values.** [`Rat`] is a rational scalar: a fixed-width `Ratio<i128>` whose arithmetic is
 //!   checked, so an overflow is an answer (`None`) the caller sees, never a panic or a silent
@@ -8,13 +7,15 @@
 //!   exactly `7.7` ([`Rat::from_decimal`]). [`Angle`] is rational degrees, normalized mod 360
 //!   with exact accumulation, so a full turn lands back on exactly `0`; the quarter turns have
 //!   exact cosines and sines ([`Angle::cos_sin_rat`]), and every angle realizes as `f64`
-//!   ([`Angle::cos_sin_f64`]) or at a chosen precision ([`Angle::cos_sin_hp`]).
-//! - **Exact questions.** A plane's canonical name ([`PlaneName`]), where planes meet
-//!   ([`three_planes_rat`]), numbers of the form `a + b√c` ([`QuadVal`]), and the exact rigid
-//!   motions ([`Isometry`]).
-//! - **Realization.** A value with a proved error bound, at `f64` and at arbitrary precision
-//!   ([`Bounded`], [`HpBounded`]), and the `f64` a proved enclosure rounds to — `None` while the
-//!   enclosure still straddles a rounding boundary ([`round_to_f64`]).
+//!   ([`Angle::cos_sin_f64`]). [`BigRat`] holds a square too wide for `Rat` (a cylinder's `r²`).
+//! - **Names and motions.** A plane's canonical name ([`PlaneName`]), a cylinder's statement
+//!   ([`CylinderDef`]), where three planes meet ([`MeetPoint`]), and the exact rigid motions
+//!   ([`Isometry`], [`Rotation`] about an [`Axis`]).
+//! - **A sketch's sign.** [`orient2d_rat`] answers which side of a line a rational point is on
+//!   ([`Orient`]); [`Mag`] is the upper bound a cache or a judgement reports its width in.
+//!
+//! The rest of the crate — the exact predicates, the realization machinery and the `quad` tower —
+//! is plumbing between the kernel's layers, `#[doc(hidden)]`.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 pub mod bounded;
@@ -71,6 +72,7 @@ pub use winding::*;
 ///
 /// Public because the judge (`nacre-judge`) rounds with it too — one mode in two places is one
 /// more thing that can drift.
+#[doc(hidden)]
 pub const HP_RM: RoundingMode = RoundingMode::ToEven;
 
 thread_local! {

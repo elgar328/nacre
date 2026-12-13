@@ -73,6 +73,7 @@ pub(crate) fn orient2d_big(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
 /// The sign convention is the name's own: which side is positive depends on how the canonical
 /// coefficients came out, so callers should compare against `0`, not against each other across
 /// planes.
+#[doc(hidden)]
 pub fn plane_residual_sign(name: &PlaneName, p: [Rat; 3]) -> i8 {
     match name {
         PlaneName::Narrow(c) => {
@@ -119,6 +120,7 @@ fn residual_sign_big(ci: &[num_bigint::BigInt; 4], p: [Rat; 3]) -> i8 {
 /// **A zero vector is parallel to everything**, this predicate included: `0 × b = 0`. Callers
 /// that mean "these two span a plane" therefore get the answer they want — a zero direction
 /// spans nothing — without a separate zero check.
+#[doc(hidden)]
 pub fn parallel_rat(a: &[Rat; 3], b: &[Rat; 3]) -> bool {
     use num_traits::Zero;
     let (x, _) = lift3(a);
@@ -130,6 +132,7 @@ pub fn parallel_rat(a: &[Rat; 3], b: &[Rat; 3]) -> bool {
 /// **The sign of `a · b`** for rational vectors, exactly and always — [`Orient::Zero`] exactly
 /// when they are perpendicular. Bilinear, so each vector's positive denominator factors out of
 /// the answer and the lift's scales are dropped.
+#[doc(hidden)]
 pub fn dot_sign_rat(a: &[Rat; 3], b: &[Rat; 3]) -> Orient {
     let (x, _) = lift3(a);
     let (y, _) = lift3(b);
@@ -141,6 +144,7 @@ pub fn dot_sign_rat(a: &[Rat; 3], b: &[Rat; 3]) -> Orient {
 /// **How a plane stands to a cylinder's axis** — the one relation a plane × cylinder section
 /// depends on, and so what kind of curve an edge on that pair is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[doc(hidden)]
 pub enum AxisRelation {
     /// The plane crosses the axis squarely (normal ∥ axis): the section is a circle.
     Across,
@@ -171,6 +175,7 @@ fn axis_relation_int(n: &[num_bigint::BigInt; 3], d: &[num_bigint::BigInt; 3]) -
 
 /// [`AxisRelation`] of a plane with normal `n` to an axis `d` — each lifted to integers by its own
 /// positive denominator, which the relation cannot see.
+#[doc(hidden)]
 pub fn axis_relation(n: &[Rat; 3], d: &[Rat; 3]) -> AxisRelation {
     axis_relation_int(&lift3(n).0, &lift3(d).0)
 }
@@ -179,6 +184,7 @@ pub fn axis_relation(n: &[Rat; 3], d: &[Rat; 3]) -> AxisRelation {
 /// relation reads, carried through the motions a chain records. Exact at any width: a `Wide`
 /// plane name's normal is one too.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub struct LineDir([num_bigint::BigInt; 3]);
 
 impl LineDir {
@@ -261,6 +267,7 @@ pub(super) fn orient_of(s: i8) -> Orient {
 /// un-reducing a canonical vector — cannot move the answer; negating a `p` row cannot either
 /// (it negates `D` and the dot together), while negating `j` negates the answer. `D = 0`
 /// (the three planes meet in no point) returns `0` with no branch, as in the twin.
+#[doc(hidden)]
 pub fn int_plane_side(p: [&[num_bigint::BigInt; 4]; 3], j: &[num_bigint::BigInt; 4]) -> i8 {
     let (dvec, d) = cramer_big(p);
     let side: num_bigint::BigInt =
@@ -274,6 +281,7 @@ pub fn int_plane_side(p: [&[num_bigint::BigInt; 4]; 3], j: &[num_bigint::BigInt;
 /// numerator and its denominator together.
 ///
 /// **Precondition:** both triples meet in a point (`Da, Db ≠ 0`), as in the twin.
+#[doc(hidden)]
 pub fn int_cmp_coord(
     a: [&[num_bigint::BigInt; 4]; 3],
     b: [&[num_bigint::BigInt; 4]; 3],
@@ -293,6 +301,7 @@ pub fn int_cmp_coord(
 ///
 /// The value twin of [`dot_sign_rat`], which answers only the sign and never overflows because it
 /// lifts to `BigInt`. A caller that needs the number takes this and handles the `None`.
+#[doc(hidden)]
 pub fn dot3_rat(x: &[Rat; 3], y: &[Rat; 3]) -> Option<Rat> {
     x[0].checked_mul(y[0])?
         .checked_add(x[1].checked_mul(y[1])?)?
@@ -304,6 +313,7 @@ pub fn dot3_rat(x: &[Rat; 3], y: &[Rat; 3]) -> Option<Rat> {
 /// Exact and in ℚ, so the result is a normal of the plane the two vectors span whenever they are
 /// independent; a zero vector back means they are parallel, which [`parallel_rat`] answers
 /// without the multiplications.
+#[doc(hidden)]
 pub fn cross3_rat(x: &[Rat; 3], y: &[Rat; 3]) -> Option<[Rat; 3]> {
     Some([
         x[1].checked_mul(y[2])?
@@ -319,6 +329,7 @@ pub fn cross3_rat(x: &[Rat; 3], y: &[Rat; 3]) -> Option<[Rat; 3]> {
 /// relative to plane `b`, the integer twin of `nacre_predicates::det3_sign` on plane normals
 /// (`d` never enters). Direction-sensitive in every row: negating one normal negates the
 /// answer.
+#[doc(hidden)]
 pub fn int_dir_sign(n: [&[num_bigint::BigInt; 4]; 3]) -> i8 {
     big_sign(&det3_big(n.map(|r| [&r[0], &r[1], &r[2]])))
 }

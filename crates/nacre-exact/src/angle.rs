@@ -49,6 +49,7 @@ impl Angle {
     /// why a process-wide memo is sound here and a handle-keyed one would not be.
     ///
     /// Returns `(cos, sin)`, each with the radius it carries.
+    #[doc(hidden)]
     pub fn cos_sin_hp(self, prec: usize) -> (HpBounded, HpBounded) {
         if let Some(hit) = TRIG.with_borrow(|t| t.get(&(self, prec)).cloned()) {
             return hit;
@@ -220,6 +221,7 @@ impl Angle {
     ///
     /// The reading is at octave granularity (`2^exponent` of the residual), so it can sit up to 2×
     /// above the true error. Conservative in the sound direction, and still a measurement.
+    #[doc(hidden)]
     pub fn cos_sin_error_of(self, c: f64, s: f64) -> (f64, f64) {
         let key = (self, c.to_bits(), s.to_bits());
         if let Some(hit) = F64_ERR.with_borrow(|m| m.get(&key).copied()) {

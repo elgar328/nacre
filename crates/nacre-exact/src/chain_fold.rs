@@ -12,6 +12,7 @@ type Q = Ratio<BigInt>;
 /// The two are asked in this order — whether the image is rational at all, then whether `Rat`
 /// holds it — so a statement the chain puts off the rationals is never named for its width.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum Carry {
     /// The chain carries this statement to an irrational image: no width would state it.
     Irrational,
@@ -46,6 +47,7 @@ pub enum Carry {
 /// ([`ChainFold::dir_along`] — some positive multiple of its image, for a caller that only needs
 /// where it points). Only the second can be rational where a length is not.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub struct ChainFold {
     frame: Option<Box<FramePart>>,
     axis: AxisAffine,

@@ -27,6 +27,7 @@ use super::*;
 /// `None` when the plane is degenerate, when the origin projection is not rational, or when the
 /// squared lengths the realization needs do not fit `i128` — all three are honest declines the
 /// caller sees and decides on.
+#[doc(hidden)]
 pub fn plane_frame(coeffs: [Rat; 4]) -> Option<PlaneFrame> {
     let (origin, ref_dir) = plane_frame_default(coeffs)?;
     plane_frame_named(coeffs, origin, ref_dir)
@@ -53,6 +54,7 @@ pub fn plane_frame(coeffs: [Rat; 4]) -> Option<PlaneFrame> {
 /// has no fold. Unprojected, an off-plane `ref_dir` builds a frame whose `û` leaves the plane — a
 /// square extruded on `z = 0` with `ref_dir = (1, 1, 0.5)` comes out a different solid that
 /// `validate` passes, and with `(1, 0, 3)` one it rejects face by face.
+#[doc(hidden)]
 pub fn plane_frame_placed(
     c: [Rat; 4],
     named: Option<([Rat; 3], [Rat; 3])>,
@@ -98,6 +100,7 @@ pub fn plane_frame_placed(
 /// A caller who names their own sketch origin and `+u` passes those to [`plane_frame_named`]
 /// instead — a named plane can insist on axes no derivation would produce, and the script layer's
 /// `ZX` (whose `+u` is `+ẑ`, not `ẑ × n = −x̂`) is exactly such a case.
+#[doc(hidden)]
 pub fn plane_frame_default(coeffs: [Rat; 4]) -> Option<([Rat; 3], [Rat; 3])> {
     let origin = plane_origin_projection(coeffs)?;
     let n = reduce_direction([coeffs[0], coeffs[1], coeffs[2]])?;
@@ -118,6 +121,7 @@ pub fn plane_frame_default(coeffs: [Rat; 4]) -> Option<([Rat; 3], [Rat; 3])> {
 ///
 /// `None` on a degenerate plane or direction, when the origin projection is not rational, or when
 /// the squared lengths the realization divides by do not fit `i128`.
+#[doc(hidden)]
 pub fn plane_frame_named(
     coeffs: [Rat; 4],
     origin: [Rat; 3],
@@ -164,6 +168,7 @@ pub fn plane_frame_named(
 /// carried because they are what the realization divides by and because computing them here is
 /// what proves the frame fits `i128` before anything tries to use it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[doc(hidden)]
 pub struct PlaneFrame {
     pub origin: [Rat; 3],
     pub u_raw: [Rat; 3],

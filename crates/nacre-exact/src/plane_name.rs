@@ -3,6 +3,7 @@ use super::*;
 ///
 /// See [`canonical_plane_coeffs`] for why the result is canonicalized and why the inputs must be
 /// rational by construction rather than lifted from f64 coefficients. `None` on `i128` overflow.
+#[doc(hidden)]
 pub fn plane_from_point_normal(n: [Rat; 3], point: [Rat; 3]) -> Option<[Rat; 4]> {
     let mut d = Rat::from_int(0);
     for i in 0..3 {
@@ -14,6 +15,7 @@ pub fn plane_from_point_normal(n: [Rat; 3], point: [Rat; 3]) -> Option<[Rat; 4]>
 /// The canonical rational plane through three points, normal `(b − a) × (c − a)` — the exact twin
 /// of `nacre_geom::Plane::through_points`, so the two describe the same plane with the same
 /// orientation. `None` if the points are collinear (no plane) or on `i128` overflow.
+#[doc(hidden)]
 pub fn plane_through_points(a: [Rat; 3], b: [Rat; 3], c: [Rat; 3]) -> Option<[Rat; 4]> {
     let d = |p: [Rat; 3], q: [Rat; 3]| -> Option<[Rat; 3]> {
         Some([
@@ -106,6 +108,7 @@ impl PlaneName {
 /// // x + y = 1: parallel to z only.
 /// assert_eq!(normal_zeros(&[r(1), r(1), r(0), r(-1)]), [false, false, true]);
 /// ```
+#[doc(hidden)]
 pub fn normal_zeros(coeffs: &[Rat; 4]) -> [bool; 3] {
     let zero = Rat::from_int(0);
     [0, 1, 2].map(|k| coeffs[k] == zero)
@@ -137,6 +140,7 @@ pub fn normal_zeros(coeffs: &[Rat; 4]) -> [bool; 3] {
 /// **Cost is paid only on the fallback.** The `Rat` route runs first and is the answer whenever
 /// it fits; `BigInt` is reached on the rest. Nothing here is on a boolean's inner loop — a plane is
 /// named once per `Model::push_plane`.
+#[doc(hidden)]
 pub fn plane_name_exact(a: [Rat; 3], b: [Rat; 3], c: [Rat; 3]) -> Option<PlaneName> {
     plane_through_points(a, b, c)
         .map(PlaneName::Narrow)
@@ -228,6 +232,7 @@ pub(crate) fn canonical_name_ints(mut num: [num_bigint::BigInt; 4]) -> Option<(P
 /// `None` means the points are collinear and name no plane — width is never a cause here, on
 /// either side: wide points are lifted the same way, and a canonical answer too wide for `Rat`
 /// comes back [`PlaneName::Wide`].
+#[doc(hidden)]
 pub fn plane_name_from_meets(points: [&MeetPoint; 3]) -> Option<PlaneName> {
     plane_name_from_lifted(points.map(lift_meet))
 }
@@ -273,11 +278,13 @@ fn lifted_normal(
 ///
 /// The factor is why this is a direction and not a vector: it answers *which way*, which is all
 /// a plane's sense asks, and it never overflows because nothing here is narrowed.
+#[doc(hidden)]
 pub fn triple_normal(points: [&MeetPoint; 3]) -> Option<[num_bigint::BigInt; 3]> {
     lifted_normal(&points.map(lift_meet))
 }
 
 /// Which way `n` faces `toward` — the exact sign of `n · toward`.
+#[doc(hidden)]
 pub fn normal_sense(n: &[num_bigint::BigInt; 3], toward: [Rat; 3]) -> Orient {
     let (t, _) = lift_meet(&MeetPoint::Narrow(toward));
     dot_sign(n, &t)
@@ -285,6 +292,7 @@ pub fn normal_sense(n: &[num_bigint::BigInt; 3], toward: [Rat; 3]) -> Orient {
 
 /// Whether two normals of **one plane** point the same way. Two such normals are parallel, so the
 /// dot product is never zero and its sign is the whole answer.
+#[doc(hidden)]
 pub fn same_sense(a: &[num_bigint::BigInt; 3], b: &[num_bigint::BigInt; 3]) -> bool {
     let s = dot_sign(a, b);
     debug_assert!(s != Orient::Zero, "two normals of one plane are parallel");
@@ -297,6 +305,7 @@ pub fn same_sense(a: &[num_bigint::BigInt; 3], b: &[num_bigint::BigInt; 3]) -> b
 /// caller that wants the line to run a particular way turns the result (`0.0 - c` turns it
 /// exactly and keeps a zero `+0.0`). `None` for parallel planes, which meet in no line, and where a
 /// component's nearest `f64` is not normal ([`unit_vector_f64`]).
+#[doc(hidden)]
 pub fn meet_direction_f64(a: &PlaneName, b: &PlaneName) -> Option<[f64; 3]> {
     let (p, q) = (a.coeff_ints(), b.coeff_ints());
     unit_vector_f64(&[
@@ -313,6 +322,7 @@ pub fn meet_direction_f64(a: &PlaneName, b: &PlaneName) -> Option<[f64; 3]> {
 /// the comparison that recovers one against a statement. The points must be the plane's own —
 /// on the named plane, in the frame the name speaks — so the two normals are parallel and the
 /// answer is never a near call.
+#[doc(hidden)]
 pub fn name_along_points(name: &PlaneName, points: [&MeetPoint; 3]) -> Option<bool> {
     // An interval filter, then the `Rat` route, then integers that cannot overflow — the judge's
     // shape and `plane_residual_sign`'s. The two normals are parallel, so the dot is a full
@@ -407,6 +417,7 @@ fn dot_sign(a: &[num_bigint::BigInt; 3], b: &[num_bigint::BigInt; 3]) -> Orient 
 /// keeps the plain rational and the geometric tests answer instead. Nothing is wrong, one shortcut is unavailable.
 ///
 /// All-zero coefficients are not a plane; they canonicalize to themselves.
+#[doc(hidden)]
 pub fn canonical_plane_coeffs(coeffs: [Rat; 4]) -> Option<[Rat; 4]> {
     // ① Clear the denominators: multiply through by their lcm.
     let mut lcm: i128 = 1;

@@ -22,6 +22,7 @@ use super::*;
 ///
 /// `None` when `n·n = 0` — the coefficients are not a plane — or on `i128` overflow, which the
 /// caller sees and decides on.
+#[doc(hidden)]
 pub fn plane_origin_projection(coeffs: [Rat; 4]) -> Option<[Rat; 3]> {
     let zero = Rat::from_int(0);
     let n = [coeffs[0], coeffs[1], coeffs[2]];
@@ -57,6 +58,7 @@ pub fn plane_origin_projection(coeffs: [Rat; 4]) -> Option<[Rat; 3]> {
 /// **A prism corner's exact base.** The frame-shared triple of a prism corner, solved in the frame
 /// the planes are stated in, is the corner's exact base — measured bit-identical to the stored
 /// base-and-replay road (8/8).
+#[doc(hidden)]
 pub fn three_planes_rat(p: [[Rat; 4]; 3]) -> Option<[Rat; 3]> {
     three_planes_rat_narrow(p).or_else(|| {
         use num_bigint::BigInt;
@@ -214,6 +216,7 @@ impl MeetPoint {
 /// [`three_planes_rat`], which reads [`PlaneName::narrow`] and so never sees it.
 ///
 /// `None` for a zero determinant only: parallel or line-sharing planes, no unique point.
+#[doc(hidden)]
 pub fn three_planes_big(p: [&PlaneName; 3]) -> Option<MeetPoint> {
     use num_bigint::BigInt;
     use num_integer::Integer;
@@ -308,6 +311,7 @@ fn three_planes_int(m: [[num_bigint::BigInt; 4]; 3]) -> Option<MeetPoint> {
 /// The result is canonicalized, so it compares by `==` with any other exact description of the same
 /// plane — including the one the sketch frame produces when it is exact, which is what makes the
 /// two derivations checkable against each other.
+#[doc(hidden)]
 pub fn plane_offset(coeffs: [Rat; 4], t: Rat) -> Option<[Rat; 4]> {
     let n = [coeffs[0], coeffs[1], coeffs[2]];
     let nn = dot3_rat(&n, &n)?;

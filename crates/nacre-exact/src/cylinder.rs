@@ -15,6 +15,7 @@ use super::*;
 /// Every cylinder the modelling road states satisfies the first two by construction — a sketch
 /// frame is checked orthonormal exactly, and `ref_dir` is either its `x̂` or a rim chord divided
 /// by its own radius — so `None` there means the third cause alone.
+#[doc(hidden)]
 pub fn cyl_unit_frame(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([Rat; 3], [Rat; 3])> {
     if parallel_rat(ref_dir, dir) || dot_sign_rat(ref_dir, dir) != Orient::Zero {
         return None;
@@ -46,6 +47,7 @@ pub fn cyl_unit_frame(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([Rat; 3], [
 /// lifted to integers first (a positive common denominator does not move a direction), so a wide
 /// statement does not fall out of `Rat` on the way. `None` for a zero axis, a `ref_dir` parallel
 /// to it, or a component whose nearest `f64` is not normal ([`unit_vector_f64`]).
+#[doc(hidden)]
 pub fn cyl_unit_frame_f64(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([f64; 3], [f64; 3])> {
     let (m, e1, _) = axis_and_across_ints(dir, ref_dir);
     Some((unit_vector_f64(&m)?, unit_vector_f64(&e1)?))
@@ -89,6 +91,7 @@ fn dot_ints(a: &[num_bigint::BigInt; 3], b: &[num_bigint::BigInt; 3]) -> num_big
 /// a zero is `+0.0` exactly. `None` where the plane holds the axis direction (`n·A = 0`: no
 /// section), or where a component's nearest `f64` is not normal, as every `_f64` realization
 /// answers; a zero axis or a `ref_dir` along it is no statement ([`CylinderDef::new`]).
+#[doc(hidden)]
 pub fn rim_tilt_f64(name: &PlaneName, def: &CylinderDef) -> Option<[f64; 2]> {
     use num_bigint::BigInt;
     use num_traits::{Signed, Zero};
@@ -132,6 +135,7 @@ pub fn rim_tilt_f64(name: &PlaneName, def: &CylinderDef) -> Option<[f64; 2]> {
 ///
 /// `None` when the plane is parallel to the line (`n·m = 0`, no meeting point) or the arithmetic
 /// leaves `i128`.
+#[doc(hidden)]
 pub fn axis_param_of_plane(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Option<Rat> {
     let n = [coeffs[0], coeffs[1], coeffs[2]];
     let nm = dot3_rat(&n, m)?;
@@ -148,6 +152,7 @@ pub fn axis_param_of_plane(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Opt
 /// `t`, exact: a cap's circle centre on a cylinder's axis, and, with `m` the plane's normal, the
 /// foot of the perpendicular from `o`. `None` where that `t` is, or where a coordinate leaves
 /// `i128`.
+#[doc(hidden)]
 pub fn axis_plane_meet(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
     let t = axis_param_of_plane(coeffs, o, m)?;
     let mut p = *o;
@@ -162,6 +167,7 @@ pub fn axis_plane_meet(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Option<
 /// radial term peaks along this of the direction asked. `None` for `m = 0` or where a value leaves
 /// `i128`. A `v` already across `m` is returned as it is, with no arithmetic past the dot product —
 /// the common case of a plane across a cylinder's axis.
+#[doc(hidden)]
 pub fn off_axis_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
     let mm = dot3_rat(m, m)?;
     let inv = Rat::new(mm.denom(), mm.numer())?;
@@ -193,6 +199,7 @@ pub fn off_axis_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
 /// proposition, and disagrees with the truth on 1.3% of mixed-denominator inputs (measured).
 ///
 /// **Precondition:** `r2 ≥ 0`; a negative squared radius has no distance to compare with.
+#[doc(hidden)]
 pub fn point_plane_clearance_rat(coeffs: &[Rat; 4], p: &[Rat; 3], r2: &BigRat) -> Orient {
     use num_bigint::BigInt;
     debug_assert!(
@@ -214,6 +221,7 @@ pub fn point_plane_clearance_rat(coeffs: &[Rat; 4], p: &[Rat; 3], r2: &BigRat) -
 /// agree; a face merged into a class by *rounded* coefficients can therefore have vertices that
 /// do not satisfy the class root's exact name. Asking here turns that into a fact the caller can
 /// refuse on, instead of a `debug_assert` that says nothing in a release build.
+#[doc(hidden)]
 pub fn point_on_plane_exact(coeffs: &[Rat; 4], p: &MeetPoint) -> bool {
     use num_bigint::BigInt;
     let (c, _dc) = lift4(coeffs);
@@ -225,6 +233,7 @@ pub fn point_on_plane_exact(coeffs: &[Rat; 4], p: &MeetPoint) -> bool {
 /// Which side of the **strip** a cylinder cuts out of a plane parallel to its axis a point lies
 /// on — see [`cylinder_strip_side`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum StripSide {
     /// Clear of the strip, on the `+(n × m)` side.
     Plus,
@@ -273,6 +282,7 @@ pub enum StripSide {
 /// parallel to the axis cuts a conic, not a strip); and **`p` lies on that plane** — the decomposition takes the perpendicular
 /// distance from the *axis*, so an off-plane point would be judged against a distance that is not
 /// its own. All three are `debug_assert`ed.
+#[doc(hidden)]
 pub fn cylinder_strip_side(
     coeffs: &[Rat; 4],
     p: &MeetPoint,
@@ -383,6 +393,7 @@ fn strip_scale(
 /// and one further squaring** closes it — no radical tower, no new number type. `Crosses` is
 /// strict on purpose: a disk touching a ruling at one point spans nothing, which is the same
 /// answer a corner sitting on the line gives.
+#[doc(hidden)]
 pub fn cylinder_strip_side_margin(
     coeffs: &[Rat; 4],
     p: &MeetPoint,
@@ -408,6 +419,7 @@ pub fn cylinder_strip_side_margin(
 ///
 /// `hi = None` is the symmetric piece a point or a disk is: one end answers both. An arc's ends
 /// differ, and stating them is the only way that shape can ask these questions at all.
+#[doc(hidden)]
 pub struct StripReach<'a> {
     pub lo: (&'a MeetPoint, &'a BigRat),
     pub hi: Option<(&'a MeetPoint, &'a BigRat)>,
@@ -428,6 +440,7 @@ pub struct StripReach<'a> {
 /// spans a ruling is therefore "reached the strip, spanned nothing", which every consumer folds as
 /// "did not clear"; the day a caller needs the stronger claim from an arc, the proof is `A < W < B`
 /// on the two ends and it goes here.
+#[doc(hidden)]
 pub fn cylinder_strip_side_extent(
     coeffs: &[Rat; 4],
     reach: &StripReach<'_>,
@@ -490,6 +503,7 @@ pub fn cylinder_strip_side_extent(
 /// question wants. A caller holding the class's actual edges may carry only one of the two
 /// rulings, and asking about the strip would then count a circle that reaches the ruling **not
 /// present**. Same derivation, one boundary: `|σW − U| ≤ ρ'`, closed (a touch counts).
+#[doc(hidden)]
 pub fn cylinder_ruling_reached(
     coeffs: &[Rat; 4],
     p: &MeetPoint,
@@ -528,6 +542,7 @@ pub fn cylinder_ruling_reached(
 /// reading for a clearance. The arrangement's net wants the other one: what it cannot mint is a
 /// **crossing**, and a touch it leaves to the rule that refuses two cylinders' side faces meeting.
 /// Two propositions, one door, and the caller says which.
+#[doc(hidden)]
 pub fn cylinder_ruling_reached_extent(
     coeffs: &[Rat; 4],
     reach: &StripReach<'_>,
@@ -626,6 +641,7 @@ fn orient_neg(o: Orient) -> Orient {
 ///
 /// **Precondition:** `m ≠ 0` (`debug_assert`ed) — a zero direction names no axis. Unlike the strip
 /// test there is no on-plane precondition: a point's axis parameter is defined wherever it sits.
+#[doc(hidden)]
 pub fn point_axis_side(p: &MeetPoint, o: &[Rat; 3], m: &[Rat; 3], t: Rat) -> Orient {
     use num_bigint::BigInt;
     let (oo, d_o) = lift3(o);
@@ -701,6 +717,7 @@ fn lift_branch(
 ///
 /// **Preconditions** are that function's, and the on-plane one is the caller's to establish —
 /// `quad::plane_side(coeffs, line, s) == Orient::Zero` is the branch spelling of it.
+#[doc(hidden)]
 pub fn cylinder_strip_side_branch(
     coeffs: &[Rat; 4],
     line: &quad::MeetLine,
@@ -753,6 +770,7 @@ pub fn cylinder_strip_side_branch(
 }
 
 /// **[`point_axis_side`] asked of a branch point** — same expression, same total contract.
+#[doc(hidden)]
 pub fn point_axis_side_branch(
     line: &quad::MeetLine,
     s: &quad::QuadVal,

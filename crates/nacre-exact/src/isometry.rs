@@ -36,6 +36,7 @@ impl Axis {
 /// whatever the pivot or angle. One of the three set-invariance atoms — the others
 /// are [`translation_fixes_plane`] and [`mirror_fixes_plane`]; `Isometry::fixes_plane`
 /// composes the first two, and a recorded motion chain is checked node by node.
+#[doc(hidden)]
 pub fn axis_rotation_fixes_plane(axis: Axis, coeffs: &[Rat; 4]) -> bool {
     let i = axis.index();
     let z = crate::normal_zeros(coeffs);
@@ -45,6 +46,7 @@ pub fn axis_rotation_fixes_plane(axis: Axis, coeffs: &[Rat; 4]) -> bool {
 /// Whether the translation `offset` fixes the plane as a set: its component along the
 /// normal is exactly zero (`n · offset == 0`, checked — an overflow answers `false`,
 /// a conservative miss).
+#[doc(hidden)]
 pub fn translation_fixes_plane(offset: &[Rat; 3], coeffs: &[Rat; 4]) -> bool {
     dot3_rat(&[coeffs[0], coeffs[1], coeffs[2]], offset) == Some(Rat::from_int(0))
 }
@@ -55,6 +57,7 @@ pub fn translation_fixes_plane(offset: &[Rat; 3], coeffs: &[Rat; 4]) -> bool {
 /// (`n ∥ axis` and `n_axis · offset + d == 0`, checked — overflow answers `false`).
 /// Set-fixed only: the second case flips the normal's sense, which a canonical name
 /// does not carry.
+#[doc(hidden)]
 pub fn mirror_fixes_plane(axis: Axis, offset: Rat, coeffs: &[Rat; 4]) -> bool {
     let i = axis.index();
     let zero = Rat::from_int(0);
@@ -291,6 +294,7 @@ impl Isometry {
 ///
 /// The point twin of [`mirror_plane_coeffs`], and the same one-line map: a reflection is its own
 /// inverse and touches one coordinate. `None` only on `i128` overflow.
+#[doc(hidden)]
 pub fn mirror_point_rat(x: [Rat; 3], axis: Axis, offset: Rat) -> Option<[Rat; 3]> {
     let a = axis.index();
     let mut out = x;
@@ -306,6 +310,7 @@ pub fn mirror_point_rat(x: [Rat; 3], axis: Axis, offset: Rat) -> Option<[Rat; 3]
 ///
 /// **The determinant is `−1`.** A caller that relies on orientation being preserved has to
 /// account for that itself; this function states where the plane goes, nothing more.
+#[doc(hidden)]
 pub fn mirror_plane_coeffs(c: [Rat; 4], axis: Axis, offset: Rat) -> Option<[Rat; 4]> {
     let a = axis.index();
     let mut out = c;
