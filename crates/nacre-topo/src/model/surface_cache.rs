@@ -24,7 +24,7 @@ impl Model {
     /// the door instead of asserting the fact.
     ///
     /// **No lock here, and this is why.** The proposition is the signature itself, and a
-    /// `compile_fail` doc-test cannot reach a private function to demonstrate it. The public doors
+    /// `compile_fail` doc-test cannot reach a private function to demonstrate it. The writing doors
     /// ([`Model::push_plane`], [`Model::push_cylinder`]) take narrow types, and so does this
     /// crate-internal one. Recorded rather than locked.
     ///

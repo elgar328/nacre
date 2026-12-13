@@ -1,8 +1,8 @@
 use super::*;
-/// The result of an orientation judgment — the shared sign vocabulary used by the
-/// toleranced-sign judges in `nacre-judge` and their downstream consumers.
-/// A cross-cutting "judgment result" carried here as a fundamental value (a candidate to
-/// split into its own vocabulary type later).
+/// The sign a judgement hands the geometry — what `ops::Decision::orient` returns.
+// The shared sign vocabulary of the toleranced-sign judges in `nacre-judge` and their downstream
+// consumers, carried here as a fundamental value: a cross-cutting "judgment result", a candidate
+// to split into its own vocabulary type.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Orient {
     Positive,
@@ -11,8 +11,8 @@ pub enum Orient {
     ///
     /// **Whether that was *proved* is not carried here.** This type is the sign the geometry
     /// consumes; a proved zero, a coincidence established within the judging standard, and a
-    /// judgement that ran out of precision all reach it looking alike. `nacre_judge::Decision`
-    /// is what keeps them apart — and what turns the last of them into a named reject rather
+    /// judgement that ran out of precision all reach it looking alike. `ops::Decision` is
+    /// what keeps them apart — and what turns the last of them into a named reject rather
     /// than a silent merge.
     Zero,
 }

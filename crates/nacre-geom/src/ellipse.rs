@@ -15,12 +15,11 @@ use nacre_math::{Point3, Vector3};
 /// numbers here, so the circle's maths runs on the circle's numbers, operation for operation, in
 /// every method below.
 ///
-/// Invariant: `axis` and `ref_dir` are unit and mutually orthogonal, `radius > 0`, and a `tilt`
-/// is finite and not `[0, 0]` — [`Ellipse::from_center_normal`] normalizes, orthogonalizes, and
-/// rejects a zero axis or non-positive radius; [`Ellipse::from_unit_frame`] takes a frame that
-/// already is one; [`Ellipse::tilted_into`] tilts one onto a plane. Only those are stored; the
-/// second in-plane axis (`axis × ref_dir`) is derived on demand so there is one fewer
-/// orthonormality invariant to keep.
+/// Invariant: `axis` and `ref_dir` are unit and mutually orthogonal, `radius > 0`, and a `tilt` is
+/// finite and not `[0, 0]` — [`Ellipse::from_center_normal`] normalizes, orthogonalizes, and
+/// rejects a zero axis or non-positive radius, and the kernel's own constructors keep the same
+/// invariant. Only those are stored; the second in-plane axis (`axis × ref_dir`) is derived on
+/// demand so there is one fewer orthonormality invariant to keep.
 ///
 /// An `Ellipse` is the *full, unbounded* curve. An edge trims it to an arc via its endpoint
 /// vertices — a closed edge is the whole turn — its two endpoint vertices are the same seam vertex
@@ -62,9 +61,7 @@ impl Ellipse {
     /// Returns `None` if `normal` is zero, `ref_dir` is parallel to `normal`
     /// (no in-plane component), or `radius` is not positive (rejects `0`,
     /// negatives, and `NaN`). Named `from_*` (not `new`) as a fallible
-    /// constructor, mirroring [`Plane::from_point_normal`](crate::Plane). A frame that is
-    /// already a correctly rounded unit pair takes [`Ellipse::from_unit_frame`] — normalizing it
-    /// again moves its bits.
+    /// constructor, mirroring [`Plane::from_point_normal`](crate::Plane).
     pub fn from_center_normal(
         center: Point3,
         normal: Vector3,
@@ -432,8 +429,8 @@ impl Ellipse {
     ///
     /// This is what turns the arc convention (an edge's stored `[from, to]` order is
     /// CCW about the axis) into numbers: consumers take `Δθ = (θ_to − θ_from).rem_euclid(τ)`
-    /// for two distinct ends — a closed edge is the whole turn, `τ` (`Model::derive_edge_curve`)
-    /// — and never re-derive direction from anything else.
+    /// for two distinct ends — a closed edge is the whole turn, `τ` — and never re-derive direction
+    /// from anything else.
     #[inline]
     pub fn angle_of(self, p: Point3) -> f64 {
         let w = p - self.center;

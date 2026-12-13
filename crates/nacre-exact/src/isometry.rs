@@ -154,6 +154,7 @@ impl Isometry {
     ///
     /// A reflection is not an `Isometry`; [`mirror_fixes_plane`] answers for the mirror
     /// motion, and a recorded chain is checked node by node with the same three atoms.
+    #[doc(hidden)]
     pub fn fixes_plane(&self, coeffs: &[Rat; 4]) -> bool {
         self.rotate
             .is_none_or(|r| axis_rotation_fixes_plane(r.axis, coeffs))
@@ -210,6 +211,7 @@ impl Isometry {
     ///
     /// The result is canonicalized ([`canonical_plane_coeffs`]), so a plane reached by two
     /// different routes lands on the **same array**.
+    #[doc(hidden)]
     pub fn plane_coeffs(&self, c: [Rat; 4]) -> Option<[Rat; 4]> {
         let n = [c[0], c[1], c[2]];
         let (n2, pivot) = match self.rotate {
@@ -234,19 +236,18 @@ impl Isometry {
     }
 
     /// **This isometry applied to a rational point**, exactly — the rational twin of
-    /// [`point_approx`](Isometry::point_approx), and the map
-    /// [`plane_coeffs`](Isometry::plane_coeffs) is described against.
+    /// [`point_approx`](Isometry::point_approx).
     ///
-    /// `x ↦ R(x − p) + p + t`, with `R` read from [`Angle::cos_sin_rat`]. `None` under the
-    /// same conditions as `plane_coeffs` — a rotation the rationals cannot state, or `i128`
-    /// overflow — so a caller that can move one description exactly can move the other.
-    ///
-    /// **Why a plane needs it even though a plane is not a bag of points.** A plane's *truth* is
-    /// three points on it (its stated points): its coefficients are a product of two point
-    /// differences and overflow `i128` far sooner than the points do. Moving such a plane means
-    /// moving its points, and carrying them through f64 would put a rounded coordinate back into a
-    /// definition — which storing points is there to stop.
+    /// `x ↦ R(x − p) + p + t`, with `R` read from [`Angle::cos_sin_rat`]. `None` for a rotation
+    /// the rationals cannot state ([`Isometry::is_exact`]), or on `i128` overflow.
     pub fn point_rat(&self, x: [Rat; 3]) -> Option<[Rat; 3]> {
+        // The map `Self::plane_coeffs` is described against, under the same `None` conditions, so a
+        // caller that can move one description exactly can move the other. A plane needs it even
+        // though a plane is not a bag of points: a plane's *truth* is three points on it (its
+        // stated points), and its coefficients are a product of two point differences that
+        // overflow `i128` far sooner than the points do. Moving such a plane means moving its
+        // points, and carrying them through f64 would put a rounded coordinate back into a
+        // definition — which storing points is there to stop.
         let turned = match self.rotate {
             None => x,
             Some(r) => {

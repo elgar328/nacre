@@ -10,7 +10,7 @@ use super::*;
 /// A computed coordinate (an arc's far end) is computed in `Rat` and
 /// never rounds through f64.
 ///
-/// **Normal form** ([`Ring2d::normalized`]). A vertex strictly mid-run on a straight edge is
+/// **Normal form.** A vertex strictly mid-run on a straight edge is
 /// dissolved — its two walls would be one plane, so the corner it names has no three-plane
 /// definition, and deleting it changes no geometry. Two adjacent arcs of one circle in one
 /// direction are one arc — their meeting vertex names no corner either: a pair of fillets that ate
@@ -147,8 +147,8 @@ impl Ring2d {
 ///
 /// The constructors do **not** run [`Profile2d::check`]; that contract (simplicity, disjoint
 /// rings, hole containment) is `O(n²)` and **every operation that consumes a profile runs it
-/// first**, so the kernel never works from an unverified one. `sketch::from_rings` and
-/// `sketch::from_paths` are the checking constructors — the sketch doors.
+/// first**, so the kernel never works from an unverified one. [`from_rings`](crate::from_rings)
+/// and [`from_paths`](crate::from_paths) are the checking constructors — the sketch doors.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile2d {
     outer: Ring2d,
@@ -225,7 +225,7 @@ impl Profile2d {
     /// **Simplicity is a contract on authored input, not an invariant of kernel data.** A drawn
     /// ring's inside is *defined* by even-odd, which needs simplicity to mean anything; the
     /// contours a boolean produces get their inside from the arrangement instead, and those may
-    /// legitimately be non-simple (a figure-8 pinch — see `loop_winding`). Do not "unify" the two.
+    /// legitimately be non-simple (a figure-8 pinch). Do not "unify" the two.
     ///
     /// Exact — on the truth: every decision is an `orient2d` sign on the rationals the author's
     /// decimals spelled, not on their f64 carriers. The two can disagree (three points collinear
@@ -234,8 +234,7 @@ impl Profile2d {
     /// returns — construction dissolved flat corners first.
     ///
     /// `O(n²)` in the ring size, and it runs on every extrude and every replay of one. Measured
-    /// on a convex ring of 17-digit coordinates (the worst case — nothing short-circuits;
-    /// `measure_profile_check_wall_clock` in `src/tests/sketch.rs`):
+    /// on a convex ring of 17-digit coordinates (the worst case — nothing short-circuits):
     /// **36 ms at 100 points, 3.2 s at 1 000** — each rational sign costs ~1.7 µs (the narrow route's gcd reductions; such coordinates stay
     /// inside `i128`) against an f64 predicate's nanoseconds. Hand-drawn sketches are tens
     /// of points and pay well under a millisecond; a generator emitting thousands of points per
@@ -244,6 +243,8 @@ impl Profile2d {
     /// escalating to `Rat` — are deliberately
     /// unbuilt until that population exists.
     pub fn check(&self) -> Result<(), OpError> {
+        // A boolean's figure-8 pinch is `combinatorics::loop_winding`'s to read. The cost above is
+        // `measure_profile_check_wall_clock`'s (`src/tests/sketch.rs`).
         let rings = || {
             std::iter::once((ProfileRing::Outer, &self.outer)).chain(
                 self.holes

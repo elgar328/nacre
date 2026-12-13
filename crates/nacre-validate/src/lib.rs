@@ -57,7 +57,7 @@ pub enum ShellRole {
 pub enum Violation {
     /// A handle indexes at or past the end of its target store
     /// (`target_index >= target_len`). Guards hand-built / future deserialized
-    /// models; a `push`-built model can never produce one. Type-erased to `u32`
+    /// models; a model built by operations can never produce one. Type-erased to `u32`
     /// because the six [`RefKind`]s point at six different `Handle<T>` types.
     DanglingReference {
         kind: RefKind,
@@ -101,8 +101,8 @@ pub enum Violation {
 
     /// A vertex whose surface link is not a single circle — a non-manifold "pinch" where two or
     /// more face-fans meet at one point (two solids touching only at a corner), even though every
-    /// edge is manifold. Detected by [`nacre_topo::nonmanifold_vertices`], which reads a face's loops:
-    /// at a vertex a face meets with two separate loops its answer is not to be trusted either way.
+    /// edge is manifold. Read from the faces' loops: at a vertex a face meets with two separate
+    /// loops the answer is not to be trusted either way.
     NonManifoldVertex { vertex: Handle<Vertex> },
 
     /// A vertex definition whose carrier kinds contradict its variant: a `ThreePlane`
@@ -115,7 +115,7 @@ pub enum Violation {
     VertexCarrierMismatch { vertex: Handle<Vertex> },
 
     /// A `ThreePlane` vertex whose three planes meet in **no point** — parallel, or sharing a line
-    /// — decided exactly from their names ([`Model::vertex_named_meet`]). A vertex is a point, so
+    /// — decided exactly from their names. A vertex is a point, so
     /// such a definition is a producer bug however close its cached figure sits to all three
     /// planes; the realization refuses it by the same rule (`nacre_ops::RealizeError::NoPoint`).
     VertexNoPoint { vertex: Handle<Vertex> },
@@ -210,7 +210,7 @@ pub enum Violation {
     /// A cavity that points out would *add* to its solid's volume; an outer
     /// shell that points in is a void standing as a solid of its own. The other
     /// checks miss both — a globally-reversed shell keeps edge opposition (so
-    /// `check_manifold` passes) and the same V/E/F/S (so Euler passes). Planar
+    /// the manifold check passes) and the same V/E/F/S (so Euler passes). Planar
     /// shells only; a shell with a curved face is not checked here.
     ShellMisoriented {
         solid: Handle<Solid>,
@@ -222,22 +222,23 @@ pub enum Violation {
     /// A planar face's **loop winding disagrees with its stated orientation**: the
     /// loop's own witness (a polygon's Newell area vector, or a closed rim's
     /// circle) and the outward normal the face states (`plane.normal()` ×
-    /// `orientation`, the same normal [`shell_signed_volume`] integrates) do not
+    /// `orientation`, the same normal [`Self::ShellMisoriented`]'s volume integrates) do not
     /// stand as they must. `cos` is their unit dot, and it says which loop spoke:
     ///
     /// * an **outer** loop must *agree* — healthy is `cos ≈ +1`, so `≈ −1` is a
     ///   flipped orientation flag and `≈ 0` a loop that does not span its plane;
-    /// * an **inner** loop must *oppose* (a hole winds the other way round, the
-    ///   rule `build_prism` states once for every producer) — healthy is
+    /// * an **inner** loop must *oppose* (a hole winds the other way round) — healthy is
     ///   `cos ≈ −1`, so a reported `≈ +1` is a hole wound like an outer loop.
     ///
     /// All of them are one defect ("the face lies about which way it faces"), so
     /// one variant carries the measurement.
     ///
-    /// This is the release-side net for the invariant `collect_planes` guards
-    /// with `debug_assert`s at every boolean: a wrong flag or winding survives
+    /// This is the release-side net for an invariant every boolean guards with debug
+    /// assertions: a wrong flag or winding survives
     /// every other check here (edge opposition and Euler are blind to it) and
     /// walks straight into "which side is material".
+    // The volume is `shell_signed_volume`'s; the hole rule is `build_prism`'s, stated once for
+    // every producer; the debug net is `collect_planes`'.
     FaceMisoriented { face: Handle<Face>, cos: f64 },
 
     /// A cylinder's exact truth (`CylinderDef`) and its f64 cache describe **different
@@ -258,9 +259,9 @@ pub enum Violation {
         cache_value: f64,
     },
     /// **Two handles of one surface** — `twin` derives the same interning key as the earlier
-    /// `kept` ([`Model::surface_key`]: a plane's canonical name, a nameless `Through` statement, a
-    /// cylinder's whole statement — each with its motion). Every door interns, so a push-built
-    /// model never holds one; what this nets is a road to the arena that skipped the table, which
+    /// `kept` (a plane's canonical name, a nameless `Through` statement, a cylinder's whole
+    /// statement — each with its motion). Every door interns, so a model built by operations
+    /// never holds one; what this nets is a road to the arena that skipped the table, which
     /// compiles and leaves every other check green but [`Violation::SurfaceNameMismatch`] (that road
     /// stores no name). A later handle sharing the key reports against the first.
     DuplicateSurface {
@@ -268,8 +269,8 @@ pub enum Violation {
         twin: Handle<Surface>,
     },
     /// **A plane's stored name is not the one its truth derives** ([`Model::surface_name`] against
-    /// the name in [`Model::surface_key`]'s answer, `None` where the key is not a name — a
-    /// cylinder, a nameless `Through` statement, collinear points). Three shapes: a name missing
+    /// the name its interning key derives, `None` where the key is not a name — a cylinder, a
+    /// nameless `Through` statement, collinear points). Three shapes: a name missing
     /// where the points derive one, a name where they derive none, a different name.
     ///
     /// A plane's name is what its exact questions and the realization of its cache read, so a
@@ -289,9 +290,10 @@ pub enum Violation {
 /// [`Violation::CylinderTruthCacheMismatch`] fires — `|def − cache| ≤ CYL_TRUTH_EPS ·
 /// max(1, |def|, |cache|)`, a mixed absolute/relative bound. Not an ulp count: the cache's
 /// Gram–Schmidt legitimately smears ~1e−17 into a slot the def's shuffle keeps at exactly
-/// `0.0` (measured on a full-width random axis), and ulps are meaningless across zero.
-/// Healthy paths measure ≤1e−17 absolute (`nacre-topo/tests/cylinder_truth.rs` sees 0–1 ulp
-/// on the nonzero components); the defects the net exists for move a component by ~10¹⁵·ε.
+/// `0.0`, and ulps are meaningless across zero. A healthy model sits within ~1e−17 absolute; the
+/// defects the check exists for move a component by ~10¹⁵·ε.
+// Measured on a full-width random axis; `nacre-topo/tests/cylinder_truth.rs` sees 0–1 ulp on the
+// nonzero components.
 pub const CYL_TRUTH_EPS: f64 = 8.0 * f64::EPSILON;
 
 /// Check `model`'s invariants, returning all violations (empty = valid).

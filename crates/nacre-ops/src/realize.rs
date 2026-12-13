@@ -77,32 +77,30 @@ enum Arm {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum RealizeError {
     /// A three-plane vertex no road reaches: its carriers share no frame the exact roads read
-    /// ([`nacre_topo::Model::vertex_meet`] declines, or the meet is wider than `Rat` under a
-    /// motion), **and** one of them has no witness triangle of its own for the mixed road
-    /// (`rotated_vertex::surface_witness_triangle` — a chain outside the decimal window, or a
-    /// judged frame that does not stand).
+    /// (or the meet is wider than `Rat` under a motion), **and** one of them has no witness
+    /// triangle of its own for the mixed road (a chain outside the decimal window, or a judged
+    /// frame that does not stand).
+    // The witness triangle is `rotated_vertex::surface_witness_triangle`'s.
     NoMeet,
     /// A three-plane definition whose planes meet in **no point** — parallel, or sharing a line —
-    /// decided exactly from their names ([`nacre_topo::NamedMeet::NoPoint`]). Not a cost and not
-    /// a missing road: there is nothing to realize. `validate` reports the same definition
-    /// (`VertexNoPoint`).
+    /// decided exactly from their names. Not a cost and not a missing road: there is nothing to
+    /// realize. `validate` reports the same definition (`VertexNoPoint`).
     NoPoint,
     /// The vertex's motion chain could not be rebuilt exactly.
     NoMotionChain,
     /// A curved definition (`OnSeam`, `Pierce`, `CylinderPair`) did not resolve into a point.
     ///
-    /// **This is a bag, and saying so is the point.** It covers: a pierce corner whose wall
-    /// cannot be read exactly where its cylinder is stated (a turn off the quarters that moves the
-    /// wall, a node the wall recorded and the cylinder did not), a pierce definition whose planes
-    /// are not one wall along the axis and one other plane, a cap plane parallel to the axis (so it
-    /// bounds no rim), a `rank` past the crossings the carriers actually make, and rational
-    /// overflow on the way. Each deserves its
-    /// own name; none of them is [`Self::NoMeet`], which is a *different* function declining —
-    /// `Model::vertex_meet` is never called on this road.
+    /// **This is a bag, and saying so is the point.** It covers: a pierce corner whose wall cannot
+    /// be read exactly where its cylinder is stated (a turn off the quarters that moves the wall, a
+    /// node the wall recorded and the cylinder did not), a pierce definition whose planes are not
+    /// one wall along the axis and one other plane, a cap plane parallel to the axis (so it bounds
+    /// no rim), a `rank` past the crossings the carriers actually make, and rational overflow on
+    /// the way. Each deserves its own name; none of them is [`Self::NoMeet`], which is a
+    /// *different* road declining.
     NoCurvedPoint,
     /// The realization did not decide what was asked at the precision it reached: the ladder's
     /// last rung, or the one precision a caller named ([`Precision::Bits`]) or the cheap road
-    /// ([`CacheDecline`]) pays.
+    /// pays.
     Undecided,
     /// The value is an exact rational, and **no `f64` names it**: it overflows. More bits cannot
     /// help — this is the one refusal a taller ladder does not answer.
@@ -138,6 +136,7 @@ impl std::error::Error for RealizeError {}
 /// "cannot". Folding the two together would also hand every caller of [`realize_vertex`] a variant
 /// they can never receive.
 #[derive(Clone, Copy, Debug, PartialEq)]
+#[doc(hidden)]
 pub enum CacheDecline {
     /// The motion history is deeper than [`CHEAP_REPLAY_COST_CAP`] — the road did not walk it.
     /// A paid realization still can, which is what [`refine_caches`] is for.
@@ -182,25 +181,23 @@ impl Realization {
     /// names neither.
     ///
     /// **The coincidence rule, as judging states it.** Two things proven closer than
-    /// `2⁻¹⁸⁰` of the model's size are one ([`nacre_judge::coincidence_for`]: below that no split
-    /// survives any output). A coordinate that is exactly `0` never decides by rounding — its interval
-    /// straddles `0` at every rung, and `-tiny` and `+tiny` are different `f64`s — so an interval
-    /// entirely inside `± max(1, largest |coordinate|) · 2⁻¹⁸⁰` is read as `+0.0`, with that
-    /// interval's upper bound as its error, which keeps «the truth lies within `value ± bound`»
-    /// true. The scale is the point's own, which is never larger than the model's: the limit errs
-    /// strict, and erring strict only costs bits. It is asked **before** rounding, so every rung
-    /// that decides gives the same answer — asked after, a true `1e-70` would read `0` where
-    /// rounding fails and `1e-70` a rung later. An exact arm is not asked: a rational rounds.
+    /// `2⁻¹⁸⁰` of the model's size are one (below that no split survives any output). A coordinate
+    /// that is exactly `0` never decides by rounding — its interval straddles `0` at every rung,
+    /// and `-tiny` and `+tiny` are different `f64`s — so an interval entirely inside `± max(1,
+    /// largest |coordinate|) · 2⁻¹⁸⁰` is read as `+0.0`, with that interval's upper bound as its
+    /// error, which keeps «the truth lies within `value ± bound`» true. The scale is the point's
+    /// own, which is never larger than the model's: the limit errs strict, and erring strict only
+    /// costs bits. It is asked **before** rounding, so every rung that decides gives the same
+    /// answer — asked after, a true `1e-70` would read `0` where rounding fails and `1e-70` a rung
+    /// later. An exact arm is not asked: a rational rounds.
     ///
-    /// **A decided coordinate's error is half an ulp, on both arms**
-    /// ([`nacre_exact::half_ulp`]). The realization's own radius bounds its *interval*, not the
-    /// `f64` read out of it: the truth sits within `2⁻¹²⁸` of the interval's middle and still up
-    /// to half an ulp from the value the readout reports. What makes half an ulp *proven* rather
-    /// than typical is the rounding predicate itself — [`nacre_exact::round_to_f64`] answers only
-    /// when both ends of the interval round to the same `f64`, so the truth, which lies between
-    /// them, rounds there too. The ladder radius handed over as the bound instead leaves
-    /// `value ± bound` short of the truth by up to half an ulp
-    /// (`a_bounded_cache_contains_the_coordinate_its_definition_names`).
+    /// **A decided coordinate's error is half an ulp, on both arms**. The realization's own radius
+    /// bounds its *interval*, not the `f64` read out of it: the truth sits within `2⁻¹²⁸` of the
+    /// interval's middle and still up to half an ulp from the value the readout reports. What makes
+    /// half an ulp *proven* rather than typical is the rounding predicate itself — the rounding
+    /// answers only when both ends of the interval round to the same `f64`, so the truth, which
+    /// lies between them, rounds there too. The ladder radius handed over as the bound instead
+    /// leaves `value ± bound` short of the truth by up to half an ulp.
     ///
     /// **The error comes back as [`Mag`], not `f64`.** `nacre-exact`'s own test says why: *"a
     /// radius the ladder actually produces must not become zero. An `f64` cannot hold
@@ -211,6 +208,8 @@ impl Realization {
     /// The *value* is an `f64` because that is what the caller asked for. The *bound* on it need
     /// not be one, and on the coincidence arm cannot be.
     pub fn to_f64(&self) -> Option<([f64; 3], [Mag; 3])> {
+        // The coincidence limit is `nacre_judge::coincidence_for`'s; the half-ulp error is locked
+        // by `a_bounded_cache_contains_the_coordinate_its_definition_names`.
         self.read_f64(Mag::of(1.0))
     }
 
@@ -1389,8 +1388,7 @@ pub struct RefineReport {
 /// face carries (a datum plane nothing was built on) is not walked, as an export does not write it.
 ///
 /// **It changes caches, not truths — but it is the door at the end of a log.** No operation
-/// decides a truth from a vertex cache (`refining_mid_log_leaves_every_later_truth_as_it_was`,
-/// in `tests/invariants/replay.rs`, measured on a log the door raises surfaces on too). A plane
+/// decides a truth from a vertex cache. A plane
 /// cache, though, is the construction figure a later boolean's seam table falls back on for a
 /// `Ceiling` vertex, and that table refuses two names on one figure (`SeamAlias`) — so after a
 /// mid-log refine such a boolean may answer otherwise. Export is where the precision is wanted.
@@ -1401,6 +1399,9 @@ pub struct RefineReport {
 ///
 /// Every live solid; [`refine_caches_of`] pays for the ones about to be written only.
 pub fn refine_caches(model: &mut Model) -> RefineReport {
+    // «No operation decides a truth from a vertex cache» is locked by
+    // `refining_mid_log_leaves_every_later_truth_as_it_was` (`tests/invariants/replay.rs`), on a
+    // log the door raises surfaces on too.
     let live = model.live_solids().to_vec();
     refine_caches_of(model, &live)
 }

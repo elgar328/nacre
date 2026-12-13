@@ -57,6 +57,7 @@ impl std::error::Error for StepError {
     }
 }
 
+#[doc(hidden)]
 impl From<brep_to_step::Error> for StepError {
     fn from(e: brep_to_step::Error) -> Self {
         match e {

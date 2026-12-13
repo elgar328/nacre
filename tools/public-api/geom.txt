@@ -12,7 +12,6 @@ function geom::Curve::translated
 function geom::Cylinder::axis
 function geom::Cylinder::contains
 function geom::Cylinder::distance
-function geom::Cylinder::du
 function geom::Cylinder::from_axis
 function geom::Cylinder::normal_at
 function geom::Cylinder::normal_toward

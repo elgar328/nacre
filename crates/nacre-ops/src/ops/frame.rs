@@ -143,8 +143,8 @@ pub fn face_plane(model: &Model, face: Handle<Face>) -> Result<SketchPlane, OpEr
 /// `(u, v)` in this frame, and `origin + u·x + v·y` is the point.
 ///
 /// It is a **report**, not a truth. The frame's statement is the truth — this is that
-/// statement realized the way a prism built in it is realized (`frame_basis`), and nothing
-/// exact should be decided from it.
+/// statement realized the way a prism built in it is realized, and nothing exact should be
+/// decided from it.
 ///
 /// `None` when the frame's chain cannot be realized at all (a plane with no name). A caller
 /// that cannot place a thing should decline to draw it rather than draw it somewhere wrong.
@@ -191,8 +191,8 @@ pub(super) fn frame_basis(
 /// representation would sketch two identical faces in two frames.
 /// - A plane with a world name ([`Model::world_plane_name`], narrow) takes the **arbitrary-axis
 ///   frame of its outward normal in the world**, stated from that name and not carried through
-///   the plane's chain (`frame_axes`' rule, stated exactly by [`nacre_exact::plane_frame_default`]):
-///   the world origin's projection, `+u = ẑ × n` (`ŷ × n` when `n` is vertical), right-handed —
+///   the plane's chain, in exact arithmetic: the world origin's projection, `+u = ẑ × n`
+///   (`ŷ × n` when `n` is vertical), right-handed —
 ///   whatever motion put the plane there, a frame or a reflection among it. It is spelled
 ///   `Canonical` wherever that is the same frame (the normal form), `World` otherwise.
 /// - Any other plane (a turn off the quarters, a chain with no fold, a moved wide name, no name)

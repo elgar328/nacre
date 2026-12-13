@@ -162,6 +162,7 @@ impl Cylinder {
     /// partial `∂P/∂v` is the constant `axis().direction()`, so it has no method.
     /// (Term follows *The NURBS Book*.)
     #[inline]
+    #[doc(hidden)]
     pub fn du(self, u: f64) -> Vector3 {
         let (sin, cos) = u.sin_cos();
         self.ref_dir * (-self.radius * sin) + self.binormal() * (self.radius * cos)

@@ -371,10 +371,10 @@ pub struct Judge<'a, W> {
     /// [`PlaneWitness`] is a trait its consumers implement. A method on it returning `[Bounded; 4]`
     /// would ask every implementor to *produce* intervals — to supply radii that actually bound
     /// the coefficients — and the soundness contract that type carries would leave this crate
-    /// with it. The type itself is public vocabulary (`nacre_exact::Bounded`, beside `Mag` and
-    /// `Rat`); the obligation to mint one correctly stays behind this crate's own constructors.
-    /// `frame_sign` and `coeffs` are `i8` and `[f64; 4]`, so they *do* live on the witness; this
-    /// one cannot follow them.
+    /// with it. The type itself is shared vocabulary between layers (`nacre_exact::Bounded`, beside
+    /// `Mag` and `Rat`, `#[doc(hidden)]`); the obligation to mint one correctly stays behind this
+    /// crate's own constructors. `frame_sign` and `coeffs` are `i8` and `[f64; 4]`, so they *do*
+    /// live on the witness; this one cannot follow them.
     ///
     /// Two workers racing to fill one cell compute the same value, so the answer does not depend on
     /// who won — the same argument `HpCell` rests on.

@@ -59,8 +59,9 @@ The reasoning behind each change is in the commit bodies.
   can observe — a new operation, a refusal that now succeeds, a changed result — regardless of
   which layer the change is in. Leave out tests, instruments, docs and refactors with no
   visible effect.
-- Name only what the facade promises. No entry of `## [Unreleased]` names a `#[doc(hidden)]` item
-  (the gate's `tools/public_api.py` reads every code span that is a whole path), except in a
+- Name only what the facade promises. No entry of `## [Unreleased]` names what the facade does
+  not show — a `#[doc(hidden)]` item, a repository file, a design section (the gate's
+  `tools/public_api.py` reads the code spans and 「」 citations), except in a
   withdrawal: an item that shipped visible and is now hidden still compiles, so it goes under
   **Changed** as **Breaking:** — the promise is withdrawn — and its names, and a shipped name
   renamed to a hidden one, stand after `Hidden:` in that entry.

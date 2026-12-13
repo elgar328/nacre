@@ -22,13 +22,14 @@ impl Model {
     /// stated once.
     ///
     /// **The seed faces the −axis** (and its f64 cache with it), not up: the facing every datum
-    /// states, for the reasons `nacre_ops::ops::datum` gives. So a world plane stated again, or an
+    /// states. So a world plane stated again, or an
     /// origin cuboid's left and front walls (pushed facing `−x` and `−y`), intern onto the seed
     /// with their `flipped` bits false and their `Orientation` spellings unchanged. The *sketch*
     /// convention ("`world_xy`'s normal is `+ẑ`") is about the frame, not the stored cache;
     /// frame derivation goes through the canonical name plus a measured `flip`, so the cache's
     /// direction never leaks to a caller.
     pub fn new() -> Self {
+        // The datum facing's reasons are `nacre_ops::ops::datum`'s.
         let mut m = Model {
             surfaces: Store::default(),
             surface_cache: Vec::new(),

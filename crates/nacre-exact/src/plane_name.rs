@@ -32,18 +32,19 @@ pub fn plane_through_points(a: [Rat; 3], b: [Rat; 3], c: [Rat; 3]) -> Option<[Ra
     plane_from_point_normal(n, a)
 }
 
-/// The canonical name of a rational plane — primitive integer coefficients, sign-fixed
-/// (see [`canonical_plane_coeffs`] for the canonical form). One vessel, two widths.
+/// The canonical name of a rational plane — primitive integer coefficients, sign-fixed. One
+/// vessel, two widths.
 ///
 /// **Normalization invariant: a value that fits `i128` is ALWAYS stored `Narrow`** — the only
-/// constructor ([`plane_name_exact`]) enforces it, so two statements of one plane are
+/// constructor enforces it, so two statements of one plane are
 /// structurally equal (`==`/`Hash`) across representations. That is what makes this the
 /// interning key: identity never depends on which route derived the name.
 ///
-/// `Wide` carries identity, and a plane it names still hosts a frame. Arithmetic shortcuts
-/// (Shewchuk transports, `base_rat`) read [`PlaneName::narrow`] and decline on `None`; a frame on a
-/// wide name goes through the arbitrary-precision road (`nacre_judge::WideFrame`), as a narrow
-/// name whose frame derivation overflows `i128` does.
+/// `Wide` carries identity, and a plane it names still hosts a frame: that frame is worked out in
+/// arbitrary precision, as is a narrow name's whose derivation overflows `i128`.
+/// [`PlaneName::narrow`] is `None` for it.
+// Arithmetic shortcuts (Shewchuk transports, `base_rat`) read `narrow` and decline on `None`; a
+// frame on a wide name goes through `nacre_judge::WideFrame`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PlaneName {
     Narrow([Rat; 4]),
@@ -63,10 +64,9 @@ impl PlaneName {
     }
 
     /// The canonical coefficients as integers, **whichever width holds them** — the one vessel
-    /// the integer sign predicates ([`int_plane_side`], [`int_cmp_coord`], [`int_dir_sign`])
-    /// consume. A canonical narrow name is a primitive integer vector (the invariant
-    /// [`plane_name_exact`] normalizes to), so `numer()` is the value; a wide name already is
-    /// the integers.
+    /// the kernel's integer sign predicates consume. A canonical narrow name is a primitive integer
+    /// vector (the invariant every name is normalized to), so `numer()` is the value; a wide name
+    /// already is the integers.
     ///
     /// **Primitive over *four* coefficients — the normal alone is not**.
     /// The content divided out is `gcd(a,b,c,d)`, so `(a,b,c)` keeps a factor of
@@ -84,8 +84,7 @@ impl PlaneName {
         }
     }
 
-    /// Which components of the named plane's normal are exactly zero — [`normal_zeros`] for a
-    /// name of either width.
+    /// Which components of the named plane's normal are exactly zero, for a name of either width.
     pub fn normal_zeros(&self) -> [bool; 3] {
         match self {
             PlaneName::Narrow(c) => normal_zeros(c),

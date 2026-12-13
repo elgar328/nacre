@@ -11,12 +11,13 @@ impl Model {
     /// **Classification, comparison and branching ask the truth**; display, tessellation,
     /// bounding and measurement ask [`Model::surface_cache`]. A *kind* — "is this face planar"
     /// — is a fact about what the surface **is**, so it is asked here even though the cache
-    /// would answer it correctly (the two can never disagree: `push_plane_raw` and
-    /// `push_cylinder_raw` pair them by type). The difference is when a wrong answer becomes
+    /// would answer it correctly (the two can never disagree: a surface and its cache are made
+    /// together, of one kind). The difference is when a wrong answer becomes
     /// possible: a new surface kind lands in *this* enum first, so a `match` here goes red a
     /// step before one on the cache does.
     #[inline]
     pub fn surface(&self, h: Handle<Surface>) -> &Surface {
+        // `push_plane_raw` and `push_cylinder_raw` pair a truth and its cache by kind.
         self.surfaces.get(h)
     }
 
@@ -62,9 +63,8 @@ impl Model {
     /// one that compares a cached coordinate against its cached carrier. A *kind* question does
     /// not, even though it would answer correctly; [`Model::surface`] says why.
     ///
-    /// Reading is open; **writing is not** — the store is private, so a surface can only
-    /// enter through [`Model::push_plane`]/[`Model::push_cylinder`], which state its truth. The
-    /// lock:
+    /// Reading is open; **writing is not** — the store is private, so a surface only enters as
+    /// an operation builds it, stating its truth. The lock:
     ///
     /// ```compile_fail,E0616
     /// let m = nacre_topo::Model::new();
@@ -133,10 +133,11 @@ impl Model {
     }
 
     /// How many surfaces the arena holds — live and superseded alike. Handle-validity checks
-    /// and the `a_boolean_mints_no_surface` lock read this; nothing iterates the store
-    /// (superseded surfaces are still in it — consumers walk the live faces).
+    /// read this; nothing iterates the store (superseded surfaces are still in it — consumers walk
+    /// the live faces).
     #[inline]
     pub fn surface_count(&self) -> usize {
+        // The `a_boolean_mints_no_surface` lock reads this too.
         self.surfaces.len()
     }
 
@@ -148,16 +149,16 @@ impl Model {
     /// end: existence, not legality.
     ///
     /// **This does not open the store.** Reading was already open ([`Model::surface_cache`],
-    /// [`Model::surface_count`]); writing still goes only through [`Model::push_plane`] /
-    /// [`Model::push_cylinder`], which state the truth. The `compile_fail` lock on
+    /// [`Model::surface_count`]); writing still goes only through the operations that build the
+    /// model, which state the truth. The `compile_fail` lock on
     /// [`Model::surface_cache`] is untouched.
     ///
     /// The one legitimate shape is "re-anchor a log's index onto the model I am building" — using
-    /// it to quiet a cross-model panic hides the bug instead of fixing it. Its consumer today is
-    /// `nacre-ops`' `rebind`, for the operations that name a plane.
+    /// it to quiet a cross-model panic hides the bug instead of fixing it.
     #[inline]
     #[must_use]
     pub fn surface_handle_at(&self, index: u32) -> Option<Handle<Surface>> {
+        // Its consumer is `nacre-ops`' `rebind`, for the operations that name a plane.
         self.surfaces.handle_at(index)
     }
 
@@ -190,8 +191,7 @@ impl Model {
         self.edges.get(h)
     }
 
-    /// The face a handle names. There is no `face_cache`: a face has no realized twin, which is
-    /// why [`Model::push_face`] is worth an invariant rather than a cache pairing.
+    /// The face a handle names. There is no `face_cache`: a face has no realized twin.
     #[inline]
     pub fn face(&self, h: Handle<Face>) -> &Face {
         self.faces.get(h)

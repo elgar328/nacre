@@ -1,19 +1,20 @@
 use super::*;
 /// The sign of the 2-D orientation determinant `(b − a) × (c − a)` — positive when `abc` turns
-/// counter-clockwise, zero when collinear. The exact-`Rat` twin of `nacre_predicates::orient2d`
-/// (same convention), for coordinates that *are* rational rather than f64.
+/// counter-clockwise, zero when collinear, for coordinates that *are* rational rather than f64.
 ///
 /// **Total.** Unlike every other `Rat` derivation here, this cannot decline: a sign consumed by
 /// a simplicity check that fails open on overflow would read "no intersection" where there is
-/// one — silent-wrong, the exact shape [`plane_name_exact`] exists to kill. So the `Rat` route
+/// one — silent-wrong. So the `Rat` route
 /// runs first and an overflow falls through to integer arithmetic that cannot overflow.
 ///
 /// **The `BigInt` arm is load-bearing, not a corner case.** [`Rat::from_decimal`] denominators
 /// reach `10^38`, and the determinant multiplies two coordinate *differences* — two 17-digit
-/// dimensions already push the product denominator past `i128`. Same denominator-clearing shape
-/// as [`plane_name_big`]: each point is scaled by its own positive denominator, which multiplies
-/// the determinant by `Da²·Db·Dc > 0` and therefore cannot move the sign.
+/// dimensions already push the product denominator past `i128`. Each point is scaled by its own
+/// positive denominator, which multiplies the determinant by `Da²·Db·Dc > 0` and therefore cannot
+/// move the sign.
 pub fn orient2d_rat(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
+    // The exact-`Rat` twin of `nacre_predicates::orient2d` (same convention); the `BigInt` arm
+    // clears denominators in `plane_name_big`'s shape.
     let narrow = || -> Option<i8> {
         let u = [b[0].checked_sub(a[0])?, b[1].checked_sub(a[1])?];
         let v = [c[0].checked_sub(a[0])?, c[1].checked_sub(a[1])?];

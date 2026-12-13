@@ -8,9 +8,9 @@ use super::*;
 /// integers, but its unit axes square to `0.9999999999999999…` and no exact form survives,
 /// leaving the kernel nothing to build on.
 ///
-/// So a plane is built through a constructor that **keeps what the caller stated**
-/// ([`PlaneDef`]), and the axes below are the *realization* of that. The two cannot describe
-/// different planes because only one of them is written down.
+/// So a plane is built through a constructor that **keeps what the caller stated**, and the
+/// axes below are the *realization* of that. The two cannot describe different planes because
+/// only one of them is written down.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SketchPlane {
     // `pub(crate)`, not `pub`: the constructors live in this crate's `lib.rs`, and what has to be
@@ -39,7 +39,7 @@ impl SketchPlane {
     ///
     /// **The axes are named, not derived.** `ẑ × n` would give `−x̂` here; the convention a
     /// person expects (and the one the script layer documents) is `+u = ẑ`. A named plane gets to
-    /// say, which is exactly what [`PlaneDef::ref_dir`] is for.
+    /// say.
     pub fn world_zx() -> Self {
         Self::axis_plane([0, 1, 0], [0, 0, 1], [1, 0, 0])
     }
@@ -70,8 +70,8 @@ impl SketchPlane {
     }
 
     /// A plane through `origin` with the given `normal`, its axes synthesized by the same
-    /// convention a face's frame uses (`ops::frame_axes` — cross the world `ẑ` into the normal,
-    /// or `ŷ` when the normal is vertical). `None` if `normal` is zero.
+    /// convention a face's frame uses (cross the world `ẑ` into the normal, or `ŷ` when the normal
+    /// is vertical). `None` if `normal` is zero.
     ///
     /// It has to be the same convention: this and [`face_plane`] answer the same question, and a
     /// caller that builds a frame here and compares it with one read off a face would otherwise
@@ -316,7 +316,7 @@ impl SketchPlane {
 /// `ref_dir()` is **not** a unit vector and is not projected; the normalization a frame needs
 /// is exactly one `1/√(rational)` at realization time — never something stored.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct PlaneDef {
+pub(crate) struct PlaneDef {
     /// Three points of the plane, non-collinear (`plane_name_exact` is what verified it — every
     /// constructor rejects a collinear triple as "no plane"). `points[0]` is the sketch origin,
     /// `points[1] − points[0]` the `+u` direction, and the order fixes the normal's sign.

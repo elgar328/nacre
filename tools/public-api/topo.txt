@@ -3,7 +3,6 @@ enum topo::CacheStanding
 enum topo::EdgeCache
 enum topo::FramePlacement
 enum topo::Motion
-enum topo::NamedMeet
 enum topo::Orientation
 enum topo::PlanePoints
 enum topo::Road
@@ -21,7 +20,6 @@ function topo::EdgeCache::line
 function topo::EdgeCache::standing
 function topo::EdgeCache::to_geom
 function topo::HalfEdge::end_slots
-function topo::Loop::reversed
 function topo::Model::chain_dir_rat
 function topo::Model::chain_plane_coeffs
 function topo::Model::chain_point_rat
@@ -86,7 +84,6 @@ impl Clone for topo::LineBound
 impl Clone for topo::Loop
 impl Clone for topo::Motion
 impl Clone for topo::MotionNode
-impl Clone for topo::NamedMeet
 impl Clone for topo::Orientation
 impl Clone for topo::PlaneBound
 impl Clone for topo::PlanePoints
@@ -126,7 +123,6 @@ impl Debug for topo::Loop
 impl Debug for topo::Model
 impl Debug for topo::Motion
 impl Debug for topo::MotionNode
-impl Debug for topo::NamedMeet
 impl Debug for topo::Orientation
 impl Debug for topo::PlaneBound
 impl Debug for topo::PlanePoints
@@ -140,6 +136,7 @@ impl Debug for topo::Vertex
 impl Debug for topo::WorldFail
 impl Default for topo::Model
 impl Default for topo::Reachable
+impl Display for topo::WorldFail
 impl Eq for topo::CacheStanding
 impl Eq for topo::FramePlacement
 impl Eq for topo::HalfEdge
@@ -147,6 +144,7 @@ impl Eq for topo::Motion
 impl Eq for topo::MotionNode
 impl Eq for topo::Orientation
 impl Eq for topo::WorldFail
+impl Error for topo::WorldFail
 impl Hash for topo::FramePlacement
 impl Hash for topo::HalfEdge
 impl Hash for topo::Motion
@@ -166,7 +164,6 @@ impl PartialEq for topo::LineBound
 impl PartialEq for topo::Loop
 impl PartialEq for topo::Motion
 impl PartialEq for topo::MotionNode
-impl PartialEq for topo::NamedMeet
 impl PartialEq for topo::Orientation
 impl PartialEq for topo::PlaneBound
 impl PartialEq for topo::PlanePoints
@@ -191,7 +188,6 @@ impl StructuralPartialEq for topo::LineBound
 impl StructuralPartialEq for topo::Loop
 impl StructuralPartialEq for topo::Motion
 impl StructuralPartialEq for topo::MotionNode
-impl StructuralPartialEq for topo::NamedMeet
 impl StructuralPartialEq for topo::Orientation
 impl StructuralPartialEq for topo::PlaneBound
 impl StructuralPartialEq for topo::PlanePoints
@@ -254,8 +250,6 @@ struct_field topo::Motion::Rotate::pivot
 struct_field topo::Motion::Translate::offset
 struct_field topo::MotionNode::motion
 struct_field topo::MotionNode::parent
-struct_field topo::NamedMeet::Point::0
-struct_field topo::NamedMeet::Point::1
 struct_field topo::PlaneBound::anchor
 struct_field topo::PlaneBound::normal
 struct_field topo::PlanePoints::Known::0
@@ -305,8 +299,6 @@ variant topo::Motion::Frame
 variant topo::Motion::Mirror
 variant topo::Motion::Rotate
 variant topo::Motion::Translate
-variant topo::NamedMeet::NoPoint
-variant topo::NamedMeet::Point
 variant topo::Orientation::Forward
 variant topo::Orientation::Reversed
 variant topo::PlanePoints::Known

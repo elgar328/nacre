@@ -15,7 +15,6 @@ impl Debug for step::Uncertainty
 impl Display for step::StepError
 impl Eq for step::NotProven
 impl Error for step::StepError
-impl From<brep_to_step::error::Error> for step::StepError
 impl PartialEq for step::NotProven
 impl PartialEq for step::Uncertainty
 impl StructuralPartialEq for step::NotProven

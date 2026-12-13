@@ -1,6 +1,5 @@
 //! [`Mag`] — a non-negative upper bound that does not run out of exponent range — and
-//! [`MagLo`], its lower-bound twin. A caller reads a `Mag` ([`Mag::upper_f64`], [`Mag::exp2`],
-//! [`Mag::lt`]); its arithmetic and `MagLo` are the judge's, `#[doc(hidden)]`.
+//! [`MagLo`], its lower-bound twin.
 //!
 //! **Why not `f64`.** Every error radius in the judgment path is proportional to `2⁻ᵖʳᵉᶜ`, and the
 //! precision ladder climbs. At 2048 bits that factor is `≈1e-617`, which underflows an `f64` to
@@ -19,10 +18,12 @@
 
 use astro_float::BigFloat;
 
-/// A non-negative upper bound, `m · 2^e` with `m ∈ [0.5, 1)` when nonzero.
+/// A non-negative upper bound, `m · 2^e` with `m ∈ [0.5, 1)` when nonzero. A caller reads it
+/// ([`Mag::upper_f64`], [`Mag::exp2`], [`Mag::lt`]); its arithmetic is the judge's,
+/// `#[doc(hidden)]`.
 ///
 /// Comparison and arithmetic are **conservative**: the stored value is never smaller than the
-/// quantity it bounds. See the module docs for why an `f64` cannot play this role.
+/// quantity it bounds.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mag {
     m: f64,
@@ -259,8 +260,7 @@ impl Mag {
     }
 
     /// Is this bound strictly below `other`? Two upper bounds compared — the wider of two radii, a
-    /// radius against a floor. Against a lower bound the questions are [`MagLo::exceeds`] and
-    /// [`MagLo::covers`].
+    /// radius against a floor.
     pub fn lt(self, other: Mag) -> bool {
         if self.m == 0.0 {
             return other.m != 0.0;
@@ -278,8 +278,9 @@ impl Mag {
 
     /// **An `f64` no smaller than this bound** — `2^e`, since the mantissa is below one: exact over
     /// the normal range, the smallest normal (`f64::MIN_POSITIVE`) below it, infinite above it.
-    /// `0.0` only for the bound zero. `pow2_upper_f64` is the reading, and says why it floors.
+    /// `0.0` only for the bound zero.
     pub fn upper_f64(self) -> f64 {
+        // `pow2_upper_f64` is the reading, and says why it floors.
         self.exp2().map_or(0.0, pow2_upper_f64)
     }
 }

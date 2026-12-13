@@ -9,20 +9,24 @@
 //!   exact cosines and sines ([`Angle::cos_sin_rat`]), and every angle realizes as `f64`
 //!   ([`Angle::cos_sin_f64`]). [`BigRat`] holds a square too wide for `Rat` (a cylinder's `r²`).
 //! - **Names and motions.** A plane's canonical name ([`PlaneName`]), a cylinder's statement
-//!   ([`CylinderDef`]), where three planes meet ([`MeetPoint`]), and the exact rigid motions
-//!   ([`Isometry`], [`Rotation`] about an [`Axis`]).
+//!   ([`CylinderDef`]), and the exact rigid motions ([`Isometry`], [`Rotation`] about an
+//!   [`Axis`]).
 //! - **A sketch's sign.** [`orient2d_rat`] answers which side of a line a rational point is on
 //!   ([`Orient`]); [`Mag`] is the upper bound a cache or a judgement reports its width in.
 //!
-//! The rest of the crate — the exact predicates, the realization machinery and the `quad` tower —
-//! is plumbing between the kernel's layers, `#[doc(hidden)]`.
+//! The rest of the crate — the exact predicates, the realization machinery and the quadratic-number
+//! tower — is plumbing between the kernel's layers, `#[doc(hidden)]`.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+#[doc(hidden)]
 pub mod bounded;
-pub mod mag;
+mod mag;
+#[doc(hidden)]
 pub mod quad;
 pub use bounded::{Bounded, HpBounded, cross3_hp, dot3_hp, rat_to_bigfloat};
 pub use mag::{Mag, MagLo, bigfloat_upper_f64, half_ulp};
+/// The `num-bigint` crate, whose `BigInt` a wide [`PlaneName`] and a [`BigRat`] carry.
+pub use num_bigint;
 pub use quad::{
     QuadVal, biquad_sign, cylinder_radial_side, cylinders_clear, cylinders_nested,
     exceeds_root_sum, segment_meets_cylinder,
@@ -169,8 +173,8 @@ pub struct Rat(Ratio<i128>);
 /// **A rational of any width** — the truth's spelling for a quantity that is the *square* of a
 /// stated number: a cylinder's `r²`. Every `Rat` has a square, and this is where it fits when
 /// `i128` does not (a 16-digit decimal below `1e-4` has a denominator whose square leaves `i128`),
-/// so a statement is never refused for its square being wide — the reason `MeetPoint::Wide`
-/// stands beside `Narrow`. Lowest terms, positive denominator (`Ratio`'s invariant).
+/// so a statement is never refused for its square being wide. Lowest terms, positive denominator
+/// (`Ratio`'s invariant).
 ///
 /// A *storage and door* type: the exact predicates lift to `BigInt` anyway and take it directly;
 /// the few `Rat` arithmetic sites on a squared radius ask [`BigRat::narrow`] and decline exactly
@@ -182,7 +186,7 @@ pub struct BigRat(Ratio<num_bigint::BigInt>);
 /// (rational). Accumulation is exact: turning by a rational angle repeatedly and
 /// completing a full turn lands back on exactly `0` — no f64 drift. `cos`/`sin`
 /// realization crosses into f64: the irrational-realization boundary, past which a
-/// *judgement* realizes at arbitrary precision instead ([`Angle::cos_sin_hp`]).
+/// *judgement* realizes at arbitrary precision instead.
 /// The angle stays exact; only its realized coordinate carries tol.
 ///
 /// This is the direction type: it keeps no turn count. A multi-turn *amount* (helix

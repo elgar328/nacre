@@ -17,7 +17,7 @@ use nacre_topo::{Model, Solid};
 /// Boolean of two live solids (the honest-reject strategy).
 ///
 /// **Coverage:** solids bounded by planes and cylinders. All three kinds go through the single
-/// per-plane-class arrangement engine ([`crate::arrangement::boolean`]), which handles transverse,
+/// per-plane-class arrangement engine, which handles transverse,
 /// coplanar-contact, coincident, contained and disjoint cases in one path and cleans its own output
 /// (coplanar-face merge) so results are chainable. Anything it cannot resolve is rejected with
 /// [`BoolError`] — never a silent wrong answer (DNA). Transactional: it computes the result in

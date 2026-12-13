@@ -4,7 +4,7 @@ use super::*;
 
 impl Model {
     /// A vertex's cache — **the one road to a coordinate from a vertex**, read from the
-    /// index-parallel store [`Model::push_vertex`] fills. The coordinate piece is
+    /// index-parallel store filled as each vertex is built. The coordinate piece is
     /// [`Model::vertex_point`] and the proven bound is [`PointCache::bound`]; read the whole when
     /// the variant itself — what the cache *knows* — is the question.
     #[inline]
@@ -101,7 +101,7 @@ impl Model {
     }
 
     /// An edge's cache — **the one road to a curve from an edge**, read from the index-parallel
-    /// store [`Model::push_edge`] fills: the realized curve and what is known of it. The curve
+    /// store filled as each edge is built: the realized curve and what is known of it. The curve
     /// piece is [`Model::edge_curve`].
     #[inline]
     pub fn edge_cache(&self, e: Handle<Edge>) -> &EdgeCache {

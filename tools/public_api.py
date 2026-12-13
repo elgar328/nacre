@@ -6,9 +6,9 @@ The facade re-exports every layer whole (`pub use nacre_exact as exact`), and a 
 promise and which are plumbing between layers, and plumbing carries `#[doc(hidden)]` where it is
 defined. The facade's own rustdoc JSON holds a `use` item where it shows a layer, not the layer's
 items, so this tool builds the rustdoc JSON of every published workspace library itself
-(`cargo +nightly rustdoc --output-format json`, under `target/public-api/`), twice -- as
-published, and with `--document-hidden-items` -- and walks from the facade's root through its `use`
-items, globs and re-exports of a sibling's items included.
+(`cargo +nightly rustdoc --output-format json`, under `target/public-api/`), three times -- as
+published, with `--document-hidden-items`, and with private items too (`--check` alone) -- and walks
+from the facade's root through its `use` items, globs and re-exports of a sibling's items included.
 The facade's `lib.rs` is the one statement of which layers it shows and what `prelude` holds.
 
 What it reads (the checks are `public_api_checks.py`, a `unittest` module, one test per check):
@@ -28,19 +28,33 @@ What it reads (the checks are `public_api_checks.py`, a `unittest` module, one t
     closure          no visible signature, field, variant or impl names a hidden item, a sibling's
                      item the facade does not show, or a type of a crate no layer re-exports (an
                      impl naming a hidden item rustdoc leaves out itself, so none is read here)
+    reached          every visible item is reached from a door -- a module-level function,
+                     constant, static or macro -- through what it and every reached item name and
+                     their members; an alias is reached with the item its type heads, a re-export
+                     of another crate's name when a reached item names something under it, and a
+                     module when a path of something reached lies under it (a module's path is a
+                     promise too, so one that holds nothing reached is hidden)
+    one path         within one facade module (a layer's or `prelude`), an item has one path and a
+                     re-export of another crate's name one too: a second path in the same module --
+                     a public module that repeats what its parent re-exports, or a glob of an
+                     enum's variants beside the enum -- is red; a path in another module (`prelude`,
+                     a layer re-exporting a lower layer's item) is the design's
     errors           every visible door's `Err` type is in `crates/nacre/tests/facade.rs`'s
                      `every_error_type_is_a_std_error` list, which locks the `Error` bound on stable
     hidden docs      the build with hidden items warns about nothing: no other doc build renders
                      a hidden item's doc, so its broken links are seen only here
-    changelog        no code span of `CHANGELOG.md`'s Unreleased names a hidden item, except after
-                     `Hidden:` in the entry that withdraws it. A span that is a whole path is read
-                     with every leading part: a part that starts at a facade module is that path, a
-                     shorter one is every facade path it ends, and a part that can only be hidden
-                     is red -- so a gone name under a hidden type is red too, and a name that is
-                     also visible somewhere is not
+    changelog        no entry of `CHANGELOG.md`'s Unreleased names what the facade does not show --
+                     a hidden item, a repository file, a design section -- except after `Hidden:`
+                     in a Changed entry marked **Breaking:**, the one that withdraws the names
+                     (how a text is read: `UnshownNames.named_in`)
+    visible docs     no doc of a visible item names what the facade does not show -- a hidden or
+                     private item, an item of a published crate the facade has no module for, a
+                     test, a repository file, a design section: a link rustdoc resolved to one, or
+                     what `UnshownNames.named_in` reads -- what it does not read is
+                     `doc_unshown_names`'s doc
 
-Usage, from anywhere in the repository (a few minutes the first time, seconds after):
-    python3 tools/public_api.py --check     # the five checks, verbose
+Usage, from anywhere in the repository (minutes the first time, tens of seconds after):
+    python3 tools/public_api.py --check     # the eight checks, verbose
     python3 tools/public_api.py --update    # write the promise files from the visible surface
                                             # (and remove the files it no longer writes)
 Exit 0 when every check passed (or the files were written).
@@ -64,23 +78,28 @@ FACADE = "nacre"
 STD = {"std", "core", "alloc"}
 # The keys a path object sits under in this format (`resolved_ids`).
 PATH_KEYS = ("resolved_path", "trait")
+# What a door is (`unreached`): a visible item of these kinds that is no item's member.
+DOOR_KINDS = ("function", "constant", "static", "macro")
 
 # The JSON layout this reader is written against. Another nightly may change it; the build says so
 # rather than reading a different layout as an empty surface.
 FORMAT_VERSION = 57
 TOOLCHAIN = "nightly"
 
-# Visible doors whose `Err` type is not yet in the facade's error list -- the third check's starting
-# debt, which the work that gives each an `Error` impl (or hides its door) empties.
-ERRORS_NOT_YET_LISTED = {("nacre_topo", "WorldFail")}
-
-# Crates whose types visible signatures name though no layer re-exports them -- the closure check's
-# starting debt. Each leaves when the items naming it are hidden, or its layer re-exports it
-# (design 「파사드 `nacre`」: a type in the public API is re-exported by someone).
-CRATES_NOT_YET_REEXPORTED = {"num_bigint", "brep_to_step"}
-
-# A code span that is a whole path; `f(x)` and `T<..>` spans are not read.
-PATH_SPAN = re.compile(r"`([A-Za-z_][A-Za-z0-9_]*(?:::[A-Za-z_][A-Za-z0-9_]*)*)`")
+# How a user's text is read (`UnshownNames.named_in`). A code span: what two backticks on one line
+# hold. Every path of two or more segments in it is read -- inside generics, calls and references
+# alike (`Result<_, topo::X>`, `&Model::f`, `Model::f::<T>()`); its first segment may spell a crate
+# with hyphens (`nacre-judge::x`). A one-segment name is read only when it is the whole span, bare or
+# followed by generic arguments, a call or a macro's `!` -- inside a longer span it is a word, a
+# parameter or an expression.
+CODE_SPAN = re.compile(r"`([^`\n]+)`")
+MULTI_PATH = re.compile(r"(?<![\w:-])([A-Za-z_][A-Za-z0-9_-]*(?:::[A-Za-z_][A-Za-z0-9_]*)+)")
+ONE_SEGMENT = re.compile(r"([A-Za-z_][A-Za-z0-9_-]*)(?:(?:::)?<.*>)?(?:\(.*\)|!.*)?")
+# A repository file a span names: a path with a directory. `examples/` is left out -- the published
+# crate ships its examples, so a reader of the docs has them.
+REPO_FILE = re.compile(r"[\w.-]+(?:/[\w.-]+)+\.(?:rs|md|toml|py|txt|json)")
+# A citation of a design section: the reader of the published docs has no design document.
+DOC_SECTION = re.compile(r"「[^」]*」")
 # The word that starts a withdrawal list -- not the end of a name in a path (`PlantHidden::gone`).
 WITHDRAWN = re.compile(r"(?<![\w:])Hidden:(?!:)")
 
@@ -182,13 +201,17 @@ class Surface:
     """What a walk from the facade's root reaches: paths, and each reached item's identity.
 
     `entries` maps every facade path (`exact::Rat::as_f64`, `prelude::Rat::as_f64`) to
-    `(kind, crate, id)`; `owners` maps a reached item's identity `(crate, id)` to its home path;
+    `(kind, crate, id)`, the first item reached there; `shapes` maps an item's or a member's identity
+    to every `(path, kind)` that reaches it -- a path can hold two items of different kinds (a
+    private field and a public method, a private module and a public function), so `entries` read
+    backwards would lose one; `owners` maps a reached item's identity `(crate, id)` to its home path;
     `modules` maps a crate to the facade module that shows it.
     """
 
     def __init__(self, crates, facade=FACADE):
         self.crates = crates
         self.entries = {}
+        self.shapes = {}
         self.reached = {}
         self.member_of = {}
         self.modules = {}
@@ -202,6 +225,7 @@ class Surface:
 
     def _add(self, c, id_, path, kind):
         self.entries.setdefault("::".join(path), (kind, c.name, str(id_)))
+        self.shapes.setdefault((c.name, str(id_)), set()).add(("::".join(path), kind))
         self.reached.setdefault((c.name, str(id_)), []).append("::".join(path))
         if kind == "module" and str(id_) == c.root and len(path) == 1:
             self.modules.setdefault(c.name, path[0])
@@ -276,6 +300,7 @@ class Surface:
     def _members(self, c, id_, it, path):
         for m, rel, mk in members_of(c, it):
             self.entries.setdefault("::".join(path + rel), (mk, c.name, m))
+            self.shapes.setdefault((c.name, m), set()).add(("::".join(path + rel), mk))
             self.member_of.setdefault((c.name, m), ((c.name, str(id_)), rel))
 
     def _homes(self):
@@ -471,13 +496,84 @@ def closure_violations(surface):
     return sorted(set(bad))
 
 
-UNEXPORTED = re.compile(r"\(crate `([^`]+)` is not re-exported\)$")
+def unreached(surface):
+    """The facade paths of what is visible and no door reaches, sorted.
+
+    A door is a visible function, constant, static or macro that is no item's member -- a type's
+    associated function is not one, so a type only its own members name is reached by nothing. From
+    the doors an item reaches the visible items `_fragments` reads it naming, and a reached item its
+    members. A name reaches nothing of its own: an alias is reached when the item its type heads is,
+    and a re-export of another crate's name (`use exact::num_bigint = num_bigint`) when a reached
+    item names something under it. A module is reached when a path of a reached item or re-export
+    lies under it -- a layer's own module included, so a module holding only hidden items is red.
+    """
+    crates = surface.crates
+    children = {}
+    for member, (parent, _rel) in surface.member_of.items():
+        children.setdefault(parent, []).append(member)
+    aliases = {}
+    for ident in surface.owners:
+        c = crates[ident[0]]
+        it = c.item(ident[1])
+        if kind_of(it) == "type_alias":
+            head = it["inner"]["type_alias"]["type"].get("resolved_path")
+            aliases[ident] = surface._ident(c, head["id"]) if head else None
+    reached, external = set(), set()
+    stack = [i for i in surface.owners
+             if i not in surface.member_of and kind_of(crates[i[0]].item(i[1])) in DOOR_KINDS]
+    while stack:
+        while stack:
+            ident = stack.pop()
+            if ident in reached:
+                continue
+            reached.add(ident)
+            c = crates[ident[0]]
+            for ref, _printed in resolved_ids(_fragments(c, c.item(ident[1]))):
+                target = surface._ident(c, ref)
+                if target in surface.owners:
+                    stack.append(target)
+                elif target is None and c.external_of(ref) is not None:
+                    external.add("::".join(c.external_of(ref)[1]))
+            stack += children.get(ident, [])
+        stack = [a for a, head in aliases.items() if a not in reached and head in reached]
+    shown = [p for p, (_kind, cr, id_) in surface.entries.items() if (cr, id_) in reached]
+    out = []
+    for at, target in surface.external_uses.items():
+        base = target.removesuffix("::*")
+        if any(p == base or p.startswith(base + "::") for p in external):
+            shown.append(at)
+        else:
+            out.append(at)
+    for ident, where in surface.owners.items():
+        if ident in reached or ident in surface.member_of:
+            continue
+        if kind_of(crates[ident[0]].item(ident[1])) == "module":
+            under = tuple(m + "::" for m in surface.reached[ident])
+            if any(p.startswith(under) for p in shown):
+                continue
+        out.append(where)
+    return sorted(out)
 
 
-def unexported_crate(problem):
-    """The crate a closure violation's text names as not re-exported, or None."""
-    m = UNEXPORTED.search(problem)
-    return m.group(1) if m else None
+def second_paths(surface):
+    """Each group of two or more paths, within one facade module, to one item, member or variant, or
+    to one re-exported name of another crate, sorted. A member whose parent has a group of its own is
+    left out: the parent's second path is the one finding."""
+    by_ident = {}
+    for path, (_kind, crate, id_) in surface.entries.items():
+        by_ident.setdefault((crate, str(id_)), {}).setdefault(path.split("::")[0], []).append(path)
+    doubled = {i for i, mods in by_ident.items() if any(len(ps) > 1 for ps in mods.values())}
+    groups = []
+    for ident in doubled:
+        parent = surface.member_of.get(ident, (None,))[0]
+        if parent in doubled:
+            continue
+        groups += [sorted(ps) for ps in by_ident[ident].values() if len(ps) > 1]
+    by_target = {}
+    for at, target in surface.external_uses.items():
+        by_target.setdefault((at.split("::")[0], target), []).append(at)
+    groups += [sorted(ps) for ps in by_target.values() if len(ps) > 1]
+    return sorted(groups)
 
 
 def _unshown(surface, c, ref):
@@ -563,39 +659,195 @@ def _by_suffix(paths):
     return out
 
 
+# The kinds a doc's bare span is read as: a doc's one-segment span is also a word, a parameter or an
+# expression, and modules (`model`, `sqrt`) and members (`n`, a field) share those spellings.
+BARE_KINDS = ("function", "struct", "enum", "union", "trait", "type_alias", "constant", "static", "macro")
+# A test function: `#[test]`, any attributes after it, then the `fn`.
+TEST_FN = re.compile(r"#\[test\]\s*(?:#\[(?:[^\[\]]|\[[^\]]*\])*\]\s*)*(?:pub(?:\([^)]*\))?\s+)?fn\s+([A-Za-z_][A-Za-z0-9_]*)")
+
+
+def test_fn_names(texts):
+    """The names of the test functions in Rust source texts (a helper `fn` beside them is not one)."""
+    return {m.group(1) for t in texts for m in TEST_FN.finditer(t)}
+
+
+def workspace_test_names():
+    """Every test function's name under `crates/` -- tests are in no rustdoc build."""
+    return test_fn_names(f.read_text(encoding="utf-8") for f in (ROOT / "crates").rglob("*.rs"))
+
+
+class UnshownNames:
+    """What a user's text names that the facade does not show, given the shown build and `other`, a
+    build that holds more (the hidden build, or the private one): `named_in` reads a text, `names`
+    one path of it.
+
+    A path is read with every leading part: a part that starts at a facade
+    module is that path, a shorter one is every facade path it ends, and a part only `other` reaches
+    names what is not shown -- so a gone name under such a type does too, and a name that is also
+    visible somewhere does not. A layer crate's name (`nacre_topo::`) is its facade module; a path
+    that starts at a published crate the facade has no module for (`nacre_judge::`) is not shown,
+    even when the item has another, shown path -- the user cannot write it. A crate's name reads the
+    same with hyphens (`nacre-judge`); a hyphenated first segment that is no published crate is a
+    word. A doc's `Self::`, `crate::` or `super::` drops to the shorter path.
+    """
+
+    def __init__(self, shown, other, test_names=frozenset()):
+        self.shown, self.other, self.test_names = shown, other, test_names
+        self.visible = set(shown.entries)
+        self.hidden_only = set(other.entries) - self.visible
+        self.tops = {p.split("::")[0] for p in self.visible}
+        self.hidden_tail, self.visible_tail = _by_suffix(self.hidden_only), _by_suffix(self.visible)
+        self._items = None
+        self._shown_shapes = None
+
+    def unshown_crates(self):
+        crates = getattr(self.shown, "crates", {})
+        return {c for c in crates if c != FACADE and c not in self.shown.modules}
+
+    def is_visible(self, ident):
+        """Whether an item or member `other` reaches is shown: one of its (path, kind) is a shown one."""
+        if self._shown_shapes is None:
+            self._shown_shapes = {}
+            for sid, shapes in self.shown.shapes.items():
+                for shape in shapes:
+                    self._shown_shapes.setdefault(shape, sid)
+        return any(shape in self._shown_shapes for shape in self.other.shapes.get(ident, ()))
+
+    def shown_ident(self, ident):
+        """The shown build's identity of a visible item `other` reaches, or None."""
+        self.is_visible(ident)
+        for shape in sorted(self.other.shapes.get(ident, ())):
+            if shape in self._shown_shapes:
+                return self._shown_shapes[shape]
+        return None
+
+    def item_names(self):
+        """The names of what `other` reaches that is not shown and is no item's member, of a kind a
+        doc's bare span is read as (`BARE_KINDS`)."""
+        if self._items is None:
+            self._items = {path.split("::")[-1] for ident, shapes in self.other.shapes.items()
+                           if ident not in self.other.member_of and not self.is_visible(ident)
+                           for path, kind in shapes if kind in BARE_KINDS}
+        return self._items
+
+    def names(self, span, bare_members=True):
+        """Whether `span` can only name something not shown. With `bare_members` false (a doc) a
+        one-segment span names one only when it is the name of such an item of `BARE_KINDS`, or of a
+        test function, and ends no visible path."""
+        head, sep, rest = span.partition("::")
+        if "-" in head:
+            head = head.replace("-", "_")
+            if head not in getattr(self.shown, "crates", {}):
+                return False
+            span = head + sep + rest
+        segs = span.split("::")
+        while segs and segs[0] in ("Self", "crate", "self", "super"):
+            segs = segs[1:]
+        if segs and segs[0] == FACADE:
+            segs = segs[1:]
+        if segs and segs[0] in self.unshown_crates():
+            return True
+        if segs and segs[0].startswith(FACADE + "_"):
+            segs = [segs[0][len(FACADE) + 1:]] + segs[1:]
+        if not segs:
+            return False
+        if len(segs) == 1 and segs[0] in self.test_names and segs[0] not in self.visible_tail \
+                and segs[0] not in self.visible:
+            return True
+        if len(segs) == 1 and not bare_members and segs[0] not in self.item_names():
+            return False
+        for i in range(1, len(segs) + 1):
+            part = "::".join(segs[:i])
+            if segs[0] in self.tops:
+                if part in self.hidden_only:
+                    return True
+            elif part in self.hidden_tail and part not in self.visible_tail and part not in self.visible:
+                return True
+        return False
+
+    def named_in(self, text, bare_members=True):
+        """What `text` names that the facade does not show: the paths its code spans hold that
+        `names` reads so (`CODE_SPAN`), the repository files its spans are (`REPO_FILE`), and the
+        design sections it cites (`DOC_SECTION`)."""
+        named = set(DOC_SECTION.findall(text))
+        for span in CODE_SPAN.findall(text):
+            if REPO_FILE.fullmatch(span) and not span.startswith("examples/"):
+                named.add(span)
+                continue
+            paths = MULTI_PATH.findall(span)
+            one = ONE_SEGMENT.fullmatch(span)
+            if one:
+                paths.append(one.group(1))
+            named.update(p for p in paths if self.names(p, bare_members))
+        return named
+
+
 def changelog_hidden_names(shown, hidden, text):
-    """The code spans of the Unreleased section that name a hidden item outside a `Hidden:` list."""
+    """What the entries of the Unreleased section name that the facade does not show, outside a
+    withdrawal: after `Hidden:` in a Changed entry marked **Breaking:** stand the names it withdraws
+    (`docs/RELEASING.md`), and `Hidden:` anywhere else is a word. A name here is always an API
+    name, so a bare member name (`pace_over`) is read too. A private name is not read: a Removed
+    entry records the names that went private."""
     unreleased = text.split("## [Unreleased]", 1)[1].split("\n## [", 1)[0]
-    visible = set(shown.entries)
-    hidden_only = set(hidden.entries) - visible
-    tops = {p.split("::")[0] for p in visible}
-    hidden_tail, visible_tail = _by_suffix(hidden_only), _by_suffix(visible)
-    named = set()
+    reader = UnshownNames(shown, hidden)
+    named, section = set(), None
     for line in unreleased.splitlines():
+        if line.startswith("### "):
+            section = line[4:].strip()
+            continue
         if not line.startswith("- "):
             continue
-        for span in PATH_SPAN.findall(WITHDRAWN.split(line, 1)[0]):
-            segs = span.split("::")
-            if segs[0] == FACADE:
-                segs = segs[1:]
-            for i in range(1, len(segs) + 1):
-                part = "::".join(segs[:i])
-                if segs[0] in tops:
-                    can_only_be_hidden = part in hidden_only
-                else:
-                    can_only_be_hidden = part in hidden_tail and part not in visible_tail and part not in visible
-                if can_only_be_hidden:
-                    named.add(span)
-                    break
+        if section == "Changed" and line.startswith("- **Breaking:**"):
+            line = WITHDRAWN.split(line, 1)[0]
+        named |= reader.named_in(line)
     return sorted(named)
 
 
-def build(crate, hidden, log):
-    """Build one crate's rustdoc JSON; returns (data, warning count). Cargo's own lines go to `log`."""
+def doc_unshown_names(shown, private, test_names=frozenset()):
+    """What the docs of the facade's visible items name that the facade does not show -- a hidden
+    item, a private one, an item of a published crate the facade has no module for, a test, a
+    repository file, a design section: (facade path, the name) pairs, sorted; the number of visible
+    items read; and the visible items with docs the private build has no item for, which were not
+    read.
+
+    Docs are read in the private build (hidden and private items in), where a link's target is an id
+    of the same build: a link is named when the workspace item rustdoc resolved it to is not shown
+    (`UnshownNames.is_visible` -- by identity, not by the home path). The text is read by
+    `UnshownNames.named_in` with a doc's reading of bare spans. Not read: a bare span naming a module or a
+    member (`model`, `n` -- words and parameters share those spellings), a link to a member of
+    another crate's type (the JSON gives it no id; this repository writes a link's text as the code
+    span, which is read), a trait impl's docs, `test-util` items (in no build), and crates that are
+    not published."""
+    reader = UnshownNames(shown, private, test_names)
+    named, covered = set(), set()
+    for ident in private.shapes:
+        sid = reader.shown_ident(ident)
+        if sid is None:
+            continue
+        covered.add(sid)
+        where = shown.owners.get(sid) or min(p for p, _k in shown.shapes[sid])
+        c = private.crates[ident[0]]
+        it = c.item(ident[1])
+        for text, ref in (it.get("links") or {}).items():
+            target = private._ident(c, ref)
+            if target is not None and not reader.is_visible(target):
+                named.add((where, text.strip("`[]")))
+        named.update((where, n) for n in reader.named_in(it.get("docs") or "", bare_members=False))
+    with_docs = {sid for sid in shown.shapes if shown.crates[sid[0]].item(sid[1]).get("docs")}
+    unread = sorted(shown.owners.get(sid) or min(p for p, _k in shown.shapes[sid]) for sid in with_docs - covered)
+    return sorted(named), len(covered), unread
+
+
+def build(crate, mode, log):
+    """Build one crate's rustdoc JSON as `mode` -- `shown` (as published), `hidden` (with hidden
+    items) or `private` (with hidden and private items); returns (data, warning count). Cargo's own
+    lines go to `log`."""
     args = ["cargo", f"+{TOOLCHAIN}", "rustdoc", "-p", crate.replace("_", "-"), "--lib", "--target-dir", str(TARGET),
             "--", "-Z", "unstable-options", "--output-format", "json", "-A", "rustdoc::private_intra_doc_links"]
-    if hidden:
+    if mode in ("hidden", "private"):
         args.append("--document-hidden-items")
+    if mode == "private":
+        args.append("--document-private-items")
     proc = subprocess.run(args, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
     log.write(proc.stdout)
     log.flush()
@@ -604,7 +856,7 @@ def build(crate, hidden, log):
     warnings = len(re.findall(r"^warning: ", proc.stdout, re.M)) - len(re.findall(r"^warning: `[^`]+` \(lib(?: doc)?\) generated", proc.stdout, re.M))
     out = TARGET / "doc" / f"{crate}.json"
     data = json.loads(out.read_text(encoding="utf-8"))
-    (TARGET / f"{crate}.{'hidden' if hidden else 'shown'}.json").write_text(json.dumps(data), encoding="utf-8")
+    (TARGET / f"{crate}.{mode}.json").write_text(json.dumps(data), encoding="utf-8")
     return data, warnings
 
 
@@ -617,9 +869,10 @@ def published_libraries():
 
 
 class Build:
-    """Both builds of every crate this reader needs, with the hidden build's warnings by crate."""
+    """The builds of every crate this reader needs -- shown, hidden and (unless `private` is false)
+    private -- with the hidden build's warnings by crate."""
 
-    def __init__(self, log=sys.stderr):
+    def __init__(self, log=sys.stderr, private=True):
         try:
             subprocess.run(["cargo", f"+{TOOLCHAIN}", "--version"], check=True, capture_output=True)
         except (subprocess.CalledProcessError, FileNotFoundError):
@@ -627,13 +880,14 @@ class Build:
         names = published_libraries()
         shown, hidden, self.hidden_warnings = {}, {}, {}
         for n in names:
-            shown[n] = Crate(n, build(n, False, log)[0])
+            shown[n] = Crate(n, build(n, "shown", log)[0])
         for n in names:
-            data, warns = build(n, True, log)
+            data, warns = build(n, "hidden", log)
             hidden[n] = Crate(n, data)
             self.hidden_warnings[n] = warns
         self.shown = Surface(shown)
         self.hidden = Surface(hidden)
+        self.private = Surface({n: Crate(n, build(n, "private", log)[0]) for n in names}) if private else None
 
 
 def promise_file(module):
@@ -660,7 +914,7 @@ def main():
     g.add_argument("--update", action="store_true")
     a = ap.parse_args()
     if a.update:
-        update(Build())
+        update(Build(private=False))
         print(f"wrote {PROMISE_DIR.relative_to(ROOT)}/")
         return 0
     return subprocess.run([sys.executable, "-B", "-m", "unittest", "-v", "public_api_checks"], cwd=Path(__file__).parent).returncode

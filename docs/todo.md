@@ -5,12 +5,7 @@
 
 ## 지금
 
-### 파사드의 약속을 추린다 — 층 배관에 `#[doc(hidden)]`
-
-규칙과 잠금은 design 「파사드 `nacre`」과 `tools/public_api.py`. 층의 배관은 숨었다 — 남은 일:
-
-- 남은 외부 크레이트 타입(`num_bigint`·`brep_to_step`)은 그 층이 재수출하고, 남은 문의 `Err` 인 `WorldFail` 에
-  `Display`·`Error` — 도구의 두 시작 목록(`CRATES_NOT_YET_REEXPORTED`·`ERRORS_NOT_YET_LISTED`)이 비면 목록째 지운다.
+비어 있다.
 
 ## 다음 — 사용자가 만나는 한계
 

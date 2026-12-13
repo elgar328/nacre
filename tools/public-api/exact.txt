@@ -1,6 +1,5 @@
 assoc_const exact::Mag::ZERO
 enum exact::Axis
-enum exact::MeetPoint
 enum exact::Orient
 enum exact::PlaneName
 function exact::Angle::checked_add
@@ -30,10 +29,8 @@ function exact::CylinderDef::ref_dir
 function exact::CylinderDef::same_surface
 function exact::Isometry::dir_approx
 function exact::Isometry::dir_rat
-function exact::Isometry::fixes_plane
 function exact::Isometry::is_exact
 function exact::Isometry::offset_f64
-function exact::Isometry::plane_coeffs
 function exact::Isometry::point_approx
 function exact::Isometry::point_rat
 function exact::Isometry::rigid
@@ -43,9 +40,6 @@ function exact::Mag::exp2
 function exact::Mag::is_zero
 function exact::Mag::lt
 function exact::Mag::upper_f64
-function exact::MeetPoint::lift
-function exact::MeetPoint::narrow
-function exact::MeetPoint::width_bits
 function exact::PlaneName::coeff_ints
 function exact::PlaneName::narrow
 function exact::PlaneName::normal_zeros
@@ -68,7 +62,6 @@ impl Clone for exact::BigRat
 impl Clone for exact::CylinderDef
 impl Clone for exact::Isometry
 impl Clone for exact::Mag
-impl Clone for exact::MeetPoint
 impl Clone for exact::Orient
 impl Clone for exact::PlaneName
 impl Clone for exact::Rat
@@ -86,7 +79,6 @@ impl Debug for exact::BigRat
 impl Debug for exact::CylinderDef
 impl Debug for exact::Isometry
 impl Debug for exact::Mag
-impl Debug for exact::MeetPoint
 impl Debug for exact::Orient
 impl Debug for exact::PlaneName
 impl Debug for exact::Rat
@@ -95,7 +87,6 @@ impl Eq for exact::Angle
 impl Eq for exact::Axis
 impl Eq for exact::BigRat
 impl Eq for exact::CylinderDef
-impl Eq for exact::MeetPoint
 impl Eq for exact::Orient
 impl Eq for exact::PlaneName
 impl Eq for exact::Rat
@@ -114,7 +105,6 @@ impl PartialEq for exact::BigRat
 impl PartialEq for exact::CylinderDef
 impl PartialEq for exact::Isometry
 impl PartialEq for exact::Mag
-impl PartialEq for exact::MeetPoint
 impl PartialEq for exact::Orient
 impl PartialEq for exact::PlaneName
 impl PartialEq for exact::Rat
@@ -127,14 +117,10 @@ impl StructuralPartialEq for exact::BigRat
 impl StructuralPartialEq for exact::CylinderDef
 impl StructuralPartialEq for exact::Isometry
 impl StructuralPartialEq for exact::Mag
-impl StructuralPartialEq for exact::MeetPoint
 impl StructuralPartialEq for exact::Orient
 impl StructuralPartialEq for exact::PlaneName
 impl StructuralPartialEq for exact::Rat
 impl StructuralPartialEq for exact::Rotation
-module exact::bounded
-module exact::mag
-module exact::quad
 struct exact::Angle
 struct exact::BigRat
 struct exact::CylinderDef
@@ -144,19 +130,15 @@ struct exact::Rat
 struct exact::Rotation
 struct_field exact::Isometry::rotate
 struct_field exact::Isometry::translate
-struct_field exact::MeetPoint::Narrow::0
-struct_field exact::MeetPoint::Wide::0
 struct_field exact::PlaneName::Narrow::0
 struct_field exact::PlaneName::Wide::0
 struct_field exact::Rotation::angle
 struct_field exact::Rotation::axis
 struct_field exact::Rotation::pivot
-use exact::mag::Mag = exact::Mag
+use exact::num_bigint = num_bigint
 variant exact::Axis::X
 variant exact::Axis::Y
 variant exact::Axis::Z
-variant exact::MeetPoint::Narrow
-variant exact::MeetPoint::Wide
 variant exact::Orient::Negative
 variant exact::Orient::Positive
 variant exact::Orient::Zero

@@ -18,8 +18,8 @@ pub struct Edge {
     ///
     /// Not derivable from the endpoints' surface triples: where four planes pass through one
     /// point, the triples' intersection can name a plane the edge does *not* ride — silently
-    /// (the four-plane concurrency trap, `nacre-ops`' `RingEdge`/`Ring.walls` doc). Every
-    /// producer states the pair from the faces it is building, never derives it.
+    /// (the four-plane concurrency trap). Every producer states the pair from the faces it is
+    /// building, never derives it.
     ///
     /// Nor is it "every plane containing the line": where three planes share a LINE (the
     /// resolved four-plane concurrency), a third plane legitimately contains the edge without
@@ -29,8 +29,8 @@ pub struct Edge {
     /// Stored in ascending handle-index order — the pair is a set, not a sequence. The two entries
     /// are two surfaces: an edge separates two faces' surfaces, and no edge separates a surface from
     /// itself — a cylinder's lateral is bounded by its rims, with no seam edge
-    /// ([`crate::Model::push_edge`] refuses a pair that is one cylinder, `validate` flags any
-    /// self-pair).
+    /// (the model refuses a pair that is one cylinder, `validate` flags any self-pair).
+    // The four-plane trap is told in `nacre-ops`' `RingEdge`/`Ring.walls` doc.
     pub surfaces: [Handle<Surface>; 2],
     /// Endpoint vertices — the boundary (never optional).
     ///

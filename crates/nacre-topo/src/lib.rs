@@ -37,7 +37,7 @@ use std::collections::{HashMap, HashSet};
 ///
 /// **A 0-cell is its definition and nothing else.** The
 /// coordinate, and what has been proven about it, live in the index-parallel point cache
-/// ([`Model::vertex_point`] / [`Model::vertex_cache`]), filled by [`Model::push_vertex`] —
+/// ([`Model::vertex_point`] / [`Model::vertex_cache`]), filled as the vertex is built —
 /// definition first, coordinate second. There is no origin tag (Constructed / Discovered /
 /// Moved): such a tag never means exactness, and a moved vertex's motion is always the *faces'*
 /// motion, which they record themselves. Nor is there a one-field `Vertex { def }` wrapper —
@@ -114,6 +114,7 @@ pub enum Vertex {
 /// allocation to every vertex the push funnel realizes.)
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
+#[doc(hidden)]
 pub enum NamedMeet {
     /// The point, and the frame it is stated in — `None` the world, `Some(node)` a pre-motion
     /// frame ([`Model::vertex_meet`]).
@@ -168,14 +169,14 @@ pub enum Motion {
     /// **Improper** — the only motion here with `det = −1`. It preserves lengths, distances and
     /// incidence like the others, but it *negates* every determinant of its images rather than
     /// leaving them alone. Judgments that answer a determinant question in a shared pre-motion
-    /// frame must account for that; see `nacre-judge`'s `name_stored_ints` (a plane's name) and
-    /// `shared_base` (points).
+    /// frame must account for that.
+    // `nacre-judge` does, in `name_stored_ints` (a plane's name) and `shared_base` (points).
     Mirror { axis: Axis, offset: Rat },
     /// A change of basis **into a plane's own frame** — what makes a sketch on a tilted face
     /// exact. Coordinates written against this node are read as `(u, v, w)` in that plane's
     /// frame. A `Canonical` or `Named` frame is stated where the plane's points are written, so
     /// the plane's own chain carries it on to the world; a `World` frame is stated in the world
-    /// and nothing carries it further ([`Model::frame_tail`]).
+    /// and nothing carries it further.
     ///
     /// **The normal is named, not spelled.** A wall raised on a tilted face has an
     /// irrational world normal — there is no `[Rat; 3]` for it — so the node points at the
@@ -199,8 +200,7 @@ pub enum Motion {
     /// own chain carries it — so `flip` means one thing whatever the placement, and a consumer
     /// reads the side a frame faces from `flip` alone (a sweep's caps, an offset's side). A
     /// `World` frame derives from the plane's world name, whose canonical normal can point
-    /// against that carried normal; its derivation spends that sign before `flip`
-    /// ([`Model::frame_name`]).
+    /// against that carried normal; its derivation spends that sign before `flip`.
     ///
     /// **Proper** (`det = +1`) — `(u, v, w)` is right-handed by construction (`v = w × u`), so
     /// unlike [`Mirror`](Self::Mirror) it contributes nothing to a chain's parity. The coefficients
@@ -242,15 +242,26 @@ pub enum WorldFail {
     /// The truth states no rational world image: a plane with no name, a chain with no fold (a
     /// turn off the quarters), or a statement its chain's fold carries off the rationals.
     ///
-    /// A frame node gets no fold where the name it derives from ([`Model::frame_name`]) is `Wide`
-    /// or the narrow frame overflows (`Model::frame_fold`), so its statements are `Unstated` there whatever their width — a
-    /// width this enum does not tell apart from geometry.
+    /// A frame node gets no fold where the name its frame derives from is `Wide` or the narrow
+    /// frame overflows, so its statements are `Unstated` there whatever their width — a width
+    /// this enum does not tell apart from geometry.
     Unstated,
     /// The world image is rational and `Rat` cannot hold it — an overflow carrying, or an offset
     /// whose value an overflow composing the chain lost; and a moved `Wide` name whose image is
     /// rational, narrow or not ([`Model::world_plane_name`]).
     Width,
 }
+
+impl std::fmt::Display for WorldFail {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Unstated => "the truth states no rational world image",
+            Self::Width => "the world image is rational and too wide for Rat",
+        })
+    }
+}
+
+impl std::error::Error for WorldFail {}
 
 #[doc(hidden)]
 impl From<nacre_exact::Carry> for WorldFail {
@@ -278,7 +289,7 @@ pub enum FramePlacement {
     /// it would silently turn every stored sketch).
     Canonical,
     /// The caller's own origin and `+u` direction, stated in the frame the plane's data lives
-    /// in — what a caller-named plane (`PlaneDef`) supplies, validated at its construction
+    /// in — what a caller-named plane supplies, validated at its construction
     /// (origin on the plane, `ref_dir` not parallel to the normal). `ref_dir` need not be unit
     /// length nor exactly in-plane; the realization projects it exactly.
     Named { origin: [Rat; 3], ref_dir: [Rat; 3] },
@@ -313,8 +324,8 @@ impl FramePlacement {
 /// A node in the motion-history forest: one [`Motion`] applied to a solid, with a
 /// parent link so several points can share a history's tail.
 ///
-/// Stored in [`Model::motions`]; a moved surface's
-/// moved surfaces name their leaf node ([`Surface`]'s motion slot). The tol a motion contributes is
+/// Moved surfaces name their leaf node ([`Surface`]'s motion slot), read through
+/// [`Model::motion`]. The tol a motion contributes is
 /// application-point-dependent, so it is **not** stored here — judgment computes it by traversing
 /// to the root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -520,7 +531,7 @@ impl Orientation {
     }
 
     /// The flag as a sign: stored surface normal × `sign()` = the face's **stated outward**
-    /// — the one reading props, STEP (`same_sense`) and the boolean engine all share. One
+    /// — the one reading props, STEP and the boolean engine all share. One
     /// spelling: a ±1 map inline at each production site is a copy that can drift, which is
     /// exactly how a face comes to lie about which way it faces.
     #[inline]
@@ -594,8 +605,7 @@ pub enum PlanePoints {
     Known([[nacre_exact::Rat; 3]; 3]),
     /// **Three model vertices the plane passes through.** What a caller means by "the plane
     /// through those corners" — a coordinate read off a discovered vertex is rounded, and the
-    /// plane built from rounded coordinates is a *different* plane (measured: on tilted geometry
-    /// every one of 220 triples, `nacre-ops/tests/instruments/point_width.rs`).
+    /// plane built from rounded coordinates is a *different* plane.
     ///
     /// **Sorted**, so that the same three vertices are the same statement whichever order they
     /// arrive in. Direction is *not* lost by sorting: a plane's canonical name carries none
@@ -607,6 +617,8 @@ pub enum PlanePoints {
     /// therefore keep these handles verbatim and record a node; transporting *and* keeping them
     /// would move the plane twice, and doing neither would leave the truth behind while the cache
     /// moved.
+    // Measured on tilted geometry: every one of 220 triples
+    // (`nacre-ops/tests/instruments/point_width.rs`).
     Through([nacre_store::Handle<Vertex>; 3]),
 }
 
@@ -836,7 +848,7 @@ impl<V, B> Cache<V, B> {
 }
 
 /// One vertex's realized coordinate — a [`Cache`] beside the vertex store (index-parallel),
-/// filled by [`Model::push_vertex`], its bound per axis. What each variant knows of a coordinate:
+/// filled as the vertex is built, its bound per axis. What each variant knows of a coordinate:
 ///
 /// - [`Cache::Realized`] — the coordinate was **realized from the definition** and rounded once
 ///   (`nacre_ops::realize_vertex`), so `bound` is a *proven* per-axis containment: the truth lies
@@ -868,10 +880,9 @@ impl<V, B> Cache<V, B> {
 pub type PointCache = Cache<Point3, [Mag; 3]>;
 
 /// **One edge's realized curve and what is known of it** — a **cache** beside the edge store
-/// (index-parallel), derived from the edge's carriers and endpoints by
-/// [`Model::derive_edge_curve`], read through [`Model::edge_cache`]. One arm per kind of curve,
-/// each holding that kind's [`Cache`], so a line's cache cannot carry an ellipse's bound. Discard
-/// and regenerate with [`Model::rebuild_edge_cache`]; the derivation is its only writer.
+/// (index-parallel), derived from the edge's carriers and endpoints, read through
+/// [`Model::edge_cache`]. One arm per kind of curve, each holding that kind's [`Cache`], so a
+/// line's cache cannot carry an ellipse's bound. The derivation is its only writer.
 ///
 /// `Realized` means what it means for a vertex and a surface: every number is a correct rounding
 /// of the truth's, within its bound — a part read from a vertex's or a surface's cache brings that
@@ -1387,8 +1398,8 @@ pub type CylinderCache = Cache<nacre_geom::Cylinder, CylinderBound>;
 /// component, the plane's twin of [`PointCache`]'s per-axis bound. The truth's anchor lies on the
 /// true plane, and its normal is a unit vector.
 ///
-/// Each number is a correct rounding of the truth's, so its bound is at least half an ulp of it
-/// ([`nacre_exact::half_ulp`]), and more where the truth is too near `0` to round and reads `+0.0`.
+/// Each number is a correct rounding of the truth's, so its bound is at least half an ulp of it,
+/// and more where the truth is too near `0` to round and reads `+0.0`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlaneBound {
     /// The anchor point's, per axis.
@@ -1416,8 +1427,8 @@ pub struct CylinderBound {
 /// **What a cache knows, as a tag** — [`Cache`]'s three variants without their value and bound
 /// ([`Cache::standing`]). A surface's is read through [`Model::surface_cache_standing`].
 ///
-/// The order is knowledge, and a cache only moves up it ([`Model::refine_vertex_cache`],
-/// [`Model::refine_surface_cache`]). For a surface: `Unrealized` — nothing has realized it, the
+/// The order is knowledge, and a cache only moves up it (`nacre_ops::refine_caches`). For a
+/// surface: `Unrealized` — nothing has realized it, the
 /// pusher's own figure stands (the road was not asked, or there is none: a chain that cannot be
 /// read); `Ceiling` — the cheap road stopped (a history deeper than the cache's cost cap, or
 /// undecided on its rungs) and a paid realization can still answer, so part or all of it is the
@@ -1493,7 +1504,7 @@ impl<T> Road<T> {
 /// from the solids a caller names ([`Model::reachable_from`]).
 ///
 /// Only the sets consumers need today: `validate`'s Euler counts vertices/edges/
-/// faces/shells, `Adjacency`/loop/incidence walk faces/edges, and the refine door and the mesher
+/// faces/shells, loop and incidence walks read faces/edges, and the refine door and the mesher
 /// walk the cells of the solids they are given. Surfaces and
 /// curves are not tracked: the M4 face ops never orphan a *used* one, and the three
 /// seeded world planes are deliberately face-less — traversal through
@@ -1524,6 +1535,7 @@ impl Loop {
     /// [`Orientation`] toggle to turn a boundary inward (a cavity). A **reflection** pairs it with
     /// nothing: mirroring negates the normal a winding implies, so rewinding restores it and the
     /// orientation flag stays as it was.
+    #[doc(hidden)]
     pub fn reversed(&self) -> Loop {
         Loop {
             half_edges: self

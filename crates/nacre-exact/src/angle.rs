@@ -136,19 +136,20 @@ impl Angle {
     ///
     /// **The 90°-family branch is not an optimization, it is what makes this terminate.**
     /// `cos 90°` is exactly `0`, so its interval straddles zero and the two ends never round to the
-    /// same f64 no matter how deep the realization goes — [`round_to_f64`] would answer `None`
-    /// forever. Niven's theorem says the only rational values are `{0, ±1/2, ±1}`, and only the
-    /// zeros have this problem; they are exactly the quadrantal ones caught here. (`±1/2` at 60°
-    /// and friends is exactly representable and comes out of the general path just fine.)
+    /// same f64 no matter how deep the realization goes — rounding it would never settle. Niven's
+    /// theorem says the only rational values are `{0, ±1/2, ±1}`, and only the zeros have this
+    /// problem; they are exactly the quadrantal ones caught here. (`±1/2` at 60° and friends is
+    /// exactly representable and comes out of the general path just fine.)
     ///
-    /// **The realization is memoized per angle** ([`F64_TRIG`]), because one costs ~32µs against
+    /// **The realization is memoized per angle**, because one costs ~32µs against
     /// libm's 22ns and `Isometry::point_approx` runs per vertex. The memo cannot change an answer —
     /// a correctly rounded value is unique — so it is a cost question only.
-    ///
-    /// A caller accounting for the realization's *error* hands what it got back to
-    /// [`cos_sin_error_of`](Self::cos_sin_error_of), which returns zero for exactly this
-    /// family — so nothing here has to report which branch ran.
     pub fn cos_sin_f64(self) -> (f64, f64) {
+        // The memo is `F64_TRIG`.
+        //
+        // A caller accounting for the realization's *error* hands what it got back to
+        // `Self::cos_sin_error_of`, which returns zero for exactly the 90° family — so nothing here
+        // has to report which branch ran.
         if let Some((cr, sr)) = self.cos_sin_rat() {
             return (cr.to_f64(), sr.to_f64());
         }

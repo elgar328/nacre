@@ -3,8 +3,8 @@
 //! This module holds the ring predicates over straight steps — the exact questions a sketch asks
 //! of its rational points ([`point_in_ring_2d_rat`], [`rings_cross_rat`],
 //! [`ring_self_intersection_rat`]) — and the kernel's closed-form intersections, which are plumbing
-//! between layers (`#[doc(hidden)]`). It is not the one home of robustness-sensitive code: rings
-//! with arcs are [`crate::mixed`]'s. The intersections are the **construction (coordinate)** side
+//! between layers (`#[doc(hidden)]`). A ring with arcs is judged by `ops::Profile2d::check`. The
+//! intersections are the **construction (coordinate)** side
 //! of the precision split: the returned `Point3` is an f64 *cache* — the defining surfaces are the
 //! truth. So near-degenerate inputs are gated by a conditioning threshold (there is no exact answer
 //! to cache). The ring predicates decide on the rational truth, by `nacre_exact::orient2d_rat`'s
@@ -134,13 +134,13 @@ pub fn ray_step_crossing(ya: Orient, yb: Orient, side: Orient) -> Option<bool> {
 ///
 /// Crossing parity along a ray: an edge that straddles `p`'s horizontal line contributes a
 /// crossing when `p` lies on the correct side of it, which `orient2d_rat` answers exactly. The
-/// half-open straddle test ([`ray_straddle`]) is what keeps a vertex exactly on the ray from being
+/// half-open straddle test is what keeps a vertex exactly on the ray from being
 /// counted twice.
 ///
 /// The ring is assumed **simple** (no self-intersections); for such a ring parity and winding
 /// agree, so this needs no fill rule. A self-intersecting ring is out of contract and nothing here
-/// checks it — run [`ring_self_intersection_rat`] first. A sketch or profile is judged through
-/// [`crate::mixed::point_in_mixed_ring`], which carries arcs.
+/// checks it — run [`ring_self_intersection_rat`] first. A sketch or profile, which can carry
+/// arcs, is judged by `ops::Profile2d::check`.
 pub fn point_in_ring_2d_rat(p: [Rat; 2], ring: &[[Rat; 2]]) -> RingSide {
     let n = ring.len();
     if n < 3 {

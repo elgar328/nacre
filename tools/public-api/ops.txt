@@ -1,6 +1,5 @@
 enum ops::BoolError
 enum ops::BoolKind
-enum ops::CacheDecline
 enum ops::DatumDef
 enum ops::Decision
 enum ops::DeclineKind
@@ -18,9 +17,6 @@ enum ops::Site
 enum ops::SketchError
 function ops::Decision::orient
 function ops::DeclineKind::as_str
-function ops::PlaneDef::origin
-function ops::PlaneDef::points
-function ops::PlaneDef::ref_dir
 function ops::Profile2d::check
 function ops::Profile2d::has_arcs
 function ops::Profile2d::holes
@@ -78,7 +74,6 @@ function ops::replay
 impl Clone for ops::BoolError
 impl Clone for ops::BoolKind
 impl Clone for ops::BoolReport
-impl Clone for ops::CacheDecline
 impl Clone for ops::DatumDef
 impl Clone for ops::Decision
 impl Clone for ops::DeclineKind
@@ -86,7 +81,6 @@ impl Clone for ops::Evidence
 impl Clone for ops::LogCell
 impl Clone for ops::OpOutput
 impl Clone for ops::Operation
-impl Clone for ops::PlaneDef
 impl Clone for ops::Precision
 impl Clone for ops::Profile2d
 impl Clone for ops::ProfileRing
@@ -104,12 +98,10 @@ impl Clone for ops::SketchFrame
 impl Clone for ops::SketchPlane
 impl Copy for ops::BoolError
 impl Copy for ops::BoolKind
-impl Copy for ops::CacheDecline
 impl Copy for ops::Decision
 impl Copy for ops::DeclineKind
 impl Copy for ops::Evidence
 impl Copy for ops::LogCell
-impl Copy for ops::PlaneDef
 impl Copy for ops::Precision
 impl Copy for ops::ProfileRing
 impl Copy for ops::RealizeError
@@ -124,7 +116,6 @@ impl Copy for ops::SketchPlane
 impl Debug for ops::BoolError
 impl Debug for ops::BoolKind
 impl Debug for ops::BoolReport
-impl Debug for ops::CacheDecline
 impl Debug for ops::DatumDef
 impl Debug for ops::Decision
 impl Debug for ops::DeclineKind
@@ -133,7 +124,6 @@ impl Debug for ops::LogCell
 impl Debug for ops::OpError
 impl Debug for ops::OpOutput
 impl Debug for ops::Operation
-impl Debug for ops::PlaneDef
 impl Debug for ops::Precision
 impl Debug for ops::Profile2d
 impl Debug for ops::ProfileRing
@@ -153,7 +143,6 @@ impl Default for ops::BoolReport
 impl Default for ops::RefineReport
 impl Default for ops::Refined
 impl Display for ops::BoolError
-impl Display for ops::CacheDecline
 impl Display for ops::DeclineKind
 impl Display for ops::OpError
 impl Display for ops::RealizeError
@@ -171,14 +160,12 @@ impl Eq for ops::RejectClass
 impl Eq for ops::RejectReason
 impl Eq for ops::Site
 impl Error for ops::BoolError
-impl Error for ops::CacheDecline
 impl Error for ops::OpError
 impl Error for ops::RealizeError
 impl Error for ops::SketchError
 impl Ord for ops::Site
 impl PartialEq for ops::BoolError
 impl PartialEq for ops::BoolKind
-impl PartialEq for ops::CacheDecline
 impl PartialEq for ops::DatumDef
 impl PartialEq for ops::Decision
 impl PartialEq for ops::DeclineKind
@@ -187,7 +174,6 @@ impl PartialEq for ops::LogCell
 impl PartialEq for ops::OpError
 impl PartialEq for ops::OpOutput
 impl PartialEq for ops::Operation
-impl PartialEq for ops::PlaneDef
 impl PartialEq for ops::Precision
 impl PartialEq for ops::Profile2d
 impl PartialEq for ops::ProfileRing
@@ -205,7 +191,6 @@ impl PartialEq for ops::SketchPlane
 impl PartialOrd for ops::Site
 impl StructuralPartialEq for ops::BoolError
 impl StructuralPartialEq for ops::BoolKind
-impl StructuralPartialEq for ops::CacheDecline
 impl StructuralPartialEq for ops::DatumDef
 impl StructuralPartialEq for ops::Decision
 impl StructuralPartialEq for ops::DeclineKind
@@ -214,7 +199,6 @@ impl StructuralPartialEq for ops::LogCell
 impl StructuralPartialEq for ops::OpError
 impl StructuralPartialEq for ops::OpOutput
 impl StructuralPartialEq for ops::Operation
-impl StructuralPartialEq for ops::PlaneDef
 impl StructuralPartialEq for ops::Precision
 impl StructuralPartialEq for ops::Profile2d
 impl StructuralPartialEq for ops::ProfileRing
@@ -231,7 +215,6 @@ impl StructuralPartialEq for ops::SketchFrame
 impl StructuralPartialEq for ops::SketchPlane
 struct ops::BoolReport
 struct ops::Evidence
-struct ops::PlaneDef
 struct ops::Profile2d
 struct ops::Realization
 struct ops::RefineReport
@@ -244,7 +227,6 @@ struct_field ops::BoolError::Rejected::reason
 struct_field ops::BoolReport::coincidences
 struct_field ops::BoolReport::loosest
 struct_field ops::BoolReport::merges
-struct_field ops::CacheDecline::Cannot::0
 struct_field ops::DatumDef::Offset::dist
 struct_field ops::DatumDef::Offset::frame
 struct_field ops::DatumDef::Stated::0
@@ -347,8 +329,6 @@ variant ops::BoolError::Rejected
 variant ops::BoolKind::Common
 variant ops::BoolKind::Cut
 variant ops::BoolKind::Fuse
-variant ops::CacheDecline::Cannot
-variant ops::CacheDecline::CostCap
 variant ops::DatumDef::Offset
 variant ops::DatumDef::Stated
 variant ops::DatumDef::ThroughVertices

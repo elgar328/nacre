@@ -132,6 +132,7 @@ fn three_planes_rat_narrow(p: [[Rat; 4]; 3]) -> Option<[Rat; 3]> {
 /// systematically wider than the coordinates it names; measuring it would report the width of the
 /// *arithmetic* rather than of the point.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
 pub enum MeetPoint {
     Narrow([Rat; 3]),
     /// `(numerator, denominator)` per coordinate, each in lowest terms with a positive

@@ -16,8 +16,8 @@ enum LineStep<'a> {
 }
 
 impl Model {
-    /// The motion node a handle names. Same seal as [`Model::surface_cache`]: writing goes through
-    /// [`Model::push_motion`] (interned), reading through here.
+    /// The motion node a handle names. Same seal as [`Model::surface_cache`]: an operation writes
+    /// a node (interned), and it is read through here.
     #[inline]
     pub fn motion(&self, h: Handle<MotionNode>) -> &MotionNode {
         self.motions.get(h)
@@ -303,16 +303,16 @@ impl Model {
     /// door between "how this surface got here" and "where it is".
     ///
     /// Unmoved: the name itself, which is already world. Moved: that name carried out by the
-    /// chain's fold ([`nacre_exact::ChainFold::plane_name`]) and canonicalized, wherever the fold carries it
+    /// chain's fold and canonicalized, wherever the fold carries it
     /// to the rationals — every plane under translations, quarter turns and axis reflections, and
     /// under a frame the planes its axis lengths allow (the far cap of a frame whose normal has a
     /// rational length, a wall through its origin). No name for anything else — a turn off the
     /// quarters, a plane a frame carries off the rationals, a **moved**
-    /// [`nacre_exact::PlaneName::Wide`] (`Width` even where its image is narrow — see
-    /// `moved_world_name`), or an overflow — and the caller declines rather than guessing, by the cause the door names
-    /// ([`WorldFail`]: no name, no fold or an irrational image is `Unstated`, which is asked before
-    /// a moved `Wide` name's `Width`). An *unmoved* `Wide` name comes back verbatim: it is already world,
-    /// and refusing it would switch off a capability that is locked elsewhere.
+    /// [`nacre_exact::PlaneName::Wide`] (`Width` even where its image is narrow), or an overflow —
+    /// and the caller declines rather than guessing, by the cause the door names ([`WorldFail`]: no
+    /// name, no fold or an irrational image is `Unstated`, which is asked before a moved `Wide`
+    /// name's `Width`). An *unmoved* `Wide` name comes back verbatim: it is already world, and
+    /// refusing it would switch off a capability that is locked elsewhere.
     ///
     /// **Planes only.** A cylinder has no name ([`Model::surface_name`]), so it answers
     /// `Unstated`; its own world statement is [`Model::world_cylinder_def`].
@@ -402,13 +402,13 @@ impl Model {
     /// the band pass, the derived cache. [`Model::world_plane_name`]'s twin, one door per surface
     /// kind.
     ///
-    /// Unmoved: the statement itself. Moved: carried by the chain's fold
-    /// ([`nacre_exact::ChainFold::cylinder`]) — the origin as a point, the axis and the seam
-    /// reference as lines (they are raw directions), the squared radius unchanged — a rigid map
-    /// keeps every invariant [`CylinderDef::new`] checks. Where the fold carries a part off the
-    /// rationals (a turn off the quarters, a circle off a frame's origin along an irrational axis
-    /// length) or past `Rat`: the cause ([`WorldFail`]), every part's geometry asked before any
-    /// width, and the caller refuses rather than measuring across two frames.
+    /// Unmoved: the statement itself. Moved: carried by the chain's fold — the origin as a point,
+    /// the axis and the seam reference as lines (they are raw directions), the squared radius
+    /// unchanged — a rigid map keeps every invariant [`CylinderDef::new`] checks. Where the fold
+    /// carries a part off the rationals (a turn off the quarters, a circle off a frame's origin
+    /// along an irrational axis length) or past `Rat`: the cause ([`WorldFail`]), every part's
+    /// geometry asked before any width, and the caller refuses rather than measuring across two
+    /// frames.
     ///
     /// **The postcondition is checked, not assumed.** The surface's `f64` cache is already the
     /// *realized* world cylinder, so it is an independent second description of the very thing

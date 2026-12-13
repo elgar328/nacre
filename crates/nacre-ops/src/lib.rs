@@ -67,8 +67,8 @@ pub use nacre_judge::predicate::{Evidence, Site};
 #[cfg(any(test, feature = "test-util"))]
 pub use ops::fixtures;
 pub use ops::{
-    DatumDef, LogCell, OpError, OpOutput, Operation, PlaneDef, Profile2d, ProfileRing, Ring2d,
-    SketchFrame, SketchPlane, apply, face_plane, face_sketch_frame, frame_plane, replay,
+    DatumDef, LogCell, OpError, OpOutput, Operation, Profile2d, ProfileRing, Ring2d, SketchFrame,
+    SketchPlane, apply, face_plane, face_sketch_frame, frame_plane, replay,
 };
 pub use realize::{
     CacheDecline, Precision, Realization, RealizeError, RefineReport, Refined, realize_vertex,

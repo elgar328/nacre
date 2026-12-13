@@ -7,9 +7,9 @@
 //! is closed-form and stores **no** tolerance: every containment query takes the
 //! caller's epsilon.
 //!
-//! The types are [`Plane`], [`Line`], [`Ellipse`] (a rim's carrier — a circle) and [`Cylinder`]. A
-//! `Curve` or `Surface` variant is added with the producer that makes it; the standalone rational
-//! B-spline evaluators (`NurbsCurve`, `NurbsSurface`) wait for one, `#[doc(hidden)]` until then.
+//! The types are [`Plane`], [`Line`], [`Ellipse`] (a rim's carrier — a circle, or one tilted onto
+//! an oblique plane) and [`Cylinder`]. A `Curve` or `Surface` variant is added with the producer
+//! that makes it.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 mod cylinder;
@@ -26,6 +26,7 @@ mod region;
 pub use cylinder::Cylinder;
 pub use ellipse::{Ellipse, Written};
 pub use line::Line;
+// The standalone rational B-spline evaluators wait for a producer, `#[doc(hidden)]` until then.
 pub use nurbs::{NurbsCurve, NurbsSurface};
 pub use plane::Plane;
 pub use region::planar_region_area_centroid;
@@ -81,8 +82,7 @@ impl AxisMirror {
 /// lives in `nacre_topo::Surface`, and this is the realization beside it.
 ///
 /// `Plane` and `Cylinder` are the variants. **Not `Copy`**, so a variant that owns heap data
-/// (a NURBS surface's control points — the [`NurbsSurface`] evaluator exists) can be added
-/// without changing the type's contract.
+/// (a NURBS surface's control points) can be added without changing the type's contract.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Surface {
     Plane(Plane),
@@ -166,10 +166,11 @@ impl Surface {
 /// A curve, realized — the **cache** side of an edge's geometry, [`Surface`]'s sibling: the
 /// carriers and endpoints an edge records are the truth, and this is derived from them.
 ///
-/// `Line` and `Ellipse` (a rim's carrier — a circle) are the variants; a curve past these (M6's
-/// algebraic intersections, M7's marched ones) is planned as a new arm of the edge's cache, added
-/// with its producer (`nacre_topo::EdgeCache`; design 「STEP 연결(계획)」). **Not `Copy`**, same as
-/// [`Surface`], so a heap-backed variant can be added without changing the type's contract.
+/// `Line` and `Ellipse` (a rim's carrier — a circle) are the variants. **Not `Copy`**, same as
+/// [`Surface`].
+// A curve past these (M6's algebraic intersections, M7's marched ones) is planned as a new arm of
+// the edge's cache, added with its producer (`nacre_topo::EdgeCache`; design 「STEP 연결(계획)」);
+// not `Copy` so a heap-backed variant can be added without changing the type's contract.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Curve {
     Line(Line),

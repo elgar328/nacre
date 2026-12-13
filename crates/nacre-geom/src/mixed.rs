@@ -1,29 +1,29 @@
-//! Mixed rings — straight steps and circular arcs — and the exact predicates the sketch policy
-//! asks of them: does a point lie inside, do two rings meet, does a ring meet itself.
-//!
-//! [`crate::intersect`] answers those questions for polygons over `Rat`. An arc brings one square
-//! root: a line meets a circle where a quadratic with rational coefficients vanishes, and two
-//! circles meet where their radical line (rational) meets one of them, so every meeting point
-//! here is `a + b√c` with **one radical per question** — exactly what
-//! [`nacre_exact::quad::QuadVal`] carries and signs exactly. Nothing is realized in f64, and
-//! nothing is snapped: an endpoint either is a point or is not.
-//!
-//! **The half-open ray rule is the one [`crate::intersect::ray_straddle`] states**, read on a
-//! curve. A point on the ray is "not above"; the parity toggles at every transition between
-//! *strictly above* and *not above* along the ring. For a straight step that is decided by its two
-//! ends; on an arc a transition can also happen at an interior crossing of the ray's line, a
-//! horizontal tangency is no transition, and an end on the ray toggles iff the arc leaves it
-//! upward (start) or arrives at it from above (end) — which is the same sentence the straight
-//! rule speaks about its ends. The kernel's arrangement applies this rule to its own arc-bearing
-//! rings over named nodes (`nacre-ops`, the mixed-ring parity); this module is that rule over
-//! rational 2-D data, spelled here because the two cannot share code.
-//!
-//! The predicates are the kernel's (`#[doc(hidden)]`): a sketch asks them through `nacre-ops`'s
-//! profile checks. What a caller reads here is [`Edge2d`], the step a ring hands out.
+//! Mixed rings — straight steps and circular arcs — the steps a sketch's ring is made of. What a
+//! caller reads here is [`Edge2d`], the step a ring hands out; the exact questions a sketch asks of
+//! its rings (does a point lie inside, do two rings meet, does a ring meet itself) are
+//! `nacre-ops`'s profile checks.
 //!
 //! **Contract on arcs.** A [`Edge2d::Arc`] states its centre and squared radius `r2`; both of the
 //! step's vertices lie on that circle and `r2` is positive. That is the caller's contract
 //! (`nacre-ops` checks it once, at construction), `debug_assert`ed here.
+
+// `crate::intersect` answers the ring questions for polygons over `Rat`. An arc brings one square
+// root: a line meets a circle where a quadratic with rational coefficients vanishes, and two
+// circles meet where their radical line (rational) meets one of them, so every meeting point here
+// is `a + b√c` with **one radical per question** — exactly what `nacre_exact::quad::QuadVal`
+// carries and signs exactly. Nothing is realized in f64, and nothing is snapped: an endpoint
+// either is a point or is not.
+//
+// **The half-open ray rule is the one `crate::intersect::ray_straddle` states**, read on a curve. A
+// point on the ray is "not above"; the parity toggles at every transition between *strictly above*
+// and *not above* along the ring. For a straight step that is decided by its two ends; on an arc a
+// transition can also happen at an interior crossing of the ray's line, a horizontal tangency is no
+// transition, and an end on the ray toggles iff the arc leaves it upward (start) or arrives at it
+// from above (end) — which is the same sentence the straight rule speaks about its ends. The
+// kernel's arrangement applies this rule to its own arc-bearing rings over named nodes
+// (`nacre-ops`, the mixed-ring parity); this module is that rule over rational 2-D data, spelled
+// here because the two cannot share code. The predicates are `#[doc(hidden)]`: a sketch asks them
+// through `nacre-ops`'s profile checks.
 
 use crate::intersect::{
     RingSide, on_segment_2d_rat, orient2d_rat, ray_step_crossing, segments_meet_2d_rat, spike_rat,

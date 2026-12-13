@@ -275,10 +275,10 @@ fn every_error_type_is_a_std_error() {
     is_error::<nacre::ops::OpError>();
     is_error::<nacre::ops::SketchError>();
     is_error::<nacre::ops::RealizeError>();
-    is_error::<nacre::ops::CacheDecline>();
     is_error::<nacre::step::StepError>();
     is_error::<nacre::tess::TessError>();
     is_error::<nacre::props::PropsError>();
+    is_error::<nacre::topo::WorldFail>();
 }
 
 /// A unit disk about `(x, 0)`, extruded 1.
@@ -395,10 +395,11 @@ fn question_mark_carries_kernel_errors_into_a_box() {
 /// variant choose its words; this list only reads how they are written.
 #[test]
 fn every_error_line_follows_the_std_convention() {
-    use nacre::ops::{CacheDecline, LogCell, ProfileRing, RealizeError, RejectWhere};
+    use nacre::ops::{LogCell, ProfileRing, RealizeError, RejectWhere};
     use nacre::props::PropsError;
     use nacre::step::StepError;
     use nacre::tess::TessError;
+    use nacre::topo::WorldFail;
 
     let p = Point3::from_array([1.0, 2.0, 3.0]);
     let rejected = |at| BoolError::Rejected {
@@ -509,8 +510,6 @@ fn every_error_line_follows_the_std_convention() {
         .map(ToString::to_string),
     )
     .chain([
-        CacheDecline::CostCap.to_string(),
-        CacheDecline::Cannot(RealizeError::NoPoint).to_string(),
         StepError::Backend("a header string is too long".to_string()).to_string(),
         StepError::Io(std::io::Error::other("disk full")).to_string(),
     ])
@@ -526,6 +525,11 @@ fn every_error_line_follows_the_std_convention() {
     )
     .chain(
         [PropsError::UnsupportedBoundary]
+            .iter()
+            .map(ToString::to_string),
+    )
+    .chain(
+        [WorldFail::Unstated, WorldFail::Width]
             .iter()
             .map(ToString::to_string),
     )

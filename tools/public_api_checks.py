@@ -1,4 +1,4 @@
-"""The five checks of `public_api.py`, one `unittest` test each, on one build of every published library.
+"""The eight checks of `public_api.py`, one `unittest` test each, on one build of every published library.
 
 Run through `python3 tools/public_api.py --check`, or as a plant's command from the repository root:
     python3 -B -m unittest -v tools.public_api_checks
@@ -41,36 +41,58 @@ class PublicApi(unittest.TestCase):
         )
 
     def test_no_visible_item_names_what_the_facade_does_not_show(self):
-        all_bad = api.closure_violations(B.shown)
-        bad = [(w, n) for w, n in all_bad if api.unexported_crate(n) not in api.CRATES_NOT_YET_REEXPORTED]
+        bad = api.closure_violations(B.shown)
         self.assertFalse(bad, "visible items naming what a caller cannot see:\n" + "\n".join(f"  {w}: {n}" for w, n in bad))
-        used = {api.unexported_crate(n) for _w, n in all_bad}
-        stale = sorted(api.CRATES_NOT_YET_REEXPORTED - used)
-        self.assertFalse(stale, f"CRATES_NOT_YET_REEXPORTED holds crates no visible item names any more: {stale}")
+
+    def test_every_visible_item_is_reached_from_a_door(self):
+        bad = api.unreached(B.shown)
+        self.assertFalse(
+            bad,
+            "visible items no door reaches -- hide them, or narrow them to the crate:\n"
+            + "\n".join(f"  {w}" for w in bad),
+        )
+
+    def test_a_promised_item_has_one_path_in_its_module(self):
+        bad = api.second_paths(B.shown)
+        self.assertFalse(
+            bad,
+            "paths that repeat another in the same facade module -- keep one:\n"
+            + "\n".join("  " + " = ".join(g) for g in bad),
+        )
 
     def test_every_visible_doors_error_is_in_the_facade_error_list(self):
         listed = api.facade_error_list(B.shown)
         unknown = sorted(p for c, p in listed if c == "?")
         self.assertFalse(unknown, f"facade.rs lists paths the facade does not show: {unknown}")
-        missing = {k: v for k, v in api.door_errors(B.shown).items() if k not in listed and k not in api.ERRORS_NOT_YET_LISTED}
+        missing = {k: v for k, v in api.door_errors(B.shown).items() if k not in listed}
         self.assertFalse(
             missing,
             "doors whose `Err` type is not in `every_error_type_is_a_std_error`:\n"
             + "\n".join(f"  {c}::{n} -- returned by {sorted(w)[0]}" for (c, n), w in sorted(missing.items())),
         )
-        stale = sorted(k for k in api.ERRORS_NOT_YET_LISTED if k in listed or k not in api.door_errors(B.shown))
-        self.assertFalse(stale, f"ERRORS_NOT_YET_LISTED holds types that no longer need it: {stale}")
 
     def test_hidden_items_docs_build_without_warnings(self):
         warned = {c: n for c, n in B.hidden_warnings.items() if n}
         self.assertFalse(warned, f"warnings in the build with hidden items (its output is above): {warned}")
 
-    def test_the_changelog_names_no_hidden_item_outside_a_withdrawal(self):
+    def test_the_changelog_names_nothing_the_facade_does_not_show_outside_a_withdrawal(self):
         named = api.changelog_hidden_names(B.shown, B.hidden, api.CHANGELOG.read_text(encoding="utf-8"))
         self.assertFalse(
             named,
-            f"CHANGELOG's Unreleased names hidden items outside a `Hidden:` list: {named} -- name what the "
-            "facade shows, or list the withdrawn name after `Hidden:` in the entry that withdraws it",
+            f"CHANGELOG's Unreleased names what the facade does not show outside a withdrawal: {named} -- "
+            "name what the facade shows, or list a withdrawn name after `Hidden:` in the Changed entry "
+            "marked **Breaking:** that withdraws it",
+        )
+
+    def test_the_visible_docs_name_nothing_the_facade_does_not_show(self):
+        named, read, unread = api.doc_unshown_names(B.shown, B.private, api.workspace_test_names())
+        self.assertFalse(unread, f"visible items with docs the private build has no item for, not read: {unread}")
+        self.assertFalse(
+            len(named),
+            f"{len(named)} names the facade does not show in the docs of {read} visible items -- a "
+            "visible doc is the user's manual: say what the item does in the user's words, and move a "
+            "reason that leans on an internal name into a `//` comment:\n"
+            + "\n".join(f"  {w}: {n}" for w, n in named),
         )
 
 

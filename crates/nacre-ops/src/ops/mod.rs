@@ -56,7 +56,7 @@ pub enum Operation {
     ///
     /// **It is an operation, not a plain function, because `replay` must reproduce the handle.**
     /// A plane minted outside the log leaves a model that is not self-contained, and the
-    /// "handles in a log are index vocabulary" contract (see `docs/design.md`) is false for it.
+    /// "handles in a log are index vocabulary" contract ([`replay`]) is false for it.
     ///
     /// The plane may already exist — planes are the one thing interned at construction — in which
     /// case this returns the handle that exists and the arena does not grow. That is the intended
@@ -166,7 +166,8 @@ pub enum OpError {
         hole: usize,
     },
     /// A hole ring lies inside another hole. That region is material again — an island — and
-    /// belongs to a profile of its own; `sketch::from_rings` splits those out by nesting depth.
+    /// belongs to a profile of its own; [`from_rings`](crate::from_rings) splits those out by
+    /// nesting depth.
     NestedHole {
         /// The containing hole's index.
         outer: usize,
@@ -231,8 +232,8 @@ pub enum OpError {
     /// surface should take is not decided, so it is declined rather than guessed.
     MirrorNotPlanar,
     /// A datum offset of zero. **It is a reject, not a no-op**: the plane it names is one the
-    /// model already holds, but stated in a different coordinate system — and `push_plane` keys on
-    /// `(name, motion)`, so accepting it would hand that plane a *second* handle. Planes are the
+    /// model already holds, but stated in a different coordinate system — and a plane is interned
+    /// on `(name, motion)`, so accepting it would hand that plane a *second* handle. Planes are the
     /// one thing interned at construction precisely so that cannot happen, and flush contact is
     /// decided by comparing handles. Every nonzero offset of a tilted plane is irrational in the
     /// world and therefore has no rival statement; zero is the only case that collides.
@@ -259,16 +260,17 @@ pub enum OpError {
     VerticesInMixedFrames,
     /// A mixed-frame datum's **judged frame could not be decided** at the fixed rung: no
     /// arbitrary-axis branch's squared length — or the normal's, or the origin's denominator —
-    /// could be bounded away from zero (`nacre_judge::FrameThrough::of`).
+    /// could be bounded away from zero.
     ///
     /// Deliberately **not** [`OpError::CollinearVertices`] and not
     /// [`OpError::DegenerateGeometry`]: both claim the construction *is* degenerate, and an
     /// interval that fails to clear zero proves nothing of the kind — the points may be exactly
     /// collinear or merely too close to call. Failing to prove health is its own cause, and a
     /// refusal is named by its cause.
+    // Decided by `nacre_judge::FrameThrough::of`.
     ThroughFrameUndecided,
     /// The log names a cell this model does not have. A log's handles are an **index
-    /// vocabulary** (see `docs/design.md`): [`replay`] re-anchors each one onto the model it is
+    /// vocabulary**: [`replay`] re-anchors each one onto the model it is
     /// building, and an index past the end of the store means the log is not the one that built
     /// this arena — a hand-written handle, a truncated log, a log spliced from another session,
     /// or a session that kept recording after a *late* reject left arena cells the log does not
@@ -407,10 +409,10 @@ pub enum DatumDef {
     /// **The plane through three vertices the model already holds** — named, not measured.
     ///
     /// This is the one thing the stated vocabulary cannot say. A caller who wants "the plane
-    /// through those three corners" can only read their coordinates today, and a discovered
-    /// vertex's coordinate is rounded: measured on tilted geometry, **every one of 220 triples**
-    /// produced a plane with a *different name* than the plane actually through them
-    /// (`tests/instruments/point_width.rs`). Naming the vertices keeps the statement exact.
+    /// through those three corners" can only read their coordinates otherwise, and a discovered
+    /// vertex's coordinates are rounded, so on tilted geometry a plane through the read-back
+    /// coordinates is generally not the plane through the vertices. Naming the vertices keeps the
+    /// statement exact.
     ///
     /// **The order is the direction.** The three are sorted before they are stored — the same
     /// vertices are the same plane in any order — but the caller's order fixes a normal by the
@@ -422,8 +424,10 @@ pub enum DatumDef {
     /// Rejects by cause rather than by one blanket failure, because the causes have different
     /// futures: [`OpError::VerticesInMixedFrames`] waits on judging a datum through a vertex of a
     /// nameless datum (see there), [`OpError::ThroughFrameUndecided`] on the judged frame's fixed
-    /// precision, and the rest are the caller's. (Width is not a cause:
-    /// a meet wider than `Rat` names its plane through `plane_name_from_meets`.)
+    /// precision, and the rest are the caller's. (Width is not a cause: a meet wider than `Rat`
+    /// still names its plane.)
+    // Measured on tilted geometry: every one of 220 triples produced a plane with a different name
+    // than the plane actually through them (`tests/instruments/point_width.rs`).
     ThroughVertices([Handle<Vertex>; 3]),
     /// **`dist` away from a plane the model already holds**, stated inside that plane's own frame
     /// as the rational triple `(0,0,d), (1,0,d), (0,1,d)`.
@@ -478,8 +482,8 @@ pub enum OpOutput {
     /// The frame is not a convenience. A caller who had to rebuild it with
     /// [`SketchFrame::named`] would hand back `f64`, taking `Rat::from_decimal` a second time —
     /// and a computed value can lift to a different rational than the one the statement already
-    /// holds. Returning it keeps the caller's sketch origin and `+u` exact, which is what
-    /// `extrude` does internally today.
+    /// holds. Returning it keeps the caller's sketch origin and `+u` exact, as an
+    /// [`Operation::Extrude`] keeps its own.
     ///
     /// `flip` makes `ŵ` face the normal the statement names — a stated plane's normal, the
     /// right-hand turn of the caller's vertex order — so a frame is returned facing the way its
@@ -539,14 +543,15 @@ impl SketchFrame {
     ///
     /// **`flip` is `false` and that is a measurement, not a derivation**: each seed's canonical
     /// `ŵ` realizes to `+axis` because of how `Model::new` writes the seeds' points and how the
-    /// canonical name normalizes — pinned by `a_world_frame_faces_its_axis`, and by
-    /// `a_seeded_planes_canonical_frame_is_the_world_basis_exactly` underneath it. Re-seed the
-    /// world planes differently and this turns silently; the tests are what stop that.
+    /// canonical name normalizes.
     ///
     /// To sketch facing the *other* way, state a plane facing that way
     /// ([`Operation::DatumPlane`] turns `flip` to face the normal you state) — the same move as
     /// writing `SketchPlane::from_origin_normal(o, -ẑ)` today.
     pub fn world(model: &Model, axis: nacre_exact::Axis) -> SketchFrame {
+        // `flip` is pinned by `a_world_frame_faces_its_axis`, and by
+        // `a_seeded_planes_canonical_frame_is_the_world_basis_exactly` underneath it. Re-seed the
+        // world planes differently and this turns silently; the tests are what stop that.
         let plane = model.seeded_plane(axis);
         match axis {
             // The two whose derived frame already is the convention.
@@ -575,17 +580,12 @@ impl SketchFrame {
     ///   decimal truth (`Rat::from_decimal` — `~1e38` above, `~1e-22` below for a full-width
     ///   value); the claim cannot even be stated exactly.
     /// * [`OpError::PlaneWithoutExactForm`] — the plane carries no name: the same proposition as
-    ///   everywhere this error fires, "there is no exact statement to check against". Not a
-    ///   test-only population: [`Model::push_plane`] is public and leaves a
-    ///   nameless plane behind for a collinear triple, so a caller outside this crate can reach
-    ///   it. Every production push passes a non-collinearity gate first, which is why
-    ///   `every_plane_has_a_name_or_a_statement` holds; that is *we do not*, not *it cannot*.
+    ///   everywhere this error fires, "there is no exact statement to check against".
     ///   [`SketchFrame::canonical`] makes no claim and so cannot answer here — the same plane
-    ///   reaches this error one step later, inside the operation, and
-    ///   `a_plane_with_no_name_cannot_host_a_sketch` pins that the two doors agree.
+    ///   reaches this error one step later, inside the operation.
     /// * [`OpError::OriginNotOnPlane`] — the stated origin's residual against the plane's name
-    ///   is nonzero. Exact, total ([`nacre_exact::plane_residual_sign`]): a `Wide` name checks
-    ///   through arbitrary precision, never a shrug.
+    ///   is nonzero. Exact and total: a `Wide` name checks through arbitrary precision, never a
+    ///   shrug.
     /// * [`OpError::RefDirParallelToNormal`] — `ref_dir`'s projection into the plane vanishes
     ///   (parallel to the normal, or zero), so it picks no `+u`.
     ///
@@ -605,6 +605,12 @@ impl SketchFrame {
             Ok(out)
         };
         let (origin, ref_dir) = (lift(origin.as_array())?, lift(ref_dir.as_array())?);
+        // Not a test-only population: `Model::push_plane` is `pub` (though `#[doc(hidden)]`) and
+        // leaves a nameless plane behind for a collinear triple, so a caller outside this crate can
+        // reach it. Every production push passes a non-collinearity gate first, which is why
+        // `every_plane_has_a_name_or_a_statement` holds; that is *we do not*, not *it cannot*.
+        // `a_plane_with_no_name_cannot_host_a_sketch` pins that this door and `canonical`'s
+        // operation agree.
         let name = model
             .surface_name(plane)
             .ok_or(OpError::PlaneWithoutExactForm)?;

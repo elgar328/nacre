@@ -904,7 +904,7 @@ impl CylinderDef {
     }
 
     /// The radius realized as an `f64`, correctly rounded — `√r²`'s nearest `f64`, exact or
-    /// approached ([`sqrt_f64`]). The cache's number. `None` where that `f64` is not normal (a
+    /// approached. The cache's number. `None` where that `f64` is not normal (a
     /// radius below `2⁻¹⁰²²` or past `f64::MAX`): no `f64` says it.
     pub fn radius_f64(&self) -> Option<f64> {
         sqrt_f64(&self.r2)

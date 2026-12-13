@@ -27,29 +27,30 @@ pub enum TessError {
     /// exists: fewer than three vertices, a zero-area ring, a vertex used by two rings
     /// **by index** or repeated within one, a spike, **two segments passing through each
     /// other**, or a ring passing **through** a point it visits twice or holding one of its two
-    /// sectors there inside the other (`polygon::pinch`). On a
-    /// cylinder also a face whose loops wrap the axis other than as two rims, or a
-    /// band no generator cuts so that it stays one polygon — every generator crosses some hole
-    /// other than twice (`cut_seamless_bands`).
+    /// sectors there inside the other. On a cylinder also a face whose loops wrap the axis other
+    /// than as two rims, or a band no generator cuts so that it stays one polygon — every
+    /// generator crosses some hole other than twice.
     ///
     /// **The cases where two vertices meet in *coordinates* are not here** but
     /// [`Self::SelfTouchingBoundary`] — a different proposition: the rings are a polygon, and the
     /// boundary touches itself.
     ///
     /// **The crossing clause covers a hole crossing its outer ring**, not only a ring crossing
-    /// itself: without `monotone`'s `self_touch` that input comes back `Ok` with eight confident,
-    /// wrong triangles (measured).
+    /// itself: without that clause the input comes back `Ok` with eight confident, wrong triangles
+    /// (measured).
     ///
     /// **A crossing that is only the chords' doing is not here**: where an arc's chords sag past
-    /// a curve near it, the arcs there are cut finer before the sweep sees the rings
-    /// (`crossing_chords`). What comes back under this name is a crossing of straight segments, or
-    /// one that arcs cut until their face's set holds `FINEST_CIRCLE` columns, or down to the `f64`
-    /// floor, still have.
+    /// a curve near it, the arcs there are cut finer before the sweep sees the rings.
+    /// What comes back under this name is a crossing of straight segments, or one that arcs cut as
+    /// finely as a face may be cut, or down to the `f64` floor, still have.
     ///
     /// **The sweep detects these** — ear clipping would notice them only by accident, as a
     /// stall. It is checked rather than
     /// assumed because the b-rep guarantees it and this layer cannot: a decomposition
     /// handed a self-crossing ring would otherwise return a confident, wrong mesh.
+    // Where each clause is decided: the pinch, `polygon::pinch`; the band cut,
+    // `cut_seamless_bands`; the crossing clause, `monotone`'s `self_touch`; the chords cut finer,
+    // `crossing_chords`, up to `FINEST_CIRCLE` columns.
     DegenerateRing,
     /// **The face's boundary touches itself other than as a face may.** A face is one connected
     /// region and its loops do not meet; the one way its boundary may touch itself is one loop
@@ -90,8 +91,9 @@ pub enum TessError {
     ///   (a rod of radius 20,000 cut at slope 5; at slope 2 it meshes). On a small cylinder a
     ///   steep cut adds few chords — its fast turns are short (a radius-2 rod cut at slope `10⁴`
     ///   meshes).
-    /// * **A face's triangulation** left an interior edge or a facet outside the budget
-    ///   ([`within_budget`]) — its boundary curves are within it by the first point.
+    /// * **A face's triangulation** left an interior edge or a facet outside the budget — its
+    ///   boundary curves are within it by the first point.
+    // A face's triangulation is held to the budget by `within_budget`.
     OverBudget,
 }
 
@@ -138,22 +140,22 @@ pub struct TessTriangle {
 /// A provenance-tagged triangle mesh derived from a [`Model`].
 ///
 /// `by_edge` holds each edge's shared polyline (the crack-free contract: faces
-/// consume these, never re-sample), `by_face` the triangles per face. (An
-/// incremental `stale` set is deferred — this is from-scratch, like
-/// `Adjacency`.)
+/// consume these, never re-sample), `by_face` the triangles per face. It is
+/// built from scratch each time.
 ///
 /// **A closed edge's polyline does not repeat its first point — the closure is
-/// implicit.** [`sample_curve`] samples a whole rim once round from its vertex and stops short of
-/// it, and `boundary_ring` drops the wrap-around duplicate for the same reason: these are mesh
+/// implicit.** A rim is sampled once round from its vertex, stopping short of it, and a face's
+/// boundary ring drops the wrap-around duplicate for the same reason: these are mesh
 /// vertices, and repeating a handle would give the face a degenerate triangle. So a consumer
 /// that walks a polyline **pairwise** gets `n − 1` steps for a ring of `n`, and must add the
 /// closing step itself; `edge.vertices[0] == edge.vertices[1]` is the fact to branch on — the
-/// very test [`sample_curve`] uses. Written here because a consumer that does not know it draws
+/// very test the sampler uses. Written here because a consumer that does not know it draws
 /// every uncut rim with a gap in it (measured in the playground's viewport).
 ///
 /// A violation planted here can go unseen twice over: a "no degree-1 vertex" check is
 /// structurally blind to a spurious closing step — an extra segment raises a degree and never
 /// leaves a 1 — and a fixture with no arc edge never exercises the closure at all.
+// The sampler is `sample_curve`; a face's ring, `boundary_ring`.
 #[derive(Debug, Default)]
 pub struct Tessellation {
     pub vertices: Store<TessVertex>,
@@ -278,7 +280,7 @@ fn facet_normal(p: [Point3; 3]) -> [f64; 3] {
 
 /// Tessellate a model into a provenance-tagged, crack-free triangle mesh.
 ///
-/// **One road for every face**: each is laid flat in a chart of its own surface (`Chart`) and
+/// **One road for every face**: each is laid flat in a chart of its own surface and
 /// triangulated by the same sweep. Edge polylines are sampled — finished before any face reads
 /// them — and shared, so adjacent faces meet watertight. Reads the loop winding, not the `Orientation`
 /// flag — every producer winds loops outward, `Reversed` faces included
@@ -299,15 +301,17 @@ pub fn tessellate(model: &Model, cfg: &TessConfig) -> Result<Tessellation, TessE
 /// for one cylinder's triangles.
 ///
 /// The same road, walked over less: edges are sampled and faces triangulated one by one, a curve
-/// on the θ set of the face it bounds ([`FaceThetas`]), two solids share no face or edge, a set
-/// grows only by what its own solid's planar faces ask for ([`finish_polylines`] — a round another
-/// solid needs lays the same samples again) — so a face's triangles are the same whichever other
+/// on the angle set of the face it bounds, two solids share no face or edge, a set grows only by
+/// what its own solid's planar faces ask for (a round another solid needs lays the same samples
+/// again) — so a face's triangles are the same whichever other
 /// solids are meshed beside it.
 pub fn tessellate_solids(
     model: &Model,
     solids: &[Handle<Solid>],
     cfg: &TessConfig,
 ) -> Result<Tessellation, TessError> {
+    // The angle set is `FaceThetas`, its rounds `finish_polylines`'.
+    //
     // `Reachable` is a `HashSet`; walk the stores in their own order and merely ask
     // membership, so the mesh stays reproducible (replay).
     let reach = model.reachable_from(solids);
