@@ -1,12 +1,11 @@
 //! Does the facade actually stand on its own?
 //!
-//! Every path here goes through `nacre::`. A missing re-export is not a subtle
+//! Every path of the API here goes through `nacre::`. A missing re-export is not a subtle
 //! degradation — this file stops compiling, which is the point: a list of `pub use`
-//! lines proves nothing by itself.
+//! lines proves nothing by itself. Boxes come from `nacre_ops::fixtures`, a test-only
+//! dev-dependency (`Cargo.toml`), not the API.
 
 use nacre::prelude::*;
-use nacre_exact::Axis;
-use nacre_ops::SketchFrame;
 
 fn square(a: f64, b: f64) -> Profile2d {
     Profile2d::polygon(vec![
@@ -139,11 +138,9 @@ fn the_sketch_front_door_and_face_queries_are_reachable() {
     ));
 }
 
-/// The topology layer's test-only primitive, reached through the facade. It is enabled
-/// by this crate's `[dev-dependencies]` rather than its own `test-util` feature, so this
-/// runs in a plain `cargo test` instead of only under an extra flag.
+/// Mass properties, tessellation and OBJ text are reached through the facade, on one fixture box.
 #[test]
-fn the_test_util_primitive_is_forwarded() {
+fn props_tess_and_obj_are_reached_through_the_facade() {
     let mut model = Model::new();
     let cube = nacre_ops::fixtures::cuboid(&mut model, [0.0; 3], [2.0, 3.0, 4.0]);
     assert!((mass_props(&model, cube).unwrap().volume - 24.0).abs() < 1e-12);
