@@ -19,6 +19,10 @@ The steps for publishing nacre to crates.io. The development rules live in `over
   Commit bodies are the record of each change, and the playground builds from `main`.
 - **While the version is `0.0.z`, every release bumps `z`.** Cargo treats `^0.0.z` as an exact
   version, so any release may break anything — which reflects where the project is today.
+- **From `0.1.0` on, a release breaks nothing its version calls compatible.** Cargo treats
+  `^0.y.z` (y ≥ 1) as compatible with every later `0.y` release, and `^x.y.z` (x ≥ 1) with every
+  later `x`, so a user's next `cargo update` takes it. A change that breaks a caller of the facade
+  takes the next minor (or major) version and a **Breaking:** entry.
 - **Between releases, `main` carries the next version with a `-dev` suffix** (after `0.0.1`,
   `0.0.2-dev`), so a build from `main` never claims to be a published version. Only release
   commits have a plain version.
@@ -93,7 +97,9 @@ moved, and a version number published to crates.io can never be reused.
    ```
 
 2. **Run every gate** listed in `overview.md` 「관문」 (gates), including both `cargo doc`
-   lines. If nacre-kit is being released as well, run its gates too.
+   lines. If nacre-kit is being released as well, run its gates too. From `0.1.0` on, also
+   compare the facade's API with `vA.B.C` using `cargo semver-checks`; how it is run on this
+   workspace is todo's 「`cargo semver-checks` 가 파사드를 읽는가」.
 
 3. **Finalize the version and the CHANGELOG.**
    - Change `X.Y.Z-dev` to `X.Y.Z` as described in
