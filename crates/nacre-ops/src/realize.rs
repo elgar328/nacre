@@ -105,12 +105,12 @@ pub enum RealizeError {
     /// The value is an exact rational, and **no `f64` names it**: it overflows. More bits cannot
     /// help — this is the one refusal a taller ladder does not answer.
     ///
-    /// Measured (`nacre_exact`'s own lock): it refuses from `2^1024`, where the scaled value stops
-    /// being finite. There is no small end — below the subnormals the nearest `f64` is `±0.0`, and
-    /// its error says so. A carrier name cannot reach the overflow — the widest this repository has
-    /// measured is 168 bits — so the population is zero today. It has a name anyway, because the
-    /// branch is real and [`Self::Undecided`] would be a lie about it ("more bits would do it" —
-    /// they would not).
+    /// Refused from `2^1024`, where the value stops being finite. There is no small end — below the
+    /// subnormals the nearest `f64` is `±0.0`, and its error says so.
+    // Measured by `nacre_exact`'s own lock. A carrier name cannot reach the overflow — the widest
+    // this repository has measured is 168 bits — so the population is zero today. It has a name
+    // anyway, because the branch is real and `Self::Undecided` would be a lie about it ("more bits
+    // would do it" — they would not).
     Unrepresentable,
 }
 

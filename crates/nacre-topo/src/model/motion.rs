@@ -396,10 +396,8 @@ impl Model {
         })
     }
 
-    /// **A cylinder's exact statement in the world** — the one door between a cylinder's truth
-    /// (written in the frame its motion names) and every consumer that compares it against world
-    /// planes: the population gate's clearance arithmetic, the arrangement's circles and rulings,
-    /// the band pass, the derived cache. [`Model::world_plane_name`]'s twin, one door per surface
+    /// **A cylinder's exact statement in the world** — its truth, written in the frame its motion
+    /// names, carried into world coordinates. [`Model::world_plane_name`]'s twin, one per surface
     /// kind.
     ///
     /// Unmoved: the statement itself. Moved: carried by the chain's fold — the origin as a point,
@@ -410,12 +408,15 @@ impl Model {
     /// geometry asked before any width, and the caller refuses rather than measuring across two
     /// frames.
     ///
-    /// **The postcondition is checked, not assumed.** The surface's `f64` cache is already the
-    /// *realized* world cylinder, so it is an independent second description of the very thing
-    /// this door claims to produce: the origin must lie on the cache's axis, the axis must run
-    /// along it — **the same way round**, because a rim circle's edge curve is parameterized about
-    /// the cache's axis while the loops that walk it are decided on this statement's — and the
-    /// radius must match. A fold in the wrong order disagrees on the origin or the direction.
+    /// A debug build checks the result against the surface's `f64` cache: the origin on its axis,
+    /// the axis along it the same way round, the radius equal.
+    // The one door between a cylinder's truth and every consumer that compares it against world
+    // planes: the population gate's clearance arithmetic, the arrangement's circles and rulings,
+    // the band pass, the derived cache. The cache is already the *realized* world cylinder, so it
+    // is an independent second description of what this door produces; the direction must agree
+    // because a rim circle's edge curve is parameterized about the cache's axis while the loops
+    // that walk it are decided on this statement's. A fold in the wrong order disagrees on the
+    // origin or the direction.
     pub fn world_cylinder_def(&self, surf: Handle<Surface>) -> Result<CylinderDef, WorldFail> {
         let out = self.world_cylinder_def_unchecked(surf)?;
         debug_assert!(

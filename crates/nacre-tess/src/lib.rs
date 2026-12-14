@@ -72,8 +72,9 @@ pub enum TessError {
     /// **This does not say the solid's shape is wrong**: the first three are a shape spelled as no
     /// face should be, the last a boundary this mesh cannot order. For what is refused, the loss is
     /// larger than one face: a mesh stops at the first refusal in its range ([`tessellate`] — every live solid — or
-    /// [`tessellate_solids`]), and the playground's drawing stops at the first value whose mesh is
-    /// refused, so one such face erases every body of that run.
+    /// [`tessellate_solids`]), so mesh solids one at a time to keep the others.
+    // The playground's drawing stops at the first value whose mesh is refused, so one such face
+    // erases every body of that run.
     ///
     /// The **combinatorial** twin — two rings sharing an *index* — is refused one step earlier and
     /// comes back as [`Self::DegenerateRing`].
@@ -149,13 +150,13 @@ pub struct TessTriangle {
 /// vertices, and repeating a handle would give the face a degenerate triangle. So a consumer
 /// that walks a polyline **pairwise** gets `n − 1` steps for a ring of `n`, and must add the
 /// closing step itself; `edge.vertices[0] == edge.vertices[1]` is the fact to branch on — the
-/// very test the sampler uses. Written here because a consumer that does not know it draws
-/// every uncut rim with a gap in it (measured in the playground's viewport).
-///
-/// A violation planted here can go unseen twice over: a "no degree-1 vertex" check is
-/// structurally blind to a spurious closing step — an extra segment raises a degree and never
-/// leaves a 1 — and a fixture with no arc edge never exercises the closure at all.
-// The sampler is `sample_curve`; a face's ring, `boundary_ring`.
+/// very test the sampler uses. A consumer that does not know it draws every uncut rim with a gap
+/// in it.
+// The sampler is `sample_curve`; a face's ring, `boundary_ring`. The gap was measured in the
+// playground's viewport. A violation planted here can go unseen twice over: a "no degree-1
+// vertex" check is structurally blind to a spurious closing step — an extra segment raises a
+// degree and never leaves a 1 — and a fixture with no arc edge never exercises the closure at
+// all.
 #[derive(Debug, Default)]
 pub struct Tessellation {
     pub vertices: Store<TessVertex>,
@@ -217,7 +218,7 @@ impl Tessellation {
     /// given ([`tessellate_solids`]).
     ///
     /// **Each corner carries its face's outward normal** (`vn`, `f a//na b//nb c//nc`) —
-    /// [`nacre_props::face_normal_at`], the one the playground's viewport lights with. Without it a
+    /// [`nacre_props::face_normal_at`]. Without it a
     /// viewer either shades each triangle flat, and a cylinder reads as bands, or averages the
     /// normals of a shared vertex — and a rim's points *are* shared, cap and side meeting on the
     /// one polyline the edge was sampled into, so the sharp rim would be rounded off. With it a

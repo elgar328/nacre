@@ -28,20 +28,17 @@ use std::collections::{HashMap, HashSet};
 /// How a discovered vertex is *defined* — the primitives whose intersection it
 /// is. This definition is the **truth**; the vertex's `f64` point is
 /// a cache derived from it. Sign decisions (in/out, orientation) feed this
-/// definition to the indirect predicates rather than the cached coordinate
-/// (M5), so a discovered vertex must carry it.
-///
-/// M5 polyhedral vertices are three-plane intersections; later milestones add
-/// variants (a line∩plane point, analytic-surface intersections). `Handle<Surface>` is
-/// `Copy` regardless of `Surface`, so this stays `Copy`.
+/// definition rather than the cached coordinate, so a discovered vertex must carry it.
 ///
 /// **A 0-cell is its definition and nothing else.** The
 /// coordinate, and what has been proven about it, live in the index-parallel point cache
 /// ([`Model::vertex_point`] / [`Model::vertex_cache`]), filled as the vertex is built —
-/// definition first, coordinate second. There is no origin tag (Constructed / Discovered /
-/// Moved): such a tag never means exactness, and a moved vertex's motion is always the *faces'*
-/// motion, which they record themselves. Nor is there a one-field `Vertex { def }` wrapper —
-/// it would make every reader write `.def` to reach the only thing there.
+/// definition first, coordinate second.
+// `Handle<Surface>` is `Copy` regardless of `Surface`, so this stays `Copy`. There is no origin
+// tag (Constructed / Discovered / Moved): such a tag never means exactness, and a moved vertex's
+// motion is always the *faces'* motion, which they record themselves. Nor is there a one-field
+// `Vertex { def }` wrapper — it would make every reader write `.def` to reach the only thing
+// there.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Vertex {
     /// The intersection of three planes (their surface handles).

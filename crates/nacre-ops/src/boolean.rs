@@ -14,15 +14,19 @@ use nacre_judge::Decision;
 use nacre_judge::predicate::{Evidence, Notes, Site};
 use nacre_store::Handle;
 use nacre_topo::{Model, Solid};
-/// Boolean of two live solids (the honest-reject strategy).
+/// Boolean of two live solids.
 ///
-/// **Coverage:** solids bounded by planes and cylinders. All three kinds go through the single
-/// per-plane-class arrangement engine, which handles transverse,
-/// coplanar-contact, coincident, contained and disjoint cases in one path and cleans its own output
-/// (coplanar-face merge) so results are chainable. Anything it cannot resolve is rejected with
-/// [`BoolError`] — never a silent wrong answer (DNA). Transactional: it computes the result in
-/// local structures and pushes only after every degeneracy check passes, so a rejected boolean
-/// leaves the model untouched.
+/// **Coverage:** solids bounded by planes and cylinders, in transverse, coplanar-contact,
+/// coincident, contained and disjoint arrangements; coplanar faces of the result are merged, so a
+/// result is a valid operand of the next boolean. Anything it cannot resolve is rejected with
+/// [`BoolError`] — never a silent wrong answer.
+///
+/// A rejected boolean leaves the live solids as they were; cells it built before refusing stay in
+/// the append-only arena ([`replay`](crate::replay) says what that means for a log).
+// The honest-reject strategy (overview's DNA): all three kinds go through the single
+// per-plane-class arrangement engine, which handles every case above in one path and cleans its
+// own output. The result is computed in local structures and pushed only after every degeneracy
+// check passes; the live-solid set is restored on a late refusal.
 pub fn boolean(
     model: &mut Model,
     kind: BoolKind,
