@@ -421,6 +421,14 @@ debug 만이고 답은 맞다(「가지 말 것」 «도달 가능한 실패를 
 의 독자)이 넓은 끝을 읽는 것이고(끝에서 반올림하는 길은 design 「가지 말 것」), 원통 도로가 좁은 `Rat` 을 읽는 다른 자리
 (「`Wide` 이름 평면 곁의 원통」)와 한 규칙으로 연다.
 
+### OCCT 오라클 시험이 병렬 스윕에서 가끔 진다
+
+`hollow_solid_step_volume_matches_occt`(`nacre-oracle` 의 `src/tests/lib/rotated.rs`)는 관문의 무시 스윕(`cargo test --workspace
+-- --ignored`)에서 `occt_props` 가 `GeometryFailed`(helper 의 종료 코드 1)를 받아 질 때가 있다 — 스윕 두 판 가운데 한 판, 혼자서는
+세 번 모두 초록. 임시 STEP 파일 이름은 프로세스 id 와 순번이라 겹치지 않는다. 원인(부하 아래 OCCT 의 읽기·속성 계산이 실패하는지,
+helper 가 다른 까닭으로 1 을 내는지)은 재지 않았다 — `GeometryFailed` 는 helper 의 stderr 를 버리므로, 그것을 실으면 다음
+실패가 원인을 말한다.
+
 ## 다음 — 내부 정비: 사용자가 보는 답을 바꾸지 않는 것
 
 잠금 공백·API·성능·구조. 순서는 없다.
