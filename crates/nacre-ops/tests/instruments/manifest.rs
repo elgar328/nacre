@@ -1,5 +1,6 @@
-//! **What the manifests say about tests and publishing.** Three rules, each asserted against the
-//! manifests themselves because the pre-commit hook builds only the defaults and publishes nothing.
+//! **What the manifests say about tests, features and publishing.** Four rules, each asserted
+//! against the manifests themselves: cargo builds with any of them broken, and the pre-commit hook
+//! builds only the defaults and publishes nothing.
 //!
 //! *A published crate ships no tests.* Each crate not marked `publish = false` inherits the root's
 //! `exclude`, which leaves every `tests` directory out of its package (the root `Cargo.toml` says
@@ -21,6 +22,11 @@
 //! normal dependency. The `cargo tree` gate
 //! line in `overview.md` is the other half: it asks cargo's own resolution, which also sees a path
 //! that does not go through a manifest line.
+//!
+//! *A dev-dependency repeats a normal one only to change its features.* A crate's tests see its
+//! normal dependencies, so a dev-dependency on the same crate adds something only through
+//! `features` or `default-features` (a sibling's `test-util`). Without them the line changes
+//! nothing, and its comment gives a reason for a dependency the crate already has for another.
 
 use std::path::{Path, PathBuf};
 
@@ -141,6 +147,59 @@ fn a_sibling_dev_dependency_is_a_path_alone() {
         read.iter()
             .any(|r| r.contains("nacre-tess/Cargo.toml") && r.ends_with(": nacre-exact")),
         "nacre-tess's nacre-exact dev-dependency was not read: {read:?}"
+    );
+}
+
+/// The keys of a manifest's dependency lines in the section headed exactly `header`
+/// (`name = …` or `name.workspace = true`), each with its line.
+fn dependency_lines<'a>(manifest: &'a str, header: &str) -> Vec<(&'a str, &'a str)> {
+    let mut out = Vec::new();
+    let mut inside = false;
+    for line in manifest.lines().map(uncommented) {
+        if line.starts_with('[') {
+            inside = line == header;
+            continue;
+        }
+        let key = line
+            .split(['=', '.'])
+            .next()
+            .unwrap_or("")
+            .trim()
+            .trim_matches('"');
+        if inside && !key.is_empty() {
+            out.push((key, line));
+        }
+    }
+    out
+}
+
+#[test]
+fn a_dev_dependency_repeats_a_normal_one_only_to_change_its_features() {
+    let mut read = Vec::new();
+    for path in manifests() {
+        let text = std::fs::read_to_string(&path).expect("a manifest");
+        let normal: Vec<&str> = dependency_lines(&text, "[dependencies]")
+            .into_iter()
+            .map(|(key, _)| key)
+            .collect();
+        for (key, line) in dependency_lines(&text, "[dev-dependencies]") {
+            if !normal.contains(&key) {
+                continue;
+            }
+            assert!(
+                line.contains("features"),
+                "{}: `{key}` is a normal dependency already, and this dev-dependency changes none \
+                 of its features — the tests see the normal one: {line}",
+                path.display()
+            );
+            read.push(format!("{}: {key}", path.display()));
+        }
+    }
+    // Not vacuous: a repeat that changes the features is among those read.
+    assert!(
+        read.iter()
+            .any(|r| r.contains("nacre-tess/Cargo.toml") && r.ends_with(": nacre-geom")),
+        "nacre-tess's nacre-geom dev-dependency was not read: {read:?}"
     );
 }
 
