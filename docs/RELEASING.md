@@ -146,9 +146,8 @@ moved, and a version number published to crates.io can never be reused.
 
 8. **Check the published crate.**
    ```sh
-   T=$(mktemp -d) && cd $T && cargo new --lib probe && cd probe
-   cargo add nacre@=X.Y.Z && cargo build
-   cd / && rm -rf $T
+   (T=$(mktemp -d) && trap 'rm -rf "$T"' EXIT && cd "$T" && cargo new --lib probe && cd probe &&
+     cargo add nacre@=X.Y.Z && cargo build)
    ```
    It can take about a minute for a new version to become available. Also check the docs.rs
    build (<https://docs.rs/crate/nacre/X.Y.Z>) and the README on the crates.io page.

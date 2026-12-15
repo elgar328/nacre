@@ -7,7 +7,7 @@ repository.workspace = true
 rust-version.workspace = true
 description = "An exact b-rep CAD kernel in pure Rust: exact geometry is the source of truth; coordinates and meshes are caches derived from it. This facade is the one crate to depend on."
 readme = "../../README.md"
-keywords = ["cad", "brep", "nurbs", "geometry", "kernel"]
+keywords = ["cad", "brep", "solid-modeling", "geometry", "kernel"]
 categories = ["mathematics"]
 
 [features]
