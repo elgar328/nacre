@@ -1,23 +1,29 @@
 use super::*;
-/// Why an order around a circle could not be formed — two causes, because two callers turn them
-/// into different words (the split into a reject, the tracer into a decline), the same split
-/// the tracer's `RingFail`/`decline_of` makes on the segment side.
+/// A θ comparison could not be formed exactly (checked-`Rat` overflow, a missing description) —
+/// the one way [`theta_groups`] fails.
+pub(crate) struct ThetaUndecided;
+
+impl ThetaUndecided {
+    /// The refusal a boolean gives — the one mapping every road that refuses on a θ order reads:
+    /// an order past `Rat` is width.
+    pub(crate) fn reason(self) -> RejectReason {
+        RejectReason::WitnessNotRational
+    }
+}
+
+/// Why [`circular_order`] could not order a circle — two causes, because one point under two
+/// names is a cause of its own: the tracer (`cyl_trace`'s `order_decline`) declines it as a hole
+/// boundary cutting one point twice, and a θ order it could not form as an undecided span.
 pub(crate) enum CircleOrderFail {
-    /// A θ comparison could not be formed exactly (checked-`Rat` overflow, a missing description).
+    /// A θ comparison could not be formed exactly ([`ThetaUndecided`]).
     Undecided,
     /// Two of the nodes are one point wearing two names.
     Coincident,
 }
 
-impl CircleOrderFail {
-    /// The refusal a boolean gives — the one mapping every road that refuses on an order reads:
-    /// an order past `Rat` is width, one point under two names is the four-plane limit
-    /// ([`RejectReason::CoincidentNodes`]).
-    pub(crate) fn reason(self) -> RejectReason {
-        match self {
-            Self::Undecided => RejectReason::WitnessNotRational,
-            Self::Coincident => RejectReason::CoincidentNodes,
-        }
+impl From<ThetaUndecided> for CircleOrderFail {
+    fn from(_: ThetaUndecided) -> Self {
+        Self::Undecided
     }
 }
 
@@ -99,14 +105,14 @@ pub(crate) fn theta_groups(
     cyl: usize,
     def: &nacre_topo::CylinderDef,
     nodes: &[NodeId],
-) -> Result<Vec<Vec<usize>>, CircleOrderFail> {
+) -> Result<Vec<Vec<usize>>, ThetaUndecided> {
     use nacre_exact::quad::{SeamOrder, circular_order_about_seam};
     let meets = nodes
         .iter()
         .map(|&n| {
             pierce_meet(jd, cyl, def, n)
                 .and_then(PiercePoint::into_exact)
-                .ok_or(CircleOrderFail::Undecided)
+                .ok_or(ThetaUndecided)
         })
         .collect::<Result<Vec<_>, _>>()?;
     let cmp = |i: usize, j: usize| {
@@ -118,7 +124,7 @@ pub(crate) fn theta_groups(
             (&meets[j].0, &meets[j].1),
         )
         .map(SeamOrder::seam_first)
-        .ok_or(CircleOrderFail::Undecided)
+        .ok_or(ThetaUndecided)
     };
     // Every point's own θ is asked, a point alone included.
     for i in 0..meets.len() {

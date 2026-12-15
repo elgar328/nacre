@@ -471,18 +471,13 @@ fn count_cull(m: &Model, a: Handle<Solid>, b: Handle<Solid>) -> Counts {
     c
 }
 
-/// **An order around a circle that cannot be formed names its cause in one place.** A road that
-/// knows the points exist (the chart's events, an order the split already formed) refuses through
-/// it, so a width is width and one point under two names is the four-plane limit wherever it
-/// surfaces.
+/// **A θ order that cannot be formed names its cause in one place.** A road that knows the points
+/// exist (the chart's events, an order the split already formed) refuses through it, so a θ order
+/// past `Rat` is width on every road that refuses on it.
 #[test]
 fn an_order_that_cannot_be_formed_names_its_cause() {
     assert_eq!(
-        combinatorics::CircleOrderFail::Undecided.reason(),
+        combinatorics::ThetaUndecided.reason(),
         RejectReason::WitnessNotRational
-    );
-    assert_eq!(
-        combinatorics::CircleOrderFail::Coincident.reason(),
-        RejectReason::CoincidentNodes
     );
 }

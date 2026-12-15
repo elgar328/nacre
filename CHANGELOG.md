@@ -110,6 +110,7 @@ While the version is `0.0.z`, every release may break anything.
 - **Breaking:** `exact::Angle::cos_sin_at`, which nothing in the kernel called.
 - **Breaking:** `ops::RejectReason::TangentLineInAnotherPlane`: a boolean where a plane face touches a cylinder along a line that another face of either solid reaches — a wall tangent to a half cylinder across its flat edge, a tangent face that ends on the line at one height and crosses it at another — is now built, or refused as `SelfTouchingResult` where the result touches itself along the line. Drop match arms on it.
 - **Breaking:** `ops::RejectReason::CurvedStraightRun`, which nothing raises now that a ring's winding is read by that one rule.
+- **Breaking:** `ops::DeclineKind::RunName`, which nothing raised.
 - **Breaking:** `geom::intersect::drop_collinear_midpoints`, which nothing in the kernel called — a profile's normal form dissolves flat corners itself.
 - **Breaking:** `Operation::PadOnFace` and `Operation::PocketOnFace`, their `OpOutput` variants, and `OpError::PadMissesFace`, `OpError::PocketNotBlind` and `OpError::NonPositiveDistance`. A pad or pocket is the face's sketch frame (`face_sketch_frame`), an `Extrude` with a positive or negative distance, and a `Boolean` with the face's solid; a pocket deeper than the body cuts through.
 - **Breaking:** `LogCell::Face`, which only the removed operations used.

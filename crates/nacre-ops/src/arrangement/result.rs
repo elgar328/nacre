@@ -244,12 +244,7 @@ pub(crate) fn seam_table(
                 if seen.insert(node, ()).is_some() {
                     continue;
                 }
-                // Declining, never `continue`: a skipped seam entry surfaces downstream as
-                // `MissingSeam`, whose class is `SuspectedDefect` and whose sentence is
-                // "a reconstruction dropped a crossing" — a wrong diagnosis for an input
-                // the kernel simply does not build yet.
-                let def =
-                    Def::of_name(node).ok_or_else(|| reject(RejectReason::PierceVertexUnnamed))?;
+                let def = Def::of_name(node);
                 // The construction figure, asked only where the realization has no road. A
                 // pierce node's is re-solved from its name — the coordinate is `a + b√c` and
                 // `pierce_point` reads it off the name's `(line, s)`; a rational road cannot hold

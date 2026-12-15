@@ -47,8 +47,8 @@ pub(super) fn seed_from_operands(
     aliases.nameless = (0..jd.planes.len())
         .map(|c| jd.world_rat(c).is_none())
         .collect();
-    let mut corners: Vec<NodeId> = Vec::new();
-    let mut three: Vec<NodeId> = Vec::new();
+    let mut corners: Vec<(NodeId, [usize; 2])> = Vec::new();
+    let mut three: Vec<(NodeId, [usize; 3])> = Vec::new();
     for side in &trace_in.faces {
         for (_, loops) in side {
             let rings = loops
@@ -61,17 +61,13 @@ pub(super) fn seed_from_operands(
                     for s in &nr.concurrencies {
                         let _ = aliases.record(jd, s);
                     }
-                    corners.extend(
-                        nr.triples
-                            .iter()
-                            .copied()
-                            .filter(|&n| combinatorics::pierce_name(n).is_some()),
-                    );
+                    corners.extend(nr.triples.iter().filter_map(|&n| {
+                        combinatorics::pierce_name(n).map(|(planes, _, _)| (n, planes))
+                    }));
                     three.extend(
                         nr.triples
                             .iter()
-                            .copied()
-                            .filter(|&n| combinatorics::three_plane_name(n).is_some()),
+                            .filter_map(|&n| combinatorics::three_plane_name(n).map(|t| (n, t))),
                     );
                 }
             }
@@ -110,10 +106,7 @@ pub(super) fn seed_from_operands(
     // world statement among its planes) is not asked: no exact test puts it on the cylinder.
     three.sort_unstable();
     three.dedup();
-    for &n in &three {
-        let Some(t) = combinatorics::three_plane_name(n) else {
-            continue;
-        };
+    for &(n, t) in &three {
         // The coordinates are the cylinders' question: asked once, when the first one asks.
         let mut coords = None;
         for (ci, cy) in cyls.iter().enumerate() {
@@ -131,10 +124,7 @@ pub(super) fn seed_from_operands(
     }
     corners.sort_unstable();
     corners.dedup();
-    for &corner in &corners {
-        let Some((planes, _, _)) = combinatorics::pierce_name(corner) else {
-            continue;
-        };
+    for &(corner, planes) in &corners {
         for c in 0..jd.planes.len() {
             if planes.contains(&c) {
                 continue;

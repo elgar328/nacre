@@ -120,18 +120,20 @@ pub(crate) fn name_planes(n: NodeId) -> Vec<usize> {
 /// each does about it, and that splits in two — see [`three_plane_probes`] for the split.
 ///
 /// Sites that *dispatch* instead of declining stay out of it deliberately — [`node_coords_rat`],
-/// [`pierce_point`], [`node_point_hp`], [`named_point_in_face`] and [`loop_winding`]'s
-/// lexicographic scan, each with its own answer for the other variant. And one is **not** in the
+/// [`pierce_point`] and [`loop_winding`]'s lexicographic scan among them, each with its own answer
+/// for the other variant. And one is **not** in the
 /// ring-and-segment world at all: `reuse::canonical` builds a comparison key, and its answer is
 /// that the key's vessel widens (`CanonNode`), not that the question is refused.
 ///
 /// **What keeps this honest is the type, not a convention** ([`NodeId`]'s private field): going
 /// around this door is not a thing a caller can do, only a thing it can decline to *use* — and the
-/// sites that decline are those named above.
+/// sites that decline are those that dispatch.
 ///
-/// **[`pierce_name`] is this door's twin.** This door answers only the three-plane half; the
-/// sites in `arrangement` that need the `Pierce` half — in `split_circles`, and the seam table — go
-/// through the twin rather than asking for the whole [`NodeKind`].
+/// **[`pierce_name`] is this door's twin.** This door answers only the three-plane half and the
+/// twin only the `Pierce` half; a site that reads one half goes through its door. A site that
+/// answers both halves reads [`NodeKind`] with `match` instead of asking the two doors in turn:
+/// the chain leaves a branch where neither answers, which no name reaches and a third variant
+/// would fall into unseen.
 pub(crate) fn three_plane_name(n: NodeId) -> Option<[usize; 3]> {
     match n.kind() {
         NodeKind::ThreePlane(t) => Some(t),
@@ -831,30 +833,29 @@ pub(crate) fn ring_edges(
         return Err(reject(RejectReason::RingNaming));
     }
     let pin = |n: NodeId, wall: &Wall| -> Result<EndPin, BoolError> {
-        if pierce_name(n).is_some() {
+        match n.kind() {
             // A pierce end is pinned by a plane of its pair that cuts the line, or by its
             // cylinder where both hold it; a point on a line two classes share on the cylinder
             // can arrive under the other pair's name, so on a plane edge its pin is derived —
             // `pin_for`, the one rule («a pin is a function of the name and the line»).
-            return match (wall, p) {
+            NodeKind::Pierce { .. } => match (wall, p) {
                 (Wall::Plane(c), Some(p)) => {
                     pin_for(jd, p, *c, n).ok_or_else(|| reject(RejectReason::RingNaming))
                 }
                 _ => Ok(EndPin::Cylinder),
-            };
+            },
+            NodeKind::ThreePlane(t) => {
+                let (Wall::Plane(c), Some(p)) = (wall, p) else {
+                    // A three-plane point on a curved carrier, or on a lateral ring, has no
+                    // third plane to pin it with - no producer builds the shape today, and it
+                    // is refused by name rather than guessed at.
+                    return Err(reject(RejectReason::RingNaming));
+                };
+                pin_on_line(jd, p, *c, &t)
+                    .map(EndPin::Class)
+                    .ok_or_else(|| reject(RejectReason::RingNaming))
+            }
         }
-        let Some(t) = three_plane_name(n) else {
-            return Err(reject(RejectReason::RingNaming));
-        };
-        let (Wall::Plane(c), Some(p)) = (wall, p) else {
-            // A three-plane point on a curved carrier, or on a lateral ring, has no third
-            // plane to pin it with - no producer builds the shape today, and it is refused
-            // by name rather than guessed at.
-            return Err(reject(RejectReason::RingNaming));
-        };
-        pin_on_line(jd, p, *c, &t)
-            .map(EndPin::Class)
-            .ok_or_else(|| reject(RejectReason::RingNaming))
     };
     let def_of = |cyl: usize| -> Result<nacre_topo::CylinderDef, BoolError> {
         Ok(cyls

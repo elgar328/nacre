@@ -61,7 +61,7 @@ pub(crate) fn reconstruct(
                 // pick another triple through the same point, and that definition is realized
                 // afresh, with the seam's coordinate as its figure.
                 let v = def.vertex(jd, planes, cyls)?;
-                if Def::of_name(node) == Some(*def) {
+                if Def::of_name(node) == *def {
                     #[expect(
                         clippy::disallowed_methods,
                         reason = "the seam table's cache, realized by `realize::point_cache` for \

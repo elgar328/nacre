@@ -234,27 +234,30 @@ pub(crate) fn name_result_vertices(
     for key in keys {
         let mut at = planes_at.remove(&key).unwrap_or_default();
         at.sort_unstable();
-        let Some((own, cyl, _)) = combinatorics::pierce_name(key.1) else {
+        let Some((own, cyl, root)) = combinatorics::pierce_name(key.1) else {
             if let Some(t) = combinatorics::canonical_triple(jd, &at) {
                 def_triple.insert(key, Def::Three(t));
             }
             continue;
         };
+        let own_def = Def::Pierce {
+            planes: own,
+            cyl,
+            root,
+        };
         let def = if cyls_at.contains(&(key.0, key.1, cyl)) && own.iter().all(|p| at.contains(p)) {
-            Def::of_pierce_name(key.1)
+            own_def
         } else if let Some(t) = combinatorics::canonical_triple(jd, &at) {
-            Some(Def::Three(t))
+            Def::Three(t)
         } else {
             at.iter()
                 .enumerate()
                 .flat_map(|(i, &a)| at[i + 1..].iter().map(move |&b| (a, b)))
                 .find_map(|(a, b)| combinatorics::restate_pierce(jd, cyls, key.1, a, b))
                 .and_then(Def::of_pierce_name)
-                .or_else(|| Def::of_pierce_name(key.1))
+                .unwrap_or(own_def)
         };
-        if let Some(def) = def {
-            def_triple.insert(key, def);
-        }
+        def_triple.insert(key, def);
     }
 
     Ok(Named {

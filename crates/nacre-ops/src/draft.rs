@@ -13,7 +13,7 @@
 //! `arrangement`, no `assembly`, no `ops`. That is what a shared vocabulary means here, and the
 //! module-graph gate asserts exactly it.
 
-use crate::combinatorics::{NodeId, Wall};
+use crate::combinatorics::{NodeId, NodeKind, Wall};
 use crate::planes::{ClassIx, WorkingPlane};
 use crate::tolerant::Judge;
 use crate::{BoolError, RejectReason, combinatorics, reject};
@@ -49,11 +49,11 @@ impl Def {
     /// The definition a node's own name states — its triple, or its pierce payload. The seam table
     /// realizes this one; the naming may define the vertex by another triple through the same
     /// point where four planes concur.
-    pub(crate) fn of_name(node: NodeId) -> Option<Def> {
-        Def::of_pierce_name(node).or_else(|| {
-            combinatorics::three_plane_name(node)
-                .map(|t| Def::Three(combinatorics::Canon3::three(t)))
-        })
+    pub(crate) fn of_name(node: NodeId) -> Def {
+        match node.kind() {
+            NodeKind::ThreePlane(t) => Def::Three(combinatorics::Canon3::three(t)),
+            NodeKind::Pierce { planes, cyl, root } => Def::Pierce { planes, cyl, root },
+        }
     }
 
     /// The model's vertex for this definition — the class → handle mapping, and for a pierce

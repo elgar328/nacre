@@ -193,20 +193,18 @@ fn trace_transversal_face(
 
     // `L`'s third plane naming a point of the on-line edge: the vertex triple `{fc, W-class, r}`.
     //
-    // Failing to name it has two *different* causes, and the caller must be able to tell them
-    // apart. `t`'s three classes are distinct (`plane_ring` rejects a collapsed triple first) and
-    // `fc != wc` is this function's precondition, so:
+    // Every caller passes a **run** vertex, whose point lies on `wc` (that is what `side == 0`
+    // says); `fc != wc` is this function's precondition, and `t`'s three classes are distinct
+    // (`plane_ring` rejects a collapsed triple first). A point it cannot pin on `L` is declined for
+    // one of four causes, and the caller must be able to tell them apart:
     //
-    // - `wc ∉ t` — every caller passes a **run** vertex, whose point lies on `wc` (that is what
-    //   `side == 0` says). A point on `wc` that `wc` does not name, plus `t`'s three distinct
-    //   classes, is **four distinct planes through one point** — an identity the plane-triple
-    //   substrate cannot express, whether or not `fc` is among them.
-    // - `wc ∈ t` but `fc ∉ t` — the face's own plane does not name its own vertex. That is a
-    //   naming anomaly, not a concurrency, and keeps the generic `RunName`.
-    //
-    // Counting to the end rather than returning early matters: a four-plane vertex has *two*
-    // off-plane classes, so an early "two off-planes" bail would exit before `wc`'s absence is
-    // ever noticed and report every such point as `RunName`.
+    // - a cylinder's corner whose planes and `wc` name no point as a set, and whose own name
+    //   gives no pin on `L` ([`combinatorics::pin_for`]) — `NoPinOnLine`;
+    // - `wc ∈ t` but no plane of `t` cuts `L` — `NoPinOnLine`;
+    // - `wc ∉ t`: a point on `wc` that `wc` does not name, plus `t`'s three distinct classes, is
+    //   **four distinct planes through one point**, whether or not `fc` is among them. The alias
+    //   table refusing to record that concurrency is `CylinderPair`; no plane of `t` cutting `L`
+    //   is `FourPlane`, the substrate limit being the cause and the missing pin its symptom.
     let third_on_l =
         |n: NodeId, out: &mut Trace| -> Result<(NodeId, combinatorics::EndPin), DeclineKind> {
             // **A corner a cylinder made keeps its own name**, and `wc` in that name means
@@ -215,12 +213,9 @@ fn trace_transversal_face(
             // pair hold `L` — `{wc, fc}` itself or another pair of the classes holding it — and
             // otherwise its plane that cuts `L` — a corner on three planes and the cylinder is
             // named by the pair its definition chose, which need not be this line's.
-            let (n, t) = match three_plane_name(n) {
-                Some(t) => (n, t),
-                None => {
-                    let Some((planes, _, _)) = combinatorics::pierce_name(n) else {
-                        return Err(DeclineKind::RunName);
-                    };
+            let (n, t) = match n.kind() {
+                NodeKind::ThreePlane(t) => (n, t),
+                NodeKind::Pierce { planes, .. } => {
                     // **The corner's planes and `wc` all pass through it**, and the set names the
                     // point as any set does ([`combinatorics::canonical_triple`]). A wall through a
                     // fillet's axis runs through the fillet's tangent corner: `{p0, p1, wc}` meet in

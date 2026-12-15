@@ -495,10 +495,10 @@ fn the_audit_and_the_boolean_agree_about_an_arc_class() {
 /// **The seam realizes a pierce vertex from its definition — seen through the door production
 /// uses, because nothing else can see it at all.**
 ///
-/// With the pierce arm deleted the seam fails `PierceVertexUnnamed` and **every boolean-level fence
-/// stays green** (measured). The arm's only witness is a direct second consumer of `seam_table` on
-/// the very faces production feeds it, so this walks production's stretch step for step: trace,
-/// clean, append the bands, build the seam.
+/// A seam that refused a pierce vertex left **every boolean-level fence green** (measured). The
+/// pierce arm's only witness is a direct second consumer of `seam_table` on the very faces
+/// production feeds it, so this walks production's stretch step for step: trace, clean, append the
+/// bands, build the seam.
 ///
 /// The cache is asserted **`Realized` within rounding**, never a copied value; the pierce
 /// coordinates themselves are pinned by `ClassAudit::outer_rings` through the same `pierce_point`

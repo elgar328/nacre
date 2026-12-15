@@ -352,7 +352,6 @@ variant ops::DeclineKind::OddParity
 variant ops::DeclineKind::OuterRing
 variant ops::DeclineKind::PierceNode
 variant ops::DeclineKind::Ruling
-variant ops::DeclineKind::RunName
 variant ops::DeclineKind::RunSplit
 variant ops::DeclineKind::SeatedCurveUnbacked
 variant ops::DeclineKind::SeatedEdgeNaming

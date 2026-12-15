@@ -286,10 +286,9 @@ fn lateral_loops(
 /// answer is then read nowhere.
 ///
 /// Declines `Width` where a point the question needs cannot be stated in `Rat` (a small model with
-/// long decimals); `CylHoleFeature` where two of the nodes are one point
-/// ([`combinatorics::CircleOrderFail::Coincident`]); `CylSpan` where their θ order is undecided, a
-/// carved end is not among them, the realized middle does not land inside its arc, or the point
-/// reads on the boundary or not at all.
+/// long decimals); `CylSpan` where the nodes' θ order is undecided, a carved end is not among
+/// them, the realized middle does not land inside its arc, or the point reads on the boundary or
+/// not at all.
 fn outer_by_witness(
     jd: &Judge<'_, WorkingPlane>,
     def: &nacre_topo::CylinderDef,
@@ -332,10 +331,7 @@ fn outer_by_witness(
         };
         return answer(&ChartPoint::lazy(*coeffs, &realize));
     }
-    let groups = combinatorics::theta_groups(jd, cyl, def, &names).map_err(|e| match e {
-        combinatorics::CircleOrderFail::Undecided => DeclineKind::CylSpan,
-        combinatorics::CircleOrderFail::Coincident => DeclineKind::CylHoleFeature,
-    })?;
+    let groups = combinatorics::theta_groups(jd, cyl, def, &names).map_err(theta_decline)?;
     let n = groups.len();
     let group_of = |x: NodeId| groups.iter().position(|g| g.iter().any(|&i| names[i] == x));
     let mut claimed = vec![false; n];
@@ -379,6 +375,20 @@ fn outer_by_witness(
     }
     let s = inside.ok_or(DeclineKind::CylSpan)?;
     answer(&ChartPoint::realized(*coeffs, line, s))
+}
+
+/// The trace's word for a θ order it could not form: its span is undecided.
+fn theta_decline(_: combinatorics::ThetaUndecided) -> DeclineKind {
+    DeclineKind::CylSpan
+}
+
+/// The trace's word for a circle it could not order: a θ order it could not form is
+/// [`theta_decline`]'s, and one point under two names is a hole boundary cutting one point twice.
+fn order_decline(f: combinatorics::CircleOrderFail) -> DeclineKind {
+    match f {
+        combinatorics::CircleOrderFail::Undecided => theta_decline(combinatorics::ThetaUndecided),
+        combinatorics::CircleOrderFail::Coincident => DeclineKind::CylHoleFeature,
+    }
 }
 
 /// The seam's direction off the axis, `(m·m)·ref − (ref·m)·m` — rational and perpendicular to `m`,
@@ -660,10 +670,7 @@ fn assemble_spans(
     names.dedup();
     // One θ order of the circle's nodes. Names at one angle of this circle are one point: each is
     // read as its group's first, and the identity goes to the round's table (`ties`).
-    let groups = combinatorics::theta_groups(jd, cyl, def, &names).map_err(|e| match e {
-        combinatorics::CircleOrderFail::Undecided => DeclineKind::CylSpan,
-        combinatorics::CircleOrderFail::Coincident => DeclineKind::CylHoleFeature,
-    })?;
+    let groups = combinatorics::theta_groups(jd, cyl, def, &names).map_err(theta_decline)?;
     let mut first: HashMap<NodeId, NodeId> = HashMap::new();
     for g in &groups {
         for &i in &g[1..] {
@@ -1152,10 +1159,7 @@ fn carve_between(
         return Ok(());
     }
     let nodes: Vec<NodeId> = cuts.iter().map(|c| c.0).collect();
-    let order = combinatorics::circular_order(jd, cyl, def, &nodes).map_err(|e| match e {
-        combinatorics::CircleOrderFail::Undecided => DeclineKind::CylSpan,
-        combinatorics::CircleOrderFail::Coincident => DeclineKind::CylHoleFeature,
-    })?;
+    let order = combinatorics::circular_order(jd, cyl, def, &nodes).map_err(order_decline)?;
     for k in 0..order.len() {
         let (a, ahead) = cuts[order[k]];
         let (b, next_ahead) = cuts[order[(k + 1) % order.len()]];

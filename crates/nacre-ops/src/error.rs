@@ -417,12 +417,12 @@ pub enum RejectReason {
     /// **Exact, not toleranced.** Exact rational construction would produce the same concurrency —
     /// it is not an artefact of `f64` construction.
     FourPlane,
-    // The three-plane paths are the ring walks, the wall-and-handle derivation, the seam table. The
-    // point is exactly named; what is missing is that these paths have no other name to carry it
-    // by, and dropping it from a ring would silently answer about a different polygon.
+    // The three-plane paths are the ring walks and the wall-and-handle derivation. The point is
+    // exactly named; what is missing is that these paths have no other name to carry it by, and
+    // dropping it from a ring would silently answer about a different polygon.
     //
     // `loop_winding` compares pierce coordinates through the quad tower
-    // (`combinatorics::CoordKey`). The refusing arm (`combinatorics::winding::coord_key`: a pierce
+    // (`combinatorics::NodePoint`). The refusing arm (`combinatorics::winding::coord_key`: a pierce
     // node whose cylinder is missing from the gate's cylinder table) has no fixture and stays, as
     // `DegenerateWitness`'s guard does. The ray-cast one (`combinatorics::every_ray`) fires where
     // a ray's line cannot reckon a corner, an arc's crossing or departure, or a crossing's name
@@ -977,12 +977,6 @@ pub enum DeclineKind {
     /// Every corner and every edge of a boundary lies on the plane — a boundary lying in the
     /// cutting plane.
     AllOnPlane,
-    // (There is no sibling for a crossing edge's wall being unreadable from the endpoint names: the
-    // tracer reads the wall the producer carries (`NamedRing`), so there is no name derivation to
-    // fail.)
-    /// A corner of the boundary lying on the plane — at an end of a stretch along it, inside one,
-    /// or touching the plane alone — has a name the trace cannot read.
-    RunName,
     // The substrate limit is the cause and the naming failure only the symptom.
     /// A corner of the boundary lying on the plane — of a stretch along it, or touching it alone —
     /// is not named by the plane: four planes meet there, and none of the planes that name it pins
@@ -1135,7 +1129,6 @@ impl DeclineKind {
             Self::OuterRing => "outer-ring",
             Self::HoleRing => "hole-ring",
             Self::AllOnPlane => "all-on-plane",
-            Self::RunName => "run-name",
             Self::FourPlane => "four-plane",
             Self::CoincidentFeatures => "coincident-features",
             Self::CylinderPair => "cylinder-pair",

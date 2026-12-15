@@ -28,7 +28,7 @@ pub(crate) fn emit_lateral(
             return Err(reject(RejectReason::CylinderStagesDisagree));
         }
         // An order of the events or the lines that cannot be formed names its own cause
-        // (`CircleOrderFail::reason`, `combinatorics::line_order`).
+        // (`ThetaUndecided::reason`, `combinatorics::line_order`).
         let chart = chart_of(jd, cyls, k, curved)?;
         let cells = chart.cells();
         let reads: Vec<CellRead<'_>> = cells
