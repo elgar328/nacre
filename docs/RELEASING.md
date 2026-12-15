@@ -10,6 +10,9 @@ The steps for publishing nacre to crates.io. The development rules live in `over
   must be marked the same way.
 - **Only `nacre`'s API is promised.** The `nacre-*` crates are internal layers and may be
   merged or split in any release. Users import only the facade's modules and its `prelude`.
+- **A package carries the library, not its tests.** The workspace `exclude = ["tests/"]`,
+  inherited by every published crate, leaves out each `tests` folder: the tests run in this
+  repository, and their sibling dev-dependencies are paths the published manifest drops.
 - **The playground does not use releases.** It depends on nacre-kit and nacre by path and
   builds against their `main` branches, so `main` must always build.
 
@@ -119,7 +122,9 @@ moved, and a version number published to crates.io can never be reused.
    cargo publish --workspace --dry-run --allow-dirty
    ```
    Each crate is packaged and then built from its packaged sources, and the output for each
-   ends with `aborting upload due to dry run`. If anything fails, fix it before going on.
+   ends with `aborting upload due to dry run`. The warnings `ignoring test … is not included
+   in the published package` are expected: they name the test targets the package leaves out
+   (see [What is released](#what-is-released)). If anything fails, fix it before going on.
 
 5. **Commit and tag.**
    ```sh

@@ -10,6 +10,11 @@ edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/elgar328/nacre"
 rust-version = "1.88"
+# A published package carries what builds the library -- sources, manifest, readme, licences,
+# examples -- and no test: every `tests` directory at any depth, integration tests and the unit
+# tests `#[cfg(test)]` mounts from `src/tests/`. Sibling dev-dependencies are paths, stripped from a
+# published manifest, so most of these tests could not compile from the package anyway.
+exclude = ["tests/"]
 
 [workspace.dependencies]
 proptest = "1"

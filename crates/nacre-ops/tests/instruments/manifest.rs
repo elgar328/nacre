@@ -1,5 +1,10 @@
-//! **The manifests' dev-dependencies between siblings.** Two rules, each asserted against the
+//! **What the manifests say about tests and publishing.** Three rules, each asserted against the
 //! manifests themselves because the pre-commit hook builds only the defaults and publishes nothing.
+//!
+//! *A published crate ships no tests.* Each crate not marked `publish = false` inherits the root's
+//! `exclude`, which leaves every `tests` directory out of its package (the root `Cargo.toml` says
+//! why). The value lives in one place and cargo refuses a crate that inherits a key the root lacks;
+//! what a new crate can forget is the inheriting line.
 //!
 //! *A sibling dev-dependency is a path alone.* A dev-dependency with a version stays in the
 //! published manifest, and the layers' tests depend on each other in a cycle, which would leave no
@@ -137,4 +142,35 @@ fn a_sibling_dev_dependency_is_a_path_alone() {
             .any(|r| r.contains("nacre-tess/Cargo.toml") && r.ends_with(": nacre-exact")),
         "nacre-tess's nacre-exact dev-dependency was not read: {read:?}"
     );
+}
+
+#[test]
+fn a_published_crate_inherits_the_exclude_that_leaves_its_tests_out() {
+    let mut read = Vec::new();
+    for path in manifests() {
+        let text = std::fs::read_to_string(&path).expect("a manifest");
+        if text
+            .lines()
+            .map(uncommented)
+            .any(|l| l == "publish = false")
+        {
+            continue;
+        }
+        assert!(
+            text.lines()
+                .map(uncommented)
+                .any(|l| l == "exclude.workspace = true"),
+            "{}: a published crate inherits `exclude.workspace = true`, or its package carries its \
+             tests",
+            path.display()
+        );
+        read.push(path);
+    }
+    // Not vacuous: the facade and the largest package are among those read.
+    for name in ["nacre/Cargo.toml", "nacre-ops/Cargo.toml"] {
+        assert!(
+            read.iter().any(|p| p.ends_with(name)),
+            "{name} was not read: {read:?}"
+        );
+    }
 }
