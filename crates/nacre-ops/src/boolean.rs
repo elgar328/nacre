@@ -10,6 +10,7 @@ use crate::assembly::check_result_topology;
 use crate::assembly::tess_census;
 use crate::draft::BoolKind;
 use crate::{BoolError, RejectReason, reject};
+use nacre_exact::Mag;
 use nacre_judge::Decision;
 use nacre_judge::predicate::{Evidence, Notes, Site};
 use nacre_store::Handle;
@@ -163,10 +164,6 @@ pub struct BoolReport {
 impl BoolReport {
     fn of(notes: &Notes) -> BoolReport {
         let all = notes.sorted();
-        let widest = |e: &Evidence| match e.outcome {
-            Decision::Coincident { within } => within.exp2(),
-            _ => None,
-        };
         BoolReport {
             merges: all
                 .iter()
@@ -177,12 +174,22 @@ impl BoolReport {
                 .iter()
                 .filter(|e| matches!(e.outcome, Decision::Coincident { .. }))
                 .count(),
-            // Ties keep the first in sorted order, so the answer does not depend on the schedule.
+            // Widest by `Mag`'s order; a tie keeps the first in sorted order, so the answer does not
+            // depend on the schedule.
             loosest: all
                 .iter()
-                .filter(|e| matches!(e.outcome, Decision::Coincident { .. }))
-                .max_by_key(|e| widest(e))
-                .copied(),
+                .fold(None, |best: Option<(Evidence, Mag)>, e| {
+                    match (e.outcome, best) {
+                        (Decision::Coincident { within }, Some((_, b))) if !b.lt(within) => best,
+                        (Decision::Coincident { within }, _) => Some((*e, within)),
+                        _ => best,
+                    }
+                })
+                .map(|(e, _)| e),
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/boolean.rs"]
+mod tests;

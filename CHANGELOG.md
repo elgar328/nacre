@@ -161,6 +161,7 @@ While the version is `0.0.z`, every release may break anything.
 - `exact::Rat::try_from_f64` returned `None` for some `f64`s a `Rat` holds exactly — a value below `2⁻⁷⁴` with few significant bits, such as `2⁻⁸⁰` or `3·2⁻¹⁰⁰`, and `−2¹²⁷`; it now returns the rational for every `f64` whose value is one.
 - `exact::Angle::cos_sin_f64` returns the nearest `f64` for every angle, deciding up to `2¹⁵` bits deep, past which it panics rather than guess; a value too close to a rounding boundary for 256 bits to decide came back as the 256-bit midpoint.
 - `ops::Realization::to_f64` gives an exact coordinate that is subnormal, or that rounds to `0.0`, an error that covers its rounding — at least `f64::MIN_POSITIVE`, the floor every rounding bound in the kernel has; it gave such a coordinate `|v|·2⁻⁵³`, short of the subnormal half step, and a rounded `0.0` a proven zero.
+- `ops::BoolReport::loosest` is the coincidence with the widest bound, the first of equal ones in the report's order. It compared the bounds' exponents only and kept the last of a tie, so of two bounds within a factor of two it could name the narrower.
 
 ## [0.0.1] - 2026-10-02
 
