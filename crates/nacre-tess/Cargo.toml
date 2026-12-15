@@ -31,7 +31,7 @@ test-util = ["nacre-geom/test-util"]
 nacre-ops = { path = "../nacre-ops", features = ["test-util"] }
 # Tilts a solid (`Isometry`) for the lattice test: a tilted axis is where a circle's place, read
 # from the curve and from a point on it, came apart by ulps.
-nacre-exact = { workspace = true }
+nacre-exact = { path = "../nacre-exact" }
 # The unit tests' build of `sagging_edges` reads geom's `chord_standoff` (`test-util`).
 nacre-geom = { path = "../nacre-geom", features = ["test-util"] }
 proptest.workspace = true

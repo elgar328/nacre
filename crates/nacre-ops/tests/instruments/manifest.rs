@@ -1,13 +1,19 @@
-//! **A self dev-dependency takes no default features.**
+//! **The manifests' dev-dependencies between siblings.** Two rules, each asserted against the
+//! manifests themselves because the pre-commit hook builds only the defaults and publishes nothing.
 //!
-//! A crate's integration tests link the non-test library, so a crate that wants its own `test-util`
+//! *A sibling dev-dependency is a path alone.* A dev-dependency with a version stays in the
+//! published manifest, and the layers' tests depend on each other in a cycle, which would leave no
+//! valid publish order — the root `Cargo.toml` gives the reason above `[workspace.dependencies]`,
+//! and inheriting from there (`workspace = true`) brings its version along.
+//!
+//! *A self dev-dependency takes no default features.* A crate's integration tests link the
+//! non-test library, so a crate that wants its own `test-util`
 //! there names itself as a dev-dependency (`nacre-ops`, `nacre-topo`). Written with the defaults,
 //! that one line also turns the crate's default features back on under `--no-default-features`: in
 //! `nacre-ops` that would make `cargo test -p nacre-ops --no-default-features` — the serial build
-//! the wasm playground takes — run the parallel build instead, green. The property lives in
-//! `Cargo.toml` and the pre-commit hook builds only the defaults, so it is asserted against the
-//! manifests themselves, the facade's shape
-//! (`the_ops_dependency_stays_default_free_so_consumers_can_drop_rayon`). The `cargo tree` gate
+//! the wasm playground takes — run the parallel build instead, green. The facade's shape
+//! (`the_ops_dependency_stays_default_free_so_consumers_can_drop_rayon`) is the same check on its
+//! normal dependency. The `cargo tree` gate
 //! line in `overview.md` is the other half: it asks cargo's own resolution, which also sees a path
 //! that does not go through a manifest line.
 
@@ -73,5 +79,62 @@ fn a_self_dev_dependency_takes_no_default_features() {
     assert!(
         found.iter().any(|p| p.ends_with("nacre-ops/Cargo.toml")),
         "nacre-ops's self dev-dependency was not found: {found:?}"
+    );
+}
+
+/// A manifest line without its comment. A `#` inside a quoted value would cut the line short; no
+/// dependency line in this workspace quotes one.
+fn uncommented(line: &str) -> &str {
+    line.split('#').next().unwrap_or("").trim()
+}
+
+/// Every line of a manifest's dev-dependency sections that names a workspace crate — by its key,
+/// quoted or not, or by `package = "nacre-…"` under another key — and every dev-dependency
+/// section header that does (`[dev-dependencies.nacre-x]`). A section is a dev-dependency section
+/// when its header names `dev-dependencies`: the plain table, a crate stated as a table of its own,
+/// or a target's.
+fn sibling_dev_dependencies(manifest: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut in_dev = false;
+    for line in manifest.lines().map(uncommented) {
+        if line.starts_with('[') {
+            in_dev = line.contains("dev-dependencies");
+            if in_dev && line.contains("nacre") {
+                out.push(line.to_string());
+            }
+            continue;
+        }
+        if in_dev && line.contains("nacre") {
+            out.push(line.to_string());
+        }
+    }
+    out
+}
+
+#[test]
+fn a_sibling_dev_dependency_is_a_path_alone() {
+    let mut read = Vec::new();
+    for path in manifests() {
+        let text = std::fs::read_to_string(&path).expect("a manifest");
+        for line in sibling_dev_dependencies(&text) {
+            let key = line.split(['=', '.']).next().unwrap_or("").trim();
+            let spaced = line.replace(' ', "");
+            assert!(
+                (spaced.contains("path=\"") || spaced.contains("path='"))
+                    && !line.contains("workspace")
+                    && !line.contains("version")
+                    && !line.starts_with('['),
+                "{}: a sibling dev-dependency is `{key} = {{ path = \"...\" }}` alone — a version, or \
+                 `workspace = true` that brings one, stays in the published manifest: {line}",
+                path.display()
+            );
+            read.push(format!("{}: {key}", path.display()));
+        }
+    }
+    // Not vacuous: the line this exists for is among those read.
+    assert!(
+        read.iter()
+            .any(|r| r.contains("nacre-tess/Cargo.toml") && r.ends_with(": nacre-exact")),
+        "nacre-tess's nacre-exact dev-dependency was not read: {read:?}"
     );
 }
