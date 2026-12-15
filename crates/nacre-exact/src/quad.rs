@@ -572,14 +572,8 @@ fn is_zero3(x: &V3) -> bool {
     x.iter().all(|c| *c == zero)
 }
 
-/// Exact rational division by a **positive** divisor; `None` for a zero divisor or overflow.
-///
-/// The positivity is load-bearing, not cosmetic: `Rat::new(denom, numer)` with a negative
-/// `numer` normalizes the sign by negating both parts *inside* `Ratio`, which is unchecked —
-/// at `numer = i128::MIN` that negation panics. Every call site divides by `|ℓ|²` or `2A`
-/// (both positive), and the assert keeps the next caller honest.
+/// Exact rational division; `None` for a zero divisor or overflow.
 fn rat_div(x: Rat, y: Rat) -> Option<Rat> {
-    debug_assert!(y > Rat::from_int(0), "rat_div is for positive divisors");
     x.checked_mul(Rat::new(y.denom(), y.numer())?)
 }
 

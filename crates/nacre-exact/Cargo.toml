@@ -9,7 +9,9 @@ description = "Exact arithmetic for the nacre CAD kernel — rationals, quadrati
 readme = "../LAYER-README.md"
 
 [dependencies]
-num-rational = "0.4"
+# 0.4.2: `Rat::new` leans on its `checked_div` flipping a negative denominator with a checked
+# multiply.
+num-rational = "0.4.2"
 num-traits = "0.2"
 # Not a new crate in the trust base: `num-rational`'s default features already pull `num-bigint`
 # and `num-integer` in, so both are compiled into the product path today (`cargo tree`). Declaring

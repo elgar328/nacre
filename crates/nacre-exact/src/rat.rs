@@ -18,9 +18,16 @@ pub enum Orient {
 }
 
 impl Rat {
-    /// Construct `num/den` in lowest terms. `None` if `den == 0`.
+    /// Construct `num/den` in lowest terms, the sign on the numerator. `None` exactly when that
+    /// value is not a `Rat`: `den == 0`, or its lowest-terms numerator or denominator leaves `i128`
+    /// — `(i128::MIN, -1)` is `2¹²⁷`, and `(1, i128::MIN)` needs the denominator `2¹²⁷`.
+    // `Ratio::new` flips a negative denominator onto the numerator unchecked, so at `i128::MIN` it
+    // panics in a debug build and keeps a wrong sign in a release one. The library's checked
+    // division normalizes the same way with the flip checked.
     pub fn new(num: i128, den: i128) -> Option<Self> {
-        (den != 0).then(|| Rat(Ratio::new(num, den)))
+        Ratio::from_integer(num)
+            .checked_div(&Ratio::from_integer(den))
+            .map(Rat)
     }
 
     /// The integer `n` as `n/1`.

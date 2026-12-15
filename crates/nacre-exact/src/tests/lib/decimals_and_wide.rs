@@ -157,6 +157,63 @@ fn a_split_dimension_stacks_back_to_the_whole_one() {
     );
 }
 
+/// `Rat::new` is `None` exactly when `num/den` is not a `Rat` — the rows a random pair never
+/// draws: `i128::MIN` on either side, where putting the sign on the numerator is the one step that
+/// can leave `i128`.
+#[test]
+fn rat_new_refuses_exactly_the_values_no_rat_holds() {
+    let (min, max) = (i128::MIN, i128::MAX);
+    let some = |n, d| Some((n, d));
+    for ((n, d), want) in [
+        ((min, 1), some(min, 1)),
+        ((min, -1), None),
+        ((1, min), None),
+        ((-1, min), None),
+        ((min, min), some(1, 1)),
+        ((min, 2), some(-(1i128 << 126), 1)),
+        ((min, -2), some(1i128 << 126, 1)),
+        ((2, min), some(-1, 1i128 << 126)),
+        ((0, min), some(0, 1)),
+        ((max, -1), some(-max, 1)),
+        ((11, -2), some(-11, 2)),
+        ((5, 0), None),
+    ] {
+        let got = Rat::new(n, d).map(|r| (r.numer(), r.denom()));
+        assert_eq!(got, want, "Rat::new({n}, {d})");
+    }
+}
+
+/// An `i128` that is often one of the ends a sign flip or a reduction meets.
+fn edge_or_any() -> impl Strategy<Value = i128> {
+    prop_oneof![
+        prop::sample::select(vec![i128::MIN, i128::MIN + 1, -1, 0, 1, i128::MAX]),
+        (0u32..127, any::<bool>()).prop_map(|(k, neg)| if neg {
+            -(1i128 << k)
+        } else {
+            1i128 << k
+        }),
+        any::<i128>(),
+    ]
+}
+
+proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_failure_persistence(
+        proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions")
+    ))]
+    /// `Rat::new` against the same value reduced at unbounded width and narrowed — an oracle that
+    /// never calls `Rat::new`. A zero denominator is the table's row: the wide `Ratio::new` panics
+    /// on it.
+    #[test]
+    fn rat_new_is_the_wide_value_when_it_fits(n in edge_or_any(), d in edge_or_any()) {
+        use num_bigint::BigInt;
+        use num_traits::ToPrimitive;
+        prop_assume!(d != 0);
+        let wide = num_rational::Ratio::new(BigInt::from(n), BigInt::from(d));
+        let want = wide.numer().to_i128().zip(wide.denom().to_i128());
+        prop_assert_eq!(Rat::new(n, d).map(|r| (r.numer(), r.denom())), want, "({}, {})", n, d);
+    }
+}
+
 /// `try_from_f64` is the exact rational of the f64, and `None` exactly when that value is not a
 /// `Rat`: it round-trips (`to_f64` gives back the same bits), handles 0/integers/dyadic fractions
 /// exactly, and refuses non-finite input and values whose lowest terms leave `i128`. The rows near
