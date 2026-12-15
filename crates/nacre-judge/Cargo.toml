@@ -11,7 +11,7 @@ readme = "../LAYER-README.md"
 [dependencies]
 nacre-exact = { workspace = true }
 nacre-predicates = { workspace = true }
-astro-float = "0.9.5"
+astro-float.workspace = true
 # Wide frames: a plane whose canonical data exceeds `i128` realizes from arbitrary-precision
 # integers. Pure Rust, and already in the product path via nacre-exact.
 num-bigint = "0.4"

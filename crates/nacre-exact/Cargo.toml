@@ -16,7 +16,7 @@ num-traits = "0.2"
 # them is what lets `plane_name_exact` redo an overflowing derivation at unbounded precision.
 num-bigint = "0.4"
 num-integer = "0.1"
-astro-float = "0.9.5"
+astro-float.workspace = true
 
 [dev-dependencies]
 proptest.workspace = true

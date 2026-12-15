@@ -14,6 +14,10 @@ rust-version = "1.85"
 [workspace.dependencies]
 proptest = "1"
 rayon = "1"
+# Without its defaults: `random` pulls `rand` and with it `getrandom`, which refuses to build for
+# `wasm32-unknown-unknown` unless the final binary picks a backend, and nothing here draws a random
+# number or serializes a float (`serde`, the other default).
+astro-float = { version = "0.9.5", default-features = false, features = ["std"] }
 
 # The dependencies between the layers. A published crate cannot depend on a path alone, and
 # a version requirement cannot refer to the workspace version, so the version string is

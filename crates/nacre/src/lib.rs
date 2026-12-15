@@ -77,6 +77,12 @@
 //! a plausible-looking wrong answer. Every error type is a `std::error::Error` and
 //! `Send + Sync`, so `?` carries it into a `Box<dyn std::error::Error>`; its `Display`
 //! is one line for a log.
+//!
+//! ## Features
+//!
+//! - **`parallel`** (on by default) runs a boolean's independent judgements on rayon threads.
+//!   With `default-features = false` the kernel is serial, and it builds for
+//!   `wasm32-unknown-unknown`.
 #![doc(html_root_url = "https://docs.rs/nacre")]
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 
