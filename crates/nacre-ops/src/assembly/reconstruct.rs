@@ -140,9 +140,9 @@ pub(crate) fn reconstruct(
                     // `planes`'s `unreachable!("a cylinder truth carries a cylinder
                     // cache")` is the type-guaranteed shape, and this is not that.
                     //
-                    // The reason's wording ("three planes that should meet do not") does
-                    // not describe a non-planar cap; it is harmless only because nothing
-                    // reaches it. An author who makes it reachable owes it a real name.
+                    // `RejectReason::ThreePlanes` does not describe a cap whose truth is a
+                    // cylinder; it is harmless only because nothing reaches it. An author
+                    // who makes it reachable owes it a real name.
                     nacre_topo::SurfaceCache::Cylinder { .. } => {
                         return Err(reject(RejectReason::ThreePlanes));
                     }

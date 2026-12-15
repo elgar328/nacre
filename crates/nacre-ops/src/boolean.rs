@@ -137,11 +137,11 @@ fn surfacing(e: BoolError) -> BoolError {
 
 /// **What the boolean had to take on faith**, so a user can see it and act on it.
 ///
-/// Rotated geometry has no exact zero: a plane through turned points meets another at coordinates
-/// no finite precision writes down, so "these two faces are the same plane" is *proved to within a
-/// distance*, never proved outright. The kernel decides such a question by proving the separation
-/// is below the coincidence limit — and then this says which questions those were and how close
-/// the closest call came.
+/// Rotated geometry often has no exact zero the kernel can reach: a plane through turned points
+/// can meet another at coordinates no finite precision writes down, so "these two faces are the
+/// same plane" may be *proved only to within a distance*. The kernel decides such a question by
+/// proving the separation is below the coincidence limit — and then this says which questions
+/// those were and how close the closest call came.
 ///
 /// **It is a diagnosis, not a prompt.** Nothing here asks the user to choose; the choice was made
 /// on evidence and the evidence is here. What it is *for* is noticing an unintended coincidence —
@@ -149,11 +149,11 @@ fn surfacing(e: BoolError) -> BoolError {
 /// which is a thing only the author of the model can do.
 #[derive(Clone, Debug, Default)]
 pub struct BoolReport {
-    /// **Faces merged into one plane class on toleranced evidence — first, because everything
-    /// else follows from them.** A merge decided here changes which planes exist before a single
-    /// vertex is computed, so a surprise in this list explains surprises everywhere else.
+    /// **Planes taken as one plane on toleranced evidence — first, because everything else follows
+    /// from them.** A merge decided here changes which planes exist before a single vertex is
+    /// computed, so a surprise in this list explains surprises everywhere else.
     pub merges: Vec<Evidence>,
-    /// How many judgements were answered by a proved coincidence rather than a proved sign.
+    /// How many questions were answered by a proved coincidence rather than a proved sign.
     pub coincidences: usize,
     /// The closest call: the coincidence with the **widest** bound, the one nearest to having
     /// been wrong. `None` when nothing was assumed at all — an axis-aligned model, typically,

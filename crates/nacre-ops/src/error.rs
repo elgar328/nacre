@@ -3,14 +3,14 @@
 
 use super::*;
 // The rule behind the honest reject: overview, the boolean strategy.
-/// Why a boolean could not be computed. The engine rejects out-of-coverage
-/// input honestly rather than returning a plausibly-wrong solid.
-/// Exhaustive on purpose: new failure modes become [`RejectReason`] variants, not new variants
-/// here, so a consumer can handle this enum completely and still not be broken by growth.
+/// Why a boolean could not be computed. Input outside the kernel's coverage is refused rather than
+/// answered with a plausibly wrong solid. Exhaustive on purpose: new failure modes become
+/// [`RejectReason`] variants, not new variants here, so a consumer can handle this enum completely
+/// and still not be broken by growth.
 ///
-/// `Eq` is deliberately absent: [`RejectWhere`] carries `f64` coordinates, whose equality is
-/// not an equivalence ([`Point3`]'s own rule). Compare rejects by projecting `reason` out —
-/// never by comparing whole errors.
+/// `Eq` is deliberately absent: [`RejectWhere`] carries `f64` coordinates, whose equality is not an
+/// equivalence ([`Point3`]'s own rule). Compare rejects by projecting `reason` out — never by
+/// comparing whole errors.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum BoolError {
     // The reason also travels in the value so the site that returned is the site that is
@@ -20,11 +20,13 @@ pub enum BoolError {
     // Not `Unsupported`: that name would assert every reject is a coverage limit, which is false
     // for two of the three `RejectClass`es — `Impossible` (no valid solid exists for this input)
     // and `SuspectedDefect` (ours, not the caller's).
-    /// The engine declined to answer, and [`RejectReason`] names *which* guard spoke.
-    /// The reason travels in the value so a consumer can say why.
+    //
+    // The engine declined to answer, and `RejectReason` names *which* guard spoke.
+    /// The boolean was refused, and [`RejectReason`] says why.
     ///
-    /// `at` is where the guard was looking when it spoke — a witness for diagnostics
-    /// ([`RejectWhere`]), `None` when the reason has no meaningful single location.
+    /// `at` is where the kernel found the problem — a witness for diagnostics ([`RejectWhere`]),
+    /// `None` when the check that refused had no position to give. Most reasons never carry one,
+    /// and a reason raised by several checks may carry one from some of them only.
     ///
     /// The variant states what happened; *what kind* of answer it is lives in
     /// [`RejectReason::class`].
@@ -39,19 +41,21 @@ pub enum BoolError {
 // The reason's categorical vocabulary is the census key, the thing tests name.
 //
 // There is no face variant: a reason that needs a face as its witness opens one here.
+//
+// A witness, not a census: one entity for a reject with several. The coordinates are a diagnostic
+// realization, cache-grade, realized at the raise site.
 /// Where a reject was looking — the location payload that rides **beside** the reason in
-/// [`BoolError::Rejected`], for a consumer that wants to point at the failure (a viewer
-/// drawing a marker), never inside [`RejectReason`] itself: the reason is categorical
-/// vocabulary, and a coordinate is a measurement.
+/// [`BoolError::Rejected`], for a consumer that wants to point at the failure (a viewer drawing a
+/// marker), never inside [`RejectReason`] itself: the reason is categorical vocabulary, and a
+/// coordinate is a measurement.
 ///
 /// Two rules about what these values are:
-/// - **A witness, not a census.** A reject with several offending entities carries one,
-///   chosen deterministically (the minimum by the entity's own order), so identical inputs
-///   yield identical errors in every build.
-/// - **A diagnostic realization, cache-grade.** The coordinates are rounded `f64` world
-///   positions realized at the raise site. Draw with them, report them — never judge with
-///   them, and never compare them with `==` (use a distance against a tolerance; this type
-///   has no `Eq` for the same reason [`Point3`] has none).
+/// - **One witness, not a list.** A reject with several offending entities carries one, chosen
+///   deterministically (the minimum by the entity's own order), so identical inputs yield identical
+///   errors in every build.
+/// - **A rounded diagnostic position.** The coordinates are rounded `f64` world positions. Draw
+///   with them, report them — never judge with them, and never compare them with `==` (use a
+///   distance against a tolerance; this type has no `Eq` for the same reason [`Point3`] has none).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum RejectWhere {
     /// A single point — e.g. the pinch vertex of a non-manifold result.
@@ -86,11 +90,14 @@ pub enum RejectClass {
     /// ([`RejectReason::SelfTouchingResult`]'s doc says why).
     Impossible,
     // Tighten the provisional classification once the reason census says which are reachable.
-    /// An engine invariant broke: the arrangement built something malformed, or a backstop
-    /// that should be unreachable spoke. Reported rather than returned, and worth a bug report.
-    /// Say "could not produce a valid result", not "your fault".
+    //
+    // An engine invariant broke: the arrangement built something malformed, or a backstop that
+    // should be unreachable spoke.
+    /// The kernel's own consistency check failed: it built something malformed, or a check no input
+    /// should reach refused. Reported rather than returned, and worth a bug report. Say "could not
+    /// produce a valid result", not "your fault".
     ///
-    /// The classification of variants that have never been observed to fire is provisional.
+    /// The class of a reason no known input raises may still change.
     SuspectedDefect,
 }
 
@@ -98,35 +105,38 @@ pub enum RejectClass {
 // cannot silently drift out of a test's expectation. One label over several makes a reject name
 // a dead end — it says the engine is unhappy without saying about what, and the census, which
 // keys on the name, cannot tell two causes apart.
-/// Which guard raised an [`BoolError::Rejected`].
+//
+// Each name is one question.
+/// Why a boolean was refused — the reason in [`BoolError::Rejected`].
 ///
-/// Each name is one question. `#[non_exhaustive]`: reasons are added and refined as coverage
-/// grows, so match with a wildcard arm and branch on [`Self::class`].
+/// `#[non_exhaustive]`: reasons are added and refined as coverage grows, so match with a wildcard
+/// arm and branch on [`Self::class`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum RejectReason {
     // An operand is read here through its plane table and its seam neighbours. Unfired across
     // the suite.
     /// An **operand** has an edge used by other than two face loops, so it is not a valid
-    /// 2-manifold. `validate` calls this `NonOpposedEdge` and every shell the operations build
-    /// is manifold — but `boolean` never runs `validate` on its inputs, so a direct caller could
+    /// 2-manifold. `validate` calls this `NonManifoldEdge` too, and every shell the operations
+    /// build is manifold — but `boolean` never runs `validate` on its inputs, so a direct caller could
     /// still hand one in. Raised only where an operand is read; the *result*-side closure check
     /// is [`Self::OpenResultShell`], which is a different situation.
     NonManifoldEdge,
     // The smallest example is `tests/probes/contact_separates.rs`. The grid proptest scores the
     // sampled boxes against inclusion-exclusion instead of skipping them.
+    //
+    // Handles are minted per output solid, so two bodies' contact along a line is two edges of two
+    // uses each and there is nothing here to count. Two sampled boxes sharing exactly an edge are
+    // not this: those are answers.
     /// One result solid uses an edge **more than twice**: its own surface meets itself along that
     /// line, so it would pinch there and no 2-manifold solid contains it. The edge twin of
     /// [`Self::NonManifoldVertex`].
     ///
     /// **It is about one solid, not two.** Two bodies that meet along a line are two bodies and
-    /// come back as such — handles are minted per output solid, so their contact is two edges of
-    /// two uses each and there is nothing here to count. What is left is the case where the
-    /// material **runs around** the contact: cut the pinch and one piece remains, so no pair of
-    /// solids exists to hand back and the reject is `Impossible`. A square block with two square
-    /// voids meeting along a line is the smallest example.
-    ///
-    /// Two sampled boxes sharing exactly an edge are **not** this: those are answers.
+    /// come back as such, each with its own edge there. What is left is the case where the material
+    /// **runs around** the contact: cut the pinch and one piece remains, so no pair of solids
+    /// exists to hand back and the reject is `Impossible`. A square block with two square voids
+    /// meeting along a line is the smallest example.
     NonManifoldResultEdge,
     // A curved contact splits nothing where the material does not part along it, so there is no
     // edge to count and no vertex to link — the topology sees a perfectly ordinary solid — and it
@@ -141,37 +151,40 @@ pub enum RejectReason {
     // net silent, which is why the curved witness has a rule of its own. Both stay because each
     // states a different proposition about one solid's surface: an edge inside a face here, an
     // edge four faces share there.
-    /// **The result's own surface touches itself**, leaving the material no thickness where it
-    /// does. An embedded boundary cannot do that — two pieces of it would occupy the same points —
-    /// so what came back is not a solid, however plausible its volume.
+    //
+    // Suggesting a nudge would be guessing at the author's intent, and `crate::BoolReport` already
+    // writes the rule this follows: a diagnosis, not a prompt.
+    /// **The result's own surface touches itself.** An embedded boundary cannot do that — two
+    /// pieces of it would occupy the same points — so what came back is not a solid, however
+    /// plausible its volume.
     ///
-    /// **Two witnesses, one proposition.** The first is combinatorial: an *edge* of the solid lies
-    /// in the interior of one of that same solid's faces — a plane face, or a lateral along whose
-    /// ruling two of the solid's plane faces meet (a wedge's apex edge along the solid's own bore
-    /// wall). Where such an edge runs across a plane face from one side of its boundary to the
-    /// other, the face is cut along it instead, and the touch is the edge four of the solid's
-    /// faces use: [`Self::NonManifoldResultEdge`]. The second is curved and has no edge at all: a
-    /// **lateral tangent to one of the solid's own plane faces along a line**. Two bodies touching
-    /// along a line are two valid solids, and the kernel returns them.
+    /// **One proposition: the solid's boundary lies on a face of that same solid that it does not
+    /// bound.** An edge or a vertex of the solid meets the closed region — inside or on its boundary
+    /// — of one of the solid's own faces, a plane face or a cylinder's side face (a wedge's apex
+    /// edge along the solid's own bore wall, a corner pressed onto a far wall); or, with no edge
+    /// at all, a **cylinder's side face is tangent to one of the solid's own plane faces along a
+    /// line**. Two bodies touching along a line are two valid solids, and the kernel returns them.
     ///
-    /// Distinct from [`Self::NonManifoldResultEdge`], whose proposition ("uses an edge more than
-    /// twice") is **false** here. Both are `Impossible`.
+    /// Some touches carry names of their own. Where an edge runs across a plane face from one side
+    /// of its boundary to the other, the face is cut along it, and the touch is the edge four of
+    /// the solid's faces use: [`Self::NonManifoldResultEdge`], whose proposition ("uses an edge
+    /// more than twice") is **false** here. A vertex resting on a cylinder's rim becomes a vertex of
+    /// both faces there, a pinch: [`Self::NonManifoldVertex`]. A face whose own boundary meets
+    /// itself is [`Self::FaceBoundsMeet`]. All but the last are `Impossible`.
     ///
-    /// What produces it is two surfaces of the model meeting exactly, leaving the material between
-    /// them no thickness at all: a pocket whose wedge tip lands on the far wall, a boss flush with
-    /// a neighbouring face. Parasolid refuses the same bodies (`PK_FACE_state_bad_face_face_c`);
+    /// What produces it is two surfaces of the model meeting exactly, leaving no thickness between
+    /// them where they meet — a wall of material, or a gap, of zero width: a pocket whose wedge tip
+    /// lands on the far wall, a boss flush with a neighbouring face. Parasolid refuses the same bodies (`PK_FACE_state_bad_face_face_c`);
     /// other kernels name the condition "zero thickness geometry".
     ///
-    /// **This says what is wrong, not what to do about it.** Which coincidence was unintended —
-    /// and whether the answer is a different dimension, a different operation, or two bodies
-    /// instead of one — is the author's design intent, which the kernel cannot see. Suggesting a
-    /// nudge would be guessing at it, and [`crate::BoolReport`] already writes the rule this
-    /// follows: *a diagnosis, not a prompt*.
+    /// **This says what is wrong, not what to do about it.** Which coincidence was unintended — and
+    /// whether the answer is a different dimension, a different operation, or two bodies instead of
+    /// one — is the author's design intent, which the kernel cannot see, so it suggests no fix.
     SelfTouchingResult,
-    /// The assembled boundary leaves a shell not closed: an edge used **once** — a dangling edge,
-    /// the assembly dropped a face — or an edge whose two uses fall in **two shells** of one
-    /// solid, one closed boundary split between them. Unlike [`Self::NonManifoldResultEdge`] this
-    /// says nothing bad about the input: it is ours to fix.
+    // An edge used once is a dangling edge: the assembly dropped a face.
+    /// A shell of the result is not closed: an edge used **once**, or an edge whose two uses fall
+    /// in **two shells** of one solid, one closed boundary split between them. Unlike
+    /// [`Self::NonManifoldResultEdge`] this says nothing bad about the input: it is ours to fix.
     OpenResultShell,
     /// A face of the result has a boundary that meets itself somewhere it may not: two of
     /// its edges cross, touch, or overlap away from a vertex they share, one of its vertices sits
@@ -179,32 +192,42 @@ pub enum RejectReason {
     /// more than once crosses itself there or leaves the face in pieces meeting only there. A face is one connected region
     /// whose boundary meets itself only where one loop passes a vertex more than once. Like
     /// [`Self::OpenResultShell`] this says nothing bad about the input: it is ours to fix. The
-    /// witness is the vertex or the edge where it was found.
+    /// witness, when there is one, is the vertex or the edge where it was found.
     FaceBoundsMeet,
     // The assembly stated one surface pair and the faces kept another. A shipped check, because ops
     // cannot lean on `validate` and a release build would otherwise return that solid. No boolean
     // in the suite fires it; a planted edge does.
-    /// A result edge's **stated** carriers are not the surfaces of the two faces that use it —
-    /// `validate`'s `EdgeCarrierMismatch`, the half [`Self::CoplanarMerge`] does not ask (that one
-    /// is a plane stated twice). The carriers are stated, never derived, and the edge's curve is
-    /// derived from them, so a mismatch is a wrong curve under a closed, valid-looking shell.
+    //
+    // It is `validate`'s `EdgeCarrierMismatch`, the half `Self::CoplanarMerge` does not ask (that
+    // one is a plane stated twice). The carriers are stated, never derived.
+    /// A result edge's **stated** surfaces are not the surfaces of the two faces that use it — or,
+    /// where both faces lie on one surface, do not include it — what `validate` reports as
+    /// `EdgeCarrierMismatch`. The edge's curve is derived from those
+    /// surfaces, so the solid would be a closed, valid-looking shell with a wrong curve; the
+    /// boolean refuses it.
     EdgeCarrierMismatch,
     // ---- the arrangement's own consistency checks ----
     //
     // In the alias rounds, a tie between two roots of one pair, which are two points, or an edge's
     // two ends at one place; after them, two names of one point the lateral chart meets.
-    /// **Two names of one point reach a road that keys points by name.** Three planes name a
-    /// vertex, so two plane names for one point mean a **fourth** plane through it — the
-    /// arrangement then holds an edge with no direction; the same substrate limit
-    /// [`Self::FourPlane`] names, surfacing on the paths that do not run that check. Also an edge
-    /// whose two ends are at one place: an edge of no length, which has no direction either.
+    //
+    // A road keys points by name, and with two names for one point the arrangement holds an edge
+    // with no direction.
+    /// **Two names came out at one place, and the kernel cannot hold them as one** — for example
+    /// one point reached under two different names, two points it could not tell apart, or one
+    /// stretch of a line named twice. Where both names of a point are three planes, a fourth plane
+    /// passes through it — the limit [`Self::FourPlane`] names, met at a different step. Also an
+    /// edge whose two ends are at one place, which has no direction.
     CoincidentNodes,
-    /// A ring's node names do not chain: two consecutive nodes share other than exactly the
-    /// class plane and one wall, or a node has no third plane to be named by; or a name pins its
-    /// point on no line it is read along — an edge's end on the edge's own line, a point on a
-    /// ruling no plane of its name crosses.
+    /// **The names of a boundary's corners or crossings are inconsistent where the boolean reads
+    /// them** — for example, a corner has no third plane, a corner is named by planes where a
+    /// cylinder is expected or the reverse, the planes of a corner do not cross the line it lies on
+    /// (an edge's own line, a ruling), a crossing counted along a line is not one the boundary's
+    /// own curve has, or a face's boundary is of a kind that face cannot have.
     RingNaming,
-    /// A ring is shorter than a triangle, so it bounds nothing and has no winding to read.
+    // Such a ring has no winding to read.
+    /// A boundary the kernel built has too few edges to enclose anything — fewer than three when
+    /// all are straight, or a single arc that does not close on itself — so it bounds nothing.
     DegenerateRing,
     // * `combinatorics::loop_winding` — every passage of the ring through its extreme node is an
     //   antenna (out and back along one carrier), so the region has no side there to read the
@@ -215,34 +238,38 @@ pub enum RejectReason {
     //   overlapping unit boxes, one turned 60° about Z) does not reach it, and the sweep over that
     //   family — three axes, seventeen angles, four overlaps, all three kinds, 612 booleans —
     //   declines nowhere. The check stays wired, as `Self::DegenerateWitness`'s does.
-    /// **A ring node with no side**: the edges meeting there run along one line, so the loop has no
-    /// left or right at it.
+    /// **A boundary corner with no side**: the edges meeting there run along one line, so the
+    /// boundary has no left or right at it.
     StraightAngle,
     // At an arrangement vertex their lines are then identical (parallel plus a shared point), which
     // upstream is supposed to have already resolved: `merge_coincident` folds an edge traced twice, and `Aliases` folds two
     // walls that carry one line. Reaching here means one of those did not, and the honest answer is
     // that this arrangement cannot be ordered rather than an order picked arbitrarily — the
     // ordering feeds `next`, so a guess there is a wrong face, silently.
-    /// **Two edges leave one arrangement vertex at the same angle**, so the cyclic order around
-    /// that vertex has no answer — and the face walk is built from exactly that order.
-    /// The same is said of two result faces leaving one curve of the result along one direction:
-    /// the component join reads its pairs off that curve's cyclic order.
+    //
+    // The face walk is built from exactly the cyclic order around an arrangement vertex, and the
+    // component join reads its pairs off a result curve's cyclic order.
+    /// **The order of the edges leaving one vertex could not be decided** — and the faces of the
+    /// result are found from that order. For example two edges leave at the same angle with
+    /// nothing to tell them apart (two arcs of one circle leaving together). The same is said of
+    /// the faces round one curve of the result when two of them leave it along one direction.
     ///
-    /// A line and an arc **tangent** at the vertex are not this when the arc leaves the other way
-    /// (a fillet's smooth corner is a half turn, read by geometry). What is this: the same way —
-    /// two edges tangent *and* co-directed, whose order is a matter of **curvature** (two tangent
-    /// circles).
+    /// A line and an arc **tangent** at the vertex are not this: leaving opposite ways they are a
+    /// half turn apart (a fillet's smooth corner), and leaving the same way the arc's bending
+    /// orders them.
     UnorderedEdges,
-    /// **Two facts about one edge disagree**: a graze coincident with a same-solid crossing, two
-    /// seated faces claiming opposite sides, or one solid crossing the same edge twice. Whichever
-    /// is right, nothing on that edge says which.
+    /// **Two facts one solid gives about one edge disagree**: the solid both touching the edge and
+    /// crossing it, two of its faces lying on the boolean's plane claiming opposite sides of it,
+    /// the solid crossing it twice, or more than two of its faces touching it. Whichever is right, nothing on that edge says
+    /// which.
     EdgeOccupancyConflict,
     // A lateral face with a hole marks a class over an *arc*, and `split_circles` feeds both ends
     // of every such extent into the split — so a partial contribution forces its own cut and this
     // cannot arise. It is checked where a whole-circle mask would otherwise be built from a partial
     // trace, because that mask is wrong in silence: the arc inside the hole would flip the bits of
     // a face that is not there.
-    /// **A circle carrying a contribution over only part of it was never cut.**
+    /// **A circle that an operand face meets over only part of its turn was not split at the ends
+    /// of that part.**
     PartialCircleUncut,
     // Two things must hold and both are checked: exactly one outer boundary per component, and `V −
     // E + F = 2C` — the Euler relation the walk's own cell count must satisfy.
@@ -250,7 +277,8 @@ pub enum RejectReason {
     // The second is not a stricter reading of the first. A walk can attach the wrong edges to the
     // right number of contours: measured, one wrong sign in the arc turn merged four cells into one
     // eight-half-edge orbit and the contour count accepted it.
-    /// **Neither traversal of the class's rings produced a subdivision.**
+    /// **The boundaries on one of the boolean's planes could not be assembled into regions**,
+    /// walked either way round.
     RingOrientation,
     // Crossings of a closed curve with a line come in pairs, so the alternation
     // `segment_meets_face` reads along that line — outside, inside, outside — has no consistent
@@ -259,57 +287,63 @@ pub enum RejectReason {
     // Raised rather than assumed away: the leftover would otherwise be read as "outside", and this
     // judge's whole job is to notice a contact, so a wrong "outside" is a body whose surface meets
     // itself shipped in silence.
-    /// **A closed ring met a line an odd number of times.**
+    /// **A closed boundary met a line an odd number of times.**
     ///
-    /// A `SuspectedDefect` because the rings it walks are the arrangement's own output — nothing a
-    /// user writes can make a closed ring odd.
+    /// The boundaries are the kernel's own, and nothing a user writes can make a closed one odd.
     RingParity,
     // Labels spread across shared edges, and a component sharing none is bridged by its nesting
     // host instead — so this says the host was not found, and the cell has no side.
-    /// **A cell the inside/outside labels never reached.**
+    /// **A region the inside/outside classification never reached.**
     UnreachedCell,
     // On a plane class the flip relation does not hold across the whole complex; on a cylinder's
     // chart, where a cell's chamber is read off its four sides rather than propagated, two sides
     // that speak say different things (`cyl_chart::emit_lateral`). Round a curve of the result,
     // two neighbouring faces whose material sides do not alternate say it of the faces' flips
     // (`assembly::face_components`).
-    /// Labels reached a cell two ways and disagreed. The labels are the arrangement's own writing.
+    /// **The inside/outside classification disagrees with itself**: a region reached two ways got
+    /// two answers, or the faces round a curve of the result do not alternate between material and
+    /// empty. The classification is the kernel's own.
     LabelConflict,
     // A consumer must not read "no segments" as "the plane misses the solid".
-    /// One face's trace on a plane class came back incomplete, so the arrangement cannot conclude.
-    /// `kind` says what the tracer could not do and `face` is the operand face it gave up on (an
-    /// *input* face: a rejected boolean restores the live set, so the handle stays valid). `None`
-    /// names a **synthetic** face — the cap a half-space clip puts on an operand — which has no
-    /// handle to give.
+    //
+    // A class can decline several faces; this names the first. The full list is the audit's
+    // business, not the error's. A synthetic face is the cap a half-space clip puts on an operand.
+    /// The kernel could not read one operand face where the boolean needs it — on one of the planes
+    /// it works on, or along a cylinder side face's axis — so it cannot conclude. `kind` says what
+    /// failed and `face` is that operand face (an *input* face: a rejected boolean restores the
+    /// live set, so the handle stays valid). No boolean produces `None`: it is kept for a face the
+    /// kernel would add to an operand itself, which would have no handle to give.
     ///
-    /// A class can decline several faces; this names the first. The full list is the audit's
-    /// business, not the error's.
+    /// When several faces fail, this names the first.
     TraceDeclined {
         kind: DeclineKind,
         face: Option<Handle<Face>>,
     },
     // Cavity ownership is otherwise decided exactly by `combinatorics::point_in_component`
     // containment.
-    /// A surviving cavity that no material component contains — geometrically impossible for a
-    /// valid boolean result (a void lies inside exactly one piece). A defensive backstop.
+    /// A surviving cavity that no material component contains, or that several contain with none
+    /// of them inside all the others — geometrically impossible for a valid boolean result (a void
+    /// belongs to the innermost piece around it). A defensive backstop.
     CavityNoOwner,
-    // It has no firing test.
-    /// No material-enclosing (outward) shell among the result components — every component is
-    /// inward-oriented. Geometrically impossible for a real solid result; a defensive backstop.
+    // It has no firing test. Material or void is read from nesting depth, not from orientation.
+    /// No result component counts as material: each lies inside an odd number of the others, so
+    /// none encloses material. Geometrically impossible for a real solid result; a defensive
+    /// backstop.
     NoOutwardShell,
     // Rotation-independent. Checked post-assembly in `boolean`, per solid.
     /// The assembled result has an **odd Euler characteristic** (`V − E + F − L_i`), which no
-    /// closed 2-manifold can have (it must equal the even `2(S − G)`) — so the arrangement produced
-    /// a malformed solid and the boolean rejects rather than return it. This is the Euler-parity
-    /// backstop for malformity that is *not* a pinch (see `NonManifoldVertex`); e.g. a dropped
-    /// face.
+    /// closed 2-manifold can have (it must equal the even `2(S − G)`) — so the kernel built a
+    /// malformed solid (a dropped face, for example) and the boolean refuses rather than return it.
+    /// A pinch is [`Self::NonManifoldVertex`].
     EulerParity,
     // Rotation-independent; checked per solid post-assembly via `nacre_topo::nonmanifold_vertices`.
+    //
+    // This reason, rather than the incidental `EulerParity`, which also misses an even number of
+    // pinches.
     /// One result solid has a **non-manifold vertex** — a "pinch" where two or more of its
     /// face-fans meet at one point (a cutter's convex corner exactly on the target's concave
     /// corner), even though every edge of it is manifold. No valid 2-manifold solid has one, so the
-    /// boolean rejects with this clear reason rather than the incidental `EulerParity` (which also
-    /// misses an *even* number of pinches).
+    /// boolean refuses with this reason.
     ///
     /// **Two solids touching only at a corner are not this.** They are two solids, and each gets
     /// its own copy of the point; what remains is a body whose material runs around the contact, so
@@ -321,7 +355,8 @@ pub enum RejectReason {
     NegativeGenus,
     // Its realization has no road, and the construction figure — the three classes' `f64` planes
     // solved as they stand — finds no point either (two of them are parallel in `f64`).
-    /// An arrangement vertex has no coordinate.
+    /// **A point the boolean needs has no coordinate**: the kernel could not compute where the
+    /// surfaces that should meet there meet.
     ThreePlanes,
     // Where the realization answers, a coordinate is the nearest `f64` of its truth, so this is one
     // point named twice — a defect upstream, whose known cause is a **split plane table** (one
@@ -335,7 +370,8 @@ pub enum RejectReason {
     // plane which *carries* an arrangement line rather than crossing it (`Aliases::wall_family`,
     // and `tests/probes/concurrent_line.rs` for the shape) — so what reaches here is meant to be a
     // real defect.
-    /// Two **different** arrangement vertices (distinct names) realized to the same coordinate.
+    /// Two corners of the result, named apart, came out at the same coordinate — one point the
+    /// kernel named twice, or two points closer than an `f64` can tell apart.
     SeamAlias,
     // Every ring node is a distinct arrangement vertex, so this cannot happen for well-named input
     // — it is what `Model::push_edge` refusing a zero-length line (`EdgeDecline::Coincident`)
@@ -362,16 +398,21 @@ pub enum RejectReason {
     // removed the concurrency. The judgement returned zero because the determinant *is* zero at 200
     // bits, not because it fell below the coincidence limit (~55 orders of magnitude lower). Exact
     // rational construction is `crate::construct`.
-    /// Four planes concurrent at one point: two distinct plane triples name the same arrangement
-    /// vertex, which the substrate cannot express.
+    //
+    // Two distinct plane triples name the same arrangement vertex, which the substrate cannot
+    // express.
+    //
+    // What builds a four-plane point: a tool edge lying inside one of the target's planes —
+    // tangential contact rather than a crossing. Three planes then share that edge's line (the
+    // tool's two faces and the target's one), so every point of the line already lies on three
+    // planes and a fourth turns it into a vertex: each plane crossing the line yields a four-plane
+    // point. Such a point is recorded and renamed; the refusal is only where none of its planes
+    // pins it on the line it is traced along (`combinatorics::pin_on_line`).
+    /// **Four planes concurrent at one point, in a place the kernel could not resolve.** No known
+    /// input raises it.
     ///
-    /// **What builds one.** A tool *edge* lying inside one of the target's planes — tangential
-    /// contact rather than a crossing. Three planes then share that edge's line (the tool's two
-    /// faces and the target's one), so every point of the line already lies on three planes and a
-    /// fourth turns it into a vertex: each plane crossing the line yields a four-plane point.
-    ///
-    /// There is no **operand**-side guard — a vertex found on more than three plane classes (a
-    /// gusset's apex landing on a wall's top edge) is not refused.
+    /// There is no **operand**-side guard — a vertex found on more than three planes (a gusset's
+    /// apex landing on a wall's top edge) is not refused.
     ///
     /// **Exact, not toleranced.** Exact rational construction would produce the same concurrency —
     /// it is not an artefact of `f64` construction.
@@ -389,18 +430,20 @@ pub enum RejectReason {
     // exact solve past `Rat` — and every reader takes it as that ray's circumstance
     // (`combinatorics::ray_refusal`): a witness further down answers, and this name never surfaces
     // from there. The chord test (`combinatorics::segment_meets_face`) raises it for the same causes.
-    /// A ring holds a vertex the arrangement names as a `plane ∩ plane ∩ cylinder` **pierce
-    /// point**, on a path that speaks only three-plane names.
+    //
+    // A ring holds a vertex the arrangement names as a `plane ∩ plane ∩ cylinder` pierce point, on
+    // a path that speaks only three-plane names. Not `Self::RingNaming`: that one's sentence is
+    // "these names do not chain" — a fact about a three-plane naming that came out degenerate; a
+    // pierce point has no such name to begin with. The tracer's decline structure carries a face
+    // handle, so the paths inside it say where instead of raising this. A ring may hold a pierce
+    // node; this refuses one that a three-plane road can neither carry nor re-solve from its name.
+    /// **A point where two planes meet a cylinder — a corner, or where an arc or a ruling edge
+    /// crosses or touches a line the boolean reads along — could not be handled** by a step of the
+    /// boolean that reads it.
     ///
-    /// **Not [`Self::RingNaming`].** That one's sentence is "these names do not chain" — a fact
-    /// about a *three-plane* naming that came out degenerate. A pierce point has no such name to
-    /// begin with.
-    ///
-    /// Its per-face sibling is `DeclineKind::PierceNode`: the tracer's decline structure carries a
-    /// face handle, so the paths inside it say *where* instead of raising this.
-    ///
-    /// **A ring may hold a pierce node**; this refuses one that a three-plane road can neither
-    /// carry nor re-solve from its name.
+    /// The same situation inside one operand face's trace is [`RejectReason::TraceDeclined`], which
+    /// names the face: [`DeclineKind::PierceNode`] for a corner, [`DeclineKind::CurvedRingWall`]
+    /// for an edge's crossing.
     PierceVertexUnnamed,
     /// A **result** vertex's definition names a surface none of the faces meeting at that vertex
     /// lies on — `validate`'s `VertexNamesAbsentSurface`. A vertex is where its faces meet, and
@@ -409,17 +452,17 @@ pub enum RejectReason {
     /// unbounded surface is not named by it. The solid's volume would be right and its names
     /// wrong, so the boolean refuses rather than return it.
     VertexNamesAbsentSurface,
-    /// A plane class neither perpendicular nor parallel to a cylinder's axis whose meet with the
-    /// cylinder — an ellipse, or arcs of one — the kernel does not build there. A slanted plane
-    /// that cuts a cylinder builds, and the result keeps the cut as elliptical edges: a rod's end
-    /// cut obliquely, a gusset across a plate's bore, a tilted cylinder through a box. So does one
-    /// that runs past every lateral face (a gusset beside a plate's holes) or whose faces only
-    /// touch the cylinder's solid (a gusset standing on the plate over a hole), and a result bounded
-    /// along such a section fed to a boolean again. Refused:
-    /// - a plane touching a curve of a lateral face's boundary (a rim, or the arc of a hole in it —
-    ///   a circle, or an ellipse a slanted cut left) at a single point — a slanted plane, or one
+    /// **A plane meets a cylinder in a way the kernel does not build there** — mostly a plane
+    /// neither perpendicular nor parallel to the axis, whose meet is an ellipse or arcs of one. A
+    /// slanted plane that cuts a cylinder builds, and the result keeps the cut as elliptical edges: a rod's end cut
+    /// obliquely, a gusset across a plate's bore, a tilted cylinder through a box. So does one that
+    /// runs past every cylinder side face (a gusset beside a plate's holes) or whose faces only
+    /// touch the cylinder's solid (a gusset standing on the plate over a hole), and a result
+    /// bounded along such a section fed to a boolean again. Refused:
+    /// - a plane touching a curve of a side face's boundary (a rim, or the arc of a hole in it — a
+    ///   circle, or an ellipse a slanted cut left) at a single point — a slanted plane, or one
     ///   across the axis at a slanted rim's highest or lowest point — or touching a corner of a
-    ///   lateral face's boundary from inside the face, or a section in a shape the trace does not
+    ///   side face's boundary from inside the face, or a section in a shape the kernel does not
     ///   read ([`DeclineKind::ObliqueSection`]);
     /// - a ruling another cylinder leaves on the plane not shown apart from the section;
     /// - the plane sectioning two cylinders whose axes are not parallel, or sectioning one while it
@@ -441,21 +484,26 @@ pub enum RejectReason {
     // The result assembly raises it too, at an edge: a rim, an arc or a ruling whose plane and
     // cylinder the truth cannot place in one frame (`nacre_topo::EdgeDecline::Unstated`), which the
     // gate admits not at all — a broken promise.
-    /// **A cylinder's closed trace sits on a class the gate did not record it on** — a section of a
-    /// class oblique to its axis that is no recorded section, or the traces of two cylinders whose
-    /// axes are not parallel on one class — so a rule that reads it as a circle, or nests it
-    /// against the other by the distance between the axes, is wrong there.
+    /// **A cylinder's curve reached a step that an earlier check should have kept it from** — on a
+    /// plane, a closed curve on a plane that runs along its axis, or the sections of two cylinders
+    /// whose axes are not parallel; in the result, an edge whose plane and cylinder cannot be
+    /// stated in one frame.
+    /// A rule that reads such a section as a circle, or nests it against the other by the distance
+    /// between the axes, is wrong there.
     ///
     /// **A backstop**, classified `SuspectedDefect`.
     ObliqueCircleClass,
-    // Two cylinders that do not meet on a line: `nacre_topo::EdgeDecline::TwoCylinders`; the
-    // assembly never pairs two cylinders, and an operand with such an edge is refused at the entry
-    // as `Self::CylinderPairEdge`. A circle the truth states and the cache cannot build:
-    // `nacre_topo::EdgeDecline::Degenerate`. Nothing raises it.
-    /// **An edge the result assembly asked for whose curve does not derive for a reason no gate
-    /// names** — two cylinders that do not meet on a line or a circle the truth states and the
-    /// cache cannot build. A backstop.
+    // `nacre_topo::EdgeDecline::TwoCylinders` (two cylinders that do not meet on a line, or one
+    // cylinder on both sides — the `(C, C)` straight edge `assembly::reconstruct` hands on) and
+    // `nacre_topo::EdgeDecline::Degenerate` (a rim the truth states and the cache cannot build),
+    // mapped by `assembly::reconstruct::edge_refused`. An operand with an edge between two of its
+    // own cylinders is refused at the entry as `Self::CylinderPairEdge`. Nothing raises it.
+    /// **The curve of a result edge could not be computed**, for a reason no earlier check names —
+    /// for example two cylinders that do not meet on a line, one cylinder on both sides of the
+    /// edge, or a rim (a circle or an ellipse) stated exactly whose `f64` curve cannot be built. A
+    /// backstop.
     EdgeCurveUnderived,
+    // A point's names are its surfaces', so two names on two cylinders put the point on both.
     /// Two cylinders **may share a face across the operands**: two cylinders whose side faces could
     /// not be proved apart — neither apart along a direction the pair states nor one lying inside
     /// the other cylinder. Where the faces do meet, their intersection is a quartic curve, which
@@ -473,14 +521,13 @@ pub enum RejectReason {
     /// inside the other cylinder. Two faces of one solid (a plate's two fillets, a slot's two half
     /// cylinders) are not asked against each other.
     ///
-    /// Also raised where the arrangement proves two names to be one point that stands on two
-    /// cylinders' surfaces: a point's names are its surfaces', so that point is where the two
-    /// surfaces meet, though the faces need not reach it.
+    /// Also raised where a point the boolean computes is proved to stand on two cylinders'
+    /// surfaces: that point is where the two surfaces meet, though the faces need not reach it.
     CylinderPairContact,
     /// **An operand has an edge where two of its own cylinders meet** — the ruling between two arc
-    /// walls of a prism whose profile joins two arcs of different circles. Booleans on such a solid
-    /// are not built yet; the operand is refused before anything reads it, whatever the other
-    /// operand is.
+    /// walls of a prism whose profile joins two arcs of different circles. The kernel does not
+    /// build booleans on such a solid; the operand is refused before anything reads it, whatever
+    /// the other operand is.
     CylinderPairEdge,
     // The gate's own name, and past the gate only where its record reaches: a class with no world
     // name that the gate passed as silent about the cylinders (`WorkingCyl::is_silent`) and that a
@@ -502,10 +549,11 @@ pub enum RejectReason {
     /// **exactly** because one of them is placed by motions it cannot resolve into one frame (a
     /// plane or cylinder turned by an angle other than a quarter turn, or placed by a frame),
     /// because a plane's coefficients miss its own face, or because along a line where a plane
-    /// touches a cylinder it could not read which faces run on across the line.
+    /// touches a cylinder it could not read which faces run on across the line, or whether an edge
+    /// of the result lying along that line is that touch.
     ///
     /// **Geometry, not width**: a description the world holds and `Rat` does not is
-    /// [`Self::WitnessNotRational`], whose doc says why the two stay apart.
+    /// [`Self::WitnessNotRational`].
     CylinderGateUndecided,
     // A cell label says where *material* is; whether the cylinder's own face bounds it there is a
     // different proposition, answered by the marks on the rim — an arc's, or a whole circle's
@@ -519,18 +567,21 @@ pub enum RejectReason {
     // - **Two faces of one solid** mark the same rim and disagree about reaching in. That takes
     //   one cylinder class holding several faces which share a rim; the eventual answer is likely
     //   "any of them is enough", but it has never been measured.
-    /// **The trace does not determine whether a lateral face is present over a sector.**
+    /// **Whether a cylinder's side face is present over a range of angles comes out both ways**:
+    /// each piece was decided exactly, and the pieces contradict each other.
     ///
-    /// Not [`Self::CylinderGateUndecided`]: nothing here failed to be *computed*. The arrangement
-    /// decided every piece exactly and the pieces contradict each other.
+    /// Not [`Self::CylinderGateUndecided`]: nothing here failed to be *computed*.
     CylinderFaceUndecided,
     // (There is no zero-length-normal sibling: `n_out` is the plane's normal signed by the stored
     // orientation, not a triangle cross, so there is nothing to degenerate.)
-    /// An operand face has no three non-collinear outer-loop points, so it spans no plane.
+    /// **An operand plane face spans no plane the kernel can state** — for example its outer loop
+    /// has no curved edge and no three points off one line, a curved one lies on a plane whose
+    /// points are not stated, or the three points that state its plane lie on one line.
     DegenerateFace,
-    /// A plane's own frame cannot be stated exactly, so a sketch built in it has no exact
-    /// definition to judge from. Either the plane recorded no rational coefficients, or the
-    /// squared lengths the frame's realization divides by do not fit `i128`.
+    /// **An operand's plane cannot be stated exactly from what the model records**, so a face on
+    /// it has no exact definition to judge from — for example its history passes through a sketch
+    /// frame the kernel cannot build exactly (one standing on a plane with no exact name, or on a
+    /// degenerate one), or it is a plane through vertices whose points cannot be judged.
     FrameOutOfRange,
     // A rotated point's realization carries an error `C · 2⁻ᵖʳᵉᶜ`, and `C` grows about one bit per
     // turn (measured).
@@ -546,9 +597,10 @@ pub enum RejectReason {
     /// **Nothing is wrong with the model** — this is a cost limit, not a resolution one. The same
     /// solid turned fewer times builds, and raising the cap would build this one too, slowly.
     PrecisionBudget { needed: usize, cap: usize },
-    /// **A judgement ran out of bits.** A determinant could not be separated from zero even at
-    /// the judging cap, and the separation it *did* bound is wider than the coincidence limit —
-    /// so calling the two things one would be a guess, and the kernel says so instead.
+    /// **A judgement ran out of bits.** A determinant could not be separated from zero within the
+    /// bits the kernel allows it — the model's own working precision plus a fixed margin — and the
+    /// separation it did bound, where it could bound one, is wider than the coincidence limit — so
+    /// calling the two things one would be a guess, and the kernel says so instead.
     ///
     /// Sibling of [`Self::PrecisionBudget`], which is the same shortage seen before any work
     /// starts: that one is the whole model being too deep, this one is a single judgement being
@@ -577,11 +629,12 @@ pub enum RejectReason {
     /// collapsed to a line, or three planes with no meeting point to speak of.
     ///
     /// **A different cause from [`Self::JudgeExhausted`], and the difference is what to do about
-    /// it**: no amount of precision creates a distance that is not there. The arrangement asked for
-    /// a point that does not exist.
+    /// it**: no amount of precision creates a distance that is not there. The boolean asked for a
+    /// point that does not exist.
     DegenerateWitness,
     // `point_in_ring` casts along `P ∩ Q_a` for a node's own plane `Q_a`; a ring node on that line
-    // makes the crossing parity ambiguous. Candidates are `2 · |loop|` lines and two directions,
+    // is pinned there as a crossing point, and one that nothing of its own pins there leaves that
+    // ray uncast (`combinatorics::rays`). Candidates are `2 · |loop|` lines and two directions,
     // and half of them can be spoiled at once — `l_and_staple`'s loop and arc share both `y`
     // planes, so only the `x` lines are clear there.
     //
@@ -617,7 +670,7 @@ pub enum RejectReason {
     // **Exhaustion is not emptiness**: a probe list that starts **empty** — a ring cut out of a
     // cylinder names its corners with the quadric and `three_plane_probes` keeps only plane triples
     // — is not a list of rays that were cast and blocked, and has its own name
-    // (`Self::RingHasNoWitness`, whose doc sets the three refusals side by side).
+    // (`Self::RingHasNoWitness`, whose doc sets the refusals side by side).
     //
     // **A component is offered more than its corners.** A rounded outline under a quarter turn (six
     // of the motion group's rotations) and a void whose every corner rides a wall are the supply
@@ -631,8 +684,11 @@ pub enum RejectReason {
     // lies on a line where it touches another body (a prism past both caps, tangent to it along a
     // ruling): its caps are each a closed arc from that corner back to itself, and the ring parity
     // reads a closed arc's span as the whole turn (`combinatorics::arc_span`).
-    /// Every candidate ray from a loop's nodes has a ring node on its line — or, in 3D, every node
-    /// of a component grazes the boundary it is being classified against.
+    /// **A point's position against a boundary could not be decided: every point tried
+    /// abstained** — for example its ray met the boundary in a way the kernel could not count (the
+    /// boundary lying along the ray's line, a point of the boundary on it the kernel could not
+    /// place), the point lay on the boundary itself, or it could not be placed on its own ray's
+    /// line; in 3D, every point offered abstained against the boundary it was classified against.
     NoClearRay,
     // The containment roads draw their witnesses from a ring's *corners*, and on a plane class
     // every corner is one — a pierce-named corner casts its ray along its pair's line; the 3D depth
@@ -655,13 +711,14 @@ pub enum RejectReason {
     // would offer nothing and fall straight to this name, every time. Nothing in the corpus walks
     // that road; the disk's rim witnesses close it, and
     // `a_disk_inside_a_disk_is_decided_by_its_rim` is that road's only coverage.
-    /// **A ring — or a component — offered no point to ask about** — not a ray that was blocked,
-    /// and not a value that could not be formed.
+    /// **A boundary — or a body — offered no point this question could use** — not a ray that was
+    /// blocked, and not a value that could not be formed.
     ///
-    /// **The three refusals of the nesting question follow one rule**: a value that could not be
-    /// **formed** exactly is [`Self::WitnessNotRational`], an offer that was **empty** — no witness
-    /// to begin with — is this one, and an offer every member of which **abstained** is
-    /// [`Self::NoClearRay`], «every witness we had was blocked».
+    /// **The refusals of the inside-or-outside question say why no point answered**: a point whose
+    /// question reads a plane the cylinder check left undecided is
+    /// [`Self::CylinderGateUndecided`], a value that could not be **formed** exactly is
+    /// [`Self::WitnessNotRational`], points every one of which **abstained** are
+    /// [`Self::NoClearRay`], and no usable point at all is this one.
     RingHasNoWitness,
     // Raised where the cylinder work needs a number rather than a sign: a plane's axis parameter
     // against a cylinder (`planes::axis_param_of_plane`, read by the band pass and the
@@ -692,28 +749,27 @@ pub enum RejectReason {
     // gate raises this where its descriptions are wider than `Rat` — a class whose world name is
     // `Wide`, a cylinder statement or a face corner that overflows on its way to the world, a meet
     // with another class that overflows, a tangency row's reading of the line that leaves `Rat`.
-    /// **An exact *value* could not be formed** — a coordinate or coefficient the model states
-    /// exactly is too wide for the kernel's exact arithmetic.
-    ///
-    /// **Distinct from [`Self::CylinderGateUndecided`] on purpose**: that one means the placement
-    /// could not be resolved, this one that the digits are too long. Sharing one name would tell the
-    /// user that the placement is in doubt when the digits are.
+    //
+    // Sharing one name with `Self::CylinderGateUndecided` would tell the user that the placement is
+    // in doubt when the digits are. One reader is wider: `assembly::face_bounds_meet` names a
+    // reading it held unread this, whatever kept it unread.
+    /// **An exact *value* a question needs could not be formed** — for example a coordinate or
+    /// coefficient the model states exactly that is too wide for the kernel's exact arithmetic,
+    /// or, where a face of the result is checked for a boundary that meets itself, a statement the
+    /// check needed that is not there.
     WitnessNotRational,
     // The arc population builds (the straddling boss — `bands`' fences). The region case is `cyl_chart::regions` — measured 0 across the suite, the census and
     // the ignored sweep. The one-node reading is `Chart::arc_over`, `cyl_chart::regions`.
-    /// **An arc-bounded boundary this assembly cannot spell yet** — a backstop.
+    //
+    // An arc-bounded boundary this assembly cannot spell yet — a backstop: the shapes the lateral's
+    // walk and assembly do not arrange. Where the walk and the assembly find an earlier stage's
+    // record broken — a cut circle spelled whole, an arc two faces put on different rims — the name
+    // is `Self::CylinderStagesDisagree`.
+    /// **A cylinder side face of the result with a boundary the kernel does not build**: a region
+    /// whose boundaries wrap the axis other than as one lower and one upper rim, or more than once.
     ///
-    /// What it names are the shapes the lateral's walk and assembly do not arrange:
-    ///
-    /// * a region whose cycles wrap the axis other than as one lower and one upper rim, or more
-    ///   than once.
-    ///
-    /// A rim cut at **one** node — a vertex alone on its circle — is not among them: the chart and
-    /// the walk read it as the arc from that node back to itself.
-    ///
-    /// Where the walk and the assembly find an earlier stage's record broken — a cut circle spelled
-    /// whole, an arc two faces put on different rims — the name is
-    /// [`Self::CylinderStagesDisagree`].
+    /// A rim cut at **one** vertex — a vertex alone on its circle — is not refused under this name:
+    /// it is read as the arc from that vertex back to itself.
     ArcBoundNotYet,
     // The tracer reads each operand face's loops as three-plane triples with a carried wall class
     // beside each edge (`combinatorics::loop_triples`). Both of those are plane-only, and both are
@@ -753,15 +809,17 @@ pub enum RejectReason {
     // to pick the same faces (a face-by-face probe over wall, corner, bore and top-boss operands).
     // The road's side of that is `an_operand_bounded_by_a_cylinder_is_named_in_class_space`, which
     // locks the naming rather than the decline.
-    /// **An *operand* face is bounded by a cylinder, and the tracer names rings by planes.**
+    //
+    // An operand face is bounded by a cylinder, and the tracer names rings by planes.
+    /// **An operand face bounded by a cylinder could not be read.**
     ///
-    /// **Distinct from [`Self::ArcBoundNotYet`] and [`Self::RulingBoundNotYet`], which are the
-    /// *assembly's*.** Those two name configurations the result side cannot **spell**; this one
-    /// names an operand the trace cannot **read**.
+    /// **Distinct from [`Self::ArcBoundNotYet`] and [`Self::RulingBoundNotYet`]**: those two are
+    /// shapes of the *result* the kernel does not build; this one is an *operand* it could not
+    /// read.
     CurvedOperandBoundary,
     // The name says so because reading it the other way refuses valid parts.
-    /// **A circle and a ruling of one plane class cross** — two cylinders' curves crossing on one
-    /// plane, at a point this kernel cannot name.
+    /// **A circle and a ruling on one plane cross** — two cylinders' curves crossing on one plane,
+    /// at a point this kernel cannot name.
     ///
     /// **Crossing, not merely meeting.** A circle that only touches a ruling is not refused under
     /// this name.
@@ -771,8 +829,8 @@ pub enum RejectReason {
     /// reaches past the face it bounds. No input is known to raise it — one that does is a kernel
     /// defect worth reporting.
     ///
-    /// Not [`RejectReason::CurvedOperandBoundary`] (the road behind can read these rings) and not
-    /// [`RejectReason::CylinderPairContact`] (the two lateral faces do **not** touch).
+    /// Not [`RejectReason::CurvedOperandBoundary`] (the operand faces here are read) and not
+    /// [`RejectReason::CylinderPairContact`] (the two cylinders' side faces do **not** touch).
     CircleCrossesRuling,
     // The ruling machinery is `arrangement::rulings`. The assembly's edge road is open (a ruling
     // edge is a straight edge, keyed by its two ends, its carriers read off the faces using it) and
@@ -790,40 +848,45 @@ pub enum RejectReason {
     // population it has no reason to — the two conflict only where they *meet*, and a meeting means
     // two lateral faces share a point, which the cylinder-pair gate refuses first, by
     // `CylinderPairContact`.
-    /// The **ruling machinery's** own refusal — a configuration it does not arrange yet.
-    ///
-    /// What raises it are **shapes the rulings split does not arrange**: a segment lying on the
-    /// lateral along a line the gate did not record (it records the lines of two secant classes, of
-    /// a secant and a tangent one, or of a secant and a sectioned class whose hinge it is, that lie
-    /// on a lateral face), or on planes that degenerate against the cylinder
-    /// there; a recorded line's segment that shares a stretch with a ruling piece without matching one end
-    /// for end. And a lateral region whose boundary needs a vertical line at a θ the chart has none
-    /// for over that interval — an event where a rim is cut but no ruling stands. Where the walk or
-    /// the reader finds an earlier record broken, the name is [`Self::CylinderStagesDisagree`].
-    /// [`Self::ArcBoundNotYet`]'s straight sibling.
+    //
+    // The ruling machinery's own refusal. The gate records the lines of two secant classes, of a
+    // secant and a tangent one, or of a secant and a sectioned class whose hinge it is, that lie on
+    // a lateral face. Where the walk or the reader finds an earlier record broken, the name is
+    // `Self::CylinderStagesDisagree`.
+    /// **A straight edge along a cylinder's side face that the kernel does not build** — for
+    /// example a segment along the cylinder at an angle one of its side faces holds (on the face,
+    /// or on the cylinder past the face's ends) on a line an earlier check did not record; a
+    /// segment whose two planes are one plane or parallel; a segment that shares a stretch with a
+    /// piece along a ruling without matching it end for end; or a side-face region whose boundary
+    /// needs a line along the axis at an angle the kernel has none for over that interval — where
+    /// a rim is cut, or a ruling stands only between other lines. [`Self::ArcBoundNotYet`]'s
+    /// straight sibling.
     RulingBoundNotYet,
     // A hole ring never touches the outer ring it sits in, and `point_in_ring` checks that exactly:
     // the ray's line meets an edge at `X`, and `X == v` strictly inside that edge means `v` is on
     // the ring. Raised about 32,000 times across the suite, nearly all at the run check of
     // `every_ray`; the per-witness door (`nesting::ask`) reads it as that witness abstaining and
     // asks the next.
-    /// A loop's node lies *on* the ring it is being tested against.
+    /// A point being tested lies *on* the boundary it is tested against, or that boundary lies
+    /// along the test line itself.
     PointOnRing,
     // `nest_cells` resolves any number of holes at any depth; what it cannot do is order candidates
     // that touch rather than nest. Distinct from `Self::HoleRoots` so a refactor cannot silently
     // merge the conditions. Not raised in the whole-suite or census `reject-trace` sweeps.
-    /// **A hole's owner is not uniquely determined**: the rings that contain it do not nest into
-    /// one chain, so there is no innermost one (two candidates each inside neither, or none inside
-    /// all the others). Nesting itself is not the limit.
+    /// **A hole's owner is not uniquely determined**: the boundaries that contain it do not nest
+    /// into one chain, so there is no innermost one (two candidates each inside the other, or none
+    /// found inside all the others). Nesting itself is not the limit.
     HoleDepth,
     // Not raised in the whole-suite or census `reject-trace` sweeps.
-    /// A plane class's arrangement produced **no unbounded contour**. A closed figure always has an
-    /// outside, so this is the arrangement's own inconsistency, never the input's. Several
-    /// unbounded contours are fine — one per separate body on the plane.
+    /// The boundaries on one of the boolean's planes came out with **no unbounded contour**. A
+    /// closed figure always has an outside, so this is the kernel's own inconsistency, never the
+    /// input's. Several unbounded contours are fine — one per separate body on the plane.
     HoleRoots,
-    /// Something the assembly looks up is missing from what the arrangement left — a face's node
-    /// not welded into the seam table, a cylinder's rim on a class, an edge's incidence record: a
-    /// reconstruction dropped it.
+    // Something the assembly looks up is missing from what the arrangement left — a face's node not
+    // welded into the seam table, a cylinder's rim on a class: a reconstruction dropped it. The
+    // tracer's own raise (`combinatorics::loop_triples`) is swallowed by `trace_input`.
+    /// **Something the kernel looks up while assembling the result is missing** — a corner, a
+    /// cylinder's rim: an earlier step dropped it.
     MissingSeam,
     // The stages: the class table and the face rows (a cylinder or plane class no face row
     // names), the split and the chart (a rim station the run
@@ -847,9 +910,9 @@ pub enum RejectReason {
     // existing defect names says it — they state the planar machine's own invariants. None has
     // fired in the suite, the ignored sweep or the census; a planted class with no face row does
     // (`bands`' tests).
-    /// **Two stages of the cylinder road state one fact differently.** Each guard stands where an
-    /// earlier stage already settled the fact, so what reaches one is an engine defect, never an
-    /// input this kernel does not build.
+    /// **Two steps of the kernel's cylinder handling state one fact differently.** Each check
+    /// stands where an earlier step already settled the fact, so what reaches one is a kernel
+    /// defect, never an input this kernel does not build.
     CylinderStagesDisagree,
     // The guards are in `assembly::coplanar`; the both-sides check is in `assembly::topology`.
     //
@@ -859,23 +922,25 @@ pub enum RejectReason {
     // one arc from a node back to itself is a ring by the floor every ring reader shares
     // (`combinatorics::ring_floor`). What remains under this name are those guards, none with a
     // known input.
-    /// **The coplanar merge could not fold a group of same-class faces** — one of its defensive
-    /// guards spoke, or a result edge still has the same plane on both sides, which the merge
-    /// should have folded.
+    /// **Coplanar faces of the result could not be merged into one** — a check inside the merge
+    /// refused, or a result edge still has the same plane on both sides, which the merge should
+    /// have folded.
     CoplanarMerge,
 }
 
 // They are kept apart so a refactor cannot silently merge two different degeneracies.
-/// What a face's trace on one plane class could not do — the detail behind
-/// [`RejectReason::TraceDeclined`].
+//
+// These name arrangement steps, not user-facing situations.
+/// What the kernel could not do while reading one operand face — the detail behind
+/// [`RejectReason::TraceDeclined`], for logs and bug reports.
 ///
-/// These name arrangement steps, not user-facing situations; branch on [`RejectReason::class`] and
-/// keep these for logs and bug reports. They all mean the same thing to a caller ("this
-/// configuration is beyond the tracer").
+/// Branch on [`RejectReason::class`]; every kind means the same thing to a caller: this
+/// configuration is beyond what the kernel traces.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum DeclineKind {
-    /// A ring vertex's plane triple collapses (two of its planes coincide), so it names no point.
+    /// Two of the three planes that should name a corner of the face are one plane, so they name no
+    /// point.
     CollapsedTriple,
     // **None exercised** — a walk with no exact side, a run whose body it cannot place, an order it
     // cannot form: measured **0** across the workspace suite and the ignored sweep, kept because
@@ -884,8 +949,9 @@ pub enum DeclineKind {
     // Distinct from `Self::CollapsedTriple` on purpose: that one's sentence is "two of its planes
     // coincide", which is simply not what happened here. The census keys its `detail` on this name,
     // so reusing the other would put a false cause in the ledger.
-    /// A ring vertex is a `plane ∩ plane ∩ cylinder` **pierce point**, and something on the
-    /// tracer's road could not take it.
+    /// The trace could not read the face's boundary where a cylinder shapes it: a corner or an arc
+    /// crossing whose side of the plane it cannot state, a stretch in the plane whose side it
+    /// cannot place, or points on the line it cannot order.
     PierceNode,
     // An arc's crossing waits on the lateral's ruling sweep — see
     // `combinatorics::crossing_on_ruling`.
@@ -893,37 +959,47 @@ pub enum DeclineKind {
     // The two travel together on the population that produced them (a ruling's ends lie on the
     // cylinder, so they are pierce points), but a ring whose names are perfectly good while a
     // **carrier** is curved is a different fact.
-    /// The scan's crossing arm met an edge riding a cylinder that it cannot name a point on: an
-    /// **arc**, or a **ruling** whose crossing has no exact statement (a class that is not ⊥ to the
-    /// axis, a plane not through it, a tangency, both roots on one side). A crossing on a ruling
-    /// with a statement is named as a pierce node and passes.
+    /// The face has an edge on a cylinder — an **arc** or a **ruling** — whose crossing with the
+    /// plane the trace cannot state: for example the plane draws no section of the arc's cylinder,
+    /// or the crossing has no exact statement (a description past `Rat`, a plane with no exact
+    /// world description, a plane along the axis, both roots on one side). A crossing it can
+    /// state is taken as a `plane ∩ plane ∩ cylinder` corner and passes.
     ///
-    /// Distinct from [`Self::PierceNode`], which is about a *corner*.
+    /// Distinct from [`Self::PierceNode`], where the point is named and what the trace cannot read
+    /// is its side or its order.
     CurvedRingWall,
-    /// The face's outer ring could not be named as plane triples.
+    /// The face's outer boundary could not be named by the planes through its corners.
     OuterRing,
     // Not "no hole": swallowing it would trace the face as if it were solid.
-    /// One of the face's hole rings could not be named.
+    /// One of the face's hole boundaries could not be named or read — for example a circular hole
+    /// whose chord on the line could not be stated.
     HoleRing,
-    /// Every vertex of a ring lies on the class plane — a ring lying in the cut plane.
+    /// Every corner and every edge of a boundary lies on the plane — a boundary lying in the
+    /// cutting plane.
     AllOnPlane,
     // (There is no sibling for a crossing edge's wall being unreadable from the endpoint names: the
     // tracer reads the wall the producer carries (`NamedRing`), so there is no name derivation to
     // fail.)
-    /// An on-plane run's bounding node has no nameable wall plane.
+    /// A corner of the boundary lying on the plane — at an end of a stretch along it, inside one,
+    /// or touching the plane alone — has a name the trace cannot read.
     RunName,
-    /// An on-plane run's node lies on the cut plane yet is not named by it — four planes meet
-    /// there. Raised as [`RejectReason::FourPlane`] rather than as a `TraceDeclined`, since the
-    /// substrate limit is the cause and the naming failure only the symptom.
+    // The substrate limit is the cause and the naming failure only the symptom.
+    /// A corner of the boundary lying on the plane — of a stretch along it, or touching it alone —
+    /// is not named by the plane: four planes meet there, and none of the planes that name it pins
+    /// it on the line it is traced along. Raised as [`RejectReason::FourPlane`] rather than as a `TraceDeclined`, since the
+    /// four planes are the cause.
     FourPlane,
     // The record is `Aliases::record_same_point`. No trace in the suite or the census raises it.
-    /// Two **different** names order as one point on a line a face is traced onto — a class line or
-    /// a wall's ruling (the line sweep both roads share) — and the round could not record them as
-    /// one: two roots of one pair, two points the arithmetic tied. One name twice at one station is
-    /// one point (a face pinched there) and is read as one station.
+    /// Two **different** points — corners or crossings — order as one point on a line or curve a
+    /// face is traced onto — a line of the plane, a cylinder's ruling, or the circle or ellipse a
+    /// plane cuts from a cylinder — and could not be recorded as one point: two different intersections of one pair of planes with a cylinder, two points the
+    /// arithmetic tied. One corner twice at one place is one point (a face pinched there) and is
+    /// read as one.
     CoincidentFeatures,
-    /// Two names a trace tied at one point are two cylinders' crossings — where two cylinders meet,
-    /// which no road names. Raised as [`RejectReason::CylinderPairContact`], its cause.
+    /// **A point the trace found stands on two cylinders** — two names it tied at one place, or a
+    /// corner it learnt a fourth plane through, belong to two cylinders — where two cylinders
+    /// meet, which the kernel does not build. Raised as [`RejectReason::CylinderPairContact`], its
+    /// cause.
     CylinderPair,
     /// A run of the boundary along the swept line is not one interval: a run ends with none open,
     /// or a crossing or a second run comes while one is open.
@@ -935,12 +1011,11 @@ pub enum DeclineKind {
     // spellable only because the carrier is taken rather than derived from the endpoint names — a
     // derivation filters `c != fc` and cannot produce it.
     // The carrier meet `fc ∩ wall` is then the plane itself.
-    /// **A seated edge's carrier is the face's own plane class**, so the face's plane and the
-    /// carrier meet in no line and the segment cannot be named on it.
-    ///
-    /// **A fact about the carrier the producer hands over**, not about the endpoint names: the face
-    /// across this edge is in the same class as the face itself, which the coplanar merge should
-    /// have folded.
+    //
+    // A fact about the carrier the producer hands over, not about the endpoint names.
+    /// **An edge of a face lying in the plane has that same plane on its other side as well**: the
+    /// two meet in no line, so the edge cannot be named on it. The faces on both sides lie in one
+    /// plane, which the coplanar merge should have folded.
     SeatedEdgeNaming,
     // The seated walk emits no segment for an arc or a ruling — a `Seg` is a straight edge on the
     // class, and that element is already there, contributed by the cylinder's own lateral face of
@@ -949,7 +1024,8 @@ pub enum DeclineKind {
     //
     // Measured unexercised — the population gate leaves only the two shapes that do produce one (a
     // ⊥ class cuts a circle, a class through the axis leaves two rulings).
-    /// **A seated face's ring rode a cylinder this class never received an element for.**
+    /// **A face lying in the plane has a boundary on a cylinder whose curve on this plane was never
+    /// added.**
     SeatedCurveUnbacked,
     // See `combinatorics::pin_on_line`.
     //
@@ -963,12 +1039,16 @@ pub enum DeclineKind {
     // always has a pin, so that arm answers the `Option`, not a population), and the seated road.
     // A pencil `{p0, p1, wc}` names no point (`combinatorics::canonical_triple`), so it never
     // reaches the first. Measured 0 over the suite, the census and the ignored sweep.
-    /// **A point's name carries no plane that cuts the line it sits on**, so nothing in that name
+    /// **None of the planes that name a point cuts the line it sits on**, so nothing in that name
     /// pins it there.
     NoPinOnLine,
-    /// A cylinder face could not state its shape exactly — a loop could not be named, a class has
-    /// no exact station, or its rims (closed, or split into arcs) are more than two or not at the
-    /// ends of its range (a panel and a chain rim are stated, not declined).
+    // A class has no exact station, or the rims (closed, or split into arcs) are more than two or
+    // not at the ends of its range; a panel and a chain rim are stated, not declined.
+    /// **A cylinder side face's shape could not be stated exactly** — for example: a loop of its
+    /// boundary could not be named, a plane bounding it has no exact description in world
+    /// coordinates, the order of its corners around the axis could not be decided, or a rim is not
+    /// a whole rim with the face on one side of it (so a face has at most two rims, one at each
+    /// end).
     CylSpan,
     // `circle_on_class` walks the hole and answers per angular extent.
     //
@@ -978,28 +1058,32 @@ pub enum DeclineKind {
     // finds the flip relation broken and says `RejectReason::LabelConflict`, a symptom, not the
     // cause. The refusal belongs where the false sentence would be made, and it covers only what
     // the arc road cannot describe.
-    /// **A lateral face has a hole here and this road could not *read* it.**
+    //
+    // The trace speaks in arcs, so what this name says is narrow; the band is read in the `(t, θ)`
+    // chart, and the ring walk decides a node's side.
+    /// **A cylinder side face has a hole, or an outline, here that the trace could not *read*.**
     ///
-    /// A fuse can bury part of a lateral in the other body — a boss straddling a plate's edge keeps
-    /// its band but loses the angles inside the plate — and what is left is a band with a hole in
-    /// the `(t, θ)` chart. The trace **speaks in arcs**, so what this name says is narrow: the
-    /// hole's loop could not be named at all, or a corner of it lies on a second cylinder, or the
-    /// ring walk could not decide a node's side.
+    /// A fuse can bury part of a side face in the other body — a boss straddling a plate's edge
+    /// keeps its height but loses the angles inside the plate — and what is left is a side face
+    /// with a hole. This name covers, for example: a loop of the boundary that is a single edge
+    /// shared with a second cylinder, a hole lying wholly in the plane, or a corner of a hole
+    /// whose side of the plane the trace could not name.
     ///
-    /// A feature the walk *found* but the arc road has no extent for is [`Self::CylHoleFeature`],
-    /// not this — the two say different things about the same face.
+    /// A feature the trace *found* but has no arc for is [`Self::CylHoleFeature`], not this — the
+    /// two say different things about the same face.
     CylFaceHole,
     // None is produced by today's population; the name is what will say so when one is.
-    /// **A cycle's boundary — a hole's, a panel's, a chain rim's — met this class in a shape the
-    /// arc road has no extent for.**
+    /// **A boundary on a cylinder side face — a hole's, a rim's, or the outline of a side face that
+    /// does not go all the way round — met this plane in a shape the trace has no arc for.**
     ///
     /// Distinct from [`Self::CylFaceHole`], whose proposition is "the hole could not be *read*":
-    /// here the ring walked and its features came back, and it is turning one of them into a
-    /// counter-clockwise extent that fails — a run of arcs that turns back, a crossing on a carrier
-    /// that is not a ruling, an odd number of crossings, two holes claiming one extent, or
-    /// boundaries that do not alternate around the circle. On a wall's ruling it says the same of a
-    /// cycle's run of edges along the ruling: an edge of no length, or nodes on two rulings. Every
-    /// one of them is a fact about the *shape*.
+    /// here the boundary was read and its features came back, and turning one of them into an arc
+    /// around the axis fails — for example a run of arcs that turns back, an arc of another
+    /// cylinder, a crossing on an edge that is not a ruling or whose point could not be named, an
+    /// odd number of crossings, an extent of no length or of the whole turn, two holes claiming one
+    /// arc, two corners at one angle, or boundaries that do not alternate around the circle. Along
+    /// a ruling where a plane meets the side face it says the same of a boundary's run of edges
+    /// along that ruling: an edge of no length, or corners on two rulings.
     CylHoleFeature,
     // Not its population: a class plane that holds a **tangent ruling** together with the wall
     // tangent there — a gusset's side plane exactly through a fillet's axis (`arcwalls p1p3`), or a
@@ -1008,33 +1092,41 @@ pub enum DeclineKind {
     // alias table before any trace (`seed_from_operands` → `Aliases::record_on_cylinder`), the
     // lateral states its own side of the shared line as a graze segment in the plane vocabulary,
     // and a crossing with a class circle is a cut point only on an arc. Both populations build.
-    /// A class runs **along a lateral's axis** — through it, beside it within the radius, or
-    /// touching it along one ruling — and the ruling trace could not be stated exactly: a point its
-    /// reading cannot name or place (such as a rim without a ⊥ class to name its ends, an order the
-    /// intervals of a nameless class cannot form, or a ring node the walk cannot name), a cycle
-    /// lying wholly in the class, or checked arithmetic past `Rat`. Declined whole rather than
-    /// contributed partially: a half-contributed rectangle leaves the class's 1-skeleton dangling.
+    //
+    // Points the reading cannot name or place are such as a rim without a ⊥ class to name its ends,
+    // an order the intervals of a nameless class cannot form, or a ring node the walk cannot name.
+    // Declined whole rather than contributed partially: a half-contributed rectangle leaves the
+    // class's 1-skeleton dangling.
+    /// A plane runs **along a cylinder side face's axis** — through it, beside it within the
+    /// radius, or touching it along one ruling — and the trace along the rulings could not be
+    /// stated exactly: for example a point it cannot name or place, a cycle lying wholly in the
+    /// plane, or checked arithmetic past `Rat`. Also the chord a plane cuts from a plane face
+    /// bounded by a whole circle, where it could not be stated, whatever the plane's angle.
     Ruling,
     // The section the class draws is `crate::planes::CylRecord::Sections`.
-    /// A lateral face's mark on a class **oblique** to its axis — the cylinder's section the class
-    /// draws on its own arrangement — in a shape this road does not read: the section touches a
-    /// corner of the face's boundary from inside the face, or meets a corner other than a ruling
-    /// meeting an arc, the section crosses no boundary of a face whose angles go round the cylinder
-    /// without two whole rims, the boundary crossings do not alternate, or a point of the section
-    /// cannot be stated (`Rat` overflow among them). Raised as [`RejectReason::ObliqueCylinderCut`]
-    /// rather than as a `TraceDeclined`: it is the oblique coverage's end, the sentence that name
-    /// says.
+    //
+    // It is the oblique coverage's end, the sentence that name says. The section the class draws is
+    // the cylinder's section on its own arrangement.
+    /// A **slanted** section on a cylinder side face — cut by a plane oblique to the axis, or a
+    /// boundary of the face that one left (an ellipse) met by a plane across the axis — has a
+    /// shape the trace does not read: for example the section touches a boundary of the face, or a
+    /// corner of it from inside the face, meets a corner the trace cannot read, crosses no boundary
+    /// of a face whose angles go round the cylinder without two whole rims, the boundary crossings
+    /// do not alternate, or a point of the section cannot be stated (`Rat` overflow among them). Raised as [`RejectReason::ObliqueCylinderCut`] rather than as a
+    /// `TraceDeclined`.
     ObliqueSection,
-    /// A point the trace's question needs cannot be stated in `Rat`: realizing it — a plane class's
-    /// trace on a lateral face, met by a plane through the axis — overflows `i128` where the
-    /// geometry does not, a small model with long decimals. On a class across the axis it is raised
-    /// as [`RejectReason::WitnessNotRational`], the name width is refused by everywhere else; on an
-    /// oblique class every decline of the trace is [`Self::ObliqueSection`].
+    /// A point the trace's question needs cannot be stated in `Rat`: realizing it — a plane's
+    /// section of a cylinder side face, met by a plane through the axis — overflows `i128` where
+    /// the geometry does not, a small model with long decimals. Raised as
+    /// [`RejectReason::WitnessNotRational`], the name width is refused by everywhere else; on an
+    /// oblique plane, once the face's shape is read, a decline of the trace is
+    /// [`Self::ObliqueSection`] instead.
     Width,
 }
 
 impl DeclineKind {
-    /// The stable kebab-case identifier used in logs and the class audit.
+    // The test build's reject census keys on it.
+    /// The stable kebab-case identifier, for logs and bug reports.
     pub fn as_str(self) -> &'static str {
         match self {
             Self::CollapsedTriple => "collapsed-triple",
@@ -1132,11 +1224,12 @@ impl RejectReason {
         }
     }
 
+    // The split follows what each guard's own documentation says it detects.
     /// What kind of answer this is — see [`RejectClass`]. **Branch on this, not on the variant.**
     ///
-    /// The split follows what each guard's own documentation says it detects: invalid operands
-    /// (no valid solid exists) are `Impossible`, coverage limits are `NotSupported`, and
-    /// "the arrangement built something malformed" backstops are `SuspectedDefect`.
+    /// Invalid operands, and combinations no valid solid can be, are `Impossible`; limits of the
+    /// kernel's coverage are `NotSupported`; the kernel's own output found malformed, or a check no
+    /// input should reach, is `SuspectedDefect`.
     pub fn class(self) -> RejectClass {
         match self {
             // The operands are not valid 2-manifolds, or the combination genuinely pinches.

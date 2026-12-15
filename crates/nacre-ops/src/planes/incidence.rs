@@ -171,7 +171,7 @@ pub(crate) fn edge_incidence(
             let (b, p) = map.remove(&e).unwrap();
             match p[..] {
                 [x, y] => Ok((e, b, [x, y])),
-                // `validate` would call this `NonOpposedEdge`, but `boolean` never runs
+                // `validate` calls this `NonManifoldEdge` too, but `boolean` never runs
                 // `validate` on its inputs, so the guard stays. No firing test.
                 _ => Err(reject(RejectReason::NonManifoldEdge)),
             }
