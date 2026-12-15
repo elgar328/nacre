@@ -68,7 +68,10 @@ The reasoning behind each change is in the commit bodies.
   `tools/public_api.py` reads the code spans and 「」 citations), except in a
   withdrawal: an item that shipped visible and is now hidden still compiles, so it goes under
   **Changed** as **Breaking:** — the promise is withdrawn — and its names, and a shipped name
-  renamed to a hidden one, stand after `Hidden:` in that entry.
+  renamed to a hidden one, stand after `Hidden:` in that entry. A hidden name whose signature
+  changed does not still compile: it leaves the list, and the entry says how it changed. Read the
+  list against the last release's signatures — `tools/public_api.py` reads no code span after
+  `Hidden:`.
 - Write from the user's point of view: one concise, complete sentence per entry, **on a single
   line**, because GitHub release notes render every line break. Start an entry with
   **Breaking:** when existing code has to change, and explain how.
