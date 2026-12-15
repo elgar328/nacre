@@ -235,12 +235,11 @@ impl Aliases {
                         {
                             self.learn_line(jd, &t, cut);
                         }
-                    } else if let Some(rep) = rep {
-                        if let Err(e) =
+                    } else if let Some(rep) = rep
+                        && let Err(e) =
                             self.union_point(rep, NodeId::three_planes(Canon3::three(t)))
-                        {
-                            out = Err(e);
-                        }
+                    {
+                        out = Err(e);
                     }
                 }
             }

@@ -156,11 +156,11 @@ pub(super) fn merge_circles(
     let mut sorted: Vec<&CircleTrace> = circles.iter().collect();
     sorted.sort_by_key(|c| c.cyl);
     for c in sorted {
-        if let Some(last) = out.last_mut() {
-            if last.cyl == c.cyl {
-                last.merged.push((c.solid, c.kind, c.arc.map(canon)));
-                continue;
-            }
+        if let Some(last) = out.last_mut()
+            && last.cyl == c.cyl
+        {
+            last.merged.push((c.solid, c.kind, c.arc.map(canon)));
+            continue;
         }
         out.push(MergedCircle {
             cyl: c.cyl,

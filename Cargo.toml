@@ -9,7 +9,7 @@ version = "0.0.2-dev"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/elgar328/nacre"
-rust-version = "1.85"
+rust-version = "1.88"
 
 [workspace.dependencies]
 proptest = "1"

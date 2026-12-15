@@ -150,10 +150,10 @@ pub(crate) fn face_facing(
     if face.surf == root.surf {
         return Ok(face.orient_sign * root.frame_sign);
     }
-    if let (Ok(fw), Ok(rw)) = (&face.world, &root.world) {
-        if fw.name == rw.name {
-            return Ok(face.orient_sign * fw.sense.sign() * rw.sense.sign() * root.frame_sign);
-        }
+    if let (Ok(fw), Ok(rw)) = (&face.world, &root.world)
+        && fw.name == rw.name
+    {
+        return Ok(face.orient_sign * fw.sense.sign() * rw.sense.sign() * root.frame_sign);
     }
     let (a, b) = (&face.tri_pt3, &root.tri_pt3);
     match nacre_judge::normals_agree_judge(

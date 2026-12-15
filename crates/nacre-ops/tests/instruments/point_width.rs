@@ -647,10 +647,10 @@ fn solved_discovered(m: &Model) -> Vec<([Rat; 3], Handle<Vertex>)> {
         if !(ms[0] == ms[1] && ms[1] == ms[2]) {
             continue; // mixed frames — no rational coordinate in any single frame
         }
-        if let Some(p) = nacre_exact::three_planes_big([names[0], names[1], names[2]]) {
-            if let Some(n) = p.narrow() {
-                out.push((*n, vh));
-            }
+        if let Some(p) = nacre_exact::three_planes_big([names[0], names[1], names[2]])
+            && let Some(n) = p.narrow()
+        {
+            out.push((*n, vh));
         }
     }
     out

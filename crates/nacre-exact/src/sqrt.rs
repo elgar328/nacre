@@ -420,15 +420,15 @@ pub fn inv_sqrt_error_of(v: Rat, f: f64) -> Option<f64> {
     // exact and its being zero is a fact rather than a measurement below some resolution. That is
     // what lets an axis-aligned frame reach a literal `0.0`; going through `inv_sqrt_hp`
     // would hand it the realization's own `2⁻¹²⁴` radius and no exact route would ever be taken.
-    if let Some(r) = inv_sqrt_rat(v) {
-        if r.to_f64() == f {
-            let d = Rat::try_from_f64(f).and_then(|fr| fr.checked_sub(r))?;
-            if d == Rat::from_int(0) {
-                return Some(0.0);
-            }
-            // `to_f64` rounds to nearest, so nudge up to keep the bound above the truth.
-            return Some(d.to_f64().abs() * (1.0 + 2.0 * f64::EPSILON));
+    if let Some(r) = inv_sqrt_rat(v)
+        && r.to_f64() == f
+    {
+        let d = Rat::try_from_f64(f).and_then(|fr| fr.checked_sub(r))?;
+        if d == Rat::from_int(0) {
+            return Some(0.0);
         }
+        // `to_f64` rounds to nearest, so nudge up to keep the bound above the truth.
+        return Some(d.to_f64().abs() * (1.0 + 2.0 * f64::EPSILON));
     }
     const P: usize = 128; // the hp radius is then ~2⁻¹²⁸ against an ε-scale quantity
     let HpBounded {

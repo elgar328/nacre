@@ -156,16 +156,14 @@ pub(crate) fn collect_planes(
             // `Through` datum over collinear vertices is refused where it is stated. What is
             // left is a nameless `Known` plane: collinear in production, or a test's raw push
             // (`push_plane_unregistered` skips the name), so only there is the question asked.
-            if name.is_none() {
-                if let nacre_topo::Surface::Plane {
+            if name.is_none()
+                && let nacre_topo::Surface::Plane {
                     points: nacre_topo::PlanePoints::Known(pts),
                     ..
                 } = model.surface(face.surface)
-                {
-                    if nacre_exact::plane_name_exact(pts[0], pts[1], pts[2]).is_none() {
-                        return Err(reject(RejectReason::DegenerateFace));
-                    }
-                }
+                && nacre_exact::plane_name_exact(pts[0], pts[1], pts[2]).is_none()
+            {
+                return Err(reject(RejectReason::DegenerateFace));
             }
             out.push(FaceRow::Plane(FaceInfo {
                 base_rat: name.as_ref().and_then(|n| n.narrow()).copied(),

@@ -1152,7 +1152,7 @@ fn carve_between(
     cuts: &[(NodeId, bool)],
     out: &mut Vec<Carved>,
 ) -> Result<(), DeclineKind> {
-    if cuts.len() % 2 != 0 {
+    if !cuts.len().is_multiple_of(2) {
         return Err(DeclineKind::CylHoleFeature);
     }
     if cuts.is_empty() {

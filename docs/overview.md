@@ -126,8 +126,9 @@ cargo build --workspace                                                  # [글]
 cargo build --release -p nacre-ops                                       # [글] debug_assertions 를 «끈» 빌드 — 경고 0
 python3 -B -m unittest discover -s tools/tests -t tools                  # [글] 도구의 시험 — 이 블록을 읽는다
 python3 tools/public_api.py --check                                      # [글] 파사드의 약속 — nightly rustdoc JSON
+v=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml) && cargo "+$v" check -p nacre --lib && cargo "+$v" check -p nacre --lib --no-default-features   # 선언한 rust-version 으로
 cargo check -p nacre --no-default-features --target wasm32-unknown-unknown   # 파사드 단독 wasm — 형제 줄은 소비자의 의존을 더해 짓는다
-(cd ../nacre-kit && cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings && cargo test)
+(cd ../nacre-kit && cargo fmt --all -- --check && cargo clippy --all-targets -- -D warnings && cargo test && v=$(sed -n 's/^rust-version = "\(.*\)"$/\1/p' Cargo.toml) && cargo "+$v" check --lib && cargo "+$v" check --lib --no-default-features)
 (cd ../nacre-playground/wasm && cargo clippy --all-targets -- -D warnings)
 (cd ../nacre-playground/web && npm run wasm:all && npx tsc --noEmit && npx vitest run)
 ```

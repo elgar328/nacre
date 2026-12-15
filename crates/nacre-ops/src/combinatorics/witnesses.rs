@@ -437,14 +437,13 @@ pub(super) fn planes_through_line(
     };
     let mut ns: Vec<[Rat; 3]> = Vec::new();
     for k in 0..3 {
-        if let Some(n) = nacre_exact::cross3_rat(&basis(k), dir) {
-            if n.iter().any(|c| *c != zero)
-                && (ns.is_empty()
-                    || nacre_exact::cross3_rat(&ns[0], &n)
-                        .is_some_and(|c| c.iter().any(|v| *v != zero)))
-            {
-                ns.push(n);
-            }
+        if let Some(n) = nacre_exact::cross3_rat(&basis(k), dir)
+            && n.iter().any(|c| *c != zero)
+            && (ns.is_empty()
+                || nacre_exact::cross3_rat(&ns[0], &n)
+                    .is_some_and(|c| c.iter().any(|v| *v != zero)))
+        {
+            ns.push(n);
         }
         if ns.len() == 2 {
             break;

@@ -732,10 +732,10 @@ impl<W: PlaneWitness> Judge<'_, W> {
         // stored orientation already (the σ fold), so no `frame_sign` bridge appears — unlike the
         // toleranced route below, which reads the outward triangles and bridges back.
         if let Some([np, na, nb]) = self.name_rows([p, a, b], true) {
-            if let (Some(x), Some(y), Some(z)) = (np.near_normal, na.near_normal, nb.near_normal) {
-                if let Some(s) = det3_sign_filter([x, y, z]) {
-                    return s;
-                }
+            if let (Some(x), Some(y), Some(z)) = (np.near_normal, na.near_normal, nb.near_normal)
+                && let Some(s) = det3_sign_filter([x, y, z])
+            {
+                return s;
             }
             return nacre_exact::int_dir_sign([&np.ints, &na.ints, &nb.ints]);
         }
@@ -958,10 +958,10 @@ fn borrow_triple(d: [&[WitnessPoint; 3]; 3]) -> [(&WitnessPoint, &WitnessPoint, 
 /// must meet in a point.
 fn name_cmp(a: [&NameInts; 3], b: [&NameInts; 3], axis: usize) -> i8 {
     let three = |t: [&NameInts; 3]| Some(ThreePlane([t[0].near?, t[1].near?, t[2].near?]));
-    if let (Some(ta), Some(tb)) = (three(a), three(b)) {
-        if let Some(s) = indirect_cmp_coord_filter(&ta, &tb, axis) {
-            return s;
-        }
+    if let (Some(ta), Some(tb)) = (three(a), three(b))
+        && let Some(s) = indirect_cmp_coord_filter(&ta, &tb, axis)
+    {
+        return s;
     }
     nacre_exact::int_cmp_coord(
         [&a[0].ints, &a[1].ints, &a[2].ints],

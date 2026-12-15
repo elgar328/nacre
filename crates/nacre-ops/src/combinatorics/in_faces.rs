@@ -416,10 +416,10 @@ pub(crate) fn named_point_in_disk(
     {
         return Some(RingSide::Outside);
     }
-    if let Some((_, cyl, _)) = pierce_name(n) {
-        if cyls.get(cyl).is_some_and(|cy| cy.def == *def) {
-            return Some(RingSide::OnBoundary);
-        }
+    if let Some((_, cyl, _)) = pierce_name(n)
+        && cyls.get(cyl).is_some_and(|cy| cy.def == *def)
+    {
+        return Some(RingSide::OnBoundary);
     }
     use nacre_judge::cylinder::CylPoint;
     let side = match n.kind() {

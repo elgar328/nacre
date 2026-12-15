@@ -65,6 +65,7 @@ class Block(unittest.TestCase):
         self.assertTrue(any(l.is_serial_tree for l in lines))
         self.assertTrue(any(l.text.startswith("cargo build --release -p nacre-ops") for l in lines))
         self.assertTrue(any(l.text.startswith("cargo check -p nacre --no-default-features --target wasm32-unknown-unknown") for l in lines))
+        self.assertTrue(any(l.text.startswith("v=$(sed") and 'cargo "+$v" check -p nacre --lib' in l.text for l in lines))
         self.assertTrue(any(l.text.startswith("python3 -B -m unittest discover -s tools/tests") and l.text_only for l in lines))
         for sibling in ("../nacre-kit", "../nacre-playground/wasm", "../nacre-playground/web"):
             self.assertTrue(any(l.text.startswith(f"(cd {sibling} ") for l in lines), sibling)

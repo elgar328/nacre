@@ -884,10 +884,10 @@ fn shell_signed_volume(m: &Model, shell: Handle<Shell>) -> Option<f64> {
 /// Newell sum and one segment — which is why the too-few-points refusal only applies to
 /// all-line loops.
 fn loop_winding(m: &Model, lp: &Loop) -> Option<Vector3> {
-    if let [he] = lp.half_edges[..] {
-        if let nacre_geom::Curve::Ellipse(c) = &m.edge_curve(he.edge) {
-            return Some(c.plane_normal() * if he.forward { 1.0 } else { -1.0 });
-        }
+    if let [he] = lp.half_edges[..]
+        && let nacre_geom::Curve::Ellipse(c) = &m.edge_curve(he.edge)
+    {
+        return Some(c.plane_normal() * if he.forward { 1.0 } else { -1.0 });
     }
     let pts = loop_points(m, lp);
     let n = pts.len();

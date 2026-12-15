@@ -363,10 +363,10 @@ fn push_tetra(m: &mut Model, t: [f64; 3], opts: &TetraOpts) -> Vec<Handle<Face>>
     let vh: Vec<Handle<Vertex>> = (0..4)
         .map(|i| {
             let mut p = corner(i).as_array();
-            if let Some((vi, d)) = opts.nudge {
-                if vi == i {
-                    p = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
-                }
+            if let Some((vi, d)) = opts.nudge
+                && vi == i
+            {
+                p = [p[0] + d[0], p[1] + d[1], p[2] + d[2]];
             }
             // Every vertex names the three tetra faces incident to it (the
             // definition is the vertex).
@@ -433,15 +433,15 @@ fn push_tetra(m: &mut Model, t: [f64; 3], opts: &TetraOpts) -> Vec<Handle<Face>>
                 forward,
             })
             .collect();
-        if let Some((face_i, pos)) = opts.flip_he {
-            if face_i == fi {
-                half_edges[pos].forward = !half_edges[pos].forward;
-            }
+        if let Some((face_i, pos)) = opts.flip_he
+            && face_i == fi
+        {
+            half_edges[pos].forward = !half_edges[pos].forward;
         }
-        if let Some((face_i, a, b)) = opts.swap_he {
-            if face_i == fi {
-                half_edges.swap(a, b);
-            }
+        if let Some((face_i, a, b)) = opts.swap_he
+            && face_i == fi
+        {
+            half_edges.swap(a, b);
         }
         faces.push(m.push_face_unchecked(Face {
             surface,

@@ -110,14 +110,13 @@ impl Model {
         let turn = (0..3).map(|k| w[k] * n[k]).sum::<f64>() * f64::from(sense.sign()) < 0.0;
         // Only a figure no realization stands behind is turned: the door comes here where the
         // derivation declined, so the cache is the pusher's, unrealized.
-        if turn {
-            if let SurfaceCache::Plane {
+        if turn
+            && let SurfaceCache::Plane {
                 cache: Cache::Unrealized { value },
                 ..
             } = &mut self.surface_cache[h.index() as usize]
-            {
-                *value = cache.reversed();
-            }
+        {
+            *value = cache.reversed();
         }
         turn
     }

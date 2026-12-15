@@ -718,7 +718,7 @@ fn lateral_stations_on_ruling(
             }
         }
     }
-    if stations.len() % 2 != 0 {
+    if !stations.len().is_multiple_of(2) {
         return Err(unread);
     }
     stations.sort_unstable_by_key(|&(h, _)| h);

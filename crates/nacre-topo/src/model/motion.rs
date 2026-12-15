@@ -621,10 +621,10 @@ impl Model {
         let pm = self.surface_motion(plane);
         // Written in one frame already, or both carried whole to the world: the same rule, asked
         // where the walk below would have arrived without walking.
-        if pm == *cm {
-            if let Some(n) = self.name_normal(plane) {
-                return Some(n.relation_to(&axis));
-            }
+        if pm == *cm
+            && let Some(n) = self.name_normal(plane)
+        {
+            return Some(n.relation_to(&axis));
         }
         if let (Ok(name), Ok(world)) = (
             self.world_plane_name(plane),

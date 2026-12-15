@@ -3518,10 +3518,10 @@ fn separating_dirs(
 ) -> Vec<[nacre_exact::Rat; 3]> {
     let (ma, mb) = (a.dir(), b.dir());
     let mut out = vec![ma, mb];
-    if !nacre_exact::parallel_rat(&ma, &mb) {
-        if let Some(perp) = nacre_exact::cross3_rat(&ma, &mb) {
-            out.push(perp);
-        }
+    if !nacre_exact::parallel_rat(&ma, &mb)
+        && let Some(perp) = nacre_exact::cross3_rat(&ma, &mb)
+    {
+        out.push(perp);
     }
     for fp in [x, y] {
         if let Theta::At(v) = fp.theta {

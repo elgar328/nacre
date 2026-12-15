@@ -812,7 +812,7 @@ impl<'a> ClassEdges<'a> {
         combinatorics::RingEdge {
             node: self.origin(he),
             to: self.origin(he ^ 1),
-            carrier: p.carrier(self.cyls, he % 2 == 0, self.wc),
+            carrier: p.carrier(self.cyls, he.is_multiple_of(2), self.wc),
             from_h: pins[he % 2],
             to_h: pins[1 - he % 2],
         }

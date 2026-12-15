@@ -387,10 +387,9 @@ pub(crate) fn pierce_corner_audit(
                             // class holding the axis second; the corner's wall plane errs out.
                             if let Ok(id) =
                                 combinatorics::crossing_on_ruling(&jd, def, fc, class, cyl, side_r)
+                                && !cands.contains(&id)
                             {
-                                if !cands.contains(&id) {
-                                    cands.push(id);
-                                }
+                                cands.push(id);
                             }
                         }
                     }
