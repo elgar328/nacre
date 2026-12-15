@@ -35,9 +35,9 @@ pub struct ProofStandard {
 /// ends up quietly guessing. These four cases are the honest partition:
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Decision {
-    /// A **proved** sign. `Zero` appears here only from a path that can prove one — an exact
-    /// predicate, or a rotation that cancelled — never from a determinant that merely failed to
-    /// separate from zero.
+    /// A **proved** sign. `Zero` appears here only when the zero is proved — never from a
+    /// determinant that merely failed to separate from zero.
+    // The paths that can prove a zero: an exact predicate, or a rotation that cancelled.
     Sign(Orient),
     /// The two things were shown to lie within `within` of each other, and that is at or below
     /// the coincidence limit. They are treated as one, and `within` is the evidence for it.
@@ -50,23 +50,25 @@ pub enum Decision {
     /// than a bare "undecided": the truth lies in `±within`, above the limit but bounded. A
     /// judgement stopped at `1e-30` and one stopped at `1e-3` are the same variant and *not* the
     /// same news — the first is far below anything the `f64` output can carry, the second is a
-    /// gap somebody would see. `None` when even that bound could not be formed: the cofactor was
-    /// still unresolved at the cap, so there is no distance to quote at all.
+    /// gap somebody would see. `None` when even that bound could not be formed, so there is no
+    /// distance to quote at all.
+    // The bound fails to form when the cofactor is still unresolved at the cap.
     Exhausted { at: usize, within: Option<Mag> },
-    /// The quantity that turns this determinant into a distance cannot be bounded away from zero
-    /// — a degenerate witness triangle, or three planes with no well-defined meeting point. **A
+    /// The question has no metric answer: what would turn its sign into a distance cannot be
+    /// bounded away from zero — three planes with no well-defined meeting point, for one. **A
     /// different cause from [`Self::Exhausted`], and the distinction matters**: more precision
-    /// never helps here, because the question has no metric answer to sharpen.
+    /// never helps here, because there is no distance to sharpen.
+    // The quantity is the one that turns the determinant into a distance; a degenerate witness
+    // triangle is the other case that yields it.
     Degenerate,
 }
 
 impl Decision {
     /// The sign the geometry consumes, with every inconclusive outcome collapsing to `Zero`.
-    ///
-    /// A proved coincidence and an exhausted judgement are the *same instruction* to the
-    /// arrangement — "treat these as equal" — and differ only in what can be said about it
-    /// afterwards. Keeping the difference out of the control flow is what lets the reporting
-    /// channel be added without touching a single geometric decision.
+    // A proved coincidence and an exhausted judgement are the same instruction to the
+    // arrangement — "treat these as equal" — and differ only in what can be said about it
+    // afterwards. Keeping the difference out of the control flow is what lets the reporting
+    // channel be added without touching a single geometric decision.
     pub fn orient(self) -> Orient {
         match self {
             Decision::Sign(o) => o,

@@ -34,16 +34,16 @@ use nacre_predicates::{
 };
 use num_bigint::BigInt;
 
-/// **What a judgement was asked about**, in the only vocabulary this crate has: plane-table
-/// indices.
-///
-/// Turning these into vertices, faces and solids is the caller's job and costs a reverse lookup
-/// this crate cannot do — so the report starts with indices and distances, and grows names only
-/// once it has proved its worth.
+/// **What a judgement was asked about**, as indices into the operation's own tables — mostly its
+/// plane table — not as handles of the model.
+// The only vocabulary this crate has. Turning these into vertices, faces and solids is the
+// caller's job and costs a reverse lookup this crate cannot do — so the report starts with
+// indices and distances, and grows names only once it has proved its worth.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Site {
-    /// Two faces judged to lie on **the same plane** — the merge that decides the plane classes,
-    /// and therefore everything downstream. First in any report for that reason.
+    /// Two faces judged to lie on **the same plane**. First in any report, since everything else
+    /// follows from it.
+    // The merge that decides the plane classes, and therefore everything downstream.
     PlanesCoplanar { i: usize, j: usize },
     /// Which side of plane `j` the implicit point `∩(p, q, r)` lies on.
     Orient3d {
@@ -60,9 +60,11 @@ pub enum Site {
     },
     /// How the line `p ∩ a` runs relative to plane `b`.
     DirSign { p: usize, a: usize, b: usize },
-    /// Whether face row `face`'s outward runs the way its plane class `class`'s root's does
-    /// (`normals_agree_judge` on the two witnesses) — asked where no shared surface or world name
-    /// answers it.
+    /// Whether face `face` faces the same way as its plane class `class`'s representative — asked
+    /// where the two lie on different surfaces and their planes have no common exact name in world
+    /// coordinates ([`PlaneName`](nacre_exact::PlaneName)).
+    // Face row `face` against the class root: `normals_agree_judge` on the two witnesses
+    // (`face_facing`).
     FacesAgree { face: usize, class: usize },
     /// Whether the line `p ∩ q` runs the way the line `a ∩ b` does, the two plane pairs holding
     /// one line.

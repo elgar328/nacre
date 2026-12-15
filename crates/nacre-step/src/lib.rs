@@ -3,13 +3,14 @@
 //! [`write_step`] is a thin **adapter**: it translates a kernel [`Model`] into
 //! AP242 entities and delegates serialization to `brep-to-step`, a shape-only
 //! STEP writer that streams the file to any [`std::io::Write`]; [`to_step`] and
-//! [`to_step_solids`] return the file as text. The writer is confined to this
-//! crate; the rest of the kernel knows no STEP.
+//! [`to_step_solids`] return the file as text.
 //!
 //! Coverage: planar + cylindrical b-rep — `Surface::{Plane, Cylinder}` bounded by
 //! `Curve::{Line, Ellipse}` (a whole cylinder: two seam vertices, two full-circle rims, and a
 //! lateral bounded by those two rims — one its outer bound, the other an inner one). AP242 Ed2 is
 //! stamped by the writer.
+
+// The writer is confined to this crate; the rest of the kernel knows no STEP.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 use brep_to_step::{
@@ -31,8 +32,8 @@ pub use uncertainty::{NotProven, Uncertainty, uncertainty};
 #[derive(Debug)]
 #[non_exhaustive]
 pub enum StepError {
-    /// The writer refused an input (its `brep_to_step::Error`, as its message,
-    /// so the writer's type does not leak into the public API).
+    /// The writer refused an input; the string is its message.
+    // Its `brep_to_step::Error`, as text, so the writer's type does not leak into the public API.
     Backend(String),
     /// Writing to the output of [`write_step`] failed. The output holds an incomplete file.
     Io(io::Error),
@@ -79,10 +80,11 @@ impl From<brep_to_step::Error> for StepError {
 ///
 /// Every value is written from the model's caches as they stand. An operation realizes them as it
 /// builds — each the nearest `f64` of the exact geometry — except behind a history longer than the
-/// caches pay for at build time (a chain of more than 192 recorded motions, or a coordinate two
-/// rungs do not decide), where the construction's own figure stands. `nacre_ops::refine_caches`
-/// (`nacre::ops::refine_caches`) pays for those and reports what it could not settle; call it
-/// before exporting such a model. It takes `&mut Model`, which an export does not.
+/// caches pay for at build time (a chain of more than 192 recorded motions, or a coordinate the
+/// build-time realization does not settle), where the construction's own figure stands.
+/// `nacre_ops::refine_caches` (`nacre::ops::refine_caches`) pays for those and reports what it
+/// could not settle; call it before exporting such a model. It takes `&mut Model`, which an export
+/// does not.
 ///
 /// The file's uncertainty (`UNCERTAINTY_MEASURE_WITH_UNIT`, the distance below which two points
 /// are one) is [`uncertainty`](fn@uncertainty)'s: proven on the numbers written, so it says how
@@ -95,6 +97,7 @@ impl From<brep_to_step::Error> for StepError {
 /// `wasm32-unknown-unknown` has no clock to read — asking the system for the time there panics.
 /// Part 21 caps a header string at 256 characters — a longer stamp is [`StepError::Backend`] —
 /// and writes a character outside ASCII as an `\X2\` escape, so verbatim means verbatim ASCII.
+// The build-time realization takes two rungs of the precision ladder.
 pub fn to_step(model: &Model, timestamp: &str) -> Result<String, StepError> {
     to_step_solids(model, model.live_solids(), timestamp)
 }
@@ -103,10 +106,11 @@ pub fn to_step(model: &Model, timestamp: &str) -> Result<String, StepError> {
 /// Same coverage, time stamp and errors as [`to_step`].
 ///
 /// For a caller that holds more live solids than it means to write — an application exporting
-/// what it shows, while copies and unconsumed intermediates stay live in the model — and for the
-/// boolean oracle, whose OCCT `fuse`/`cut`/`common` take single-solid files (`&[solid]`). Each
-/// solid is written as the stores hold it: the live set is the current model, and a superseded
-/// solid, whose cells are never edited, is a shape of its history.
+/// what it shows, while copies and unconsumed intermediates stay live in the model — or that
+/// writes one solid per file (`&[solid]`). Each solid is written as the stores hold it: the live
+/// set is the current model, and a superseded solid, whose cells are never edited, is a shape of
+/// its history.
+// The boolean oracle is such a caller: OCCT's `fuse`/`cut`/`common` take single-solid files.
 pub fn to_step_solids(
     model: &Model,
     solids: &[Handle<Solid>],

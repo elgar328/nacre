@@ -15,27 +15,25 @@ use nacre_math::{Point3, Vector3};
 use nacre_store::Handle;
 use nacre_topo::{Face, Loop, Model, Solid, SurfaceCache};
 
-/// Volume and surface area of one solid. The centroid is [`centroid`]. (Inertia is still
-/// deferred — no consumer has asked.)
+/// Volume and surface area of one solid. The centroid is [`centroid`]; inertia is not computed.
 ///
-/// No `PartialEq`: the fields are `f64`, and production geometry never compares
-/// coordinates with a bare `==` (tests use a tolerance).
+/// No `PartialEq`: the fields are `f64` — compare them with a tolerance.
+// Inertia waits for a consumer that asks. Production geometry never compares coordinates with a
+// bare `==`; tests use a tolerance.
 #[derive(Clone, Copy, Debug)]
 pub struct MassProps {
     pub volume: f64,
     pub area: f64,
 }
 
-/// A shape this analysis does not yet cover.
-///
-/// Named for the crate, not for mass: [`bounds`] and [`face_props`] return it too,
-/// and an error type called `MassError` coming back from a bounding-box query
-/// would be a name that lies.
-///
-/// There is deliberately **no** `UnsupportedSurface`: the surface `match` is
-/// exhaustive over [`SurfaceCache`], so a new variant (NURBS, sphere…) is a compile
-/// error here until it is handled — the same "new variant forces handling"
-/// idiom `Surface::distance` and `to_step` use.
+/// A shape this analysis does not cover. [`mass_props`], [`centroid`], [`bounds`] and
+/// [`face_props`] return it.
+// Named for the crate, not for mass: an error type called `MassError` coming back from a
+// bounding-box query would be a name that lies.
+//
+// There is deliberately no `UnsupportedSurface`: the surface `match` is exhaustive over
+// `SurfaceCache`, so a new variant (NURBS, sphere…) is a compile error here until it is handled —
+// the same "new variant forces handling" idiom `Surface::distance` and `to_step` use.
 #[derive(Debug)]
 pub enum PropsError {
     /// A boundary these properties have no value for: a solid with no vertex to bound, a face
@@ -56,13 +54,13 @@ impl std::fmt::Display for PropsError {
 
 impl std::error::Error for PropsError {}
 
-/// Exact mass properties of one solid via the divergence theorem.
+/// Mass properties of one solid, computed analytically via the divergence theorem.
 ///
-/// `V = (1/3) ∮ (r − R)·n̂ dA`, area `= Σ face area`, summed face by face. The
-/// local reference point `R` (a vertex of the solid) is subtracted before the
-/// flux dot product: the closed-surface identity `∮ n̂ dA = 0` makes `V`
-/// independent of `R`, while choosing `R` near the solid removes the
-/// catastrophic cancellation a far-from-origin placement would otherwise cause.
+/// `V = (1/3) ∮ (r − R)·n̂ dA`, area `= Σ face area`, summed face by face, with `R` a vertex of
+/// the solid.
+// `R` is subtracted before the flux dot product: the closed-surface identity `∮ n̂ dA = 0` makes
+// `V` independent of `R`, while choosing `R` near the solid removes the catastrophic cancellation
+// a far-from-origin placement would otherwise cause.
 pub fn mass_props(model: &Model, solid: Handle<Solid>) -> Result<MassProps, PropsError> {
     let solid = model.solid(solid);
     let outer = model.shell(solid.outer);
@@ -120,12 +118,11 @@ pub struct FaceProps {
 /// * a boss's wall points **away** from its axis, and
 /// * a bore's wall points **toward** it, because the material is outside the wall.
 ///
-/// That flip is the kernel's convention (the boolean's `flip` is exactly it), so it lives here
-/// rather than in each caller that draws or measures a face.
-///
 /// `p` is taken on trust: it should lie on the face's surface, and a mesh corner or a sampled
 /// point does. `None` only where the direction genuinely has no name — a point on a cylinder's
 /// own axis.
+// That flip is the kernel's convention (the boolean's `flip` is exactly it), so it lives here
+// rather than in each caller that draws or measures a face.
 pub fn face_normal_at(model: &Model, face: Handle<Face>, p: Point3) -> Option<Vector3> {
     let f = model.face(face);
     let sign = f64::from(f.orientation.sign());

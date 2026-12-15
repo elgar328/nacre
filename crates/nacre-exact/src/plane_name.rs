@@ -37,12 +37,13 @@ pub fn plane_through_points(a: [Rat; 3], b: [Rat; 3], c: [Rat; 3]) -> Option<[Ra
 ///
 /// **Normalization invariant: a value that fits `i128` is ALWAYS stored `Narrow`** — the only
 /// constructor enforces it, so two statements of one plane are
-/// structurally equal (`==`/`Hash`) across representations. That is what makes this the
-/// interning key: identity never depends on which route derived the name.
+/// structurally equal (`==`/`Hash`) across representations: identity never depends on which
+/// route derived the name.
 ///
-/// `Wide` carries identity, and a plane it names still hosts a frame: that frame is worked out in
-/// arbitrary precision, as is a narrow name's whose derivation overflows `i128`.
-/// [`PlaneName::narrow`] is `None` for it.
+/// A `Wide` name carries identity as a `Narrow` one does, and a plane it names still hosts a
+/// frame; [`PlaneName::narrow`] is `None` for it.
+// That invariant is what makes this the interning key. The frame on a wide name is worked out in
+// arbitrary precision, as is a narrow name's whose derivation overflows `i128`.
 // Arithmetic shortcuts (Shewchuk transports, `base_rat`) read `narrow` and decline on `None`; a
 // frame on a wide name goes through `nacre_judge::WideFrame`.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
@@ -63,10 +64,9 @@ impl PlaneName {
         }
     }
 
-    /// The canonical coefficients as integers, **whichever width holds them** — the one vessel
-    /// the kernel's integer sign predicates consume. A canonical narrow name is a primitive integer
-    /// vector (the invariant every name is normalized to), so `numer()` is the value; a wide name
-    /// already is the integers.
+    /// The canonical coefficients as integers, **whichever width holds them**. A canonical narrow
+    /// name is a primitive integer vector (the invariant every name is normalized to), so
+    /// `numer()` is the value; a wide name already is the integers.
     ///
     /// **Primitive over *four* coefficients — the normal alone is not**.
     /// The content divided out is `gcd(a,b,c,d)`, so `(a,b,c)` keeps a factor of
@@ -74,6 +74,7 @@ impl PlaneName {
     /// that factor is the offset's **denominator**, arbitrarily large on the plainest of planes.
     /// A consumer that reads only the normal **and multiplies** must divide it by its own gcd
     /// first, or it pays that factor — squared, if it takes a cross product.
+    // The one vessel the kernel's integer sign predicates consume.
     pub fn coeff_ints(&self) -> [num_bigint::BigInt; 4] {
         match self {
             PlaneName::Narrow(c) => {

@@ -2,14 +2,15 @@
 //!
 //! Surfaces and curves are kept in analytic form forever; meshes are derived
 //! from them. But analytic is not the same as exact: coordinates here are
-//! the *cache* side of the truth/cache split — what a surface or curve **is** lives in
-//! `nacre-topo`'s arenas, and this crate holds the f64 answer beside it. The arithmetic
+//! the *cache* side of the truth/cache split — what a surface or curve **is** is stated in the
+//! model (`nacre::topo`), and this crate holds the f64 answer beside it. The arithmetic
 //! is closed-form and stores **no** tolerance: every containment query takes the
 //! caller's epsilon.
 //!
 //! The types are [`Plane`], [`Line`], [`Ellipse`] (a rim's carrier — a circle, or one tilted onto
-//! an oblique plane) and [`Cylinder`]. A `Curve` or `Surface` variant is added with the producer
-//! that makes it.
+//! an oblique plane) and [`Cylinder`].
+
+// A `Curve` or `Surface` variant is added with the producer that makes it.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 mod cylinder;
@@ -39,12 +40,14 @@ use nacre_math::{Point3, Vector3};
 /// about the coordinate axes only): a reflection in a general plane needs an irrational unit
 /// normal, so its image could not be reproduced from an exact definition.
 ///
-/// The axis is an index rather than an enum because this crate does not depend on `nacre-exact`
-/// (whose `Axis` names a *rotation* axis); the caller maps its typed axis once, at the boundary.
+/// `axis` is a coordinate index, `0`, `1` or `2` — [`Axis::index`](nacre_exact::Axis::index)
+/// gives it for an axis.
 ///
 /// **Exactness:** `dir` only flips a sign, so it is always exact. `point` computes `2·offset − p`
 /// on one coordinate, which is exact when `offset == 0` and otherwise rounds once — the same
 /// rounding a translation by a rational offset already has.
+// The axis is an index rather than `nacre_exact::Axis`, which names a rotation axis; the caller
+// maps its typed axis once, at the boundary (`transform` does it with `Axis::index`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct AxisMirror {
     axis: usize,
@@ -79,10 +82,11 @@ impl AxisMirror {
 /// A surface, realized — the **cache** side of a face's geometry (see the crate doc).
 ///
 /// Exact in form (analytic, never a mesh) but f64 in its coefficients: what the surface *is*
-/// lives in `nacre_topo::Surface`, and this is the realization beside it.
+/// lives in `nacre::topo::Surface`, and this is the realization beside it.
 ///
-/// `Plane` and `Cylinder` are the variants. **Not `Copy`**, so a variant that owns heap data
-/// (a NURBS surface's control points) can be added without changing the type's contract.
+/// `Plane` and `Cylinder` are the variants. **Not `Copy`**.
+// Not `Copy`, so a variant that owns heap data (a NURBS surface's control points) could be added
+// without changing the type's contract.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Surface {
     Plane(Plane),
@@ -90,11 +94,10 @@ pub enum Surface {
 }
 
 impl Surface {
-    /// Unsigned distance from `p` to the surface (the tolerance-free residual).
-    ///
-    /// Note: closed-form and always finite for analytic surfaces (planes
-    /// and cylinders). When iterative surfaces (NURBS) arrive
-    /// this may gain fallibility/cost (a `Result` or a separate `try_distance`).
+    /// Unsigned distance from `p` to the surface (the tolerance-free residual). Closed-form and
+    /// always finite for planes and cylinders.
+    // An iterative surface (NURBS) would make this fallible or costly (a `Result` or a separate
+    // `try_distance`).
     #[inline]
     pub fn distance(&self, p: Point3) -> f64 {
         match self {
@@ -110,9 +113,8 @@ impl Surface {
     /// does. `None` only where the direction genuinely has no name — a point on a cylinder's own
     /// axis. A plane's answer does not read `p` at all, which is exactly why callers that ask
     /// "how much does this surface turn between two points" get zero from a plane for free.
-    ///
-    /// Sibling of [`distance`](Surface::distance), and exhaustive over the enum for the same
-    /// reason: a new surface kind is a compile error here rather than a silently missing case.
+    // Exhaustive over the enum: a new surface kind is a compile error here rather than a silently
+    // missing case.
     #[inline]
     pub fn normal_at(&self, p: Point3) -> Option<Vector3> {
         match self {
@@ -178,8 +180,10 @@ pub enum Curve {
 }
 
 impl Curve {
-    /// Unsigned distance from `p` to the curve (the tolerance-free residual).
-    /// See [`Surface::distance`] for the fallibility note.
+    /// Unsigned distance from `p` to the curve (the tolerance-free residual) — what each arm's own
+    /// doc says it measures ([`Line::distance`], [`Ellipse::distance`]). Closed-form and always
+    /// finite.
+    // An iterative curve would make this fallible or costly, as `Surface::distance`'s comment says.
     #[inline]
     pub fn distance(&self, p: Point3) -> f64 {
         match self {

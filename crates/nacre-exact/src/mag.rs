@@ -19,11 +19,11 @@
 use astro_float::BigFloat;
 
 /// A non-negative upper bound, `m · 2^e` with `m ∈ [0.5, 1)` when nonzero. A caller reads it
-/// ([`Mag::upper_f64`], [`Mag::exp2`], [`Mag::lt`]); its arithmetic is the judge's,
-/// `#[doc(hidden)]`.
+/// ([`Mag::upper_f64`], [`Mag::exp2`], [`Mag::lt`]).
 ///
 /// Comparison and arithmetic are **conservative**: the stored value is never smaller than the
 /// quantity it bounds.
+// Its arithmetic is the judge's, `#[doc(hidden)]`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Mag {
     m: f64,

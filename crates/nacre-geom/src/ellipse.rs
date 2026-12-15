@@ -6,8 +6,8 @@ use nacre_math::{Point3, Vector3};
 /// own angle θ (radians from `ref_dir` about `axis`): `P(θ) = center + r(cos θ·ref_dir + sin θ·
 /// (axis × ref_dir)) + z(θ)·axis`, with `z(θ) = t₀ cos θ + t₁ sin θ`. A plane across the axis
 /// leaves `z ≡ 0` and the curve is the circle of radius `r` about `center`; a plane oblique to it
-/// tilts the circle into the ellipse it is the axial projection of — the same θ, so an arc's ends,
-/// its order about the axis and the lateral chart's coordinate are one reading.
+/// tilts the circle into the ellipse it is the axial projection of — the same θ, so an arc's ends
+/// and its order about the axis are one reading.
 ///
 /// Stored: a `center` (where the axis meets the plane), a **unit** `axis`, a **unit** `ref_dir`
 /// across it, the cylinder's `radius`, and the `tilt` `[t₀, t₁]` — `None` for a circle. Which one
@@ -19,7 +19,7 @@ use nacre_math::{Point3, Vector3};
 /// finite and not `[0, 0]` — [`Ellipse::from_center_normal`] normalizes, orthogonalizes, and
 /// rejects a zero axis or non-positive radius, and the kernel's own constructors keep the same
 /// invariant. Only those are stored; the second in-plane axis (`axis × ref_dir`) is derived on
-/// demand so there is one fewer orthonormality invariant to keep.
+/// demand.
 ///
 /// An `Ellipse` is the *full, unbounded* curve. An edge trims it to an arc via its endpoint
 /// vertices — a closed edge is the whole turn — its two endpoint vertices are the same seam vertex
@@ -30,6 +30,8 @@ use nacre_math::{Point3, Vector3};
 /// Same `PartialEq` / no-`Eq` / no-`Hash` rationale as [`Line`](crate::Line):
 /// exact `==` is for tests only; on-curve queries use [`Ellipse::distance`] /
 /// [`Ellipse::contains`] with a caller-supplied tolerance.
+// The same θ is the lateral chart's coordinate too. The second in-plane axis is derived so there
+// is one fewer orthonormality invariant to keep.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ellipse {
     center: Point3,

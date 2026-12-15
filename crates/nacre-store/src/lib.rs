@@ -17,15 +17,14 @@ use core::marker::PhantomData;
 
 /// A permanent reference to an item in a [`Store<T>`].
 ///
-/// This is just a `u32` index plus a type tag — it never holds a `T`. The trait
-/// impls are written by hand, not derived: a derive adds a `T: Trait` bound
-/// (rust-lang/rust#26925), so `#[derive(Hash)]` would make `HashMap<Handle<T>, _>`
-/// demand `T: Hash` — a bound on the stored type that a key of integers does not
-/// need. The impls below compare and hash only `index`, so `Handle<T>` is
-/// `Copy + Eq + Hash + Ord` for *any* `T`.
-///
-/// `PhantomData<fn() -> T>` (rather than `PhantomData<T>`) keeps `Handle<T>`
-/// covariant in `T` and unconditionally `Send + Sync`, regardless of `T`.
+/// This is just a `u32` index plus a type tag — it never holds a `T`. It compares and hashes only
+/// its index, so `Handle<T>` is `Copy + Eq + Hash + Ord` for *any* `T`. It is also covariant in
+/// `T` and `Send + Sync` regardless of `T`.
+// The trait impls are written by hand, not derived: a derive adds a `T: Trait` bound
+// (rust-lang/rust#26925), so `#[derive(Hash)]` would make `HashMap<Handle<T>, _>` demand
+// `T: Hash` — a bound on the stored type that a key of integers does not need.
+// `PhantomData<fn() -> T>` (rather than `PhantomData<T>`) is what keeps `Handle<T>` covariant in
+// `T` and unconditionally `Send + Sync`.
 pub struct Handle<T> {
     index: u32,
     /// Debug-only guard: which `Store` minted this handle. Used by
@@ -150,13 +149,14 @@ impl<T> Store<T> {
     /// built — this is that re-anchoring.
     ///
     /// **It does not weaken [`Store::get`]'s guard.** The handle returned is this store's by
-    /// construction, so nothing crosses models here; and the ability itself is `iter().nth(i)`'s —
-    /// it mints exactly this handle. What this adds is a name, `O(1)`, an `Option` where `nth`
-    /// gives one for a different reason, and somewhere to write the contract down.
+    /// construction, so nothing crosses models here. It runs in `O(1)`.
     ///
     /// **The one legitimate shape is "re-anchor a record's index onto the store I am building".**
     /// Reaching for this because a cross-store panic fired is hiding the bug it caught. It
     /// cannot make a handle past the end.
+    // The ability itself is `iter().nth(i)`'s — it mints exactly this handle. What this adds is a
+    // name, `O(1)`, an `Option` where `nth` gives one for a different reason, and somewhere to
+    // write the contract down.
     #[inline]
     #[must_use]
     pub fn handle_at(&self, index: u32) -> Option<Handle<T>> {

@@ -6,14 +6,13 @@ use nacre_math::{Point3, Vector3};
 ///
 /// Invariant: `normal` is unit length (to machine precision) — every
 /// constructor normalizes or is handed a unit vector, and rejects a zero normal, so magnitude
-/// consumers (`signed_distance`, `project`, the conditioning gates in [`crate::intersect`])
-/// may assume unit length without re-checking. `origin` is any point on the plane and
-/// is not canonicalized.
+/// consumers (`signed_distance`, `project`) may assume unit length without re-checking. `origin`
+/// is any point on the plane and is not canonicalized.
 ///
 /// **This is a rounded image of a plane, never a description to decide on.** Its own
 /// defining points need not satisfy it exactly (`z = 0.1` is not `fl(0.1)`), and two different
-/// planes can share one image. Judging reads the plane's name, derived from its defining points
-/// without rounding — the exact shortcuts and the plane-class merge alike.
+/// planes can share one image. Judging reads the plane's name
+/// ([`PlaneName`](nacre_exact::PlaneName)), derived from its defining points without rounding.
 ///
 /// Minimal by design: no uv-frame or parametric `evaluate(u, v)`.
 ///
@@ -22,6 +21,8 @@ use nacre_math::{Point3, Vector3};
 /// [`Plane::distance`] / [`Plane::contains`] with a caller-supplied tolerance,
 /// never `==`. `Eq`/`Hash` are deliberately not
 /// implemented.
+// The conditioning gates in `crate::intersect` are magnitude consumers too. Judging reads the name
+// in the exact shortcuts and the plane-class merge alike.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Plane {
     origin: Point3,

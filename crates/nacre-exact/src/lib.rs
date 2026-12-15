@@ -13,9 +13,9 @@
 //!   [`Axis`]).
 //! - **A sketch's sign.** [`orient2d_rat`] answers which side of a line a rational point is on
 //!   ([`Orient`]); [`Mag`] is the upper bound a cache or a judgement reports its width in.
-//!
-//! The rest of the crate — the exact predicates, the realization machinery and the quadratic-number
-//! tower — is plumbing between the kernel's layers, `#[doc(hidden)]`.
+
+// The rest of the crate — the exact predicates, the realization machinery and the quadratic-number
+// tower — is plumbing between the kernel's layers, `#[doc(hidden)]`.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 #[doc(hidden)]
@@ -174,11 +174,10 @@ pub struct Rat(Ratio<i128>);
 /// stated number: a cylinder's `r²`. Every `Rat` has a square, and this is where it fits when
 /// `i128` does not (a 16-digit decimal below `1e-4` has a denominator whose square leaves `i128`),
 /// so a statement is never refused for its square being wide. Lowest terms, positive denominator
-/// (`Ratio`'s invariant).
-///
-/// A *storage and door* type: the exact predicates lift to `BigInt` anyway and take it directly;
-/// the few `Rat` arithmetic sites on a squared radius ask [`BigRat::narrow`] and decline exactly
-/// where `r·r` would overflow.
+/// (`Ratio`'s invariant). [`BigRat::narrow`] reads it as a `Rat` when it fits.
+// A storage and door type: the exact predicates lift to `BigInt` anyway and take it directly;
+// the few `Rat` arithmetic sites on a squared radius ask `BigRat::narrow` and decline exactly
+// where `r·r` would overflow.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct BigRat(Ratio<num_bigint::BigInt>);
 

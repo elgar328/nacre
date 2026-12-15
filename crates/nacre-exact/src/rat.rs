@@ -96,8 +96,8 @@ impl Rat {
     /// decimal. `None` for non-finite input, or when the power of ten overflows i128 — the
     /// caller sees it and decides.
     ///
-    /// Measured, that limit sits at `1e38` above and — for a value carrying all 17
-    /// significant digits — `1e-22` below; a short decimal reaches down to `1e-38`.
+    /// That limit sits at `1e38` above and — for a value carrying all 17 significant digits —
+    /// `1e-22` below; a short decimal reaches down to `1e-38`.
     /// CAD dimensions live nowhere near either edge.
     ///
     /// It recovers what was *written*: a value a script computed in `f64` is already another
@@ -105,6 +105,7 @@ impl Rat {
     /// `7.7`. Pass the literal, or compute exactly in `Rat`.
     ///
     /// [`try_from_f64`]: Rat::try_from_f64
+    // The three limits above are measured, not derived.
     pub fn from_decimal(x: f64) -> Option<Self> {
         if !x.is_finite() {
             return None;
@@ -184,8 +185,8 @@ impl Rat {
         *self.0.denom()
     }
 
-    /// Bit-width of the larger of |numer|, |denom| — the rational's size (what a square root's
-    /// separation bound reads).
+    /// Bit-width of the larger of |numer|, |denom| — the rational's size.
+    // What a square root's separation bound reads.
     pub fn bit_width(self) -> u32 {
         let n = self.numer().unsigned_abs();
         let d = self.denom().unsigned_abs();

@@ -126,24 +126,24 @@ impl Angle {
     /// realizing a rotation angle into f64: every path that turns a point or direction by an angle
     /// goes through here.
     ///
-    /// **No libm.** `(deg.to_f64() * PI / 180.0).cos()` has an error nobody contracts: neither Rust
-    /// nor any platform promises an accuracy for `f64::cos`, measured here at `< 5ε`. Worse, it is
-    /// not a function of the angle — `sin 27°` would come out one ulp apart between a debug and a
-    /// release build, and between two call sites *within one release build*, because LLVM evaluates
-    /// a visible constant angle at compile time and its answer differs from the runtime library's.
-    /// Rounding the high-precision realization instead makes the result **unique**: the same bits
-    /// on every platform, profile and call site.
-    ///
-    /// **The 90°-family branch is not an optimization, it is what makes this terminate.**
-    /// `cos 90°` is exactly `0`, so its interval straddles zero and the two ends never round to the
-    /// same f64 no matter how deep the realization goes — rounding it would never settle. Niven's
-    /// theorem says the only rational values are `{0, ±1/2, ±1}`, and only the zeros have this
-    /// problem; they are exactly the quadrantal ones caught here. (`±1/2` at 60° and friends is
-    /// exactly representable and comes out of the general path just fine.)
-    ///
-    /// **The realization is memoized per angle**, because one costs ~32µs against
-    /// libm's 22ns and `Isometry::point_approx` runs per vertex. The memo cannot change an answer —
-    /// a correctly rounded value is unique — so it is a cost question only.
+    /// A correctly rounded value is **unique**: the same bits on every platform, build profile and
+    /// call site — which `f64::cos` and `f64::sin` do not promise.
+    // No libm. `(deg.to_f64() * PI / 180.0).cos()` has an error nobody contracts: neither Rust nor
+    // any platform promises an accuracy for `f64::cos`, measured here at `< 5ε`. Worse, it is not a
+    // function of the angle — `sin 27°` would come out one ulp apart between a debug and a release
+    // build, and between two call sites within one release build, because LLVM evaluates a visible
+    // constant angle at compile time and its answer differs from the runtime library's.
+    //
+    // The 90°-family branch is not an optimization, it is what makes this terminate. `cos 90°` is
+    // exactly `0`, so its interval straddles zero and the two ends never round to the same f64 no
+    // matter how deep the realization goes — rounding it would never settle. Niven's theorem says
+    // the only rational values are `{0, ±1/2, ±1}`, and only the zeros have this problem; they are
+    // exactly the quadrantal ones caught here. (`±1/2` at 60° and friends is exactly representable
+    // and comes out of the general path just fine.)
+    //
+    // The realization is memoized per angle, because one costs ~32µs against libm's 22ns and
+    // `Isometry::point_approx` runs per vertex. The memo cannot change an answer — a correctly
+    // rounded value is unique — so it is a cost question only.
     pub fn cos_sin_f64(self) -> (f64, f64) {
         // The memo is `F64_TRIG`.
         //

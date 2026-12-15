@@ -93,10 +93,11 @@ pub use nacre_validate as validate;
 
 /// The names a modelling script reaches for constantly, in one import.
 ///
-/// Everything else is a module path away (`crate::geom`, `crate::step`, the error
-/// detail types). The bar for being in here is empirical: it covers what a real
-/// consumer imported, plus every name needed to **construct any `ops::Operation`
-/// variant** — so `use nacre::prelude::*` is enough to drive the kernel.
+/// Everything else is a module path away (`nacre::geom`, `nacre::step`, the error
+/// detail types). It holds every name needed to **construct any `ops::Operation`
+/// variant**, so `use nacre::prelude::*` is enough to drive the kernel.
+// The bar for being in here is empirical: it covers what a real consumer imported, plus every
+// name needed to construct any `ops::Operation` variant.
 pub mod prelude {
     pub use nacre_exact::{Angle, Axis, Isometry, Rat, Rotation};
     pub use nacre_math::{Point2, Point3, Vector3};

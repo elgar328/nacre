@@ -1,14 +1,12 @@
-//! Closed-form intersections among analytic surfaces.
-//!
-//! This module holds the ring predicates over straight steps — the exact questions a sketch asks
-//! of its rational points ([`point_in_ring_2d_rat`], [`rings_cross_rat`],
-//! [`ring_self_intersection_rat`]) — and the kernel's closed-form intersections, which are plumbing
-//! between layers (`#[doc(hidden)]`). A ring with arcs is judged by `ops::Profile2d::check`. The
-//! intersections are the **construction (coordinate)** side
-//! of the precision split: the returned `Point3` is an f64 *cache* — the defining surfaces are the
-//! truth. So near-degenerate inputs are gated by a conditioning threshold (there is no exact answer
-//! to cache). The ring predicates decide on the rational truth, by `nacre_exact::orient2d_rat`'s
-//! exact signs.
+//! Exact ring predicates over straight steps — the questions a sketch asks of its rational points
+//! ([`point_in_ring_2d_rat`], [`rings_cross_rat`], [`ring_self_intersection_rat`]), decided by
+//! [`orient2d_rat`]'s exact signs. A ring with arcs is judged by
+//! `ops::Profile2d::check`.
+
+// The module also holds the kernel's closed-form intersections among analytic surfaces, plumbing
+// between layers (`#[doc(hidden)]`). They are the construction (coordinate) side of the precision
+// split: the returned `Point3` is an f64 cache — the defining surfaces are the truth. So
+// near-degenerate inputs are gated by a conditioning threshold (there is no exact answer to cache).
 
 use crate::{Line, Plane};
 use nacre_math::Point3;

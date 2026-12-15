@@ -13,12 +13,9 @@ use nacre_math::{Point3, Vector3};
 /// ref_dir`) is derived on demand.
 ///
 /// Parameterized by `(u, v)`: `u` is the angle (radians) from `ref_dir` around
-/// the axis, `v` is the signed height along the axis. Storing the axis as a
-/// [`Line`] lets [`Cylinder::distance`] reuse [`Line::distance`] (the same
-/// cancellation-safe cross form) and [`Cylinder::point_at`] reuse
-/// [`Line::point_at`]. This matches the STEP `CYLINDRICAL_SURFACE`, whose
-/// `axis2_placement_3d` is exactly `axis.origin()` / `axis.direction()` /
-/// `ref_dir`.
+/// the axis, `v` is the signed height along the axis. This matches the STEP
+/// `CYLINDRICAL_SURFACE`, whose `axis2_placement_3d` is exactly `axis.origin()` /
+/// `axis.direction()` / `ref_dir`.
 ///
 /// [`normal_at`](Cylinder::normal_at) returns the natural (radial, outward)
 /// normal; a face's actual sense is topology's job (as with [`Plane`](crate::Plane)).
@@ -26,6 +23,8 @@ use nacre_math::{Point3, Vector3};
 /// Same `PartialEq` / no-`Eq` / no-`Hash` rationale as [`Line`]: exact `==` is
 /// for tests only; on-surface queries use [`Cylinder::distance`] /
 /// [`Cylinder::contains`] with a caller-supplied tolerance.
+// Storing the axis as a `Line` lets `Cylinder::distance` reuse `Line::distance` (the same
+// cancellation-safe cross form) and `Cylinder::point_at` reuse `Line::point_at`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Cylinder {
     axis: Line,

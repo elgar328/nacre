@@ -1,11 +1,13 @@
 //! Mixed rings — straight steps and circular arcs — the steps a sketch's ring is made of. What a
 //! caller reads here is [`Edge2d`], the step a ring hands out; the exact questions a sketch asks of
-//! its rings (does a point lie inside, do two rings meet, does a ring meet itself) are
-//! `nacre-ops`'s profile checks.
+//! its rings (does a point lie inside, do two rings meet, does a ring meet itself) are asked by
+//! `ops::Profile2d::check`.
 //!
 //! **Contract on arcs.** A [`Edge2d::Arc`] states its centre and squared radius `r2`; both of the
-//! step's vertices lie on that circle and `r2` is positive. That is the caller's contract
-//! (`nacre-ops` checks it once, at construction), `debug_assert`ed here.
+//! step's vertices lie on that circle and `r2` is positive. Every ring `ops::Ring2d` builds
+//! satisfies it — `ops::Ring2d::new` checks a stated arc against it.
+
+// The contract is `debug_assert`ed here.
 
 // `crate::intersect` answers the ring questions for polygons over `Rat`. An arc brings one square
 // root: a line meets a circle where a quadratic with rational coefficients vanishes, and two
@@ -36,14 +38,16 @@ use nacre_exact::{Orient, Rat};
 pub enum Edge2d {
     Line,
     /// The arc from this step's vertex to the next, around `center`, counter-clockwise when
-    /// `ccw`. `r2` is the **squared** radius, derived once at the door and stored — `nacre-ops`'s
-    /// step doors and `Ring2d::new` compute `|start − center|²`, which is rational for every circle
-    /// through rational points (no square root is taken, so no radius is refused for being
-    /// irrational), and check the next vertex against it (`ArcEndOffCircle`). It is the square
-    /// because that is what every exact predicate compares against and what the cylinder truth
-    /// carries; a radius wanted as a number is `√r2`, a realization. `Ring2d`'s private `edges` is
-    /// what keeps a hand-built `Arc` from bypassing the door. A step whose two vertices are one
-    /// point is the whole circle (its vertex is the seam).
+    /// `ccw`. `r2` is the **squared** radius `|start − center|²`, rational for every circle through
+    /// rational points, so no radius is refused for being irrational; the radius as a number is
+    /// `√r2`. `ops::Ring2d::new` checks that `r2` is that square and that the next vertex lies on
+    /// the circle. A step whose two vertices are one point is the whole circle (its vertex is the
+    /// seam).
+    // `r2` is derived once at the door and stored — `nacre-ops`'s step doors and `Ring2d::new`
+    // compute `|start − center|²` and check the next vertex against it (`ArcEndOffCircle`). It is
+    // the square because that is what every exact predicate compares against and what the
+    // cylinder truth carries; a radius wanted as a number is a realization. `Ring2d`'s private
+    // `edges` is what keeps a hand-built `Arc` from bypassing the door.
     Arc {
         center: [Rat; 2],
         r2: Rat,

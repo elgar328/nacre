@@ -1,6 +1,7 @@
 use super::*;
 /// A coordinate axis — the fixed axis of an axis-aligned rotation. Rotations turn about
-/// `X`/`Y`/`Z` only; an arbitrary rational axis would take Rodrigues' formula.
+/// `X`/`Y`/`Z` only.
+// An arbitrary rational axis would take Rodrigues' formula.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Axis {
     X,
@@ -85,9 +86,9 @@ pub struct Rotation {
 /// A rigid-body isometry: a rotation (optional) then a translation.
 /// The exact rational data is the **definition**; `point_approx`/`dir_approx` carry an
 /// `f64` figure through it — plain `f64` arithmetic, no nearest-`f64` promise — and
-/// `offset_f64` is the translation rounded once. Math-type independent — operates on plain
-/// `[f64; 3]`, so `nacre-exact` never depends on `nacre-math`; the caller
-/// (`nacre-ops`) applies it to `Point3`/`Plane`.
+/// `offset_f64` is the translation rounded once. The `f64` figures are plain `[f64; 3]`.
+// Math-type independent so `nacre-exact` never depends on `nacre-math`; the caller (`nacre-ops`)
+// applies it to `Point3`/`Plane`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Isometry {
     /// Applied first: an axis-aligned rotation, or `None` (pure translation).
