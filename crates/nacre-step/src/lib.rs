@@ -1,4 +1,4 @@
-//! STEP (AP242 Edition 2) export for the nacre kernel.
+//! STEP (AP242) export for the nacre kernel.
 //!
 //! [`write_step`] is a thin **adapter**: it translates a kernel [`Model`] into
 //! AP242 entities and delegates serialization to `brep-to-step`, a shape-only
@@ -7,8 +7,8 @@
 //!
 //! Coverage: planar + cylindrical b-rep — `Surface::{Plane, Cylinder}` bounded by
 //! `Curve::{Line, Ellipse}` (a whole cylinder: two seam vertices, two full-circle rims, and a
-//! lateral bounded by those two rims — one its outer bound, the other an inner one). AP242 Ed2 is
-//! stamped by the writer.
+//! lateral bounded by those two rims — one its outer bound, the other an inner one). AP242
+//! Edition 4 is stamped by the writer.
 
 // The writer is confined to this crate; the rest of the kernel knows no STEP.
 
@@ -68,7 +68,7 @@ impl From<brep_to_step::Error> for StepError {
     }
 }
 
-/// Export every live solid in `model` to AP242 (Ed2) STEP text.
+/// Export every live solid in `model` to AP242 STEP text.
 ///
 /// Planar and cylindrical faces (`Surface::{Plane, Cylinder}`) bounded by lines,
 /// arcs and full circles (`Curve::{Line, Ellipse}`); a full-circle rim is a closed edge
@@ -102,7 +102,7 @@ pub fn to_step(model: &Model, timestamp: &str) -> Result<String, StepError> {
     to_step_solids(model, model.live_solids(), timestamp)
 }
 
-/// Export the given solids to AP242 (Ed2) STEP text, one STEP part each, in the order given.
+/// Export the given solids to AP242 STEP text, one STEP part each, in the order given.
 /// Same coverage, time stamp and errors as [`to_step`].
 ///
 /// For a caller that holds more live solids than it means to write — an application exporting
@@ -119,7 +119,7 @@ pub fn to_step_solids(
     Ok(build_step(Vec::new(), model, solids, timestamp)?.finish_to_string()?)
 }
 
-/// Write the given solids to `out` as an AP242 (Ed2) STEP file, one STEP part each, in the order
+/// Write the given solids to `out` as an AP242 STEP file, one STEP part each, in the order
 /// given, and return `out`. Same coverage, time stamp and errors as [`to_step`], which returns the
 /// same file as text.
 ///

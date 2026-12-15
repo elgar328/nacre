@@ -45,7 +45,7 @@ fn cube_round_trips_through_step_io_reader() {
 }
 
 #[test]
-fn output_has_expected_entities_and_ap242e2_schema() {
+fn output_has_expected_entities_and_the_ap242_schema() {
     let text = to_step(&cuboid([-2.0, 1.0, 0.0], [3.0, 4.0, 10.0]), STAMP).expect("export");
     for needle in [
         "MANIFOLD_SOLID_BREP",
@@ -57,8 +57,8 @@ fn output_has_expected_entities_and_ap242e2_schema() {
     ] {
         assert!(text.contains(needle), "missing {needle}");
     }
-    // AP242 Edition 2 schema token.
-    assert!(text.contains("442 3 1 4"), "not AP242 Ed2");
+    // AP242 Edition 4 schema token.
+    assert!(text.contains("442 7 1 4"), "not AP242 Edition 4");
 }
 
 #[test]
@@ -407,7 +407,7 @@ fn cylinder_round_trips_through_step_io_reader() {
     );
     let text = to_step(&m, STAMP).expect("export cylinder");
 
-    for needle in ["CYLINDRICAL_SURFACE", "CIRCLE", "442 3 1 4"] {
+    for needle in ["CYLINDRICAL_SURFACE", "CIRCLE"] {
         assert!(text.contains(needle), "missing {needle}");
     }
 

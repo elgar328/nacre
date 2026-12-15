@@ -18,7 +18,7 @@ nacre-store = { workspace = true }
 nacre-exact = { workspace = true }
 # Serialization backend (kernel is backend-agnostic; the writer is confined to
 # this crate): a shape-only STEP writer with no dependencies of its own.
-brep-to-step = "0.2"
+brep-to-step = "0.3"
 
 [dev-dependencies]
 # The read-back oracle: the tests read every file through step-io's reader, which
