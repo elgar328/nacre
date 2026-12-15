@@ -83,7 +83,9 @@
 //! - **`parallel`** (on by default) runs a boolean's independent judgements on rayon threads.
 //!   With `default-features = false` the kernel is serial, and it builds for
 //!   `wasm32-unknown-unknown`.
-#![doc(html_root_url = "https://docs.rs/nacre")]
+//! - **`test-util`** (off by default) opens doors for tests that plant a model at the topology
+//!   layer and count what it stores. They are not part of the promised API: these pages do not
+//!   show them, and any release may change them.
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 
 pub use nacre_exact as exact;
@@ -100,10 +102,11 @@ pub use nacre_validate as validate;
 /// The names a modelling script reaches for constantly, in one import.
 ///
 /// Everything else is a module path away (`nacre::geom`, `nacre::step`, the error
-/// detail types). It holds every name needed to **construct any `ops::Operation`
-/// variant**, so `use nacre::prelude::*` is enough to drive the kernel.
-// The bar for being in here is empirical: it covers what a real consumer imported, plus every
-// name needed to construct any `ops::Operation` variant.
+/// detail types). It names **every type an `ops::Operation` carries** — in its variants, and in
+/// what those hold — so `use nacre::prelude::*` is enough to write any operation down and drive the
+/// kernel.
+// The bar for being in here is empirical: it covers what a real consumer imported, plus every type
+// an `ops::Operation` carries (`tools/public_api.py` checks the second).
 pub mod prelude {
     pub use nacre_exact::{Angle, Axis, Isometry, Rat, Rotation};
     pub use nacre_math::{Point2, Point3, Vector3};
@@ -118,6 +121,6 @@ pub mod prelude {
     };
     pub use nacre_store::Handle;
     pub use nacre_tess::{TessConfig, Tessellation, tessellate};
-    pub use nacre_topo::{Face, FramePlacement, Model, Solid};
+    pub use nacre_topo::{Face, FramePlacement, Model, Solid, Vertex};
     pub use nacre_validate::validate;
 }

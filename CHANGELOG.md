@@ -28,6 +28,7 @@ While the version is `0.0.z`, every release may break anything.
 - `step::write_step` writes the solids given to any `std::io::Write`, such as a file, sending the file on in 64 KiB chunks instead of holding it in memory; `step::to_step` and `step::to_step_solids` return the same file as text.
 - `ops::DeclineKind` has `CylinderPair`, `ObliqueSection` and `Width`; a boolean reports them as `ops::RejectReason::CylinderPairContact`, `ops::RejectReason::ObliqueCylinderCut` and `ops::RejectReason::WitnessNotRational`.
 - `tess::tessellate_solids` meshes the solids given only — an application meshing what it shows, while its model keeps more live solids; `Tessellation::to_obj` writes whatever the mesh holds.
+- `nacre::prelude` holds `topo::Vertex`, the type `ops::DatumDef::ThroughVertices` carries, so every type written in an `ops::Operation` is a prelude name.
 
 ### Changed
 

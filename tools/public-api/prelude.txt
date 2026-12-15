@@ -30,6 +30,7 @@ use prelude::Solid = topo::Solid
 use prelude::TessConfig = tess::TessConfig
 use prelude::Tessellation = tess::Tessellation
 use prelude::Vector3 = math::Vector3
+use prelude::Vertex = topo::Vertex
 use prelude::apply = ops::apply
 use prelude::arc_to_rat = ops::arc_to_rat
 use prelude::arc_turns = ops::arc_turns

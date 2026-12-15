@@ -47,6 +47,9 @@ What it reads (the checks are `public_api_checks.py`, a `unittest` module, one t
                      a hidden item, a repository file, a design section -- except after `Hidden:`
                      in a Changed entry marked **Breaking:**, the one that withdraws the names
                      (how a text is read: `UnshownNames.named_in`)
+    prelude          every type `ops::Operation` carries -- in its variants' fields, and in the public
+                     fields and variants of what those name, generic arguments included -- has a path
+                     in `prelude`, so a script that imports the prelude alone can write each one down
     visible docs     no doc of a visible item names what the facade does not show -- a hidden or
                      private item, an item of a published crate the facade has no module for, a
                      test, a repository file, a design section: a link rustdoc resolved to one, or
@@ -55,7 +58,7 @@ What it reads (the checks are `public_api_checks.py`, a `unittest` module, one t
                      what it does not read is `doc_unshown_names`'s doc
 
 Usage, from anywhere in the repository (minutes the first time, tens of seconds after):
-    python3 tools/public_api.py --check     # the eight checks, verbose
+    python3 tools/public_api.py --check     # the nine checks, verbose
     python3 tools/public_api.py --update    # write the promise files from the visible surface
                                             # (and remove the files it no longer writes)
 Exit 0 when every check passed (or the files were written).
@@ -620,6 +623,73 @@ def door_errors(surface):
             continue
         found.setdefault(identity(surface, c, err["id"]), []).append(where)
     return found
+
+
+def prelude_gaps(surface):
+    """(facade home, the payload path that reaches it) of each type `ops::Operation` carries with no
+    path in `prelude`. Carried: what its variants' fields hold, and in turn what the visible fields
+    and variants of each type held **by value** hold. A type named only as a generic argument of a
+    facade type -- `T` in `store::Handle<T>`, a reference to something stored -- must be in `prelude`
+    too, since a caller writes it down, but is not walked into: building an operation never builds
+    what a handle points at. A private field is not read -- a caller never writes its type."""
+    crates = surface.crates
+    _kind, crate, id_ = surface.entries["ops::Operation"]
+    gaps, seen = [], set()
+    todo = [((crate, str(id_)), "ops::Operation")]
+    while todo:
+        ident, chain = todo.pop()
+        if ident in seen:
+            continue
+        seen.add(ident)
+        c = crates[ident[0]]
+        it = c.item(ident[1])
+        if kind_of(it) not in ("enum", "struct"):
+            continue
+        for member, rel, mk in members_of(c, it):
+            if mk != "struct_field":
+                continue
+            at = f"{chain}::{'::'.join(rel)}"
+            for ref, by_value in _named_types(c, c.item(member)["inner"]["struct_field"], True):
+                target = _defined_at(surface, c, ref)
+                if target is None:
+                    continue
+                if not any(p.startswith("prelude::") for p in surface.reached.get(target, [])):
+                    gaps.append((surface.owners.get(target, "?"), at))
+                if by_value:
+                    todo.append((target, at))
+    return sorted(set(gaps))
+
+
+def _named_types(c, ty, by_value):
+    """(id, held by value) of each type a rustdoc type names. A std wrapper (`Option`, `Vec`) holds
+    its arguments as it is held; a facade generic type holds its arguments by reference."""
+    if not isinstance(ty, dict):
+        return []
+    k, v = next(iter(ty.items()))
+    if k == "resolved_path":
+        ext = c.external_of(v["id"])
+        std = ext is not None and ext[0] in STD
+        out = [] if std else [(v["id"], by_value)]
+        for a in ((v.get("args") or {}).get("angle_bracketed") or {}).get("args", []):
+            if "type" in a:
+                out += _named_types(c, a["type"], by_value and std)
+        return out
+    if k in ("array", "slice", "borrowed_ref", "raw_pointer"):
+        return _named_types(c, v["type"] if isinstance(v, dict) else v, by_value)
+    if k == "tuple":
+        return [x for t in v for x in _named_types(c, t, by_value)]
+    return []
+
+
+def _defined_at(surface, c, ref):
+    """(crate, id) where a type a crate names is defined, among the crates read; None for std's."""
+    if c.item(ref) is not None:
+        return c.name, str(ref)
+    ext = c.external_of(ref)
+    if ext is None or ext[0] in STD or ext[0] not in surface.crates:
+        return None
+    tid = surface.crates[ext[0]].by_canonical_path(ext[1])
+    return None if tid is None else (ext[0], str(tid))
 
 
 def identity(surface, c, ref):

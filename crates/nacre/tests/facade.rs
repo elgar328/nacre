@@ -216,22 +216,21 @@ fn a_caller_can_name_vertices_and_build_a_datum_through_them() {
     }
     assert!(corners.len() >= 3, "a cut box has corners to name");
 
-    // Pick a triple that names a plane, then build the datum and raise something on it.
-    let mut triple = None;
+    // Pick three corners not on one line — read off their coordinates, as a caller would — then
+    // build the datum and raise something on it.
+    let mut triple: Option<[Handle<Vertex>; 3]> = None;
     'search: for i in 0..corners.len() {
         for j in (i + 1)..corners.len() {
             for k in (j + 1)..corners.len() {
-                let t = [corners[i], corners[j], corners[k]];
-                let mut sorted = t;
-                sorted.sort_by_key(|v| v.index());
-                if m.plane_name_through(sorted).is_some() {
-                    triple = Some(t);
+                let [a, b, c] = [corners[i], corners[j], corners[k]].map(|v| m.vertex_point(v));
+                if (b - a).cross(c - a).norm_squared() > 0.0 {
+                    triple = Some([corners[i], corners[j], corners[k]]);
                     break 'search;
                 }
             }
         }
     }
-    let triple = triple.expect("some triple of a cut box's corners names a plane");
+    let triple = triple.expect("three of a cut box's corners are off one line");
 
     let OpOutput::DatumPlane { frame, .. } = apply(
         &mut m,

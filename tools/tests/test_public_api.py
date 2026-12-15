@@ -1,5 +1,5 @@
 """`public_api.py`'s reader on hand-written rustdoc JSON: the walk, the declaration, the closure, the
-reach, one path, the errors, the changelog, the docs and the tests they may not name."""
+reach, one path, the errors, the prelude, the changelog, the docs and the tests they may not name."""
 import types
 import unittest
 
@@ -576,3 +576,42 @@ class Changelog(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Prelude(unittest.TestCase):
+    def test_a_type_an_operation_holds_or_a_handle_names_needs_a_prelude_path_and_what_a_handle_points_at_does_not(self):
+        def handle_of(id_, name):
+            return ty(3, "Handle", {"angle_bracketed": {"args": [{"type": ty(id_, name)}], "constraints": []}})
+
+        def enum(name, variants):
+            return {"name": name, "inner": {"enum": {"variants": variants, "impls": []}}}
+
+        def variant(name, fields):
+            return {"name": name, "inner": {"variant": {"kind": {"struct": {"fields": fields}}}}}
+
+        names = {1: "Operation", 2: "Def", 3: "Handle", 4: "Solid", 5: "Vertex", 6: "Shell"}
+        ops = crate("nacre_ops", {
+            0: module("nacre_ops", list(names)),
+            1: enum("Operation", [10, 12]),
+            10: variant("DatumPlane", [11]),
+            11: field("def", ty(2, "Def")),
+            12: variant("Copy", [13]),
+            13: field("solid", handle_of(4, "Solid")),
+            2: enum("Def", [20]),
+            20: variant("Through", [21]),
+            21: field("vertices", {"array": {"type": handle_of(5, "Vertex"), "len": "3"}}),
+            3: struct("Handle"),
+            # A stored item's fields: what a handle points at, never built by an operation.
+            4: struct("Solid", fields=[40]),
+            40: field("outer", ty(6, "Shell")),
+            5: struct("Vertex"),
+            6: struct("Shell"),
+        }, 0, paths={k: {"crate_id": 0, "path": ["nacre_ops", n], "kind": "struct"} for k, n in names.items()})
+        in_prelude = {1: "Operation", 2: "Def", 3: "Handle", 4: "Solid"}
+        s = facade_surface({"nacre_ops": ops}, ["nacre_ops"])(
+            root_items={50: module("prelude", [51 + i for i in range(len(in_prelude))]),
+                        **{51 + i: use(f"nacre_ops::{n}", n, 60 + k) for i, (k, n) in enumerate(in_prelude.items())}},
+            root_ids=[50],
+            root_paths={60 + k: {"crate_id": 11, "path": ["nacre_ops", n], "kind": "struct"} for k, n in in_prelude.items()},
+        )
+        self.assertEqual(api.prelude_gaps(s), [("ops::Vertex", "ops::Operation::DatumPlane::def::Through::vertices")])

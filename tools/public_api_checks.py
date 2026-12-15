@@ -1,4 +1,4 @@
-"""The eight checks of `public_api.py`, one `unittest` test each, on one build of every published library.
+"""The nine checks of `public_api.py`, one `unittest` test each, on one build of every published library.
 
 Run through `python3 tools/public_api.py --check`, or as a plant's command from the repository root:
     python3 -B -m unittest -v tools.public_api_checks
@@ -69,6 +69,14 @@ class PublicApi(unittest.TestCase):
             missing,
             "doors whose `Err` type is not in `every_error_type_is_a_std_error`:\n"
             + "\n".join(f"  {c}::{n} -- returned by {sorted(w)[0]}" for (c, n), w in sorted(missing.items())),
+        )
+
+    def test_the_prelude_names_every_type_an_operation_carries(self):
+        gaps = api.prelude_gaps(B.shown)
+        self.assertFalse(
+            gaps,
+            "types `ops::Operation` carries that `prelude` does not name -- add them to it:\n"
+            + "\n".join(f"  {home} -- carried at {at}" for home, at in gaps),
         )
 
     def test_hidden_items_docs_build_without_warnings(self):

@@ -17,9 +17,8 @@ default = ["parallel"]
 # inside a boolean is `Rc<OnceCell>` instead of `Arc<OnceLock>`.
 parallel = ["nacre-ops/parallel"]
 # Exposes topo's test-only doors (the planting pushes, `reversed_shell`, `plane_name_through`)
-# and its push counters (every surface push then counts). Off by default so production
-# consumers never see them; enable it in your own `[dev-dependencies]` to plant a model at the
-# topology layer.
+# and its push counters (every surface push then counts); what a user reads of it is the crate
+# doc's Features section. Off by default so production consumers never see them.
 test-util = ["nacre-topo/test-util"]
 
 [dependencies]
@@ -45,6 +44,5 @@ nacre-validate = { workspace = true }
 # `#[cfg(feature = "...")]` test would never run. Without defaults, for the reason the
 # `[dependencies]` entry gives: `--no-default-features` must stay serial.
 nacre-ops = { path = "../nacre-ops", default-features = false, features = ["test-util"] }
-nacre-topo = { path = "../nacre-topo", features = ["test-util"] }
 # NOTE: cargo-husky is intentionally NOT declared here. The repo-global git
 # pre-commit hook is owned solely by nacre-store; this crate inherits it.
