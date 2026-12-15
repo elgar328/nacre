@@ -311,11 +311,11 @@ impl Model {
     /// [`nacre_exact::PlaneName::Wide`] (`Width` even where its image is narrow), or an overflow —
     /// and the caller declines rather than guessing, by the cause the door names ([`WorldFail`]: no
     /// name, no fold or an irrational image is `Unstated`, which is asked before a moved `Wide`
-    /// name's `Width`). An *unmoved* `Wide` name comes back verbatim: it is already world, and
-    /// refusing it would switch off a capability that is locked elsewhere.
+    /// name's `Width`). An *unmoved* `Wide` name comes back verbatim: it is already world.
     ///
     /// **Planes only.** A cylinder has no name ([`Model::surface_name`]), so it answers
     /// `Unstated`; its own world statement is [`Model::world_cylinder_def`].
+    // Refusing an unmoved `Wide` name would switch off a capability that is locked elsewhere.
     pub fn world_plane_name(
         &self,
         surf: Handle<Surface>,

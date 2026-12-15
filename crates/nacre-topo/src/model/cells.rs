@@ -264,15 +264,14 @@ impl Model {
     /// The vertices a half-edge runs between, in the order its loop walks them, `[start, end]`:
     /// its edge's `vertices` read at [`HalfEdge::end_slots`].
     ///
-    /// A traversal accessor, not an analysis — the same kind of thing as [`Model::reachable`], and
-    /// the reason it lives here: walking a loop's corners is the first thing every consumer above
-    /// does, and one walk is one failure policy.
-    ///
     /// Total: every edge has both endpoints by type, and a closed rim
     /// states that by repeating its seam vertex — `[v, v]`, so both ends are `v` either way.
     /// A standalone full circle with no seam would have no ends, but the type does not
-    /// express that form: it is a wireframe/open-shell element and a v1 non-goal. Nothing
-    /// guards it because nothing can build it.
+    /// express that form: it is a wireframe/open-shell element, which the kernel does not model.
+    // A traversal accessor, not an analysis — the same kind of thing as `Model::reachable`, and the
+    // reason it lives here: walking a loop's corners is the first thing every consumer above does, and
+    // one walk is one failure policy. The seamless full circle is a v1 non-goal; nothing guards it
+    // because nothing can build it.
     #[inline]
     pub fn he_ends(&self, he: HalfEdge) -> [Handle<Vertex>; 2] {
         let v = self.edges.get(he.edge).vertices;

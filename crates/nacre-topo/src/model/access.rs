@@ -7,14 +7,15 @@ impl Model {
     /// [`Model::surface_cache`] returns. Total: a surface without a truth is unrepresentable — the
     /// truth **is** the arena entry a handle names.
     ///
-    /// **Which door answers which question** (measured).
+    /// **Which door answers which question.**
     /// **Classification, comparison and branching ask the truth**; display, tessellation,
     /// bounding and measurement ask [`Model::surface_cache`]. A *kind* — "is this face planar"
     /// — is a fact about what the surface **is**, so it is asked here even though the cache
     /// would answer it correctly (the two can never disagree: a surface and its cache are made
     /// together, of one kind). The difference is when a wrong answer becomes
-    /// possible: a new surface kind lands in *this* enum first, so a `match` here goes red a
+    /// possible: a new surface kind lands in *this* enum first, so a `match` here stops compiling a
     /// step before one on the cache does.
+    // That split is measured.
     #[inline]
     pub fn surface(&self, h: Handle<Surface>) -> &Surface {
         // `push_plane_raw` and `push_cylinder_raw` pair a truth and its cache by kind.
@@ -64,7 +65,7 @@ impl Model {
     /// not, even though it would answer correctly; [`Model::surface`] says why.
     ///
     /// Reading is open; **writing is not** — the store is private, so a surface only enters as
-    /// an operation builds it, stating its truth. The lock:
+    /// an operation builds it, stating its truth. Reaching the store does not compile:
     ///
     /// ```compile_fail,E0616
     /// let m = nacre_topo::Model::new();
@@ -150,11 +151,11 @@ impl Model {
     ///
     /// **This does not open the store.** Reading was already open ([`Model::surface_cache`],
     /// [`Model::surface_count`]); writing still goes only through the operations that build the
-    /// model, which state the truth. The `compile_fail` lock on
-    /// [`Model::surface_cache`] is untouched.
+    /// model, which state the truth.
     ///
     /// The one legitimate shape is "re-anchor a log's index onto the model I am building" — using
     /// it to quiet a cross-model panic hides the bug instead of fixing it.
+    // The `compile_fail` lock on `Model::surface_cache` is untouched.
     #[inline]
     #[must_use]
     pub fn surface_handle_at(&self, index: u32) -> Option<Handle<Surface>> {
@@ -166,10 +167,11 @@ impl Model {
     /// (`replay` re-anchors an operation's handles onto the model it is rebuilding).
     ///
     /// A bounds check is all this can be, and for vertices that is a weaker guarantee than it
-    /// looks: a rejected operation still leaves cells behind (measured 63–84), so a log recorded
-    /// across a reject can re-anchor **in range and onto the wrong vertex**. The discipline that
-    /// answers it — rebuild from the log before recording again — lives with `replay`, and the
-    /// generated-session proptest is what holds it.
+    /// looks: a rejected operation still leaves cells behind, so a log recorded across a reject can
+    /// re-anchor **in range and onto the wrong vertex**. Rebuild from the log before recording again
+    /// (`replay` says why).
+    // Measured: 63–84 cells left behind. The generated-session proptest is what holds the
+    // discipline.
     #[inline]
     pub fn vertex_handle_at(&self, index: u32) -> Option<Handle<Vertex>> {
         self.vertices.handle_at(index)
@@ -235,8 +237,9 @@ impl Model {
         self.shells.len()
     }
 
-    /// How many solids the arena holds — live and superseded alike. Most of them are dead:
-    /// measured, a box moved 120 times leaves 120 superseded solids behind one live one.
+    /// How many solids the arena holds — live and superseded alike. Most of them are dead: a box
+    /// moved 120 times leaves 120 superseded solids behind one live one.
+    // That count is measured.
     #[inline]
     pub fn solid_count(&self) -> usize {
         self.solids.len()
@@ -244,21 +247,20 @@ impl Model {
 
     /// The edge an **index** names — [`Model::surface_handle_at`]'s twin for edges.
     ///
-    /// **This family is also how the whole arena is walked, and that is deliberate.** There
-    /// is no `iter()` door and there will not be one: exposing one invites treating the arena as
-    /// the model, when most of what it holds is superseded (measured: 99% of the vertices after a
-    /// box is moved 120 times). A consumer that wants the live model walks `live_solids` and the
+    /// **This family is also how the whole arena is walked.** There is no `iter()`: most of what the
+    /// arena holds is superseded, so a consumer that wants the live model walks `live_solids` and the
     /// faces under it.
     ///
     /// But a consumer that wants the **arena** — `validate`'s reference-integrity and vertex-def
     /// checks — genuinely needs every cell, dead ones included: a torn page is torn whether or not
-    /// anything still points at it. Those checks walk `0..x_count()` through these doors. Filtering
-    /// them to the reachable set would make four planted-corruption tests pass while measuring
-    /// nothing, because each plants its corruption on an unreachable cell.
-    ///
-    /// Walking by index is not a weaker `iter()`: `nacre-store` locks `handle_at` and `iter`
-    /// to the same order, by unit test and by proptest, under the note that the door "grants no
-    /// new power".
+    /// anything still points at it. Those checks walk `0..x_count()` through these doors, in store
+    /// order.
+    // Deliberately no `iter()`, and there will not be one: exposing one invites treating the arena as
+    // the model (measured: 99% of the vertices are superseded after a box is moved 120 times).
+    // Filtering the arena checks to the reachable set would make four planted-corruption tests pass
+    // while measuring nothing, because each plants its corruption on an unreachable cell. Walking by
+    // index is not a weaker `iter()`: `nacre-store` locks `handle_at` and `iter` to the same order, by
+    // unit test and by proptest, under the note that the door "grants no new power".
     #[inline]
     #[must_use]
     pub fn edge_handle_at(&self, index: u32) -> Option<Handle<Edge>> {

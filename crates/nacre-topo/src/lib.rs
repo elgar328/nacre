@@ -5,8 +5,9 @@
 //! statement, each vertex's definition, the motion history, the topology — and what derives
 //! from it: each surface's, edge's and vertex's `f64` realization and the interning tables. It
 //! holds no mesh, no operation log and no reverse index — a consumer that walks adjacency builds
-//! its own index when it needs one. The model is what replaying a log builds: it is built and
-//! edited through `ops`, and the doors that write one are the kernel's, `#[doc(hidden)]`.
+//! its own index when it needs one. The model is what replaying an operation log builds: it is
+//! built and edited through `ops`.
+// The doors that write a model are the kernel's, `#[doc(hidden)]`.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 // Test fixtures build models through the cache write doors directly; product code is linted
@@ -43,7 +44,7 @@ use std::collections::{HashMap, HashSet};
 pub enum Vertex {
     /// The intersection of three planes (their surface handles).
     ThreePlane([Handle<Surface>; 3]),
-    /// A point on the intersection **curve** of two surfaces — the M3 cylinder seam vertex:
+    /// A point on the intersection **curve** of two surfaces — a cylinder's seam vertex:
     /// the rim (lateral cylinder ∩ cap plane — a circle across the axis, an ellipse oblique to
     /// it) at parameter `θ = 0`.
     ///
@@ -51,14 +52,13 @@ pub enum Vertex {
     /// sits in the cylinder's truth ([`CylinderDef`]): `OnSeam([cylinder, cap])`
     /// **is** "the rim ∩ the generator through `origin + r·ê`" (`ê` the unit part of `ref_dir`
     /// across the axis) — a unique point, exactly designated. The
-    /// definition is complete and `nacre_ops::realize_vertex` regenerates the coordinate from
-    /// it — the road the push funnel realizes the cache on.
-    /// M6 grows the vocabulary by variants, each stating its own truth — the invariants are
-    /// per-variant; [`Vertex::Pierce`] is the first.
+    /// definition is complete and `nacre_ops::realize_vertex` regenerates the coordinate from it.
+    // That realization is the road the push funnel realizes the cache on. The vocabulary grows by
+    // variants, each stating its own truth — the invariants are per-variant; `Vertex::Pierce` is the
+    // first.
     OnSeam([Handle<Surface>; 2]),
     /// One of the (at most two) points where two planes' meet line crosses a cylinder's
-    /// lateral surface — the structure says the carrier kinds, deliberately not an
-    /// array of three lookalike handles (validate's carrier check becomes structural).
+    /// lateral surface.
     ///
     /// **`rank` picks the point**: its place in the order of angle about `cylinder`'s axis — the
     /// order [`Vertex::CylinderPair`]'s `rank` is read in. Two crossings of one line never share
@@ -69,9 +69,10 @@ pub enum Vertex {
     ///
     /// Minted by the prism (a straight wall meeting an arc wall on a cap) and by the boolean (a
     /// wall or a cap crossing a lateral face); a transform carries it with its handles.
-    ///
-    /// The name says what the point *is* — a line piercing a cylinder — not which crossing was
-    /// picked (that is `rank`); a name like "branch" would say only the latter.
+    // The structure says the carrier kinds, deliberately not an array of three lookalike handles
+    // (validate's carrier check becomes structural). The name says what the point *is* — a line
+    // piercing a cylinder — not which crossing was picked (that is `rank`); a name like "branch"
+    // would say only the latter.
     Pierce {
         /// The two cutting planes, ascending handle order (the `ThreePlane` precedent).
         planes: [Handle<Surface>; 2],
@@ -122,10 +123,10 @@ pub enum NamedMeet {
 }
 
 impl Vertex {
-    /// Every carrier handle the definition references, in stored order — the one spelling of
-    /// "the surfaces this vertex is defined by" (reference integrity, the off-definition
-    /// check and the remappability gate all ask exactly this; carrier *kinds* stay
-    /// per-variant checks).
+    /// Every carrier handle the definition references, in stored order — the surfaces this
+    /// vertex is defined by.
+    // The one spelling of that question: reference integrity, the off-definition check and the
+    // remappability gate all ask exactly this; carrier *kinds* stay per-variant checks.
     pub fn carriers(&self) -> impl Iterator<Item = Handle<Surface>> {
         let (arr, n): ([Handle<Surface>; 3], usize) = match *self {
             Vertex::ThreePlane(s) => (s, 3),
@@ -189,9 +190,9 @@ pub enum Motion {
     /// because their question is *"are these the same plane"*. A frame's `ŵ` is a direction, and
     /// two faces of one plane can face opposite ways; `flip` says to negate the coefficients, so
     /// the node names the sense as well as the plane. Without it a sketch on a reversed face comes
-    /// out mirrored in `u` with its sweep running inward (measured: a tilted second boss missed its
-    /// face). It is decided from the truth by the consuming operation (the plane's
-    /// facing, the motion's handedness, the side the use faces), never chosen by a caller.
+    /// out mirrored in `u` with its sweep running inward. It is decided from the truth by the
+    /// consuming operation (the plane's facing, the motion's handedness, the side the use faces),
+    /// never chosen by a caller.
     ///
     /// **Every frame on one plane has the same `ŵ` before its `flip`** — the plane's normal as its
     /// own chain carries it — so `flip` means one thing whatever the placement, and a consumer
@@ -204,6 +205,7 @@ pub enum Motion {
     /// are negated before the placement is read, so under `Canonical` and `World` (whose `+u` is
     /// derived from the normal) `ŵ` and `û` turn together and `v̂` stays, and under `Named` (whose
     /// `+u` is stated) `ŵ` and `v̂` turn and `û` stays — a half-turn either way: still proper.
+    // Measured without `flip`: a tilted second boss missed its face.
     Frame {
         plane: Handle<Surface>,
         placement: FramePlacement,
@@ -322,9 +324,9 @@ impl FramePlacement {
 /// parent link so several points can share a history's tail.
 ///
 /// Moved surfaces name their leaf node ([`Surface`]'s motion slot), read through
-/// [`Model::motion`]. The tol a motion contributes is
-/// application-point-dependent, so it is **not** stored here — judgment computes it by traversing
-/// to the root.
+/// [`Model::motion`].
+// The tol a motion contributes is application-point-dependent, so it is **not** stored here —
+// judgment computes it by traversing to the root.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct MotionNode {
     pub motion: Motion,
@@ -528,9 +530,9 @@ impl Orientation {
     }
 
     /// The flag as a sign: stored surface normal × `sign()` = the face's **stated outward**
-    /// — the one reading props, STEP and the boolean engine all share. One
-    /// spelling: a ±1 map inline at each production site is a copy that can drift, which is
-    /// exactly how a face comes to lie about which way it faces.
+    /// — the one reading props, STEP and the boolean engine all share.
+    // One spelling: a ±1 map inline at each production site is a copy that can drift, which is
+    // exactly how a face comes to lie about which way it faces.
     #[inline]
     pub fn sign(self) -> i8 {
         match self {
@@ -547,10 +549,10 @@ impl Orientation {
 /// history the data is stated *before*. Holding it inside the variant
 /// is the point — a surface whose provenance is unrecorded, or whose exact form does not exist, is
 /// **unrepresentable** here.
-/// **`Plane` is the large variant and it is not boxed** (the `Operation::Extrude`
-/// precedent): planes dominate the arena — a prism is all planes, a cylinder contributes one
-/// curved surface — so boxing the points would put an allocation and a pointer chase on the
-/// common case to shrink the rare one.
+// **`Plane` is the large variant and it is not boxed** (the `Operation::Extrude`
+// precedent): planes dominate the arena — a prism is all planes, a cylinder contributes one
+// curved surface — so boxing the points would put an allocation and a pointer chase on the
+// common case to shrink the rare one.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Surface {
@@ -569,11 +571,12 @@ pub enum Surface {
         /// [`Orientation`].
         ///
         /// **The sense is truth, not cache.** The faces' flags lean on it, and the producer states
-        /// it exactly — it cannot be read back off the f64 cache without an `f64 → truth` arrow.
+        /// it exactly.
         ///
         /// **Not part of any interning key.** One plane is one handle whichever way it was
-        /// asked for; the first statement's sense stands and later askers learn how theirs
-        /// relates through the `flipped` a push door returns.
+        /// asked for; the first statement's sense stands.
+        // The sense cannot be read back off the f64 cache without an `f64 → truth` arrow. Later askers
+        // learn how theirs relates through the `flipped` a push door returns.
         sense: Orientation,
     },
     /// A cylinder's exact truth: the rational statement of its lateral surface, beside
@@ -589,12 +592,11 @@ pub enum Surface {
 /// A plane's three points — the kind of statement is the variant. `Known` carries values
 /// (construction planes — walls, caps, caller-stated planes); `Through` points at model vertices
 /// (datum planes).
-///
-/// **`Known` is nine `Rat` (288 B) beside three handles (24 B), and it stays unboxed.** The
-/// size gap is not new — every plane already pays it — and `Known` is very nearly the whole
-/// population, so boxing it would put an allocation and an indirection on the common read in
-/// order to shrink the rare one. Same reasoning `PlaneName` records for keeping `Wide` inline.
-/// (Not measured; the shape of the trade is what decides it, as it did there.)
+// **`Known` is nine `Rat` (288 B) beside three handles (24 B), and it stays unboxed.** The
+// size gap is not new — every plane already pays it — and `Known` is very nearly the whole
+// population, so boxing it would put an allocation and an indirection on the common read in
+// order to shrink the rare one. Same reasoning `PlaneName` records for keeping `Wide` inline.
+// (Not measured; the shape of the trade is what decides it, as it did there.)
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum PlanePoints {
@@ -610,12 +612,11 @@ pub enum PlanePoints {
     /// producer already puts it.
     ///
     /// **The motion composes rather than replacing.** The vertices pin the plane in the frame
-    /// they are stated in and `motion` carries it out — the two add, never multiply. A mover must
-    /// therefore keep these handles verbatim and record a node; transporting *and* keeping them
-    /// would move the plane twice, and doing neither would leave the truth behind while the cache
-    /// moved.
-    // Measured on tilted geometry: every one of 220 triples
-    // (`nacre-ops/tests/instruments/point_width.rs`).
+    /// they are stated in and `motion` carries it out — the two add, never multiply.
+    // Measured on tilted geometry: the plane spelled through the rounded coordinates has a different
+    // name in every one of 220 triples (`nacre-ops/tests/instruments/point_width.rs`). A mover must
+    // keep these handles verbatim and record a node; transporting *and* keeping them would move the
+    // plane twice, and doing neither would leave the truth behind while the cache moved.
     Through([nacre_store::Handle<Vertex>; 3]),
 }
 
@@ -852,21 +853,20 @@ impl<V, B> Cache<V, B> {
 ///   within `value ± bound`. Every vertex an operation makes carries this unless the cheap road
 ///   declined.
 /// - [`Cache::Ceiling`] — the cheap road **stopped**, and a road willing to pay more can still
-///   answer. Two walls stop it and they say the same thing to a reader: the ladder's first two
-///   rungs did not decide the coordinate, or a chain the road would have to replay ran past what the cache
-///   road pays for (`nacre_ops`'s cost cap — a chain whose fold answers is read at any depth).
-///   `nacre_ops::refine_caches` is what lifts these.
+///   answer. Two things stop it and they mean the same to a reader: the cheap road's precision
+///   did not decide the coordinate, or the motion chain it would have to replay runs past its
+///   cost cap (a chain whose fold answers is read at any depth). `nacre_ops::refine_caches` is
+///   what lifts these.
 /// - [`Cache::Unrealized`] — **no realization stands behind the coordinate**: the kernel has no road
 ///   to it (the realization declines by name), the definition names no point (three planes that
-///   meet in none — a producer's bug `validate` reports), or nobody asked (a hand-built
-///   fixture). The figure is the construction's own, and it states no bound to hold it to.
+///   meet in none — a producer's bug `validate` reports). The figure is the construction's own,
+///   and it states no bound to hold it to.
 ///
 /// **There is no stored tolerance.** A residual is **not** a bound: it is one distance,
 /// from the point to its carriers, and says nothing about how
 /// far each coordinate sits from the truth — a near-degenerate crossing can be close to every
 /// carrier and far from the exact corner. Nothing carries it: what a cache is for is saying what
-/// has been **proven** about the coordinate, and the arrangement's self-touch sieve reads this
-/// bound too.
+/// has been **proven** about the coordinate.
 ///
 /// Unlike [`EdgeCache`] there is no door that discards it and writes it again: a vertex is realized
 /// when it is pushed, so the cache is the realization's memo from the start, and a rewrite would have
@@ -874,6 +874,10 @@ impl<V, B> Cache<V, B> {
 /// `Unrealized` one is the construction's figure, which only replaying the log produces again. What
 /// can happen later is a **refinement** — `Ceiling` raised to `Realized` — which only ever makes a
 /// coordinate more accurate.
+// The cheap road's precision is the ladder's first two rungs; its cost cap is `nacre_ops`'s, on the
+// chain the cache road would replay. A model pushed through the hidden test doors can also hold an
+// `Unrealized` vertex nobody asked to realize (a hand-built fixture). The arrangement's self-touch
+// sieve reads this bound too.
 pub type PointCache = Cache<Point3, [Mag; 3]>;
 
 /// **One edge's realized curve and what is known of it** — a **cache** beside the edge store
@@ -886,10 +890,11 @@ pub type PointCache = Cache<Point3, [Mag; 3]>;
 /// cache's bound and standing, a part the truth answers is half an ulp. The curve knows what its
 /// least-known part knows: a part only the caches' `f64` gave (a line's direction from its two
 /// ends, a rim's centre from the caches' meet, a tilted rim's tilt from a plane cache's normal) has
-/// no bound, and its standing says why — the
-/// pusher's road stopped (`Ceiling`) or there is none (`Unrealized`).
+/// no bound, and its standing says why — the cheap road stopped (`Ceiling`) or there is none
+/// (`Unrealized`).
 ///
 /// The geometry's own questions are [`Curve`]'s; ask them of [`EdgeCache::to_geom`].
+// The cheap road is the pusher's.
 #[derive(Clone, Debug, PartialEq)]
 pub enum EdgeCache {
     /// A straight edge's cache: a point (its start vertex's) and a unit direction.
@@ -1425,11 +1430,12 @@ pub struct CylinderBound {
 /// ([`Cache::standing`]). A surface's is read through [`Model::surface_cache_standing`].
 ///
 /// The order is knowledge, and a cache only moves up it (`nacre_ops::refine_caches`). For a
-/// surface: `Unrealized` — nothing has realized it, the
-/// pusher's own figure stands (the road was not asked, or there is none: a chain that cannot be
-/// read); `Ceiling` — the cheap road stopped (a history deeper than the cache's cost cap, or
-/// undecided on its rungs) and a paid realization can still answer, so part or all of it is the
-/// figure; `Realized` — every part is a correct rounding of the truth's, within its proven bound.
+/// surface: `Unrealized` — nothing has realized it, the construction's own figure stands (no
+/// realization was asked, or there is none: a chain that cannot be read); `Ceiling` — the cheap
+/// road stopped (a history deeper than its cost cap, or undecided at its precision) and a paid
+/// realization can still answer, so part or all of it is the figure; `Realized` — every part is
+/// a correct rounding of the truth's, within its proven bound.
+// The figure is the pusher's; the cheap road's precision is its two rungs.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum CacheStanding {
     Unrealized,
@@ -1439,8 +1445,10 @@ pub enum CacheStanding {
 
 /// **What a road to the truth came to** — a realized value, or why there is none, in the words of
 /// [`CacheStanding`]: `Ceiling` — the road stopped (a history past the cheap budget's cost cap, or
-/// no rung decided) and a paid realization can still answer; `Unrealized` — there is no road to it,
-/// or nobody asked. The answer a cache's part is built from, before it is a [`Cache`].
+/// its precision did not decide) and a paid realization can still answer; `Unrealized` — there is
+/// no road to it, or nobody asked. The answer a cache's part is built from, before it is a
+/// [`Cache`].
+// The cheap budget's precision is its rungs.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Road<T> {
     Realized(T),
@@ -1500,12 +1508,12 @@ impl<T> Road<T> {
 /// The handles reachable from a model's live solids — the live model ([`Model::reachable`]) — or
 /// from the solids a caller names ([`Model::reachable_from`]).
 ///
-/// Only the sets consumers need today: `validate`'s Euler counts vertices/edges/
-/// faces/shells, loop and incidence walks read faces/edges, and the refine door and the mesher
-/// walk the cells of the solids they are given. Surfaces and
-/// curves are not tracked: the M4 face ops never orphan a *used* one, and the three
-/// seeded world planes are deliberately face-less — traversal through
-/// definitions (world planes, datum references) is not built.
+/// It holds vertices, edges, faces and shells; surfaces and curves are not tracked.
+// Only the sets consumers need: `validate`'s Euler counts vertices/edges/faces/shells, loop and
+// incidence walks read faces/edges, and the refine door and the mesher walk the cells of the
+// solids they are given. Surfaces and curves are left out because the face operations never
+// orphan a *used* one, and the three seeded world planes are deliberately face-less — traversal through
+// definitions (world planes, datum references) is not built.
 #[derive(Debug, Default)]
 pub struct Reachable {
     pub vertices: HashSet<Handle<Vertex>>,

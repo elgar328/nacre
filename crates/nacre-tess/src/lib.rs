@@ -19,8 +19,7 @@ use std::fmt::Write;
 /// A face or a curve this tessellator cannot mesh. Returned rather than approximated: the
 /// mesh is a cache, but a *wrong* cache is worse than none — silently fanning a
 /// ring that is not star-shaped puts triangles outside the solid.
-///
-/// There is deliberately no `Fallback` variant. A fan would be one.
+// There is deliberately no `Fallback` variant. A fan would be one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TessError {
     /// The rings are not a polygon with sibling holes, so no triangulation of them
@@ -36,18 +35,20 @@ pub enum TessError {
     /// boundary touches itself.
     ///
     /// **The crossing clause covers a hole crossing its outer ring**, not only a ring crossing
-    /// itself: without that clause the input comes back `Ok` with eight confident, wrong triangles
-    /// (measured).
+    /// itself.
     ///
     /// **A crossing that is only the chords' doing is not here**: where an arc's chords sag past
     /// a curve near it, the arcs there are cut finer before the sweep sees the rings.
     /// What comes back under this name is a crossing of straight segments, or one that arcs cut as
     /// finely as a face may be cut, or down to the `f64` floor, still have.
     ///
-    /// **The sweep detects these** — ear clipping would notice them only by accident, as a
-    /// stall. It is checked rather than
-    /// assumed because the b-rep guarantees it and this layer cannot: a decomposition
-    /// handed a self-crossing ring would otherwise return a confident, wrong mesh.
+    /// **These are checked, not assumed**: rings whose segments cross are refused, never meshed into
+    /// wrong triangles.
+    // Without the hole-crossing clause the input would come back `Ok` with eight confident, wrong
+    // triangles (measured). The sweep detects these cases; ear clipping would notice them only by
+    // accident, as a stall. They are checked rather than assumed because the b-rep guarantees them
+    // and this layer cannot: a decomposition handed a self-crossing ring would otherwise return a
+    // confident, wrong mesh.
     // Where each clause is decided: the pinch, `polygon::pinch`; the band cut,
     // `cut_seamless_bands`; the crossing clause, `monotone`'s `self_touch`; the chords cut finer,
     // `crossing_chords`, up to `FINEST_CIRCLE` columns.
@@ -73,11 +74,11 @@ pub enum TessError {
     /// face should be, the last a boundary this mesh cannot order. For what is refused, the loss is
     /// larger than one face: a mesh stops at the first refusal in its range ([`tessellate`] — every live solid — or
     /// [`tessellate_solids`]), so mesh solids one at a time to keep the others.
-    // The playground's drawing stops at the first value whose mesh is refused, so one such face
-    // erases every body of that run.
     ///
     /// The **combinatorial** twin — two rings sharing an *index* — is refused one step earlier and
     /// comes back as [`Self::DegenerateRing`].
+    // The playground's drawing stops at the first value whose mesh is refused, so one such face
+    // erases every body of that run.
     SelfTouchingBoundary,
     /// A hole wound the same way as its outer ring: the b-rep does not keep
     /// material on every loop's left. A broken solid, not a repairable mesh.
@@ -131,7 +132,8 @@ pub struct TessVertex {
     pub origin: TessOrigin,
 }
 
-/// A mesh triangle, tagged with the face it approximates (hybrid-boolean fuel).
+/// A mesh triangle, tagged with the face it approximates.
+// Hybrid-boolean fuel: the face tag is what a mesh-driven boolean would read.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct TessTriangle {
     pub vertices: [Handle<TessVertex>; 3],
@@ -283,29 +285,31 @@ fn facet_normal(p: [Point3; 3]) -> [f64; 3] {
 ///
 /// **One road for every face**: each is laid flat in a chart of its own surface and
 /// triangulated by the same sweep. Edge polylines are sampled — finished before any face reads
-/// them — and shared, so adjacent faces meet watertight. Reads the loop winding, not the `Orientation`
-/// flag — every producer winds loops outward, `Reversed` faces included
-/// (booleans emit both), and `validate` holds the two in agreement.
+/// them — and shared, so adjacent faces meet watertight. Reads the loop winding, not the
+/// `Orientation` flag; `validate` holds the two in agreement.
 ///
-/// Only cells **reachable from `live_solids`** are meshed. `Store` is append-only
-/// and `boolean`/`pocket`/`pad` supersede rather than delete, so iterating the
-/// stores would mesh the operands alongside the result.
+/// Only cells **reachable from the live solids** are meshed: an operation supersedes its operands
+/// rather than deleting them, so walking the stores would mesh the operands alongside the result.
+// Every producer winds loops outward, `Reversed` faces included (booleans emit both). `Store` is
+// append-only, and `boolean`/`pocket`/`pad` supersede rather than delete.
 pub fn tessellate(model: &Model, cfg: &TessConfig) -> Result<Tessellation, TessError> {
     tessellate_solids(model, model.live_solids(), cfg)
 }
 
 /// [`tessellate`] over the cells `solids` (live solids) reach — **what is shown, and nothing else.**
 ///
-/// An application's model holds more live solids than it draws: a script's every intermediate
-/// value stays live when the layer above copies before each consumption. Measured, a cylinder moved
-/// 300 times keeps 301 live solids and shows one — meshing all of them took 529 ms (native release)
-/// for one cylinder's triangles.
+/// A model can hold more live solids than an application draws (intermediate values it keeps,
+/// for example); meshing only the ones drawn skips triangles nobody sees.
 ///
-/// The same road, walked over less: edges are sampled and faces triangulated one by one, a curve
-/// on the angle set of the face it bounds, two solids share no face or edge, a set grows only by
-/// what its own solid's planar faces ask for (a round another solid needs lays the same samples
-/// again) — so a face's triangles are the same whichever other
-/// solids are meshed beside it.
+/// A face's triangles are the same whichever other solids are meshed beside it: two solids share
+/// no face or edge, and each face is sampled from what its own solid asks for.
+// The same road, walked over less: edges are sampled and faces triangulated one by one, a curve
+// on the angle set of the face it bounds, a set grows only by what its own solid's planar faces
+// ask for (a round another solid needs lays the same samples again).
+// An application's model holds more live solids than it draws: a script's every intermediate
+// value stays live when the layer above copies before each consumption. Measured, a cylinder moved
+// 300 times keeps 301 live solids and shows one — meshing all of them took 529 ms (native release)
+// for one cylinder's triangles.
 pub fn tessellate_solids(
     model: &Model,
     solids: &[Handle<Solid>],

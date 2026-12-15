@@ -17,19 +17,19 @@ pub struct Edge {
     /// **The two surfaces whose faces this edge bounds** — the carriers.
     ///
     /// Not derivable from the endpoints' surface triples: where four planes pass through one
-    /// point, the triples' intersection can name a plane the edge does *not* ride — silently
-    /// (the four-plane concurrency trap). Every producer states the pair from the faces it is
-    /// building, never derives it.
+    /// point, the triples' intersection can name a plane the edge does *not* ride — silently.
+    /// Every producer states the pair from the faces it is building, never derives it.
     ///
-    /// Nor is it "every plane containing the line": where three planes share a LINE (the
-    /// resolved four-plane concurrency), a third plane legitimately contains the edge without
-    /// bounding it here — measured, each side's arrangement named that third plane as its wall.
-    /// The pair is the *adjacency* answer: the two faces that use the edge.
+    /// Nor is it "every plane containing the line": where three planes share a LINE, a third plane
+    /// legitimately contains the edge without bounding it here. The pair is the *adjacency* answer:
+    /// the two faces that use the edge.
     ///
     /// Stored in ascending handle-index order — the pair is a set, not a sequence. The two entries
     /// are two surfaces: an edge separates two faces' surfaces, and no edge separates a surface from
     /// itself — a cylinder's lateral is bounded by its rims, with no seam edge
     /// (the model refuses a pair that is one cylinder, `validate` flags any self-pair).
+    // The first is the four-plane concurrency trap, the second the resolved four-plane concurrency;
+    // measured, each side's arrangement named that third plane as its wall.
     // The four-plane trap is told in `nacre-ops`' `RingEdge`/`Ring.walls` doc.
     pub surfaces: [Handle<Surface>; 2],
     /// Endpoint vertices — the boundary (never optional).
@@ -37,8 +37,9 @@ pub struct Edge {
     /// A closed **solid**'s circular rim carries one vertex and is `[v, v]` (start == end) — its
     /// seam vertex, or the one point where the rim was cut (a tangency, a corner resting on it) —
     /// so the b-rep stays a valid CW-complex. A standalone full circle
-    /// with no seam would be a wireframe/open-shell element, which is a v1 non-goal, so the
+    /// with no seam would be a wireframe/open-shell element, which the kernel does not model, so the
     /// type has no spelling for it: it says what the kernel requires.
+    // Wireframe and open shells are a v1 non-goal.
     pub vertices: [Handle<Vertex>; 2],
 }
 

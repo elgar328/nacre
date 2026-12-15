@@ -56,9 +56,10 @@ pub enum ShellRole {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Violation {
     /// A handle indexes at or past the end of its target store
-    /// (`target_index >= target_len`). Guards hand-built / future deserialized
-    /// models; a model built by operations can never produce one. Type-erased to `u32`
-    /// because the six [`RefKind`]s point at six different `Handle<T>` types.
+    /// (`target_index >= target_len`). Guards hand-built models; a model built by operations can
+    /// never produce one. Type-erased to `u32` because the six [`RefKind`]s point at six different
+    /// `Handle<T>` types.
+    // A deserialized model would need the same guard.
     DanglingReference {
         kind: RefKind,
         owner_index: u32,
@@ -173,8 +174,9 @@ pub enum Violation {
     /// A vertex is proven off one of its definition's surfaces — the definition is the truth, so
     /// the cached point must sit on every surface it is defined as meeting, within `tol` as in
     /// [`Self::VertexOffSurface`]. Asked of every live vertex whose cache is realized, against
-    /// every realized surface of its definition. `surface_index` is type-erased (like
-    /// [`Self::DanglingReference`]) so the checker never names geom's `Surface`.
+    /// every realized surface of its definition. `surface_index` is the surface handle's index (like
+    /// [`Self::DanglingReference`]).
+    // Type-erased so the checker never names geom's `Surface`.
     VertexOffDefinition {
         vertex: Handle<Vertex>,
         surface_index: u32,
@@ -233,25 +235,24 @@ pub enum Violation {
     /// All of them are one defect ("the face lies about which way it faces"), so
     /// one variant carries the measurement.
     ///
-    /// This is the release-side net for an invariant every boolean guards with debug
-    /// assertions: a wrong flag or winding survives
-    /// every other check here (edge opposition and Euler are blind to it) and
-    /// walks straight into "which side is material".
+    /// A wrong flag or winding survives every other check here (edge opposition and Euler are blind
+    /// to it) and walks straight into "which side is material".
+    // This is the release-side net for an invariant every boolean guards with debug assertions.
     // The volume is `shell_signed_volume`'s; the hole rule is `build_prism`'s, stated once for
     // every producer; the debug net is `collect_planes`'.
     FaceMisoriented { face: Handle<Face>, cos: f64 },
 
     /// A cylinder's exact truth (`CylinderDef`) and its f64 cache describe **different
-    /// cylinders** — the two-descriptions net: coefficients-beside-witness shows that
-    /// two exact-looking descriptions of one surface can drift apart, and the cure is a
-    /// consumer-side postcondition, not trust in the producer. `field` names the disagreeing
-    /// quantity (`"radius"`, `"origin"`, `"dir"`, `"ref_dir"`), the two values are the def's
-    /// realization and the cache's, one component at a time.
+    /// cylinders**. `field` names the disagreeing quantity (`"radius"`, `"origin"`, `"dir"`,
+    /// `"ref_dir"`), the two values are the def's realization and the cache's, one component at a
+    /// time.
     ///
-    /// The failure modes this exists to net are enormous, not subtle — a wrong seam tie-break
-    /// turns `ref_dir` ~90° (a component moves by ~1), a raw-vs-unit mix-up scales `dir` by
-    /// its length — while every healthy realization path sits within a few machine epsilons;
-    /// the threshold sits between at [`CYL_TRUTH_EPS`].
+    /// The defects it is there for are large, not subtle — a `ref_dir` turned ~90° (a component moves
+    /// by ~1), a `dir` off by its own length (raw where a unit vector was meant) — while a healthy
+    /// model sits within a few machine epsilons; the threshold sits between at [`CYL_TRUTH_EPS`].
+    // The two-descriptions net: coefficients-beside-witness shows that two exact-looking descriptions
+    // of one surface can drift apart, and the cure is a consumer-side postcondition, not trust in the
+    // producer. The ~90° turn is what a wrong seam tie-break makes.
     CylinderTruthCacheMismatch {
         surface_index: u32,
         field: &'static str,
@@ -260,10 +261,11 @@ pub enum Violation {
     },
     /// **Two handles of one surface** — `twin` derives the same interning key as the earlier
     /// `kept` (a plane's canonical name, a nameless `Through` statement, a cylinder's whole
-    /// statement — each with its motion). Every door interns, so a model built by operations
-    /// never holds one; what this nets is a road to the arena that skipped the table, which
-    /// compiles and leaves every other check green but [`Violation::SurfaceNameMismatch`] (that road
-    /// stores no name). A later handle sharing the key reports against the first.
+    /// statement — each with its motion). The kernel interns every surface it builds, so a model
+    /// built by operations never holds one. A later handle sharing the key reports against the first.
+    // Every door interns; what this nets is a road to the arena that skipped the table, which compiles
+    // and leaves every other check green but `Violation::SurfaceNameMismatch` (that road stores no
+    // name).
     DuplicateSurface {
         kept: Handle<Surface>,
         twin: Handle<Surface>,
@@ -288,20 +290,22 @@ pub enum Violation {
 
 /// How far a cylinder def's realization may sit from the cache, per component, before
 /// [`Violation::CylinderTruthCacheMismatch`] fires — `|def − cache| ≤ CYL_TRUTH_EPS ·
-/// max(1, |def|, |cache|)`, a mixed absolute/relative bound. Not an ulp count: the cache's
-/// Gram–Schmidt legitimately smears ~1e−17 into a slot the def's shuffle keeps at exactly
-/// `0.0`, and ulps are meaningless across zero. A healthy model sits within ~1e−17 absolute; the
-/// defects the check exists for move a component by ~10¹⁵·ε.
+/// max(1, |def|, |cache|)`, a mixed absolute/relative bound. Not an ulp count: a healthy cache can
+/// carry ~1e−17 in a component the exact statement holds at exactly `0.0`, and ulps are
+/// meaningless across zero. A healthy model sits within ~1e−17 absolute; the defects the check
+/// exists for move a component by ~10¹⁵·ε.
+// The ~1e−17 is the cache's Gram–Schmidt smearing into a slot the def's shuffle keeps at `0.0`.
 // Measured on a full-width random axis; `nacre-topo/tests/cylinder_truth.rs` sees 0–1 ulp on the
 // nonzero components.
 pub const CYL_TRUTH_EPS: f64 = 8.0 * f64::EPSILON;
 
 /// Check `model`'s invariants, returning all violations (empty = valid).
 ///
-/// Reference integrity runs first and short-circuits: it uses only `.index()` /
-/// `.len()` (never `Store::get`), so it is safe on a corrupt model; the later
-/// checks dereference handles via `get`, which would panic on a dangling one.
-/// The adjacency index is built here; the model holds none.
+/// Reference integrity runs first and short-circuits: a model with a dangling handle reports only
+/// those violations, and the later checks — which would panic on one — do not run. The adjacency
+/// index is built here; the model holds none.
+// Reference integrity uses only `.index()` / `.len()` (never `Store::get`), so it is safe on a
+// corrupt model; the later checks dereference handles via `get`.
 pub fn validate(model: &Model) -> Vec<Violation> {
     let mut out = Vec::new();
 
