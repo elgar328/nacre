@@ -70,10 +70,10 @@ impl From<brep_to_step::Error> for StepError {
 
 /// Export every live solid in `model` to AP242 STEP text.
 ///
-/// Planar and cylindrical faces (`Surface::{Plane, Cylinder}`) bounded by lines,
-/// arcs and full circles (`Curve::{Line, Ellipse}`); a full-circle rim is a closed edge
-/// (`vertices: [v, v]`, start == end, `v` its seam vertex) that emits a closed STEP circle. A
-/// solid with cavity shells is exported as a `BREP_WITH_VOIDS`. Coordinates are
+/// Planar and cylindrical faces (`Surface::{Plane, Cylinder}`) bounded by lines, circles and
+/// ellipses, whole or in arcs (`Curve::{Line, Ellipse}`); a whole rim is a closed edge
+/// (`vertices: [v, v]`, start == end, `v` its seam vertex) that emits a closed STEP `CIRCLE` or
+/// `ELLIPSE`. A solid with cavity shells is exported as a `BREP_WITH_VOIDS`. Coordinates are
 /// emitted in millimetres (nacre is unitless; STEP needs a unit). Each solid is one STEP part,
 /// named `Part 1`, `Part 2`, … in order, and the header's originating system is `nacre` and the
 /// kernel's version.
@@ -277,9 +277,9 @@ fn build_edge<W: Write>(
     let edge = model.edge(eh);
     let [v0, v1] = edge.vertices;
     // A line carries its cached direction — the truth's where the truth names one
-    // (`Model::derive_edge_curve`) — written bit for bit; a circle carries its own frame.
-    // A whole rim has v0 == v1, giving a closed STEP circle. Exhaustive like the surface match:
-    // a new curve variant is a compile error here.
+    // (`Model::derive_edge_curve`) — written bit for bit; a circle or an ellipse carries its own
+    // frame. A whole rim has v0 == v1, giving a closed STEP curve. Exhaustive like the surface
+    // match: a new curve variant is a compile error here.
     let curve = match &model.edge_curve(eh) {
         Curve::Line(l) => StepCurve::LineAlong(l.direction().as_array()),
         Curve::Ellipse(c) => {
