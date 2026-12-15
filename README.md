@@ -37,7 +37,7 @@ Anything outside the current coverage is refused, never approximated.
 
 Nacre is a geometry kernel, not a CAD application. It covers the geometry and topology of solids, modeling operations, tessellation and validation. Everything else a CAD application needs, such as GD&T, appearance or assemblies, is outside its scope and belongs to the application.
 
-`nacre-step` exports compact STEP files that carry only the shape. An application that wants complete STEP files, with product data and the rest, should use its own exporter instead.
+The STEP export (`nacre::step`) writes compact STEP files that carry only the shape. An application that wants complete STEP files, with product data and the rest, should use its own exporter instead.
 
 Two separate repositories put the kernel to work: [nacre-kit](https://github.com/elgar328/nacre-kit), a convenience layer on top of it, and [nacre-playground](https://github.com/elgar328/nacre-playground), a browser app built on the kit.
 
