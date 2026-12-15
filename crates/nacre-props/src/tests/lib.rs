@@ -781,3 +781,37 @@ fn tilt_terms_are_the_trig_integrals() {
         }
     }
 }
+
+/// A solid whose outer shell reaches no vertex has no reference point, and the three whole-solid
+/// measures refuse it alike (`UnsupportedBoundary`) rather than index into an empty list. No
+/// operation builds one — the push doors assert against it — so the planting doors stand in.
+#[test]
+fn a_solid_with_no_vertex_is_refused_by_every_whole_solid_measure() {
+    let mut m = Model::new();
+    let s = nacre_ops::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
+    let some_face = m.shell(m.solid(s).outer).faces[0];
+    let mut bare = m.face(some_face).clone();
+    bare.outer.half_edges.clear();
+    bare.inner.clear();
+    let bare = m.push_face_unchecked(bare);
+    // No face at all, and one face whose loops are empty.
+    for faces in [vec![], vec![bare]] {
+        let outer = m.push_shell_unchecked(nacre_topo::Shell { faces });
+        let solid = m.push_solid_unlisted(Solid {
+            outer,
+            cavities: vec![],
+        });
+        assert!(matches!(
+            mass_props(&m, solid),
+            Err(PropsError::UnsupportedBoundary)
+        ));
+        assert!(matches!(
+            centroid(&m, solid),
+            Err(PropsError::UnsupportedBoundary)
+        ));
+        assert!(matches!(
+            bounds(&m, solid),
+            Err(PropsError::UnsupportedBoundary)
+        ));
+    }
+}

@@ -62,15 +62,8 @@ impl std::error::Error for PropsError {}
 // `V` independent of `R`, while choosing `R` near the solid removes the catastrophic cancellation
 // a far-from-origin placement would otherwise cause.
 pub fn mass_props(model: &Model, solid: Handle<Solid>) -> Result<MassProps, PropsError> {
+    let reference = reference_point(model, solid)?;
     let solid = model.solid(solid);
-    let outer = model.shell(solid.outer);
-
-    // R = the first vertex of the first face of the outer shell; any vertex on
-    // the solid works. The closed-surface identity ∮ n̂ dA = 0 holds over the
-    // *full* boundary — outer shell plus every cavity shell — so V is
-    // R-independent; keeping R on the outer shell keeps the numbers small.
-    let first_face = model.face(outer.faces[0]);
-    let reference = model.vertex_point(model.he_start(first_face.outer.half_edges[0]));
 
     let mut volume_flux = 0.0;
     let mut area = 0.0;
@@ -89,6 +82,24 @@ pub fn mass_props(model: &Model, solid: Handle<Solid>) -> Result<MassProps, Prop
         volume: volume_flux / 3.0,
         area,
     })
+}
+
+/// `R`, the point [`mass_props`] and [`centroid`] measure from: the first vertex the outer shell's
+/// loops reach; `UnsupportedBoundary` when they reach none. Any vertex on the solid works — the
+/// closed-surface identity `∮ n̂ dA = 0` holds over the *full* boundary, outer shell plus every
+/// cavity shell, so `V` is `R`-independent; keeping `R` on the outer shell keeps the numbers small.
+fn reference_point(model: &Model, solid: Handle<Solid>) -> Result<Point3, PropsError> {
+    let outer = model.shell(model.solid(solid).outer);
+    outer
+        .faces
+        .iter()
+        .flat_map(|&f| {
+            let f = model.face(f);
+            std::iter::once(&f.outer).chain(f.inner.iter())
+        })
+        .find_map(|lp| lp.half_edges.first())
+        .map(|&he| model.vertex_point(model.he_start(he)))
+        .ok_or(PropsError::UnsupportedBoundary)
 }
 
 /// Area, centroid and outward normal of one face — the facts a caller filters on
@@ -172,10 +183,8 @@ pub fn face_props(model: &Model, face: Handle<Face>) -> Result<FaceProps, PropsE
 /// Refused (`UnsupportedBoundary`) where [`face_props`] refuses one of its faces, or where the
 /// solid encloses no volume.
 pub fn centroid(model: &Model, solid: Handle<Solid>) -> Result<Point3, PropsError> {
+    let reference = reference_point(model, solid)?;
     let solid = model.solid(solid);
-    let outer = model.shell(solid.outer);
-    let first_face = model.face(outer.faces[0]);
-    let reference = model.vertex_point(model.he_start(first_face.outer.half_edges[0]));
 
     let mut volume = 0.0;
     let mut moment = Vector3::zero();
