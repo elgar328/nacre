@@ -220,7 +220,7 @@ impl Tessellation {
     /// given ([`tessellate_solids`]).
     ///
     /// **Each corner carries its face's outward normal** (`vn`, `f a//na b//nb c//nc`) —
-    /// [`nacre_props::face_normal_at`]. Without it a
+    /// [`nacre::props::face_normal_at`](nacre_props::face_normal_at). Without it a
     /// viewer either shades each triangle flat, and a cylinder reads as bands, or averages the
     /// normals of a shared vertex — and a rim's points *are* shared, cap and side meeting on the
     /// one polyline the edge was sampled into, so the sharp rim would be rounded off. With it a

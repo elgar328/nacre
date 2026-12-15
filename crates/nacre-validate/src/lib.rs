@@ -118,7 +118,7 @@ pub enum Violation {
     /// A `ThreePlane` vertex whose three planes meet in **no point** — parallel, or sharing a line
     /// — decided exactly from their names. A vertex is a point, so
     /// such a definition is a producer bug however close its cached figure sits to all three
-    /// planes; the realization refuses it by the same rule (`nacre_ops::RealizeError::NoPoint`).
+    /// planes; the realization refuses it by the same rule (`nacre::ops::RealizeError::NoPoint`).
     VertexNoPoint { vertex: Handle<Vertex> },
 
     /// An edge's stated carriers disagree with adjacency: the multiset of the two face

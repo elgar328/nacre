@@ -662,8 +662,9 @@ impl SketchFrame {
     }
 
     /// Whether `ŵ` runs against the plane's normal as its own name and chain carry it, to face the
-    /// way the sketch does — one meaning on every placement ([`nacre_topo::Motion::Frame`]),
-    /// decided by the consuming operation, `false` as constructed.
+    /// way the sketch does — one meaning on every placement
+    /// ([`nacre::topo::Motion::Frame`](nacre_topo::Motion::Frame)), decided by the consuming
+    /// operation, `false` as constructed.
     pub fn flip(&self) -> bool {
         self.flip
     }

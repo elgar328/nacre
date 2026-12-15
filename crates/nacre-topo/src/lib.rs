@@ -52,7 +52,7 @@ pub enum Vertex {
     /// sits in the cylinder's truth ([`CylinderDef`]): `OnSeam([cylinder, cap])`
     /// **is** "the rim ∩ the generator through `origin + r·ê`" (`ê` the unit part of `ref_dir`
     /// across the axis) — a unique point, exactly designated. The
-    /// definition is complete and `nacre_ops::realize_vertex` regenerates the coordinate from it.
+    /// definition is complete and `nacre::ops::realize_vertex` regenerates the coordinate from it.
     // That realization is the road the push funnel realizes the cache on. The vocabulary grows by
     // variants, each stating its own truth — the invariants are per-variant; `Vertex::Pierce` is the
     // first.
@@ -849,13 +849,13 @@ impl<V, B> Cache<V, B> {
 /// filled as the vertex is built, its bound per axis. What each variant knows of a coordinate:
 ///
 /// - [`Cache::Realized`] — the coordinate was **realized from the definition** and rounded once
-///   (`nacre_ops::realize_vertex`), so `bound` is a *proven* per-axis containment: the truth lies
+///   (`nacre::ops::realize_vertex`), so `bound` is a *proven* per-axis containment: the truth lies
 ///   within `value ± bound`. Every vertex an operation makes carries this unless the cheap road
 ///   declined.
 /// - [`Cache::Ceiling`] — the cheap road **stopped**, and a road willing to pay more can still
 ///   answer. Two things stop it and they mean the same to a reader: the cheap road's precision
 ///   did not decide the coordinate, or the motion chain it would have to replay runs past its
-///   cost cap (a chain whose fold answers is read at any depth). `nacre_ops::refine_caches` is
+///   cost cap (a chain whose fold answers is read at any depth). `nacre::ops::refine_caches` is
 ///   what lifts these.
 /// - [`Cache::Unrealized`] — **no realization stands behind the coordinate**: the kernel has no road
 ///   to it (the realization declines by name), the definition names no point (three planes that
@@ -1108,7 +1108,8 @@ pub struct EllipseBound {
     pub ref_dir: [Mag; 3],
     /// The radius's.
     pub radius: Mag,
-    /// A tilted rim's tilt's, per component ([`nacre_geom::Ellipse::tilt`]); `None` for a circle.
+    /// A tilted rim's tilt's, per component
+    /// ([`nacre::geom::Ellipse::tilt`](nacre_geom::Ellipse::tilt)); `None` for a circle.
     pub tilt: Option<[Mag; 2]>,
 }
 
@@ -1158,8 +1159,8 @@ impl EdgeGiven {
 /// for a plane its canonical name. The bound is its own kind's, so a plane's cache cannot carry a
 /// cylinder's.
 ///
-/// The geometry's own questions (`distance`, `normal_at`, …) are [`nacre_geom::Surface`]'s; ask
-/// them of [`SurfaceCache::to_geom`].
+/// The geometry's own questions (`distance`, `normal_at`, …) are
+/// [`nacre::geom::Surface`](nacre_geom::Surface)'s; ask them of [`SurfaceCache::to_geom`].
 #[derive(Clone, Debug, PartialEq)]
 pub enum SurfaceCache {
     /// A plane's cache.
@@ -1168,10 +1169,10 @@ pub enum SurfaceCache {
         /// — and what is known of it.
         cache: PlaneCache,
         /// The plane's canonical name — primitive integer coefficients with a fixed sign, the same
-        /// for every statement of one plane ([`nacre_exact::PlaneName`]), stated in the frame the
-        /// plane's truth is written in (the world for an unmoved plane, the frame before its motion
-        /// for a moved one). `None` for a plane through three vertices that no one frame places —
-        /// vertices on parts moved differently.
+        /// for every statement of one plane ([`nacre::exact::PlaneName`](nacre_exact::PlaneName)),
+        /// stated in the frame the plane's truth is written in (the world for an unmoved plane, the
+        /// frame before its motion for a moved one). `None` for a plane through three vertices that
+        /// no one frame places — vertices on parts moved differently.
         name: Option<nacre_exact::PlaneName>,
     },
     /// A cylinder's cache: a point and unit direction of its axis, a unit `ref_dir` across it, and
@@ -1218,11 +1219,11 @@ impl SurfaceCache {
 
     /// **A point's distance from this cache, and how far it may be while the point is still on the
     /// true surface** — `(distance, allowance)` for `p` a point's realized cache and `beta` its
-    /// per-axis bound ([`PointCache`]'s). `distance` is [`nacre_geom::Surface::distance`] on the
-    /// cached numbers; `allowance` covers what this cache's bound ([`PlaneBound`],
-    /// [`CylinderBound`]), `beta` and the distance's own `f64` rounding can account for, read as an
-    /// `f64` no smaller than itself. `None` unless the cache is realized: an unrealized one states
-    /// no bound.
+    /// per-axis bound ([`PointCache`]'s). `distance` is
+    /// [`nacre::geom::Surface::distance`](nacre_geom::Surface::distance) on the cached numbers;
+    /// `allowance` covers what this cache's bound ([`PlaneBound`], [`CylinderBound`]), `beta` and
+    /// the distance's own `f64` rounding can account for, read as an `f64` no smaller than itself.
+    /// `None` unless the cache is realized: an unrealized one states no bound.
     ///
     /// One-sided: `distance > allowance` proves the point's truth is not on this surface's truth.
     /// The converse proves nothing — the allowance can be up to about twice its exact sum. It
@@ -1258,8 +1259,8 @@ impl SurfaceCache {
         }
     }
 
-    /// The realized geometry as a [`nacre_geom::Surface`] — for its own questions (`distance`,
-    /// `normal_at`, …) and for a consumer that takes any surface.
+    /// The realized geometry as a [`nacre::geom::Surface`](nacre_geom::Surface) — for its own
+    /// questions (`distance`, `normal_at`, …) and for a consumer that takes any surface.
     #[inline]
     pub fn to_geom(&self) -> nacre_geom::Surface {
         match self {
@@ -1429,7 +1430,7 @@ pub struct CylinderBound {
 /// **What a cache knows, as a tag** — [`Cache`]'s three variants without their value and bound
 /// ([`Cache::standing`]). A surface's is read through [`Model::surface_cache_standing`].
 ///
-/// The order is knowledge, and a cache only moves up it (`nacre_ops::refine_caches`). For a
+/// The order is knowledge, and a cache only moves up it (`nacre::ops::refine_caches`). For a
 /// surface: `Unrealized` — nothing has realized it, the construction's own figure stands (no
 /// realization was asked, or there is none: a chain that cannot be read); `Ceiling` — the cheap
 /// road stopped (a history deeper than its cost cap, or undecided at its precision) and a paid

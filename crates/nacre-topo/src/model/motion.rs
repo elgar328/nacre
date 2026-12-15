@@ -308,10 +308,11 @@ impl Model {
     /// under a frame the planes its axis lengths allow (the far cap of a frame whose normal has a
     /// rational length, a wall through its origin). No name for anything else — a turn off the
     /// quarters, a plane a frame carries off the rationals, a **moved**
-    /// [`nacre_exact::PlaneName::Wide`] (`Width` even where its image is narrow), or an overflow —
-    /// and the caller declines rather than guessing, by the cause the door names ([`WorldFail`]: no
-    /// name, no fold or an irrational image is `Unstated`, which is asked before a moved `Wide`
-    /// name's `Width`). An *unmoved* `Wide` name comes back verbatim: it is already world.
+    /// [`nacre::exact::PlaneName::Wide`](nacre_exact::PlaneName::Wide) (`Width` even where its
+    /// image is narrow), or an overflow — and the caller declines rather than guessing, by the
+    /// cause the door names ([`WorldFail`]: no name, no fold or an irrational image is `Unstated`,
+    /// which is asked before a moved `Wide` name's `Width`). An *unmoved* `Wide` name comes back
+    /// verbatim: it is already world.
     ///
     /// **Planes only.** A cylinder has no name ([`Model::surface_name`]), so it answers
     /// `Unstated`; its own world statement is [`Model::world_cylinder_def`].

@@ -68,7 +68,8 @@ impl Model {
     /// an operation builds it, stating its truth. Reaching the store does not compile:
     ///
     /// ```compile_fail,E0616
-    /// let m = nacre_topo::Model::new();
+    /// # mod nacre { pub use nacre_topo as topo; }
+    /// let m = nacre::topo::Model::new();
     /// let _ = m.surfaces.len(); // private field — read through `surface_cache`/`surface_count`
     /// ```
     #[inline]
@@ -85,10 +86,10 @@ impl Model {
     }
 
     /// **A plane's canonical name** — primitive integer coefficients with a fixed sign, the same
-    /// for every statement of one plane ([`nacre_exact::PlaneName`]). Stated in the frame the
-    /// plane's truth is written in: the world for an unmoved plane, the frame before its motion for
-    /// a moved one ([`Model::surface_motion`]); [`Model::world_plane_name`] carries it to the world
-    /// where the motion keeps it rational.
+    /// for every statement of one plane ([`nacre::exact::PlaneName`](nacre_exact::PlaneName)).
+    /// Stated in the frame the plane's truth is written in: the world for an unmoved plane, the
+    /// frame before its motion for a moved one ([`Model::surface_motion`]);
+    /// [`Model::world_plane_name`] carries it to the world where the motion keeps it rational.
     ///
     /// `None` for a cylinder, and for a plane through three vertices that no one frame places —
     /// vertices on parts moved differently.

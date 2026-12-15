@@ -82,7 +82,7 @@ impl From<brep_to_step::Error> for StepError {
 /// builds — each the nearest `f64` of the exact geometry — except behind a history longer than the
 /// caches pay for at build time (a chain of more than 192 recorded motions, or a coordinate the
 /// build-time realization does not settle), where the construction's own figure stands.
-/// `nacre_ops::refine_caches` (`nacre::ops::refine_caches`) pays for those and reports what it
+/// `nacre::ops::refine_caches` pays for those and reports what it
 /// could not settle; call it before exporting such a model. It takes `&mut Model`, which an export
 /// does not.
 ///

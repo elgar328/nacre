@@ -34,7 +34,7 @@ pub enum NotProven {
 /// **The uncertainty a STEP file of `solids` states** — computed on the very numbers the file
 /// writes (the model's caches as they stand), so it says how well the file holds together, not
 /// how close it stands to the exact geometry. How close it stands is what
-/// `nacre_ops::refine_caches` (`nacre::ops::refine_caches`) settles and reports before an export.
+/// `nacre::ops::refine_caches` settles and reports before an export.
 ///
 /// [`to_step`](crate::to_step), [`to_step_solids`](crate::to_step_solids) and
 /// [`write_step`](crate::write_step) write [`Uncertainty::Proven`]'s distance as the file's

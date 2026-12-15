@@ -90,8 +90,9 @@ class PublicApi(unittest.TestCase):
         self.assertFalse(
             len(named),
             f"{len(named)} names the facade does not show in the docs of {read} visible items -- a "
-            "visible doc is the user's manual: say what the item does in the user's words, and move a "
-            "reason that leans on an internal name into a `//` comment:\n"
+            "visible doc is the user's manual: say what the item does in the user's words, spell a path "
+            "as a user of the facade writes it (`nacre::<module>::...`), and move a reason that leans "
+            "on an internal name into a `//` comment:\n"
             + "\n".join(f"  {w}: {n}" for w, n in named),
         )
 

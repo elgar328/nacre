@@ -491,9 +491,19 @@ class Docs(unittest.TestCase):
         exact.index["1"]["links"] = {}
         named, _read, _unread = api.doc_unshown_names(*self.surfaces(self.exact(False), exact))
         self.assertEqual([n for w, n in named if w == "exact::door"], [
-            "crates/x/src/b.rs", "nacre-judge", "nacre-judge::coincidence_for", "polygon::pinch", "tests/a.rs",
-            "「파사드」",
+            "crates/x/src/b.rs", "nacre-judge", "nacre-judge::coincidence_for", "nacre_exact::visible_fn",
+            "polygon::pinch", "tests/a.rs", "「파사드」",
         ])
+
+    def test_a_displayed_path_is_one_a_facade_user_can_write(self):
+        exact = self.exact(True)
+        exact.index["1"]["docs"] = ("See [`nacre::exact::visible_fn`](nacre_exact::visible_fn), "
+                                    "`exact::visible_fn`, `crate::visible_fn`, `super::visible_fn`, "
+                                    "`Self::visible_fn`, `self` and `nacre-exact`.")
+        exact.index["1"]["links"] = {}
+        named, _read, _unread = api.doc_unshown_names(*self.surfaces(self.exact(False), exact))
+        self.assertEqual([n for w, n in named if w == "exact::door"],
+                         ["crate::visible_fn", "super::visible_fn"])
 
     def test_a_visible_item_the_private_build_lacks_is_unread(self):
         shown = self.exact(False)

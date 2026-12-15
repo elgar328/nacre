@@ -50,8 +50,9 @@ What it reads (the checks are `public_api_checks.py`, a `unittest` module, one t
     visible docs     no doc of a visible item names what the facade does not show -- a hidden or
                      private item, an item of a published crate the facade has no module for, a
                      test, a repository file, a design section: a link rustdoc resolved to one, or
-                     what `UnshownNames.named_in` reads -- what it does not read is
-                     `doc_unshown_names`'s doc
+                     what `UnshownNames.named_in` reads, which also takes a path a user of the
+                     facade alone cannot write (`nacre_exact::Mag` for `nacre::exact::Mag`) --
+                     what it does not read is `doc_unshown_names`'s doc
 
 Usage, from anywhere in the repository (minutes the first time, tens of seconds after):
     python3 tools/public_api.py --check     # the eight checks, verbose
@@ -684,11 +685,11 @@ class UnshownNames:
     A path is read with every leading part: a part that starts at a facade
     module is that path, a shorter one is every facade path it ends, and a part only `other` reaches
     names what is not shown -- so a gone name under such a type does too, and a name that is also
-    visible somewhere does not. A layer crate's name (`nacre_topo::`) is its facade module; a path
-    that starts at a published crate the facade has no module for (`nacre_judge::`) is not shown,
-    even when the item has another, shown path -- the user cannot write it. A crate's name reads the
-    same with hyphens (`nacre-judge`); a hyphenated first segment that is no published crate is a
-    word. A doc's `Self::`, `crate::` or `super::` drops to the shorter path.
+    visible somewhere does not. A path that starts at a published crate other than the facade
+    (`nacre_topo::Model`, `nacre_judge::WideFrame`) is one the user cannot write, even when the item
+    has a shown path (`nacre::topo::Model`), and so is one that starts at `crate::`, `self::` or
+    `super::`. A crate's name reads the same with hyphens (`nacre-judge`); a hyphenated first segment
+    that is no published crate is a word. A doc's `Self::` drops to the shorter path.
     """
 
     def __init__(self, shown, other, test_names=frozenset()):
@@ -731,9 +732,12 @@ class UnshownNames:
         return self._items
 
     def names(self, span, bare_members=True):
-        """Whether `span` can only name something not shown. With `bare_members` false (a doc) a
-        one-segment span names one only when it is the name of such an item of `BARE_KINDS`, or of a
-        test function, and ends no visible path."""
+        """Whether `span` can only name something not shown, or is a path a user who depends on the
+        facade alone cannot write. With `bare_members` false (a doc) a one-segment span names one
+        only when it is the name of such an item of `BARE_KINDS`, or of a test function, and ends no
+        visible path. A path of two segments or more is unwritable when it starts at a published
+        crate other than the facade, in either spelling (`nacre_exact::Mag`, `nacre-exact::Mag`),
+        or at `crate`, `self` or `super`; a crate's bare name is a crate, not a path."""
         head, sep, rest = span.partition("::")
         if "-" in head:
             head = head.replace("-", "_")
@@ -741,11 +745,15 @@ class UnshownNames:
                 return False
             span = head + sep + rest
         segs = span.split("::")
-        while segs and segs[0] in ("Self", "crate", "self", "super"):
+        if len(segs) > 1 and segs[0] in ("crate", "self", "super"):
+            return True
+        while segs and segs[0] == "Self":
             segs = segs[1:]
         if segs and segs[0] == FACADE:
             segs = segs[1:]
         if segs and segs[0] in self.unshown_crates():
+            return True
+        if len(segs) > 1 and segs[0] in getattr(self.shown, "crates", {}):
             return True
         if segs and segs[0].startswith(FACADE + "_"):
             segs = [segs[0][len(FACADE) + 1:]] + segs[1:]
