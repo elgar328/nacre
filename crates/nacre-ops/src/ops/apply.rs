@@ -43,27 +43,30 @@ pub fn apply(model: &mut Model, op: &Operation) -> Result<OpOutput, OpError> {
 /// **A log's handles are an index vocabulary, and this is where they are re-anchored.**
 /// Every [`Operation`] but a `Stated` datum names a cell by `Handle`, and those handles belong to the
 /// model the log was *recorded* against — a different arena from the one being built here. A
-/// `Handle`'s identity is its index (`Store`'s manual `Eq`/`Hash` use nothing else), so the
-/// index is the part that carries meaning across models, and [`nacre_store::Store::handle_at`]
-/// turns it back
-/// into a handle of *this* model, one operation at a time.
+/// `Handle`'s identity is its index, so the index is the part that carries meaning across
+/// models, and [`Model::solid_handle_at`](nacre_topo::Model::solid_handle_at) and its siblings
+/// turn it back into a handle of *this* model, one operation at a time.
 ///
-/// **Why one operation at a time, and not a pre-pass**: operation *N*'s handle names a cell
-/// operation *N−1* created, so nothing can be checked before the walk. That also makes it
-/// atomic for free — a re-anchoring failure happens before the operation pushes anything, and
-/// the half-built `model` is local, so the caller never sees a partly-mutated arena.
+/// **One operation at a time**, because operation *N*'s handle names a cell operation *N−1*
+/// created, so nothing can be checked before the walk. A re-anchoring failure therefore happens
+/// before the operation pushes anything, and the half-built model is local, so the caller never
+/// sees a partly-mutated arena.
 ///
 /// **The premise this rests on: the log is the whole history.** Cells put into a model
-/// outside the log (a fixture's `apply` with no log beside it, a direct `push_*`) shift every
-/// later index, and so
-/// does a *late* reject — a boolean that pushed cells before declining leaves them in the
-/// append-only arena while the log has no entry for them. [`OpError::LogHandleOutOfRange`] catches only the case where the index
-/// runs off the end; an index that lands on a real-but-wrong cell cannot be detected here. So a
-/// session that keeps recording after a late reject must rebuild from its log first.
+/// outside the log (an [`apply`](fn@apply) the log does not record) shift every later index,
+/// and so does a *late* reject — a boolean that pushed cells before declining leaves them in the
+/// append-only arena while the log has no entry for them. [`OpError::LogHandleOutOfRange`]
+/// catches only the case where the index runs off the end; an index that lands on a
+/// real-but-wrong cell cannot be detected here. So a session that keeps recording after a late
+/// reject must rebuild from its log first.
 ///
-/// **`apply` does not re-anchor**, deliberately: its model belongs to the caller, so its
-/// handles do too, and quietly re-anchoring there would launder a genuinely foreign handle and
-/// destroy the cross-model guard that catches it.
+/// [`apply`](fn@apply) does not re-anchor: the handles in an operation passed to it must belong
+/// to its model; a debug build panics on a handle of another model.
+// `Store`'s manual `Eq`/`Hash` use nothing but the index, and the `*_handle_at` accessors are
+// `nacre_store::Store::handle_at` underneath. Cells pushed outside the log include a fixture's
+// `apply` with no log beside it and a direct `push_*`. `apply` deliberately does not re-anchor:
+// its model belongs to the caller, so its handles do too, and quietly re-anchoring there would
+// launder a genuinely foreign handle and destroy the cross-model guard that catches it.
 pub fn replay(ops: &[Operation]) -> Result<Model, OpError> {
     let mut model = Model::new();
     for op in ops {

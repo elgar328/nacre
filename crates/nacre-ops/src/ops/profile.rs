@@ -1,9 +1,9 @@
 use super::*;
 /// One closed ring of a [`Profile2d`], stored as its rational truth: its vertices and the step
-/// leaving each — straight to the next vertex, or an arc around a stated centre ([`Edge2d`],
-/// `nacre-geom`'s vocabulary, which is also what its predicates read). `edges[i]` runs
-/// `vertices[i] → vertices[(i + 1) % n]`. Built by `Ring2d::new` (a stated ring, checked), by
-/// `Ring2d::circle`, or by the polygon doors; the fields are private so nothing bypasses them.
+/// leaving each — straight to the next vertex, or an arc around a stated centre ([`Edge2d`]).
+/// `edges[i]` runs `vertices[i] → vertices[(i + 1) % n]`. Built by `Ring2d::new` (a stated ring,
+/// checked), by `Ring2d::circle`, or by the polygon doors; the fields are private so nothing
+/// bypasses them.
 ///
 /// The coordinates are what the author's decimals *spelled* (`Rat::from_decimal`), not the f64s
 /// that carried them — the same truth/cache split every dimension in the kernel gets.
@@ -16,6 +16,7 @@ use super::*;
 /// direction are one arc — their meeting vertex names no corner either: a pair of fillets that ate
 /// their whole edge is a half circle, two half circles are the circle. One vertex with one arc is a
 /// whole circle, and that vertex is its seam.
+// `Edge2d` is `nacre-geom`'s vocabulary, which is also what its predicates read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Ring2d {
     vertices: Vec<[Rat; 2]>,
@@ -131,16 +132,14 @@ impl Ring2d {
 /// A closed planar region: one outer ring and any number of hole rings — straight steps and
 /// circular arcs ([`Ring2d`]).
 ///
-/// **Winding is not the caller's business, and not this type's either.** The rings are stored in
-/// author order; the prism builder is the single place that decides orientation, because it is
-/// the only one that knows the sweep direction (a pocket sweeps *into* a face, which flips what
-/// "counter-clockwise" means). Fixing the winding here as well would put that decision in two
-/// places, which is exactly how the holes and the outer ring come to disagree.
+/// **Winding is not the caller's business.** The rings are stored in author order; the
+/// operation that consumes the profile decides orientation, because it is the one that knows the
+/// sweep direction (a pocket sweeps *into* a face, which flips what "counter-clockwise" means).
 ///
 /// **The constructors take the boundary f64s and keep the truth**:
 /// each coordinate becomes the rational its shortest decimal spells, a dimension outside the
 /// decimal window (`~1e38` above, `~1e-22` below for a 17-digit value) is a named error
-/// **at construction** rather than a silent f64 fallback downstream, and every **flat corner**
+/// **at construction**, and every **flat corner**
 /// (a vertex strictly mid-run on a straight edge) is dissolved — its two walls would be one
 /// plane, so the corner it names has no three-plane definition, and deleting it changes no
 /// geometry. What survives construction is the profile's normal form.
@@ -149,6 +148,10 @@ impl Ring2d {
 /// rings, hole containment) is `O(n²)` and **every operation that consumes a profile runs it
 /// first**, so the kernel never works from an unverified one. [`from_rings`](crate::from_rings)
 /// and [`from_paths`](crate::from_paths) are the checking constructors — the sketch doors.
+// Nor is the winding this type's business: the prism builder is the single place that decides
+// orientation. Fixing the winding here as well would put that decision in two places, which is
+// exactly how the holes and the outer ring come to disagree. The window is named at
+// construction rather than by a silent f64 fallback downstream.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Profile2d {
     outer: Ring2d,
@@ -220,12 +223,11 @@ impl Profile2d {
     /// are pairwise disjoint, and each hole lies inside the outer ring and inside no other hole.
     ///
     /// Every operation that consumes a profile calls this first, so an unverified profile never
-    /// reaches the topology. It is public because an app can ask before it builds.
+    /// reaches the topology. A caller can also run it before it builds.
     ///
     /// **Simplicity is a contract on authored input, not an invariant of kernel data.** A drawn
     /// ring's inside is *defined* by even-odd, which needs simplicity to mean anything; the
-    /// contours a boolean produces get their inside from the arrangement instead, and those may
-    /// legitimately be non-simple (a figure-8 pinch). Do not "unify" the two.
+    /// contours a boolean produces may legitimately be non-simple (a figure-8 pinch).
     ///
     /// Exact — on the truth: every decision is an `orient2d` sign on the rationals the author's
     /// decimals spelled, not on their f64 carriers. The two can disagree (three points collinear
@@ -233,15 +235,17 @@ impl Profile2d {
     /// meaning. Edge indices in the errors refer to the normalized rings [`outer`](Profile2d::outer)
     /// returns — construction dissolved flat corners first.
     ///
-    /// `O(n²)` in the ring size, and it runs on every extrude and every replay of one. Measured
-    /// on a convex ring of 17-digit coordinates (the worst case — nothing short-circuits):
-    /// **36 ms at 100 points, 3.2 s at 1 000** — each rational sign costs ~1.7 µs (the narrow route's gcd reductions; such coordinates stay
-    /// inside `i128`) against an f64 predicate's nanoseconds. Hand-drawn sketches are tens
-    /// of points and pay well under a millisecond; a generator emitting thousands of points per
-    /// ring is firmly outside this function's comfort, and the named follow-ups — an exact
-    /// bounding-box prefilter for the segment pairs, or an f64 filter with a sound error bound
-    /// escalating to `Rat` — are deliberately
-    /// unbuilt until that population exists.
+    /// `O(n²)` in the ring size, and it runs on every extrude and every replay of one: a ring of a
+    /// thousand points can cost seconds.
+    // Public because an app can ask before it builds. The contours a boolean produces get their
+    // inside from the arrangement instead; do not "unify" the two. Measured on a convex ring of
+    // 17-digit coordinates (the worst case — nothing short-circuits): 36 ms at 100 points, 3.2 s at
+    // 1 000 — each rational sign costs ~1.7 µs (the narrow route's gcd reductions; such coordinates
+    // stay inside `i128`) against an f64 predicate's nanoseconds. Hand-drawn sketches are tens
+    // of points and pay well under a millisecond; a generator emitting thousands
+    // of points per ring is firmly outside this function's comfort, and the named follow-ups — an
+    // exact bounding-box prefilter for the segment pairs, or an f64 filter with a sound error
+    // bound escalating to `Rat` — are deliberately unbuilt until that population exists.
     pub fn check(&self) -> Result<(), OpError> {
         // A boolean's figure-8 pinch is `combinatorics::loop_winding`'s to read. The cost above is
         // `measure_profile_check_wall_clock`'s (`src/tests/sketch.rs`).

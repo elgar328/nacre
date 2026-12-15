@@ -2,15 +2,14 @@ use super::*;
 /// A sketch-plane frame: a 2-D point `(u, v)` maps to `origin + u·x + v·y`.
 /// The axes are unit and orthogonal (the constructors ensure it); the normal is `x × y`.
 ///
-/// **The fields are private, and that is the whole point.** Public fields would let a
-/// caller hand the kernel three *normalized* f64 vectors — and normalizing is where the
-/// exactness dies: a plane with normal `(1, 1, 1)` has coefficients `[1, 1, 1, 0]`, three
-/// integers, but its unit axes square to `0.9999999999999999…` and no exact form survives,
-/// leaving the kernel nothing to build on.
-///
-/// So a plane is built through a constructor that **keeps what the caller stated**, and the
-/// axes below are the *realization* of that. The two cannot describe different planes because
-/// only one of them is written down.
+/// A plane is built through a constructor that **keeps what the caller stated**, and the axes
+/// below are the *realization* of that. The two cannot describe different planes because only
+/// one of them is written down.
+// The fields are private, and that is the whole point. Public fields would let a caller hand
+// the kernel three *normalized* f64 vectors — and normalizing is where the exactness dies: a
+// plane with normal `(1, 1, 1)` has coefficients `[1, 1, 1, 0]`, three integers, but its unit
+// axes square to `0.9999999999999999…` and no exact form survives, leaving the kernel nothing to
+// build on.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SketchPlane {
     // `pub(crate)`, not `pub`: the constructors live in this crate's `lib.rs`, and what has to be
@@ -38,8 +37,8 @@ impl SketchPlane {
     /// The world ZX plane: `+u = ẑ`, `+v = x̂`, normal `+ŷ`.
     ///
     /// **The axes are named, not derived.** `ẑ × n` would give `−x̂` here; the convention a
-    /// person expects (and the one the script layer documents) is `+u = ẑ`. A named plane gets to
-    /// say.
+    /// person expects is `+u = ẑ`. A named plane gets to say.
+    // It is also the one the script layer documents.
     pub fn world_zx() -> Self {
         Self::axis_plane([0, 1, 0], [0, 0, 1], [1, 0, 0])
     }
@@ -80,8 +79,9 @@ impl SketchPlane {
     /// **`normal` is kept, not just consumed.** Normalizing it is what destroys the exact
     /// form — the caller's `(1, 1, 1)` is coefficients `[1, 1, 1, 0]`, while `normalize` of it
     /// squares to `0.9999999999999999…`. The unit axes below stay the f64 cache; the definition
-    /// records what was handed in. A normal outside the decimal window simply leaves `def` empty,
-    /// so the definition adds no refusal of its own.
+    /// records what was handed in. A normal outside the decimal window gives a plane with no exact
+    /// form: a datum stated on it is refused ([`OpError::PlaneWithoutExactForm`]).
+    // Such a normal leaves `def` empty, so the definition adds no refusal of its own.
     pub fn from_origin_normal(origin: Point3, normal: Vector3) -> Option<Self> {
         let n = normal.normalize()?;
         let (x_axis, y_axis) = frame_axes(n)?;
@@ -184,14 +184,15 @@ impl SketchPlane {
 
     /// The same plane **moved to pass through `p`**, with `p` as the sketch's `(0, 0)`.
     ///
-    /// **The plane travels with the origin** — `plane(ZX, { origin: … })` sets the position
-    /// as well as the 2-D origin. Keeping the plane in place while moving the origin would leave
-    /// the definition describing one plane and its origin sitting on another: measured on that
-    /// reading, `world_xy().with_origin([0, 0, 0.5])` records `z = 0` for a cap at `z = 0.5`, and a
-    /// boolean built on it loses 0.04 of volume.
-    /// Since the definition is three points and the origin is the first of them, the move is a
-    /// translation of the whole triple: differences (`ref_dir`) and the normal are untouched,
-    /// exactly "translation does not turn `+u`".
+    /// **The plane travels with the origin**: `world_xy().with_origin([0, 0, 0.5])` is the plane
+    /// `z = 0.5`. Since the definition is three points and the origin is the first of them, the
+    /// move is a translation of the whole triple: differences (`ref_dir`) and the normal are
+    /// untouched, exactly "translation does not turn `+u`".
+    // `plane(ZX, { origin: … })` in the script layer sets the position as well as the 2-D origin.
+    // Keeping the plane in place while moving the origin would leave the definition describing one
+    // plane and its origin sitting on another: measured on that reading,
+    // `world_xy().with_origin([0, 0, 0.5])` records `z = 0` for a cap at `z = 0.5`, and a boolean
+    // built on it loses 0.04 of volume.
     pub fn with_origin(mut self, p: Point3) -> Self {
         self.origin = p;
         self.def = self.def.and_then(|d| {
@@ -215,13 +216,8 @@ impl SketchPlane {
     /// definition**. The boundary rule that `Profile2d` applies to coordinates applies to
     /// axes too: what the caller wrote *is* the statement, so the plane through
     /// `[o, o + x, o + y]` and the `+u` direction `x` are recorded exactly. A 45°-rotated frame
-    /// — whose axes never lift to exact orthonormal rationals — extrudes through the frame
-    /// road (wide names included) instead of falling silently to f64.
-    ///
-    /// The **world road** still comes first: a frame whose basis is rational in the world — a
-    /// Pythagorean frame like `(0.6, 0.8, 0)`/`(−0.48, 0.36, 0.8)` — takes the world-rational path
-    /// (asked of the datum's truth, not of these decimals). That population is how the
-    /// `n·n`-overflow walls (the census `wf` family) are built.
+    /// — whose axes never lift to exact orthonormal rationals — is still exact: it does not fall
+    /// back to `f64`.
     ///
     /// **What the definition states — and what it does not.** Three points, `+u`, and the
     /// polarity (point order); the realized frame is *orthonormal*, exactly as for every other
@@ -234,6 +230,11 @@ impl SketchPlane {
     /// Axes outside the decimal window, or a pair degenerate in the decimals (`x × y = 0`), have
     /// no exact form: a datum stated on such a plane is refused
     /// ([`OpError::PlaneWithoutExactForm`]).
+    // A 45°-rotated frame extrudes through the frame road (wide names included). The world road
+    // still comes first: a frame whose basis is rational in the world — a Pythagorean frame like
+    // `(0.6, 0.8, 0)`/`(−0.48, 0.36, 0.8)` — takes the world-rational path (asked of the datum's
+    // truth, not of these decimals). That population is how the `n·n`-overflow walls (the census
+    // `wf` family) are built.
     pub fn from_axes(origin: Point3, x_axis: Vector3, y_axis: Vector3) -> Self {
         let def = (|| {
             let lift = |p: [f64; 3]| {

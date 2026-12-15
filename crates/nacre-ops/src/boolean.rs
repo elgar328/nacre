@@ -37,9 +37,8 @@ pub fn boolean(
 }
 
 /// [`boolean`], and **what the kernel had to assume to get there** — see [`BoolReport`].
-///
-/// A parallel entry point rather than a wider return type: the report is wanted by roughly one
-/// caller in thirty, and changing `boolean`'s signature would rewrite every other one for nothing.
+// A parallel entry point rather than a wider return type: the report is wanted by roughly one
+// caller in thirty, and changing `boolean`'s signature would rewrite every other one for nothing.
 pub fn boolean_with_report(
     model: &mut Model,
     kind: BoolKind,

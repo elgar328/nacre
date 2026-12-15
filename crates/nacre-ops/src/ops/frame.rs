@@ -126,11 +126,12 @@ pub(crate) fn frame_axes(n: Vector3) -> Option<(Vector3, Vector3)> {
 /// `(0, 0)` lies outside the face: read the face's place from this plane and draw the profile there.
 ///
 /// That equality is the contract, not a coincidence: this is [`face_sketch_frame`]'s frame
-/// realized by [`frame_plane`], never a second derivation. A test pins a hand-placed profile
-/// against a boss built in that frame to keep it that way.
+/// realized by [`frame_plane`], never a second derivation.
 ///
 /// `NonPlanarFace` for a curved surface (only a plane carries a frame); `FaceNotInLiveSolid` if no
 /// live solid's outer shell holds the face; `PlaneWithoutExactForm` if its plane has no frame.
+// `face_plane_is_the_frame_pad_places_profiles_in` (`tests/coverage/features.rs`) pins a
+// hand-placed profile against a boss built in that frame to keep it that way.
 pub fn face_plane(model: &Model, face: Handle<Face>) -> Result<SketchPlane, OpError> {
     let frame = face_sketch_frame(model, face)?;
     frame_plane(model, &frame).ok_or(OpError::PlaneWithoutExactForm)
@@ -186,21 +187,23 @@ pub(super) fn frame_basis(
 /// realization.
 ///
 /// **Which frame a face takes is a fact about where the face is, not about how its plane is
-/// stored.** Whether a moved plane carries its motion as a node or had it carried into its points
-/// is the transform's choice of what it can state exactly, so a rule that read the
-/// representation would sketch two identical faces in two frames.
+/// stored.**
 /// - A plane with a world name ([`Model::world_plane_name`], narrow) takes the **arbitrary-axis
 ///   frame of its outward normal in the world**, stated from that name and not carried through
 ///   the plane's chain, in exact arithmetic: the world origin's projection, `+u = ẑ × n`
 ///   (`ŷ × n` when `n` is vertical), right-handed —
 ///   whatever motion put the plane there, a frame or a reflection among it. It is spelled
 ///   `Canonical` wherever that is the same frame (the normal form), `World` otherwise.
-/// - Any other plane (a turn off the quarters, a chain with no fold, a moved wide name, no name)
-///   takes its own `Canonical` frame, carried out by its chain — where a face with no rational
-///   world equation stands decides nothing a rational derivation can state.
+/// - Any other plane — one with no narrow world name — takes its own `Canonical` frame, carried
+///   out by the motions that placed it.
 ///
 /// Errors: `NonPlanarFace`, `FaceNotInLiveSolid`; `PlaneWithoutExactForm` when the plane has no
 /// frame at all (no name, and no judged frame).
+// Whether a moved plane carries its motion as a node or had it carried into its points is the
+// transform's choice of what it can state exactly, so a rule that read the representation would
+// sketch two identical faces in two frames. The planes with no world name: a turn off the
+// quarters, a chain with no fold, a moved wide name, no name — where a face with no rational
+// world equation stands decides nothing a rational derivation can state.
 pub fn face_sketch_frame(model: &Model, face: Handle<Face>) -> Result<SketchFrame, OpError> {
     model
         .live_solids()

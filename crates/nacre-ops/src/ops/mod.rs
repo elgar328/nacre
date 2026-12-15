@@ -38,13 +38,12 @@ pub(crate) use prism::*;
 pub use profile::*;
 
 /// A modelling operation.
-///
-/// **`DatumPlane` is the large variant and it is not boxed.** It carries a [`SketchPlane`] in
-/// its `Stated` arm, which holds a plane's exact rational definition (~400 bytes). An op log is
-/// tens of entries long and is walked once per replay, so the wasted space is measured in
-/// kilobytes; boxing would buy that back at the cost of an indirection on the one type a caller
-/// constructs by hand. (`Extrude` names its plane by handle, inside its [`SketchFrame`], which
-/// keeps it small.)
+// **`DatumPlane` is the large variant and it is not boxed.** It carries a `SketchPlane` in
+// its `Stated` arm, which holds a plane's exact rational definition (~400 bytes). An op log is
+// tens of entries long and is walked once per replay, so the wasted space is measured in
+// kilobytes; boxing would buy that back at the cost of an indirection on the one type a caller
+// constructs by hand. (`Extrude` names its plane by handle, inside its `SketchFrame`, which
+// keeps it small.)
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum Operation {
@@ -58,9 +57,10 @@ pub enum Operation {
     /// A plane minted outside the log leaves a model that is not self-contained, and the
     /// "handles in a log are index vocabulary" contract ([`replay`]) is false for it.
     ///
-    /// The plane may already exist — planes are the one thing interned at construction — in which
-    /// case this returns the handle that exists and the arena does not grow. That is the intended
-    /// answer, not a special case: *same plane, same handle*.
+    /// The plane may already exist, in which case this returns the handle that exists and the
+    /// arena does not grow. That is the intended answer, not a special case: *same plane, same
+    /// handle*.
+    // It can already exist because planes are the one thing interned at construction.
     DatumPlane { def: DatumDef },
     /// Extrude `profile`, drawn in `frame`, by `dist` along that frame's `ŵ` — or against it when
     /// `dist` is negative.
@@ -82,8 +82,7 @@ pub enum Operation {
         profile: Profile2d,
         dist: f64,
     },
-    /// Boolean of two live solids. Inputs the engine cannot answer are
-    /// rejected with [`BoolError`].
+    /// Boolean of two live solids. Inputs it cannot answer are rejected with [`BoolError`].
     Boolean {
         kind: BoolKind,
         a: Handle<Solid>,
@@ -108,7 +107,7 @@ pub enum Operation {
     /// Duplicate `solid` in place, keeping the original live — **the only operation that adds to
     /// `live_solids` without removing anything**. Every other edit supersedes its
     /// input, so this is what makes "cut with the same tool twice", "keep the original and a moved
-    /// copy", and pattern/mirror sugar expressible at all.
+    /// copy", and patterns and mirrored halves expressible at all.
     Copy { solid: Handle<Solid> },
 }
 
@@ -120,9 +119,10 @@ pub enum OpError {
     DegenerateProfile,
     /// A profile coordinate outside the decimal window (`Rat::from_decimal` — `~1e38` above,
     /// `~1e-22` below for a full-width value), so it has no rational truth for the kernel to keep.
-    /// Named **at construction**: the alternative is a silent fall to an f64 prism, which records
-    /// no exact points and whose surfaces cannot survive a motion undemoted. CAD dimensions live
-    /// nowhere near the window's edges; reaching this is an input mistake.
+    /// Named **at construction** of the profile. CAD dimensions live nowhere near the window's
+    /// edges; reaching this is an input mistake.
+    // The alternative to naming it at construction would be a silent fall to an f64 prism, which
+    // would record no exact points and whose surfaces could not survive a motion undemoted.
     ProfileOutsideDecimalWindow {
         /// Which ring of the profile.
         ring: ProfileRing,
@@ -142,8 +142,8 @@ pub enum OpError {
     /// A profile ring repeats a point, so one of its edges has zero length. It would leave a
     /// degenerate edge in the topology. (Reported apart from
     /// [`OpError::SelfIntersectingProfile`] because "you typed the same point twice" and "your
-    /// outline crosses itself" are different mistakes to the author, though the same predicate
-    /// finds them.)
+    /// outline crosses itself" are different mistakes to the author.)
+    // The same predicate finds both.
     ZeroLengthProfileEdge {
         /// Which ring of the profile.
         ring: ProfileRing,
@@ -158,9 +158,9 @@ pub enum OpError {
         /// The second ring.
         b: ProfileRing,
     },
-    /// A hole ring lies outside the outer ring, so it cuts nothing. Left unchecked this is a
-    /// *silent* wrong: the prism builds, `validate` is clean, and the volume comes out reduced by
-    /// a hole that is not there.
+    /// A hole ring lies outside the outer ring, so it cuts nothing.
+    // Left unchecked this would be a *silent* wrong: the prism would build, `validate` would be
+    // clean, and the volume would come out reduced by a hole that is not there.
     HoleNotInsideOuter {
         /// The index in [`Profile2d::holes`].
         hole: usize,
@@ -177,25 +177,28 @@ pub enum OpError {
     /// Checked arithmetic overflowed while classifying the profile — `SketchError::Undecidable`'s
     /// twin. Refused by name; nothing guesses.
     ProfileUndecidable,
-    /// An arc that is not a whole number of quarter turns. The builder's exact winding reads a
-    /// ring's area as `a + b·π`, which needs every arc's angle to be a multiple of `π/2`; the
-    /// vocabulary states such an arc exactly (a `3-4-5` lens is a valid region), the builder does
-    /// not stand it yet — that family opens with named points.
+    /// An arc in the profile that is not a whole number of quarter turns. Such an arc is stated
+    /// exactly (a `3-4-5` lens is a valid region), but an extrude builds only arcs whose angle is a
+    /// multiple of `π/2`, as [`arc_turns`](crate::arc_turns) and [`Ring2d::circle`] make them.
+    // The builder's exact winding reads a ring's area as `a + b·π`, which needs every arc's angle
+    // to be a multiple of `π/2`; the builder does not stand other arcs, and that family needs
+    // named points.
     ArcSweepNotQuarterTurn,
     /// An extrusion distance of zero: a prism of no thickness. Either sign is a side
     /// ([`Operation::Extrude`]); zero is neither.
     ZeroDistance,
     /// An extrusion distance outside the decimal window (`Rat::from_decimal` — `~1e38` above,
     /// `~1e-22` below for a full-width value): it has no rational truth for the sweep to be
-    /// computed in. The sibling of [`OpError::ProfileOutsideDecimalWindow`], named at the
-    /// operation's door rather than falling silently to a point-less f64 prism.
+    /// computed in. The sibling of [`OpError::ProfileOutsideDecimalWindow`], refused when the
+    /// operation runs.
+    // Named at the operation's door rather than falling silently to a point-less f64 prism.
     DistOutsideDecimalWindow,
     /// A plane the operation builds on or through has no exact form to build in: the sketch plane
     /// or the frame chain carrying it (its axes fell outside the decimal window or were
     /// degenerate, or the placement arithmetic overflowed `i128`), a datum's plane or a vertex it
-    /// is built through, or a corner a prism names where a straight wall meets an arc wall. A
-    /// prism built silently in f64 instead would record no exact points and could not survive a
-    /// motion — a named reject is the honest answer.
+    /// is built through, or a corner a prism names where a straight wall meets an arc wall.
+    // A prism built silently in f64 instead would record no exact points and could not survive a
+    // motion — a named reject is the honest answer.
     PlaneWithoutExactForm,
     /// A [`SketchFrame::named`] coordinate (origin or `ref_dir`) outside the decimal window
     /// (`Rat::from_decimal`), so the frame claim has no exact statement to check. The frame
@@ -212,7 +215,7 @@ pub enum OpError {
     /// zero-length profile edge).
     DegenerateGeometry,
     /// A sketch asked to stand on a face or surface that is not planar (only planar faces carry a
-    /// sketch frame; curved-face features arrive with the analytic-surface milestone).
+    /// sketch frame).
     NonPlanarFace,
     /// A face asked for its sketch frame belongs to no live solid's outer shell (a stale or
     /// non-live handle).
@@ -223,24 +226,27 @@ pub enum OpError {
     SolidNotLive,
     /// A vertex or edge of a `Transform`/`Copy` input names a surface that is not one
     /// of that solid's face surfaces, so its exact definition cannot be carried onto the duplicate.
-    /// The solid's provenance is inconsistent — declined rather than aborting the kernel, and
-    /// unreached in the suite (the definitions and the result faces both name the plane class's
-    /// representative surface).
+    /// The solid's provenance is inconsistent — declined rather than aborting the kernel.
+    // Unreached in the suite: the definitions and the result faces both name the plane class's
+    // representative surface.
     OriginNotOnSolid,
-    /// A `Mirror` input carries curved geometry (a cylindrical face, a circular edge). A
-    /// reflection reverses a circle's parametrisation, and which convention a mirrored curved
-    /// surface should take is not decided, so it is declined rather than guessed.
+    /// A `Mirror` input carries curved geometry (a cylindrical face, a circular edge). Mirroring
+    /// curved geometry is not supported.
+    // A reflection reverses a circle's parametrisation, and which convention a mirrored curved
+    // surface should take is not decided, so it is declined rather than guessed.
     MirrorNotPlanar,
     /// A datum offset of zero. **It is a reject, not a no-op**: the plane it names is one the
-    /// model already holds, but stated in a different coordinate system — and a plane is interned
-    /// on `(name, motion)`, so accepting it would hand that plane a *second* handle. Planes are the
-    /// one thing interned at construction precisely so that cannot happen, and flush contact is
-    /// decided by comparing handles. Every nonzero offset of a tilted plane is irrational in the
-    /// world and therefore has no rival statement; zero is the only case that collides.
+    /// model already holds, but stated in a different coordinate system, and accepting it would
+    /// hand that plane a *second* handle.
+    // It would mint a second handle because a plane is interned on `(name, motion)`. Planes are the
+    // one thing interned at construction precisely so that cannot happen, and flush contact is
+    // decided by comparing handles. Every nonzero offset of a tilted plane is irrational in the
+    // world and therefore has no rival statement; zero is the only case that collides.
     ZeroOffset,
-    /// A datum named the same vertex twice — sorting reveals it, and two points do not fix a
-    /// plane. Distinct from [`OpError::CollinearVertices`]: three different points on a line is a
-    /// different mistake from two points and a typo.
+    /// A datum named the same vertex twice — two points do not fix a plane. Distinct from
+    /// [`OpError::CollinearVertices`]: three different points on a line is a different mistake from
+    /// two points and a typo.
+    // Sorting the three reveals it.
     DuplicateVertex,
     /// A datum named three vertices that lie on one line — no unique plane through them.
     CollinearVertices,
@@ -255,12 +261,11 @@ pub enum OpError {
     /// planes lie in two frames (a cut between a turned operand and a still one leaves such
     /// corners), give a datum with no name whose frame is judged from the vertices' planes. A
     /// vertex on such a datum is one judged level deeper, and that depth is refused here.
-    ///
-    /// It is named separately so that "how much does this cost us today" stays countable.
+    // It is named separately so that "how much does this cost us today" stays countable.
     VerticesInMixedFrames,
-    /// A mixed-frame datum's **judged frame could not be decided** at the fixed rung: no
-    /// arbitrary-axis branch's squared length — or the normal's, or the origin's denominator —
-    /// could be bounded away from zero.
+    /// A mixed-frame datum's **judged frame could not be decided** at the fixed precision it is
+    /// judged at: no arbitrary-axis branch's squared length — or the normal's, or the origin's
+    /// denominator — could be bounded away from zero.
     ///
     /// Deliberately **not** [`OpError::CollinearVertices`] and not
     /// [`OpError::DegenerateGeometry`]: both claim the construction *is* degenerate, and an
@@ -400,11 +405,12 @@ pub enum LogCell {
 pub enum DatumDef {
     /// **Stated in world coordinates.** Every [`SketchPlane`] constructor produces this, so the
     /// vocabulary a caller already has — `world_xy`, `from_origin_normal`, `through_points`,
-    /// `from_axes`, `with_origin` — is the vocabulary of a datum, unchanged. It is also the whole
-    /// of today's population: every plane any operation states is a rational point triple.
+    /// `from_axes`, `with_origin` — is the vocabulary of a datum, unchanged.
     ///
     /// [`OpError::PlaneWithoutExactForm`] when the plane carries no exact statement (a coordinate
     /// outside the decimal window, a zero normal) — the same proposition that error already names.
+    // It is also the whole of today's population: every plane any operation states is a rational
+    // point triple.
     Stated(SketchPlane),
     /// **The plane through three vertices the model already holds** — named, not measured.
     ///
@@ -421,11 +427,12 @@ pub enum DatumDef {
     /// which way the frame's `ŵ` faces, and the sign of a later `dist` chooses the side
     /// ([`Operation::Extrude`]).
     ///
-    /// Rejects by cause rather than by one blanket failure, because the causes have different
-    /// futures: [`OpError::VerticesInMixedFrames`] waits on judging a datum through a vertex of a
-    /// nameless datum (see there), [`OpError::ThroughFrameUndecided`] on the judged frame's fixed
-    /// precision, and the rest are the caller's. (Width is not a cause: a meet wider than `Rat`
-    /// still names its plane.)
+    /// Rejects by cause: [`OpError::VerticesInMixedFrames`] and [`OpError::ThroughFrameUndecided`]
+    /// are limits of what the kernel decides, and the rest are the caller's. (Width is not a cause:
+    /// a meet wider than `Rat` still names its plane.)
+    // By cause rather than by one blanket failure, because the causes have different futures:
+    // `VerticesInMixedFrames` waits on judging a datum through a vertex of a nameless datum,
+    // `ThroughFrameUndecided` on the judged frame's fixed precision.
     // Measured on tilted geometry: every one of 220 triples produced a plane with a different name
     // than the plane actually through them (`tests/instruments/point_width.rs`).
     ThroughVertices([Handle<Vertex>; 3]),
@@ -434,10 +441,7 @@ pub enum DatumDef {
     ///
     /// **This is the exact form of an offset, and the frame is why.** In the world, "d along the
     /// normal" of a tilted plane is `p + d·n̂` — irrational, because `n̂` carries a square root.
-    /// Inside the frame the same plane is `w = d` and every coordinate is a written decimal; the
-    /// irrationality lives in the frame's realization, which is machinery the kernel already has.
-    /// It is also the alternative to floating a sketch origin off
-    /// its plane.
+    /// Inside the frame the same plane is `w = d` and every coordinate is a written decimal.
     ///
     /// `frame` is taken rather than a bare handle so a caller can say **which side**: `+dist` runs
     /// along the frame's `ŵ`, which for a face's frame is its outward normal. The plane's
@@ -449,16 +453,17 @@ pub enum DatumDef {
     /// Rejects: [`OpError::ZeroOffset`] (`dist == 0` names the plane you already hold),
     /// [`OpError::DistOutsideDecimalWindow`], [`OpError::PlaneWithoutExactForm`] (the frame cannot
     /// be realized exactly, or its world form overflows).
+    // The irrationality lives in the frame's realization, which is machinery the kernel already
+    // has. This is also the alternative to floating a sketch origin off its plane.
     Offset { frame: SketchFrame, dist: f64 },
 }
 
 /// The handles an operation produced. Not `Copy`: `Extrude` carries a `Vec`.
-///
-/// **`DatumPlane` is the large variant and it is not boxed**, for the same reason
-/// [`Operation::Extrude`] is not: it carries a [`SketchFrame`], whose `Named` placement is six
-/// `Rat`s. An `OpOutput` is a return value — one per `apply`, read and dropped, never accumulated
-/// — so the width costs a stack copy, and boxing would buy that back by putting an indirection on
-/// the value every caller destructures.
+// `DatumPlane` is the large variant and it is not boxed, for the same reason `Operation`'s
+// large variant is not: it carries a `SketchFrame`, whose `Named` placement is six `Rat`s. An
+// `OpOutput` is a return value — one per `apply`, read and dropped, never accumulated — so the
+// width costs a stack copy, and boxing would buy that back by putting an indirection on the
+// value every caller destructures.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum OpOutput {
@@ -469,7 +474,9 @@ pub enum OpOutput {
         faces: Vec<Handle<Face>>,
     },
     /// The boolean result solids (supersede both inputs). Usually one; a boolean that severs the
-    /// body yields several, and `Cut(A, A)` (deferred) would yield none.
+    /// body yields several, and one that leaves no material (a `Common` of solids that do not
+    /// meet) yields none.
+    // `Cut(A, A)` (deferred) would yield none.
     Boolean { solids: Vec<Handle<Solid>> },
     /// The transformed solid (supersedes the input).
     Transform { solid: Handle<Solid> },
@@ -496,22 +503,22 @@ pub enum OpOutput {
 }
 
 /// **Which frame a sketch lives in** — the plane (a handle: one statement of the plane, shared
-/// with every face on it), its [`nacre_topo::FramePlacement`], and whether `ŵ` runs against the
-/// plane's normal — its own name's, as its chain carries it — to face the way the sketch does.
-/// Everything a
-/// [`nacre_topo::Motion::Frame`] node needs, before the model has one.
+/// with every face on it), its [`FramePlacement`](nacre_topo::FramePlacement), and whether `ŵ`
+/// runs against the plane's normal — its own name's, as its chain carries it — to face the way
+/// the sketch does. Everything a [`Motion::Frame`](nacre_topo::Motion::Frame) node needs, before
+/// the model has one.
 ///
-/// **The fields are private and the constructors validate** — the reason this type is not a
-/// plain record. A `Named` placement is a *claim*: "this origin lies on that plane, this
-/// direction crosses its normal". [`SketchFrame::named`] checks the claim exactly, at
-/// construction, and rejects by name — silently substituting `Canonical` would move a caller's
-/// sketch and answer a question they did not ask. A public
-/// field would let a literal walk around the check.
+/// **The fields are private and the constructors validate.** A `Named` placement is a *claim*:
+/// "this origin lies on that plane, this direction crosses its normal". [`SketchFrame::named`]
+/// checks the claim exactly, at construction, and rejects by name — silently substituting
+/// `Canonical` would move a caller's sketch and answer a question they did not ask.
 ///
 /// **`flip` is not the caller's to state** — the canonical coefficients carry no direction, so
 /// which way `ŵ` must face is a fact about the *use* (a sweep's sense, a face's outward normal),
 /// decided by the consuming operation from the truth: which way that use faces against the
 /// plane's own facing. Constructors set `false`.
+// The validation is the reason this type is not a plain record: a public field would let a
+// literal walk around the check.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SketchFrame {
     plane: Handle<Surface>,
@@ -521,8 +528,9 @@ pub struct SketchFrame {
 
 impl SketchFrame {
     /// The frame nobody named: origin at the world origin's projection, axes by the
-    /// arbitrary-axis convention — derived from the plane when the chain is flattened, stored
-    /// nowhere. No claim is made, so there is nothing to validate.
+    /// arbitrary-axis convention — derived from the plane, stored nowhere. No claim is made, so
+    /// there is nothing to validate.
+    // It is derived when the chain is flattened.
     pub fn canonical(plane: Handle<Surface>) -> SketchFrame {
         SketchFrame {
             plane,
@@ -539,15 +547,17 @@ impl SketchFrame {
     /// ZX plane `+u = −x̂`, while the convention — and `SketchPlane::world_zx` — says `+u = +ẑ`.
     /// Derived and stated differ there and only there, so a caller who reached for
     /// [`SketchFrame::canonical`] on the ZX seed would find their sketch a quarter turn from where
-    /// they asked. This function is where that one exception lives, spelled once.
+    /// they asked.
     ///
-    /// **`flip` is `false` and that is a measurement, not a derivation**: each seed's canonical
-    /// `ŵ` realizes to `+axis` because of how `Model::new` writes the seeds' points and how the
-    /// canonical name normalizes.
+    /// **`flip` is `false`**: each frame's `ŵ` is its plane's positive axis (`+ẑ` for XY, `+x̂` for
+    /// YZ, `+ŷ` for ZX).
     ///
     /// To sketch facing the *other* way, state a plane facing that way
     /// ([`Operation::DatumPlane`] turns `flip` to face the normal you state) — the same move as
-    /// writing `SketchPlane::from_origin_normal(o, -ẑ)` today.
+    /// writing `SketchPlane::from_origin_normal(o, -ẑ)`.
+    // This function is where that one exception lives, spelled once. `flip` being `false` is a
+    // measurement, not a derivation: each seed's canonical `ŵ` realizes to `+axis` because of how
+    // `Model::new` writes the seeds' points and how the canonical name normalizes.
     pub fn world(model: &Model, axis: nacre_exact::Axis) -> SketchFrame {
         // `flip` is pinned by `a_world_frame_faces_its_axis`, and by
         // `a_seeded_planes_canonical_frame_is_the_world_basis_exactly` underneath it. Re-seed the

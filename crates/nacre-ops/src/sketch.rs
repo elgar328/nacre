@@ -201,9 +201,12 @@ fn r2_of(center: [Rat; 2], start: [Rat; 2]) -> Result<Rat, SketchError> {
 /// The arc from `start` around `center` through `quarter_turns` right angles — positive is
 /// counter-clockwise (`+x → +y` in the sketch's own frame), `±1..=±3` — as the step it is and
 /// **the vertex it ends on**. The end is the start **rotated in `Rat`**: it lies on the circle by
-/// construction, and no computed value passes through f64. Today's whole arc vocabulary is this
-/// door, [`arc_to_rat`] and [`Ring2d::circle`]; an arbitrary angle is a point the kernel would
-/// have to *name* (a start turned by θ), which is a later vocabulary, not a rounding.
+/// construction, and no computed value passes through f64. An arc by an arbitrary angle θ is
+/// not offered: the start turned by θ is in general not a rational point ([`arc_to_rat`] takes
+/// an end that is).
+// The whole arc vocabulary is this door, `arc_to_rat` and `Ring2d::circle` (with their `Rat`
+// twins); an arbitrary angle is a point the kernel would have to *name* (a start turned by θ),
+// not a rounding.
 pub fn arc_turns(
     center: Point2,
     start: Point2,
@@ -386,9 +389,10 @@ impl Ring2d {
 /// so a ring inside a hole is material again (an island), and each becomes a profile of its own.
 /// A hole is attached to its *immediate* container, the deepest ring that contains it.
 ///
-/// There is no fill-rule parameter. Even-odd is the rule; offering the choice would mean asking
-/// callers to understand a distinction the syntax deliberately hides, and for the simple,
-/// non-touching rings this accepts, even-odd and non-zero agree anyway.
+/// There is no fill-rule parameter. Even-odd is the rule, and for the simple, non-touching rings
+/// this accepts, even-odd and non-zero agree anyway.
+// Offering the choice would mean asking callers to understand a distinction the syntax
+// deliberately hides.
 pub fn from_rings(rings: Vec<Vec<Point2>>) -> Result<Vec<Profile2d>, SketchError> {
     for (i, r) in rings.iter().enumerate() {
         if r.len() < 3 {
