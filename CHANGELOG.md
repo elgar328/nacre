@@ -8,6 +8,8 @@ While the version is `0.0.z`, every release may break anything.
 
 ## [Unreleased]
 
+## [0.0.2] - 2026-12-16
+
 ### Added
 
 - `exact::num_bigint` re-exports the `num-bigint` crate, whose `BigInt` a wide `exact::PlaneName` and an `exact::BigRat` carry.
@@ -193,6 +195,7 @@ While the version is `0.0.z`, every release may break anything.
 
 - Placeholder that reserves the `nacre` name on crates.io; it contains no kernel.
 
-[Unreleased]: https://github.com/elgar328/nacre/compare/v0.0.1...HEAD
+[Unreleased]: https://github.com/elgar328/nacre/compare/v0.0.2...HEAD
+[0.0.2]: https://github.com/elgar328/nacre/compare/v0.0.1...v0.0.2
 [0.0.1]: https://github.com/elgar328/nacre/releases/tag/v0.0.1
 [0.0.0]: https://crates.io/crates/nacre/0.0.0
