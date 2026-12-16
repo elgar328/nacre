@@ -5,7 +5,7 @@ resolver = "3"
 members = ["crates/*"]
 
 [workspace.package]
-version = "0.0.2"
+version = "0.0.3-dev"
 edition = "2024"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/elgar328/nacre"
@@ -33,19 +33,19 @@ astro-float = { version = "0.9.5", default-features = false, features = ["std"] 
 # must not inherit from here: a dev-dependency with a version is kept in the published
 # manifest, and the layers' tests depend on each other in a cycle (`nacre-ops`'s tests use
 # the layers above it, and theirs use `nacre-ops`), which would leave no valid publish order.
-nacre-store = { path = "crates/nacre-store", version = "0.0.2" }
-nacre-math = { path = "crates/nacre-math", version = "0.0.2" }
-nacre-exact = { path = "crates/nacre-exact", version = "0.0.2" }
-nacre-predicates = { path = "crates/nacre-predicates", version = "0.0.2" }
-nacre-geom = { path = "crates/nacre-geom", version = "0.0.2" }
-nacre-judge = { path = "crates/nacre-judge", version = "0.0.2" }
-nacre-topo = { path = "crates/nacre-topo", version = "0.0.2" }
+nacre-store = { path = "crates/nacre-store", version = "0.0.3-dev" }
+nacre-math = { path = "crates/nacre-math", version = "0.0.3-dev" }
+nacre-exact = { path = "crates/nacre-exact", version = "0.0.3-dev" }
+nacre-predicates = { path = "crates/nacre-predicates", version = "0.0.3-dev" }
+nacre-geom = { path = "crates/nacre-geom", version = "0.0.3-dev" }
+nacre-judge = { path = "crates/nacre-judge", version = "0.0.3-dev" }
+nacre-topo = { path = "crates/nacre-topo", version = "0.0.3-dev" }
 # Without defaults, so the facade's own `parallel` feature is what turns rayon on.
-nacre-ops = { path = "crates/nacre-ops", version = "0.0.2", default-features = false }
-nacre-props = { path = "crates/nacre-props", version = "0.0.2" }
-nacre-step = { path = "crates/nacre-step", version = "0.0.2" }
-nacre-tess = { path = "crates/nacre-tess", version = "0.0.2" }
-nacre-validate = { path = "crates/nacre-validate", version = "0.0.2" }
+nacre-ops = { path = "crates/nacre-ops", version = "0.0.3-dev", default-features = false }
+nacre-props = { path = "crates/nacre-props", version = "0.0.3-dev" }
+nacre-step = { path = "crates/nacre-step", version = "0.0.3-dev" }
+nacre-tess = { path = "crates/nacre-tess", version = "0.0.3-dev" }
+nacre-validate = { path = "crates/nacre-validate", version = "0.0.3-dev" }
 
 # **The tests are the slow thing, and they are slow for one reason: the optimizer level.**
 #
