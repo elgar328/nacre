@@ -388,3 +388,21 @@ fn a_forty_fin_ring_builds_despite_exact_mirror_symmetry() {
             .unwrap_or_else(|e| panic!("fin {i} ({}deg) declined: {e:?}", 9 * i))[0];
     }
 }
+
+/// A superseded handle is a caller mistake; moving it would resurrect a shape the log says is
+/// gone, and hide the bug.
+#[test]
+fn moving_a_consumed_solid_is_rejected() {
+    let (mut m, l, _) = l_and_corner_box();
+    let _ = xf(&mut m, l, rot30());
+
+    let err = apply(
+        &mut m,
+        &Operation::Transform {
+            solid: l,
+            isometry: rot30(),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err, OpError::SolidNotLive);
+}

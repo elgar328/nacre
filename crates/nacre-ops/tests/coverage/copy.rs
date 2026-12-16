@@ -55,7 +55,7 @@ fn a_copy_leaves_the_original_live() {
         "both live: {:?}",
         m.live_solids().to_vec()
     );
-    assert!(m.live_solids().contains(&a) && m.live_solids().contains(&b));
+    assert!(m.is_live(a) && m.is_live(b));
     assert!((volume(&m, b) - volume(&m, a)).abs() < 1e-12);
     assert!(nacre_validate::validate(&m).is_empty());
 }

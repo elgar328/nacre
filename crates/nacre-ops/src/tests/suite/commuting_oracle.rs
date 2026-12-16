@@ -196,7 +196,7 @@ fn sorted_vertex_bits(m: &Model, solids: &[Handle<Solid>]) -> Vec<(u8, [u64; 3])
 #[derive(Debug, Clone, PartialEq)]
 enum Digest {
     NotAsked,
-    /// Moving the unmoved result was refused (`OriginNotOnSolid`): nothing to compare bits with.
+    /// Moving the unmoved result was refused: nothing to compare bits with.
     Refused,
     Identical,
     /// Equal once pierce vertices are left out.

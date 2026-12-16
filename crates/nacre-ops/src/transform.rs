@@ -21,16 +21,6 @@ pub(crate) fn transform(
     solid: Handle<Solid>,
     isometry: &Isometry,
 ) -> Result<Handle<Solid>, OpError> {
-    // A foreign handle answers "yes" here: `Handle`'s equality is its index, deliberately (it has
-    // no `T: Eq` bound to give). The guard is one step further in — the first `get` dies with the
-    // cross-store message. Re-anchoring in `replay` restores the premise for a log; a handle
-    // passed straight to `apply` from another model is a caller bug and stays one.
-    if !model.live_solids().contains(&solid) {
-        return Err(OpError::SolidNotLive);
-    }
-    if !defs_are_remappable(model, solid) {
-        return Err(OpError::OriginNotOnSolid);
-    }
     let out = transform_solid(model, solid, &Xform::Rigid(isometry))?;
     model.supersede_live(&[solid]);
     Ok(out)
@@ -53,16 +43,6 @@ pub(crate) fn transform(
 /// A non-live input is rejected rather than resurrected: reusing a superseded handle is a caller
 /// bug, and letting it succeed would hide it.
 pub(crate) fn copy(model: &mut Model, solid: Handle<Solid>) -> Result<Handle<Solid>, OpError> {
-    // A foreign handle answers "yes" here: `Handle`'s equality is its index, deliberately (it has
-    // no `T: Eq` bound to give). The guard is one step further in — the first `get` dies with the
-    // cross-store message. Re-anchoring in `replay` restores the premise for a log; a handle
-    // passed straight to `apply` from another model is a caller bug and stays one.
-    if !model.live_solids().contains(&solid) {
-        return Err(OpError::SolidNotLive);
-    }
-    if !defs_are_remappable(model, solid) {
-        return Err(OpError::OriginNotOnSolid);
-    }
     let zero = Isometry::translation([Rat::from_int(0); 3]);
     // `push_solid` registers the twin as live; the input is *not* retained away — that missing
     // line is the whole difference from `transform`.
@@ -72,7 +52,7 @@ pub(crate) fn copy(model: &mut Model, solid: Handle<Solid>) -> Result<Handle<Sol
 /// Whether every vertex **definition** in `solid` names surfaces the walk will remap — that is,
 /// face surfaces of this solid. The remap cannot proceed otherwise, and a kernel must decline
 /// rather than abort ("honest-reject > silent-wrong"; `assemble_fuse_cut` takes the same line at
-/// its own naming failure), so the three entry points check first and reject.
+/// its own naming failure), so the walk ([`transform_solid`]) checks first and rejects.
 ///
 /// **Every definition is checked** — the definition is
 /// the vertex's identity, so every def must remap. The gate is expected to fire **zero** times
@@ -141,16 +121,6 @@ pub(crate) fn mirror(
     axis: Axis,
     offset: Rat,
 ) -> Result<Handle<Solid>, OpError> {
-    // A foreign handle answers "yes" here: `Handle`'s equality is its index, deliberately (it has
-    // no `T: Eq` bound to give). The guard is one step further in — the first `get` dies with the
-    // cross-store message. Re-anchoring in `replay` restores the premise for a log; a handle
-    // passed straight to `apply` from another model is a caller bug and stays one.
-    if !model.live_solids().contains(&solid) {
-        return Err(OpError::SolidNotLive);
-    }
-    if !defs_are_remappable(model, solid) {
-        return Err(OpError::OriginNotOnSolid);
-    }
     let out = transform_solid(model, solid, &Xform::mirror(axis, offset))?;
     model.supersede_live(&[solid]);
     Ok(out)
@@ -480,12 +450,21 @@ fn transform_surface(
 /// preserves dot products, `sign(plane.normal · n_out)` is then unchanged too, which is exactly
 /// what the `Orientation` flag records.
 ///
-/// `Err` only when the motion has no image for some cell's geometry (a mirrored cylinder).
+/// Errors, the first two before anything is pushed: `SolidNotLive` (the input is not live),
+/// `OriginNotOnSolid` (a vertex definition does not remap — [`defs_are_remappable`]),
+/// `MirrorNotPlanar` (the motion has no image for some surface — a mirrored cylinder) and
+/// `DegenerateGeometry` (a moved edge's curve does not derive).
 fn transform_solid(
     model: &mut Model,
     solid: Handle<Solid>,
     motion: &Xform<'_>,
 ) -> Result<Handle<Solid>, OpError> {
+    if !model.is_live(solid) {
+        return Err(OpError::SolidNotLive);
+    }
+    if !defs_are_remappable(model, solid) {
+        return Err(OpError::OriginNotOnSolid);
+    }
     let offset = motion
         .rigid()
         .map(|iso| Vector3::from_array(iso.offset_f64()))
@@ -714,7 +693,7 @@ fn transform_solid(
     }
     let mut vert_map: HashMap<Handle<Vertex>, Handle<Vertex>> = HashMap::new();
     for &vh in &vert_order {
-        // `defs_are_remappable` cleared every definition handle before the walk began.
+        // `defs_are_remappable` cleared every definition handle at the top of the walk.
         let remap = |s: Handle<Surface>| {
             *surf_map
                 .get(&s)

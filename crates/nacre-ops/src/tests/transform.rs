@@ -287,8 +287,6 @@ fn an_overflow_splits_the_representation_not_the_world() {
     assert_eq!(bits_a, bits_b, "and one realization");
 }
 
-/// **A moved cylinder records its history instead of silently degrading.**
-/// The truth variant has a motion slot of its own, and this is it working.
 /// Positive control: the remap gate **bites** — a walkable solid whose vertex
 /// definition names a foreign surface is rejected with `OriginNotOnSolid`.
 /// Without it, "the gate fired zero times across the
@@ -401,6 +399,8 @@ fn a_moved_cylinders_seam_defs_repoint_to_the_twin() {
     assert!(seams > 0, "the sweep saw no seam vertices at all");
 }
 
+/// **A moved cylinder records its history instead of silently degrading.**
+/// The truth variant has a motion slot of its own, and this is it working.
 #[test]
 fn a_rotated_cylinder_records_its_motion() {
     let mut m = Model::new();

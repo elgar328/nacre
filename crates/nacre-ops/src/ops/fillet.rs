@@ -485,7 +485,7 @@ pub(crate) fn fillet(
     edges: &[Handle<Edge>],
     radius: f64,
 ) -> Result<Handle<Solid>, OpError> {
-    if !model.live_solids().contains(&solid) {
+    if !model.is_live(solid) {
         return Err(OpError::SolidNotLive);
     }
     if edges.is_empty() {

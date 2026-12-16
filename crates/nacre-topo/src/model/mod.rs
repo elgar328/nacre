@@ -168,6 +168,21 @@ impl Model {
         &self.live_solids
     }
 
+    /// Whether `solid` is live — the question an editing operation asks of the solid it acts on.
+    ///
+    /// Membership compares by index: `Handle`'s equality is its index (it has no `T: Eq` bound to
+    /// give, and every hashed-handle map in this crate leans on that), so a handle minted by another
+    /// model whose index is live here answers `true`. The cross-store guard is further in, and in
+    /// debug builds only — a later read of the cell dies with its message. The premise is that the
+    /// handle is this model's: `nacre_ops::replay` re-anchors a log's handles onto the model it
+    /// builds, and a handle passed straight to `nacre_ops::apply` from another model is a caller bug
+    /// and stays one.
+    #[doc(hidden)]
+    #[inline]
+    pub fn is_live(&self, solid: Handle<Solid>) -> bool {
+        self.live_solids.contains(&solid)
+    }
+
     /// **Drop these solids from the live set** — supersede, the editing ops' half.
     ///
     /// **Order-preserving on the survivors, and that is load-bearing, not incidental.**

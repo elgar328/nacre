@@ -313,7 +313,7 @@ fn transform_log() -> (Vec<Operation>, Model) {
 // The contract
 // ─────────────────────────────────────────────────────────────────────────────
 //
-// `live_solids.contains(&h)` and `faces.contains(&f)` compare handles by index only, so a
+// `Model::is_live` and `faces.contains(&f)` compare handles by index only, so a
 // foreign handle answers "yes, I am live" — `Store::get`'s guard is one step inside the door, not
 // the door. `replay` re-anchors the log's indices onto the model it is building, so these three
 // logs reproduce their scratch-built twins — arena for arena, in both profiles.
@@ -1436,8 +1436,9 @@ fn every_variant_log() -> (Vec<Operation>, Model) {
 // What a reject leaves behind
 // ─────────────────────────────────────────────────────────────────────────────
 
-fn arena_lengths(m: &Model) -> [usize; 5] {
+fn arena_lengths(m: &Model) -> [usize; 6] {
     [
+        m.surface_count(),
         m.vertex_count(),
         m.edge_count(),
         m.face_count(),
@@ -1482,7 +1483,7 @@ fn a_late_reject_is_not_index_neutral() {
             .map(|(b, a)| (a - b).to_string())
             .collect();
         println!(
-            "stat reject_delta {name} total={delta} v/e/f/sh/so=+{} err={err:?}",
+            "stat reject_delta {name} total={delta} s/v/e/f/sh/so=+{} err={err:?}",
             d.join("/+")
         );
         Some(delta)
@@ -1498,6 +1499,7 @@ fn a_late_reject_is_not_index_neutral() {
     };
 
     // ── Early: decided before any geometry is built ─────────────────────────
+    let mut grown = Vec::new();
     for (name, setup) in [
         (
             "ZeroDistance",
@@ -1530,6 +1532,66 @@ fn a_late_reject_is_not_index_neutral() {
             }),
         ),
         (
+            "Mirror SolidNotLive",
+            Box::new(|| {
+                let (mut m, solid, _) = seeded();
+                apply(
+                    &mut m,
+                    &Operation::Transform {
+                        solid,
+                        isometry: Isometry::translation([Rat::from_int(1); 3]),
+                    },
+                )
+                .expect("supersede it");
+                (
+                    m,
+                    Operation::Mirror {
+                        solid, // now superseded
+                        axis: Axis::X,
+                        offset: Rat::from_int(0),
+                    },
+                )
+            }),
+        ),
+        (
+            "Copy SolidNotLive",
+            Box::new(|| {
+                let (mut m, solid, _) = seeded();
+                apply(
+                    &mut m,
+                    &Operation::Transform {
+                        solid,
+                        isometry: Isometry::translation([Rat::from_int(1); 3]),
+                    },
+                )
+                .expect("supersede it");
+                (m, Operation::Copy { solid })
+            }),
+        ),
+        (
+            "Boolean InputNotLive",
+            Box::new(|| {
+                let (mut m, solid, _) = seeded();
+                let other = nacre_ops::fixtures::cuboid(&mut m, [5.0; 3], [6.0; 3]);
+                apply(
+                    &mut m,
+                    &Operation::Transform {
+                        solid,
+                        isometry: Isometry::translation([Rat::from_int(1); 3]),
+                    },
+                )
+                .expect("supersede it");
+                (
+                    m,
+                    Operation::Boolean {
+                        kind: BoolKind::Fuse,
+                        a: solid, // now superseded
+                        b: other,
+                    },
+                )
+            }),
+        ),
+        (
             "Fillet SolidNotLive",
             Box::new(|| {
                 let (mut m, solid, faces) = seeded();
@@ -1554,12 +1616,17 @@ fn a_late_reject_is_not_index_neutral() {
         ),
     ] {
         let d = probe(name, &setup).unwrap_or_else(|| panic!("{name} was supposed to reject"));
-        assert_eq!(
-            d, 0,
-            "{name} is an early reject and must not grow the arena"
-        );
+        if d != 0 {
+            grown.push(format!("{name} +{d}"));
+        }
         early += 1;
     }
+    // Every row is measured before one assertion, so a guard that moves names all the rows it
+    // breaks, not the first.
+    assert!(
+        grown.is_empty(),
+        "an early reject must not grow the arena: {grown:?}"
+    );
 
     // ── Late: the geometry had to exist before the answer was known ─────────
 
@@ -1781,9 +1848,9 @@ fn a_session_that_keeps_recording_after_a_late_reject_diverges() {
 /// bug into a silently different answer.
 ///
 /// Note what this test is really pinning: the guard is not the first thing the handle meets.
-/// `live_solids.contains(&h)` compares by index and answers "yes, live" for the foreigner; the
+/// `Model::is_live` compares by index and answers "yes, live" for the foreigner; the
 /// panic comes one step later, at the first dereference. That asymmetry is deliberate and is
-/// annotated at each `contains` site — `Handle` cannot carry the store in its `Eq` (it has no
+/// annotated at `Model::is_live` and at `face_sketch_frame` — `Handle` cannot carry the store in its `Eq` (it has no
 /// `T: Eq` to lean on), and every hashed-handle map in `nacre-topo` depends on that.
 #[cfg(debug_assertions)]
 #[test]
@@ -1796,12 +1863,12 @@ fn a_foreign_handle_dies_at_the_door() {
     };
 
     // `b` is built the same way, so `solid`'s *index* is live in `b` too — the handle is wrong
-    // only in the one way that matters, and `contains` cannot see it.
+    // only in the one way that matters, and `is_live` cannot see it.
     let mut b = Model::new();
     let op_b = extrude_op(&b, 0.0, 2.0, 1.0);
     apply(&mut b, &op_b).expect("b");
     assert!(
-        b.live_solids().contains(&solid),
+        b.is_live(solid),
         "index-only equality: b agrees the foreign handle is live"
     );
 

@@ -1160,7 +1160,7 @@ pub struct Model {
     motions:  Store<MotionNode>,              // interned — 쓰기는 `push_motion` 하나
 
     // 루트 — 살아 있는 솔리드 핸들 목록(도달 집합의 뿌리). 저장소가 아니라 «무엇이 현재 모델인가».
-    // 읽기는 `live_solids()`, 쓰기는 `push_solid`·`supersede_live`·`restore_live`.
+    // 읽기는 `live_solids()`·`is_live`, 쓰기는 `push_solid`·`supersede_live`·`restore_live`.
     live_solids: Vec<Handle<Solid>>,
     world_planes: Vec<Handle<Surface>>,       // `Model::new` 가 심은 세계 평면 셋(길이 늘 3)
 

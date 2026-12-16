@@ -77,7 +77,7 @@ fn a_mirror_preserves_volume_and_stays_outward() {
     assert!((after.volume - before.volume).abs() < 1e-12);
     assert!((after.area - before.area).abs() < 1e-12);
     assert!(nacre_validate::validate(&m).is_empty());
-    assert!(!m.live_solids().contains(&a), "mirror supersedes its input");
+    assert!(!m.is_live(a), "mirror supersedes its input");
 }
 
 /// The mirror actually moves the shape: an asymmetric solid's coordinates must change. Without
@@ -392,4 +392,24 @@ fn a_mirrored_rotated_solid_is_a_usable_operand() {
     // The knife takes the top half of a 2³ box, whatever its orientation about z.
     assert!((volume(&m, cut) - 4.0).abs() < 1e-9, "{}", volume(&m, cut));
     assert!(nacre_validate::validate(&m).is_empty());
+}
+
+/// A superseded handle is a caller mistake; mirroring it would resurrect a shape the log says is
+/// gone, and hide the bug.
+#[test]
+fn mirroring_a_consumed_solid_is_rejected() {
+    let mut m = Model::new();
+    let a = ell(&mut m);
+    let _ = mirror_solid(&mut m, a, Axis::X, 0);
+
+    let err = apply(
+        &mut m,
+        &Operation::Mirror {
+            solid: a,
+            axis: Axis::X,
+            offset: Rat::from_int(0),
+        },
+    )
+    .unwrap_err();
+    assert_eq!(err, OpError::SolidNotLive);
 }

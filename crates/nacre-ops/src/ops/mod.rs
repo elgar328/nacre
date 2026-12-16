@@ -255,11 +255,11 @@ pub enum OpError {
     /// The solid an [`Operation::Transform`], [`Operation::Mirror`], [`Operation::Copy`] or
     /// [`Operation::Fillet`] acts on is not live (a stale or non-live handle).
     SolidNotLive,
-    /// A vertex or edge of a `Transform`/`Copy` input names a surface that is not one
-    /// of that solid's face surfaces, so its exact definition cannot be carried onto the duplicate.
-    /// The solid's provenance is inconsistent — declined rather than aborting the kernel.
-    // Unreached in the suite: the definitions and the result faces both name the plane class's
-    // representative surface.
+    /// A vertex of an [`Operation::Transform`], [`Operation::Copy`] or [`Operation::Mirror`] input
+    /// whose definition names a surface that is not the surface of any of that solid's faces, so
+    /// the definition cannot be carried onto the result. The solid's provenance is inconsistent —
+    /// declined rather than aborting the kernel.
+    // Expected never to fire: why, and the positive control, at `transform::defs_are_remappable`.
     OriginNotOnSolid,
     /// A `Mirror` input carries curved geometry (a cylindrical face, a circular edge). Mirroring
     /// curved geometry is not supported.
@@ -385,7 +385,7 @@ impl std::fmt::Display for OpError {
             Self::Fillet(r) => std::fmt::Display::fmt(r, f),
             Self::SolidNotLive => f.write_str("the input solid is not live"),
             Self::OriginNotOnSolid => f.write_str(
-                "a vertex or edge of the input names a surface none of the solid's faces lies on",
+                "a vertex of the input names a surface that is not the surface of any of the solid's faces",
             ),
             Self::MirrorNotPlanar => f.write_str("the mirrored solid carries curved geometry"),
             Self::ZeroOffset => f.write_str("the datum offset is zero"),

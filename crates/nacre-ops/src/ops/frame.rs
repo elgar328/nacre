@@ -208,8 +208,8 @@ pub fn face_sketch_frame(model: &Model, face: Handle<Face>) -> Result<SketchFram
     model
         .live_solids()
         .iter()
-        // Index-only equality again: a face handle from another model can match here. The
-        // shell lookup that follows is where the cross-store guard fires.
+        // Index-only equality, as at `Model::is_live`: a face handle from another model can match
+        // here. The shell lookup that follows is where the cross-store guard fires.
         .find(|&&s| model.shell(model.solid(s).outer).faces.contains(&face))
         .ok_or(OpError::FaceNotInLiveSolid)?;
     let f = model.face(face);
