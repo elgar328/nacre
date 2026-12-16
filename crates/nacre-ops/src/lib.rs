@@ -2,8 +2,8 @@
 //!
 //! An [`Operation`] states a datum plane ([`Operation::DatumPlane`]), sweeps a planar profile
 //! into a solid ([`Operation::Extrude`]), combines two solids ([`Operation::Boolean`]), moves or
-//! mirrors one ([`Operation::Transform`], [`Operation::Mirror`]) or copies it
-//! ([`Operation::Copy`]). [`apply`] runs one on a model and [`replay`] folds a log into a fresh
+//! mirrors one ([`Operation::Transform`], [`Operation::Mirror`]), copies it ([`Operation::Copy`])
+//! or rounds its edges ([`Operation::Fillet`]). [`apply`] runs one on a model and [`replay`] folds a log into a fresh
 //! one; every solid an operation makes is closed. An operation consumes the solids it edits —
 //! the live solids are the model's answer — except a copy, which keeps its original.
 //!
@@ -67,8 +67,8 @@ pub use nacre_judge::predicate::{Evidence, Site};
 #[cfg(any(test, feature = "test-util"))]
 pub use ops::fixtures;
 pub use ops::{
-    DatumDef, LogCell, OpError, OpOutput, Operation, Profile2d, ProfileRing, Ring2d, SketchFrame,
-    SketchPlane, apply, face_plane, face_sketch_frame, frame_plane, replay,
+    DatumDef, FilletRefusal, LogCell, OpError, OpOutput, Operation, Profile2d, ProfileRing, Ring2d,
+    SketchFrame, SketchPlane, apply, face_plane, face_sketch_frame, frame_plane, replay,
 };
 pub use realize::{
     CacheDecline, Precision, Realization, RealizeError, RefineReport, Refined, realize_vertex,

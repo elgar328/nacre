@@ -22,6 +22,7 @@ use std::borrow::Cow;
 
 mod apply;
 mod datum;
+mod fillet;
 /// Solids built through the product's own operations — see the module doc.
 #[cfg(any(test, feature = "test-util"))]
 pub mod fixtures;
@@ -32,6 +33,7 @@ mod profile;
 
 pub use apply::*;
 use datum::*;
+pub use fillet::FilletRefusal;
 pub use frame::*;
 pub use plane::*;
 pub(crate) use prism::*;
@@ -109,6 +111,30 @@ pub enum Operation {
     /// input, so this is what makes "cut with the same tool twice", "keep the original and a moved
     /// copy", and patterns and mirrored halves expressible at all.
     Copy { solid: Handle<Solid> },
+    /// **Round `edges` of `solid` to `radius`**, superseding it: a convex edge loses the material
+    /// between its two faces and a quarter cylinder tangent to both, a concave edge gains it.
+    ///
+    /// The edges this builds are straight, between two plane faces meeting at a right angle, each
+    /// end bounded by faces square to the edge; each face's band of width `radius` beside the edge
+    /// lies on that face; what the rounding removes is all material (convex) or what it fills all
+    /// void (concave) — walls at the corner thinner than `radius·(1 − 1/√2)` are not rounded
+    /// through; and the edges' radius neighbourhoods do not meet. What it cannot build it refuses
+    /// by name, never building it some other way (a radius wider than its face is refused): a
+    /// reason particular to the fillet as a [`FilletRefusal`] under [`OpError::Fillet`], a refusal
+    /// of the boolean engine as [`OpError::Boolean`], and the refusals other operations give too —
+    /// [`OpError::SolidNotLive`], or [`OpError::PlaneWithoutExactForm`] when an exact step of the
+    /// construction overflows.
+    ///
+    /// `radius` is the written decimal, lifted once (`Rat::from_decimal`), as
+    /// [`Operation::Extrude`]'s `dist` is.
+    ///
+    /// A refusal can come after cells were pushed, as a boolean's late reject does ([`replay`]'s
+    /// note on self-containment); the live set is put back either way.
+    Fillet {
+        solid: Handle<Solid>,
+        edges: Vec<Handle<Edge>>,
+        radius: f64,
+    },
 }
 
 /// A failure while applying an operation.
@@ -196,7 +222,9 @@ pub enum OpError {
     /// A plane the operation builds on or through has no exact form to build in: the sketch plane
     /// or the frame chain carrying it (its axes fell outside the decimal window or were
     /// degenerate, or the placement arithmetic overflowed `i128`), a datum's plane or a vertex it
-    /// is built through, or a corner a prism names where a straight wall meets an arc wall.
+    /// is built through, or a corner a prism names where a straight wall meets an arc wall; for
+    /// [`Operation::Fillet`], a step of its exact arithmetic (the radius squared among them) that
+    /// has no `Rat` value.
     // A prism built silently in f64 instead would record no exact points and could not survive a
     // motion — a named reject is the honest answer.
     PlaneWithoutExactForm,
@@ -222,7 +250,10 @@ pub enum OpError {
     FaceNotInLiveSolid,
     /// A boolean operation failed.
     Boolean(BoolError),
-    /// A `Transform` input solid is not live (a stale or non-live handle).
+    /// A fillet was refused, for one of its own reasons.
+    Fillet(FilletRefusal),
+    /// The solid an [`Operation::Transform`], [`Operation::Mirror`], [`Operation::Copy`] or
+    /// [`Operation::Fillet`] acts on is not live (a stale or non-live handle).
     SolidNotLive,
     /// A vertex or edge of a `Transform`/`Copy` input names a surface that is not one
     /// of that solid's face surfaces, so its exact definition cannot be carried onto the duplicate.
@@ -351,6 +382,7 @@ impl std::fmt::Display for OpError {
             // A wrapper has nothing to add to the boolean's own line, so it says that line and
             // passes on its source: saying it and also returning it would print it twice.
             Self::Boolean(e) => std::fmt::Display::fmt(e, f),
+            Self::Fillet(r) => std::fmt::Display::fmt(r, f),
             Self::SolidNotLive => f.write_str("the input solid is not live"),
             Self::OriginNotOnSolid => f.write_str(
                 "a vertex or edge of the input names a surface none of the solid's faces lies on",
@@ -371,6 +403,7 @@ impl std::fmt::Display for OpError {
                     LogCell::Solid => "solid",
                     LogCell::Surface => "surface",
                     LogCell::Vertex => "vertex",
+                    LogCell::Edge => "edge",
                 };
                 write!(
                     f,
@@ -385,17 +418,20 @@ impl std::error::Error for OpError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
         match self {
             Self::Boolean(e) => e.source(),
+            Self::Fillet(r) => r.source(),
             _ => None,
         }
     }
 }
 
-/// Which store an operation-log handle indexes. (`Surface` is what datum ops name.)
+/// Which store an operation-log handle indexes. (`Surface` is what datum ops name, `Edge` what a
+/// fillet does.)
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum LogCell {
     Solid,
     Surface,
     Vertex,
+    Edge,
 }
 
 /// **How a datum plane is stated** — the variant is the kind of statement, the way
@@ -484,6 +520,8 @@ pub enum OpOutput {
     Copy { solid: Handle<Solid> },
     /// The reflected solid (supersedes the input).
     Mirror { solid: Handle<Solid> },
+    /// The filleted solid (supersedes the input).
+    Fillet { solid: Handle<Solid> },
     /// The datum plane, and **the frame the caller's statement implies**.
     ///
     /// The frame is not a convenience. A caller who had to rebuild it with

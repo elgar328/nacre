@@ -34,6 +34,14 @@ pub fn apply(model: &mut Model, op: &Operation) -> Result<OpOutput, OpError> {
             let out = crate::transform::mirror(model, *solid, *axis, *offset)?;
             Ok(OpOutput::Mirror { solid: out })
         }
+        Operation::Fillet {
+            solid,
+            edges,
+            radius,
+        } => {
+            let out = fillet::fillet(model, *solid, edges, *radius)?;
+            Ok(OpOutput::Fillet { solid: out })
+        }
     }
 }
 
@@ -133,6 +141,25 @@ fn rebind<'a>(model: &Model, op: &'a Operation) -> Result<Cow<'a, Operation>, Op
             offset: *offset,
         }),
         Operation::Copy { solid: s } => Cow::Owned(Operation::Copy { solid: solid(*s)? }),
+        Operation::Fillet {
+            solid: s,
+            edges,
+            radius,
+        } => Cow::Owned(Operation::Fillet {
+            solid: solid(*s)?,
+            edges: edges
+                .iter()
+                .map(|&e| {
+                    model
+                        .edge_handle_at(e.index())
+                        .ok_or(OpError::LogHandleOutOfRange {
+                            cell: LogCell::Edge,
+                            index: e.index(),
+                        })
+                })
+                .collect::<Result<_, _>>()?,
+            radius: *radius,
+        }),
         // A `Stated` datum names no cell — it is three rational points and nothing else.
         Operation::DatumPlane {
             def: DatumDef::Stated(_),

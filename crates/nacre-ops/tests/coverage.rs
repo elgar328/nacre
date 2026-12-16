@@ -62,3 +62,6 @@ mod arc_crossings;
 
 #[path = "coverage/wedge_on_a_rim.rs"]
 mod wedge_on_a_rim;
+
+#[path = "coverage/fillet.rs"]
+mod fillet;

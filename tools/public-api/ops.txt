@@ -3,6 +3,7 @@ enum ops::BoolKind
 enum ops::DatumDef
 enum ops::Decision
 enum ops::DeclineKind
+enum ops::FilletRefusal
 enum ops::LogCell
 enum ops::OpError
 enum ops::OpOutput
@@ -78,6 +79,7 @@ impl Clone for ops::DatumDef
 impl Clone for ops::Decision
 impl Clone for ops::DeclineKind
 impl Clone for ops::Evidence
+impl Clone for ops::FilletRefusal
 impl Clone for ops::LogCell
 impl Clone for ops::OpOutput
 impl Clone for ops::Operation
@@ -120,6 +122,7 @@ impl Debug for ops::DatumDef
 impl Debug for ops::Decision
 impl Debug for ops::DeclineKind
 impl Debug for ops::Evidence
+impl Debug for ops::FilletRefusal
 impl Debug for ops::LogCell
 impl Debug for ops::OpError
 impl Debug for ops::OpOutput
@@ -144,6 +147,7 @@ impl Default for ops::RefineReport
 impl Default for ops::Refined
 impl Display for ops::BoolError
 impl Display for ops::DeclineKind
+impl Display for ops::FilletRefusal
 impl Display for ops::OpError
 impl Display for ops::RealizeError
 impl Display for ops::RejectReason
@@ -160,6 +164,7 @@ impl Eq for ops::RejectClass
 impl Eq for ops::RejectReason
 impl Eq for ops::Site
 impl Error for ops::BoolError
+impl Error for ops::FilletRefusal
 impl Error for ops::OpError
 impl Error for ops::RealizeError
 impl Error for ops::SketchError
@@ -170,6 +175,7 @@ impl PartialEq for ops::DatumDef
 impl PartialEq for ops::Decision
 impl PartialEq for ops::DeclineKind
 impl PartialEq for ops::Evidence
+impl PartialEq for ops::FilletRefusal
 impl PartialEq for ops::LogCell
 impl PartialEq for ops::OpError
 impl PartialEq for ops::OpOutput
@@ -195,6 +201,7 @@ impl StructuralPartialEq for ops::DatumDef
 impl StructuralPartialEq for ops::Decision
 impl StructuralPartialEq for ops::DeclineKind
 impl StructuralPartialEq for ops::Evidence
+impl StructuralPartialEq for ops::FilletRefusal
 impl StructuralPartialEq for ops::LogCell
 impl StructuralPartialEq for ops::OpError
 impl StructuralPartialEq for ops::OpOutput
@@ -237,7 +244,23 @@ struct_field ops::Decision::Exhausted::within
 struct_field ops::Decision::Sign::0
 struct_field ops::Evidence::outcome
 struct_field ops::Evidence::site
+struct_field ops::FilletRefusal::DuplicateEdge::a
+struct_field ops::FilletRefusal::DuplicateEdge::b
+struct_field ops::FilletRefusal::EdgeNotOfSolid::edge
+struct_field ops::FilletRefusal::EndNotSquare::edge
+struct_field ops::FilletRefusal::NeighbourhoodsMeet::a
+struct_field ops::FilletRefusal::NeighbourhoodsMeet::b
+struct_field ops::FilletRefusal::NormalNotRational::edge
+struct_field ops::FilletRefusal::NotRightAngle::edge
+struct_field ops::FilletRefusal::NotStraightBetweenPlanes::edge
+struct_field ops::FilletRefusal::PlaneUnstated::edge
+struct_field ops::FilletRefusal::ProbeUndecided::0
+struct_field ops::FilletRefusal::ResultNotOneSolid::solids
+struct_field ops::FilletRefusal::StripNotOnFace::edge
+struct_field ops::FilletRefusal::StripNotOnFace::face
+struct_field ops::FilletRefusal::ToolCrossesBoundary::edge
 struct_field ops::OpError::Boolean::0
+struct_field ops::OpError::Fillet::0
 struct_field ops::OpError::HoleNotInsideOuter::hole
 struct_field ops::OpError::LogHandleOutOfRange::cell
 struct_field ops::OpError::LogHandleOutOfRange::index
@@ -257,6 +280,7 @@ struct_field ops::OpOutput::DatumPlane::frame
 struct_field ops::OpOutput::DatumPlane::plane
 struct_field ops::OpOutput::Extrude::faces
 struct_field ops::OpOutput::Extrude::solid
+struct_field ops::OpOutput::Fillet::solid
 struct_field ops::OpOutput::Mirror::solid
 struct_field ops::OpOutput::Transform::solid
 struct_field ops::Operation::Boolean::a
@@ -267,6 +291,9 @@ struct_field ops::Operation::DatumPlane::def
 struct_field ops::Operation::Extrude::dist
 struct_field ops::Operation::Extrude::frame
 struct_field ops::Operation::Extrude::profile
+struct_field ops::Operation::Fillet::edges
+struct_field ops::Operation::Fillet::radius
+struct_field ops::Operation::Fillet::solid
 struct_field ops::Operation::Mirror::axis
 struct_field ops::Operation::Mirror::offset
 struct_field ops::Operation::Mirror::solid
@@ -356,6 +383,22 @@ variant ops::DeclineKind::RunSplit
 variant ops::DeclineKind::SeatedCurveUnbacked
 variant ops::DeclineKind::SeatedEdgeNaming
 variant ops::DeclineKind::Width
+variant ops::FilletRefusal::DuplicateEdge
+variant ops::FilletRefusal::EdgeNotOfSolid
+variant ops::FilletRefusal::EndNotSquare
+variant ops::FilletRefusal::NeighbourhoodsMeet
+variant ops::FilletRefusal::NoEdges
+variant ops::FilletRefusal::NormalNotRational
+variant ops::FilletRefusal::NotRightAngle
+variant ops::FilletRefusal::NotStraightBetweenPlanes
+variant ops::FilletRefusal::PlaneUnstated
+variant ops::FilletRefusal::ProbeUndecided
+variant ops::FilletRefusal::RadiusNotPositive
+variant ops::FilletRefusal::RadiusOutsideDecimalWindow
+variant ops::FilletRefusal::ResultNotOneSolid
+variant ops::FilletRefusal::StripNotOnFace
+variant ops::FilletRefusal::ToolCrossesBoundary
+variant ops::LogCell::Edge
 variant ops::LogCell::Solid
 variant ops::LogCell::Surface
 variant ops::LogCell::Vertex
@@ -367,6 +410,7 @@ variant ops::OpError::DegenerateProfile
 variant ops::OpError::DistOutsideDecimalWindow
 variant ops::OpError::DuplicateVertex
 variant ops::OpError::FaceNotInLiveSolid
+variant ops::OpError::Fillet
 variant ops::OpError::FrameOutsideDecimalWindow
 variant ops::OpError::HoleNotInsideOuter
 variant ops::OpError::LogHandleOutOfRange
@@ -392,12 +436,14 @@ variant ops::OpOutput::Boolean
 variant ops::OpOutput::Copy
 variant ops::OpOutput::DatumPlane
 variant ops::OpOutput::Extrude
+variant ops::OpOutput::Fillet
 variant ops::OpOutput::Mirror
 variant ops::OpOutput::Transform
 variant ops::Operation::Boolean
 variant ops::Operation::Copy
 variant ops::Operation::DatumPlane
 variant ops::Operation::Extrude
+variant ops::Operation::Fillet
 variant ops::Operation::Mirror
 variant ops::Operation::Transform
 variant ops::Precision::Bits

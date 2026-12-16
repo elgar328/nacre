@@ -111,16 +111,16 @@ pub mod prelude {
     pub use nacre_exact::{Angle, Axis, Isometry, Rat, Rotation};
     pub use nacre_math::{Point2, Point3, Vector3};
     pub use nacre_ops::{
-        BoolError, BoolKind, DatumDef, Edge2d, OpError, OpOutput, Operation, Profile2d,
-        RejectClass, RejectReason, RejectWhere, Ring2d, SketchError, SketchFrame, SketchPlane,
-        apply, arc_to_rat, arc_turns, arc_turns_rat, boolean, face_plane, face_sketch_frame,
-        from_paths, from_rings, replay,
+        BoolError, BoolKind, DatumDef, Edge2d, FilletRefusal, OpError, OpOutput, Operation,
+        Profile2d, RejectClass, RejectReason, RejectWhere, Ring2d, SketchError, SketchFrame,
+        SketchPlane, apply, arc_to_rat, arc_turns, arc_turns_rat, boolean, face_plane,
+        face_sketch_frame, from_paths, from_rings, replay,
     };
     pub use nacre_props::{
         FaceProps, MassProps, bounds, centroid, face_normal_at, face_props, mass_props,
     };
     pub use nacre_store::Handle;
     pub use nacre_tess::{TessConfig, Tessellation, tessellate};
-    pub use nacre_topo::{Face, FramePlacement, Model, Solid, Vertex};
+    pub use nacre_topo::{Edge, Face, FramePlacement, Model, Solid, Vertex};
     pub use nacre_validate::validate;
 }

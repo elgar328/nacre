@@ -38,7 +38,7 @@ use nacre_topo::{Model, MotionNode};
 
 /// A sketch frame whose origin and axes are exact rationals, with the axes proved
 /// orthonormal. The fields are private, so a frame comes only from a door that proves it
-/// ([`RatFrame::of_fold`], [`RatFrame::identity`]).
+/// ([`RatFrame::of_fold`], [`RatFrame::identity`], [`RatFrame::orthonormal`]).
 ///
 /// **A frame carried through a reflection is left-handed**, and `parity` says so: the motion
 /// carries each axis as `L(·)`, and `L(u) × L(v) = det L · L(w)`. The frame's `ŵ` — the way a
@@ -101,18 +101,11 @@ impl SketchPlane {
     /// `x·y = 0` exactly, the cross product is a unit normal exactly, so `normal·dist`
     /// has exactly the length `dist` and the sweep lands where the dimension says.
     pub(crate) fn exact(&self) -> Option<RatFrame> {
-        let f = RatFrame {
-            origin: lift(self.origin().as_array())?,
-            x: lift(self.x_axis().as_array())?,
-            y: lift(self.y_axis().as_array())?,
-            parity: 1,
-        };
-        let one = Rat::from_int(1);
-        let zero = Rat::from_int(0);
-        (nacre_exact::dot3_rat(&f.x, &f.x)? == one
-            && nacre_exact::dot3_rat(&f.y, &f.y)? == one
-            && nacre_exact::dot3_rat(&f.x, &f.y)? == zero)
-            .then_some(f)
+        RatFrame::orthonormal(
+            lift(self.origin().as_array())?,
+            lift(self.x_axis().as_array())?,
+            lift(self.y_axis().as_array())?,
+        )
     }
 }
 
@@ -176,6 +169,24 @@ impl RatFrame {
         }
     }
 
+    /// **A right-handed frame on axes stated in the world**, when they are orthonormal exactly —
+    /// `x·x = y·y = 1` and `x·y = 0` in rationals, no tolerance. That is the whole condition: then
+    /// `x × y` is a unit normal exactly, so `normal · dist` has exactly the length `dist`.
+    ///
+    /// `None` when they are not, or on `i128` overflow in the check.
+    pub(crate) fn orthonormal(origin: [Rat; 3], x: [Rat; 3], y: [Rat; 3]) -> Option<RatFrame> {
+        let (one, zero) = (Rat::from_int(1), Rat::from_int(0));
+        (nacre_exact::dot3_rat(&x, &x)? == one
+            && nacre_exact::dot3_rat(&y, &y)? == one
+            && nacre_exact::dot3_rat(&x, &y)? == zero)
+            .then_some(RatFrame {
+                origin,
+                x,
+                y,
+                parity: 1,
+            })
+    }
+
     /// The frame's unit `ŵ`, exactly: `x × y`, turned by the frame's handedness.
     pub(crate) fn normal(&self) -> Option<[Rat; 3]> {
         let n = nacre_exact::cross3_rat(&self.x, &self.y)?;
@@ -202,9 +213,10 @@ impl RatFrame {
     }
 
     /// The sweep vector for a signed distance along the normal — the second of the two
-    /// arithmetic steps a prism is built from.
-    pub(crate) fn sweep(&self, dist: f64) -> Option<[Rat; 3]> {
-        scale(&self.normal()?, Rat::from_decimal(dist)?)
+    /// arithmetic steps a prism is built from. The distance arrives as its rational truth: a
+    /// written decimal is lifted once, at the operation's door.
+    pub(crate) fn sweep(&self, dist: Rat) -> Option<[Rat; 3]> {
+        scale(&self.normal()?, dist)
     }
 
     /// A ring's sketch coordinates placed in space: `origin + x·u + y·v`, the first of
@@ -460,7 +472,7 @@ pub(crate) fn prism_rings_in(
     model: &Model,
     f: RatFrame,
     profile: &Profile2d,
-    dist: f64,
+    dist: Rat,
     frame: Option<Handle<MotionNode>>,
 ) -> Option<(Swept, Vec<Swept>)> {
     let sweep = f.sweep(dist)?;

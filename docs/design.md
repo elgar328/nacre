@@ -29,7 +29,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 │   └── polygon      # 평면 다각형 삼각분할: y-단조 분해 + 단조 삼각분할 + Delaunay 플립
 ├── nacre-validate   # 불변식 검사: 참조·위상(닫힘·다양체·방향·오일러-푸앵카레)·기하   ← topo · store · math · geom · exact
 ├── nacre-props      # 질량 특성과 파생 질의: 부피·면적·중심·상자·면(해석적, tess 무관)   ← topo · geom · math · store
-├── nacre-ops        # 연산: datum 평면/sketch/extrude/boolean/transform/mirror/copy
+├── nacre-ops        # 연산(`Operation`)과 불리언
 │                    #   불리언 = 평면 클래스당 셀 복합체 하나 — 「연산 층」·「원통 — 밴드·게이트·차트·룰링」 절
 │                    #   불리언은 한 방향이다: boolean(앞문) → arrangement(엔진) → assembly(조립),
 │                    #   셋 다 draft(지어지기 전 면의 어휘)를 읽는다 — module_graph 시험이 단언한다(overview 「관문」)
@@ -302,7 +302,7 @@ impl<T> Eq for Handle<T> {}
 
 주의: Handle의 유효성은 **자기 Model 안에서만** 성립한다. replay가 새 Model을 반환하므로 모델 두 개가 공존하는 순간이 실제로 생기고, A 모델의 Handle을 B에 쓰면 조용히 엉뚱한 객체가 나온다. 디버그 빌드에서 Handle 이 자기를 발급한 store 의 id 를 들고 `Store::get` 이 검사한다(`#[cfg(debug_assertions)]` — 릴리즈에서는 zero-cost로 제거). id 는 프로세스 로컬 `AtomicU64` 카운터로 `Store` 생성 때마다 발급한다(replay마다 새 값). 따라서 **Handle 자체는 직렬화하지 않는다** — 영속화 대상은 연산 로그(「연산 층」 절)이고, replay가 인덱스를 결정적으로 재생성한다.
 
-**로그 속 핸들은 «인덱스 어휘»다.** `Operation` 의 변종은 `Stated` datum 하나를 빼고 전부 핸들을 싣는데(`Extrude` 의 프레임 평면 — 앞선 연산이 만든 면의 평면일 수 있다 · `DatumPlane` 의 정점/프레임 · `Boolean`·`Transform`·`Mirror`·`Copy`), 그 핸들이 가리키는 셀은 로그가 기록된 모델의 것이지 replay 가 짓고 있는 모델의 것이 아니다. 핸들에서 모델을 건너 살아남는 부분은 **인덱스뿐**이므로, replay 는 op 를 적용하기 직전 그 인덱스를 **자기 아레나의 핸들로 재고정(rebind)** 한다. 범위 밖이면 `LogHandleOutOfRange { cell, index }` — **존재만** 답하고, live 여부·합법성은 여전히 op 자신의 몫이다(`SolidNotLive` 등).
+**로그 속 핸들은 «인덱스 어휘»다.** `Operation` 의 변종은 `Stated` datum 하나를 빼고 전부 핸들을 싣는데(`Extrude` 의 프레임 평면 — 앞선 연산이 만든 면의 평면일 수 있다 · `DatumPlane` 의 정점/프레임 · `Boolean`·`Transform`·`Mirror`·`Copy`·`Fillet` 의 솔리드, `Fillet` 의 간선), 그 핸들이 가리키는 셀은 로그가 기록된 모델의 것이지 replay 가 짓고 있는 모델의 것이 아니다. 핸들에서 모델을 건너 살아남는 부분은 **인덱스뿐**이므로, replay 는 op 를 적용하기 직전 그 인덱스를 **자기 아레나의 핸들로 재고정(rebind)** 한다. 범위 밖이면 `LogHandleOutOfRange { cell, index }` — **존재만** 답하고, live 여부·합법성은 여전히 op 자신의 몫이다(`SolidNotLive` 등).
 
 재고정은 **op 단위 just-in-time** 이다(op N 의 핸들은 op N−1 이 만든 셀을 가리키므로 사전 일괄 변환은 성립하지 않는다). 덕분에 원자성이 공짜로 따라온다: 재고정 실패는 그 op 가 아직 아무것도 push 하기 전에 일어나고, 실패한 replay 의 지역 모델은 통째로 버려진다.
 
@@ -315,7 +315,7 @@ impl<T> Eq for Handle<T> {}
 **거절은 live 모델에 원자적이지만 아레나 인덱스에는 아니다.** 거절에는 두 종류가 있다:
 
 - **이른 거절** — 요청만 보고 판정(`ZeroDistance`, 창 밖, `Profile2d::check`, `NonPlanarFace`, `SolidNotLive`…). 아레나 Δ = 0.
-- **늦은 거절** — 기하를 지어 봐야 알 수 있는 판정(`Boolean(_)`). 배열이 지은 셀이 **append-only 아레나에 남는다**.
+- **늦은 거절** — 기하를 지어 봐야 알 수 있는 판정(`Boolean(_)`·`Fillet(_)`). 배열이 지은 셀이 **append-only 아레나에 남는다**.
 
 live 모델은 어느 쪽이든 **거절 전 상태로 복원된다** — 커밋 후 거절은 없다. 부울에서 이것은 우연이 아니라 **구조**다: 조립의 피연산자 은퇴는 「결과가 받아들여진 뒤 한 자리」에서만 일어나고(`assemble_fuse_cut` → `reconstruct`), 그와 별도로 `boolean` 이 엔진의 **모든** `Err` 에 live set 스냅샷을 복원한다(`restore_live`; `coverage/rejects.rs` 와 `self_touch.rs` 가 단언한다). 그러나 아레나 길이는 되돌지 않으므로, **거절 뒤에도 기록을 이어가려면 모델을 로그로 다시 지어야 한다**(`model = replay(&log)`). 이 규율을 어긴 세션은 replay 가 재현할 수 없는 인덱스를 적게 되고, 결과는 **이름 붙은 거절이거나 발산**이며 — 패닉은 아니다(예: `LogHandleOutOfRange{Solid, 4}`).
 
@@ -338,7 +338,7 @@ live 모델은 어느 쪽이든 **거절 전 상태로 복원된다** — 커밋
 
 ### 편집 연산의 supersede 의미론 — live 도달가능성 (partially persistent)
 
-편집 연산(boolean·transform·mirror)이 기존 위상을 바꿀 때, append-only라 옛 셀을 **지우지 못한다**. 그래서 Model은 **`live_solids: Vec<Handle<Solid>>`(살아있는 솔리드 목록)를 진실로 보유**하고, 편집 연산은 옛 셀을 남긴 채 새 셀을 push한 뒤 **live 목록이 새 결과 Solid만 참조하도록 갱신**한다(소비된 입력 Solid는 목록에서 빠진다). **"살아있는 모델"의 정의 = live_solids에서 하향 참조로 도달 가능한 셀의 폐포(reachable closure).** supersede된 옛 셀은 아레나에 남되 어떤 live solid도 안 가리키므로 자동으로 "안 보인다".
+편집 연산이 기존 위상을 바꿀 때, append-only라 옛 셀을 **지우지 못한다**. 그래서 Model은 **`live_solids: Vec<Handle<Solid>>`(살아있는 솔리드 목록)를 진실로 보유**하고, 편집 연산은 옛 셀을 남긴 채 새 셀을 push한 뒤 **live 목록이 새 결과 Solid만 참조하도록 갱신**한다(소비된 입력 Solid는 목록에서 빠진다). **"살아있는 모델"의 정의 = live_solids에서 하향 참조로 도달 가능한 셀의 폐포(reachable closure).** supersede된 옛 셀은 아레나에 남되 어떤 live solid도 안 가리키므로 자동으로 "안 보인다".
 
 **`Mirror` — 반사는 루프 역순으로 표현한다.** `Operation::Mirror { solid, axis, offset }`는 좌표평면 `axis = offset` 기준 반사다(**3개 방향 × 임의 위치**). 길이를 보존하고 **손잡이를 뒤집는다** — `Isometry`가 proper motion 전용이라 회전·이동의 어떤 조합으로도 못 만드는 유일한 강체 운동이다("−1배 스케일"은 미러와 스케일을 뭉개는 트릭이고 커널에 스케일은 없다). `transform`처럼 입력을 supersede하므로 원본을 남기려면 `copy`와 짝짓는다.
 
@@ -1513,7 +1513,7 @@ STEP 출력, undo/replay.
 
 `ops/mod.rs`(`Operation`·`DatumDef`·`OpOutput`·`SketchFrame`), `ops/apply.rs`(`apply`·`replay`), `ops/datum.rs`(`datum_plane`),
 `ops/frame.rs`(`frame_toward`·`face_sketch_frame`·`push_frame_node`), `ops/prism.rs`(`extrude_on_frame`·`exact_frame`·`build_prism`),
-`ops/profile.rs`, `construct.rs`, `sketch.rs`, `error.rs`, `reject_census.rs`. 변종마다의 약속과 거절은 그 doc 이다.
+`ops/fillet.rs`(`fillet`), `ops/profile.rs`, `construct.rs`, `sketch.rs`, `error.rs`, `reject_census.rs`. 변종마다의 약속과 거절은 그 doc 이다.
 
 ```rust
 pub enum Operation {
@@ -1523,6 +1523,7 @@ pub enum Operation {
     Transform { solid: Handle<Solid>, isometry: Isometry },
     Mirror { solid: Handle<Solid>, axis: Axis, offset: Rat },
     Copy { solid: Handle<Solid> },
+    Fillet { solid: Handle<Solid>, edges: Vec<Handle<Edge>>, radius: f64 },   // 「모서리 필렛 — 공구와 띠 판정」
 }
 pub fn replay(ops: &[Operation]) -> Result<Model, OpError>;
 ```
@@ -1619,7 +1620,7 @@ doc). ops 에는 정책(깊이 패리티)과 문만 있고, 부호 술어는 `na
 
 **오류의 `Display` 는 로그용 한 줄이다**(std 관례: 소문자, 마침표 없음). `BoolError` 는 문장을 새로 짓지 않고 사유의
 식별자를 클래스·위치와 싣고(`boolean rejected, not supported: cylinder_pair_contact`), 작성자에게 보이는 문장은 kit 이
-든다. 감싸기만 하는 변종(`OpError::Boolean`·`CacheDecline::Cannot`)은 안쪽의 줄과 `source` 를 그대로 넘기고, 다른 원인을
+든다. 감싸기만 하는 변종(`OpError::Boolean`·`OpError::Fillet`·`CacheDecline::Cannot`)은 안쪽의 줄과 `source` 를 그대로 넘기고, 다른 원인을
 싸는 변종(`StepError::Io`)은 제 맥락만 말하고 원인을 `source()` 로 준다 — 안쪽을 `Display` 에 싣고 `source` 로도 주면
 보고가 같은 말을 두 번 찍는다. 파사드로 닿는 오류 타입이 모두 `std::error::Error + Send + Sync` 인 것은
 `every_error_type_is_a_std_error` 가 목록으로 잠근다.
@@ -2227,6 +2228,21 @@ pad·pocket 은 커널 연산이 아니라 편의 레이어(kit)의 조합이다
 **exactness 는 후퇴하지 않는다.** 회전 없는 불리언의 출력 정점은 전부 평면 삼중항으로 이름 붙는다(`Vertex::ThreePlane`; 잠금 = `an_unrotated_boolean_names_every_vertex_by_its_plane_triple`). 상자 모서리는 실제로 세 평면의 교점이므로 그 정의는 참이고, 그 좌표는 정의에서 실현된 최근접 f64 다. 그 귀결: **provenance 로 면·정점을 고르는 코드는 성립하지 않는다** — 「컷에서 온 정점」이라는 구별은 출력에 없고, 모든 면에 대해 같은 답이 나온다.
 
 **업계 정합.** 피처 레이어는 pad = tool body + boolean 으로 통합돼 있고(SolidWorks/NX/Creo/Fusion), 커널 레이어는 그래도 coincidence 전담 로직을 갖는다. 상용은 그것을 imprint + tolerance 로 두고, nacre 는 **커널 불리언 안**에 둔다(`Surface` 핸들 공유 + exact 술어) — tolerance 대신 exact 술어로 그 자리를 채우는 소수파다.
+
+## 모서리 필렛 — 공구와 띠 판정
+
+`Operation::Fillet` 은 두 평면 사이 곧은 직각 모서리를 «솔리드 − 공구»(볼록)·«솔리드 ∪ 공구»(오목) 불리언 하나로 둥글린다. 공구는 모서리 곁 `r` 정사각형에서 중심 `(r, r)` 의 원판을 뺀 단면을, 두 면의 세계 이름에서 읽은 유리수 틀 `(끝점; d₁, d₂)` 에서 모서리의 정확한 길이만큼 `ŵ = d₁ × d₂` 로 돌출한 것이다. `dᵢ = nᵢ × tᵢ`(면의 바깥 단위 법선 × 그 면의 루프가 모서리를 걷는 방향)는 면 안으로 향하고, 볼록·오목은 `n₁ · d₂` 의 부호다. 틀이 세계에 진술되므로 세계에 진술된 몸에서는 공구의 옆벽·캡이 몸의 평면에 intern 된다.
+
+**맞는 필렛의 명제는 두 쪽이다** — 공구 바깥은 «모서리 곁 폭 `r` 띠 둘이 각자의 면 위에 있다», 공구 안은 «공구가 통째로 재료(볼록)·빈 곳(오목)이다». 둘은 서로를 대신하지 않는다: 띠 근처의 홈·단·면 폭 초과는 띠만 보고, 얇은 벽은 공구만 본다 — 모서리 양쪽 벽이 `r(1 − 1/√2)` 보다 얇으면 띠는 다 면 위인데 공구가 벽 너머에 닿아 몸을 가르거나 틀에 구멍을 낸다. 두께 있는 상자로 묻는 길은 충분조건일 뿐이라 공구를 담는 얇은 벽(두께 2 판에 `r` 3)을 거짓 거절한다. Rossignac–Requicha 의 opening·closing(공 전체가 몸 안)이 아니라 접선이 면 위에 있다는 CAD 의 국소 정의다. 어느 쪽을 어긴 몸이든 불리언은 말없이 틀린 몸으로 짓는다 — 그래서 판정이 짓기 앞에 있다.
+
+**판정은 불리언 엔진에 묻는다.** 탐침 `K`(`[0, r]²`, 두 띠의 공구 쪽)와 그 거울 `Bᵢ`(면 `i` 너머)를 짓고, 볼록이면 `K − S`·`Bᵢ ∩ S`, 오목이면 `K ∩ S`·`Bᵢ − S` 의 결과에 면 `i` 의 평면 위 면이 있는지 세계 이름(한 평면에 철자 하나)으로 읽는다. 결과는 탐침 안에 있고 탐침이 그 평면과 만나는 곳은 띠뿐이라, 그런 면은 띠가 넓이로 틀린 상태와 닿았다는 뜻이다(선 접촉은 정칙화가 버린다). 결과 면은 평면 클래스 대표(가장 낮은 면 행 — 첫 피연산자인 탐침 쪽)의 핸들을 들어 그 평면 위 면은 이름이 있으므로, 이름 없는 면은 건너뛴다. 공구는 `T − S`(볼록)·`T ∩ S`(오목)가 비었는지 묻는다 — 띠와 캡에서 면으로만 닿는 공구는 빈 답이다. 이 탐침은 공구를 놓는 불리언과 같은 쌍이라 그 거절은 `OpError::Boolean` 이다. 탐침의 결과는 읽고 버린다(`restore_live`).
+
+- **끝**: 끝 꼭짓점의 다른 면은 모두 모서리에 수직이어야 한다(`EndNotSquare`) — 공구의 캡이 수직이라 비스듬한 끝면까지 가지 못한다. 띠 판정은 이것을 대신하지 못한다 — 면이 모서리보다 긴 비스듬한 끝은 띠를 지난다.
+- **여러 모서리**: 이웃(`K` 와 두 거울을 합친 L 모양 프리즘 하나)끼리 겹치지 않으면 한 공구가 다른 띠의 판정 영역에 닿지 않는다. 그래서 모두 원래 몸에서 판정하고 차례로 빼거나 더한다 — 순서가 답을 바꾸지 않는다. 이웃이 겹치면 두 공구가 닿지 않아도 거절한다(`NeighbourhoodsMeet`).
+- **거절은 어디서 나든 live 집합을 연산 전으로 되돌린다.** 탐침과 공구가 민 셀은 아레나에 남는다 — 불리언의 늦은 거절과 같은 꼴이라 `replay` 의 자기완결 전제에 든다.
+- **kit 조합이 아니다.** pad·pocket 은 공개 연산의 조합이지만, 필렛의 공구는 `Rat` 길이(공개 `Extrude` 는 `f64`)와 숨은 sense 읽기로 짓고 띠 판정은 탐침 결과 면의 세계 이름을 읽는다 — 공개 연산의 열로 적을 수 없다.
+
+남는 범위와 여는 길은 `todo.md` 「모서리 필렛」.
 
 ## 다중 솔리드와 non-manifold 정책
 

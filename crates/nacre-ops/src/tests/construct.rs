@@ -226,7 +226,10 @@ fn a_lifted_frames_normal_is_exactly_unit() {
     let n = f.normal().unwrap();
     assert_eq!(n, [Rat::from_int(0), Rat::from_int(0), Rat::from_int(1)]);
     assert_eq!(nacre_exact::dot3_rat(&n, &n).unwrap(), Rat::from_int(1));
-    assert_eq!(f.sweep(7.7).unwrap()[2], Rat::new(77, 10).unwrap());
+    assert_eq!(
+        f.sweep(Rat::new(77, 10).unwrap()).unwrap()[2],
+        Rat::new(77, 10).unwrap()
+    );
 }
 
 /// **The proposition this module exists for.** One sweep of `7.7`, and two sweeps
@@ -245,9 +248,9 @@ fn a_split_sweep_lands_on_the_same_points_as_the_whole_one() {
         ])
         .unwrap();
 
-    let whole = swept(&ring, &f.sweep(7.7).unwrap()).unwrap();
-    let lower = swept(&ring, &f.sweep(1.1).unwrap()).unwrap();
-    let split = swept(&lower, &f.sweep(6.6).unwrap()).unwrap();
+    let whole = swept(&ring, &f.sweep(d(7.7)).unwrap()).unwrap();
+    let lower = swept(&ring, &f.sweep(d(1.1)).unwrap()).unwrap();
+    let split = swept(&lower, &f.sweep(d(6.6)).unwrap()).unwrap();
 
     assert_eq!(whole, split, "exact");
     assert_eq!(points_f64(&whole), points_f64(&split), "realized");
@@ -262,13 +265,9 @@ fn a_split_sweep_lands_on_the_same_points_as_the_whole_one() {
 #[test]
 fn a_frame_that_cannot_be_lifted_declines_before_any_arithmetic() {
     assert!(rotated(45.0).exact().is_none());
-    // And so does a sweep distance outside the decimal window (design: i128) — the one
-    // decimal lift still performed here. (A profile coordinate out of window does not
-    // reach this module: `Profile2d`'s constructor names it.)
-    let f = SketchPlane::world_xy().exact().unwrap();
-    assert!(f.sweep(1e300).is_none());
-    // Placement arithmetic that overflows i128 declines the same way: two in-window
-    // factors (10^37 each) whose product (10^74) has no exact form to keep.
+    // (A distance or a profile coordinate outside the decimal window does not reach this module:
+    // the operation's door and `Profile2d`'s constructor name them.)
+    // Placement arithmetic that overflows i128 declines: two in-window factors (10^37 each) whose product (10^74) has no exact form to keep.
     let huge = Rat::from_decimal(1e37).unwrap();
     let stretched = RatFrame {
         origin: [Rat::from_int(0); 3],

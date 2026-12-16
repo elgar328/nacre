@@ -82,7 +82,7 @@ pub(super) fn frame_rings(
     model: &mut Model,
     frame: &SketchFrame,
     profile: &Profile2d,
-    dist: f64,
+    dist: Rat,
 ) -> Result<(Swept, Vec<Swept>), OpError> {
     let (rat, node) = match exact_frame(model, frame) {
         Some(f) => (f, None),
@@ -115,9 +115,7 @@ pub(crate) fn extrude_on_frame(
     if dist == 0.0 {
         return Err(OpError::ZeroDistance);
     }
-    if nacre_exact::Rat::from_decimal(dist).is_none() {
-        return Err(OpError::DistOutsideDecimalWindow);
-    }
+    let length = Rat::from_decimal(dist).ok_or(OpError::DistOutsideDecimalWindow)?;
     profile.check()?;
     refuse_non_quarter_arcs(profile)?;
     // A `SketchFrame` may name any surface — `SketchFrame::canonical` makes no claim and checks
@@ -137,7 +135,7 @@ pub(crate) fn extrude_on_frame(
     .ok_or(OpError::PlaneWithoutExactForm)?;
 
     let along = dist > 0.0;
-    let (outer, holes) = frame_rings(model, frame, profile, dist)?;
+    let (outer, holes) = frame_rings(model, frame, profile, length)?;
     let base = (frame.plane(), base_cap_orientation(model, frame, along)?);
     let w = Vector3::from_array(w);
     build_prism(

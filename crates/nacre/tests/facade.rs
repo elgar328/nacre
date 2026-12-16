@@ -404,6 +404,17 @@ fn every_error_line_follows_the_std_convention() {
     };
     let (outer, hole) = (ProfileRing::Outer, ProfileRing::Hole(0));
     let xy = [1.0, 2.0];
+    // A face handle for the one refusal that names a face.
+    let mut m = Model::new();
+    let square = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]].map(Point2::from_array);
+    let extrude = Operation::Extrude {
+        frame: SketchFrame::world(&m, Axis::Z),
+        profile: Profile2d::polygon(square.to_vec()).unwrap(),
+        dist: 1.0,
+    };
+    let Ok(OpOutput::Extrude { faces, .. }) = apply(&mut m, &extrude) else {
+        unreachable!("a unit cube")
+    };
     let lines: Vec<String> = [
         rejected(None).to_string(),
         rejected(Some(RejectWhere::Point(p))).to_string(),
@@ -454,6 +465,28 @@ fn every_error_line_follows_the_std_convention() {
                 cell: LogCell::Surface,
                 index: 7,
             },
+            OpError::LogHandleOutOfRange {
+                cell: LogCell::Edge,
+                index: 7,
+            },
+            OpError::Fillet(FilletRefusal::NoEdges),
+            OpError::Fillet(FilletRefusal::DuplicateEdge { a: 0, b: 1 }),
+            OpError::Fillet(FilletRefusal::RadiusNotPositive),
+            OpError::Fillet(FilletRefusal::RadiusOutsideDecimalWindow),
+            OpError::Fillet(FilletRefusal::EdgeNotOfSolid { edge: 0 }),
+            OpError::Fillet(FilletRefusal::NotStraightBetweenPlanes { edge: 0 }),
+            OpError::Fillet(FilletRefusal::PlaneUnstated { edge: 0 }),
+            OpError::Fillet(FilletRefusal::NormalNotRational { edge: 0 }),
+            OpError::Fillet(FilletRefusal::NotRightAngle { edge: 0 }),
+            OpError::Fillet(FilletRefusal::EndNotSquare { edge: 0 }),
+            OpError::Fillet(FilletRefusal::StripNotOnFace {
+                edge: 0,
+                face: faces[0],
+            }),
+            OpError::Fillet(FilletRefusal::ToolCrossesBoundary { edge: 0 }),
+            OpError::Fillet(FilletRefusal::NeighbourhoodsMeet { a: 0, b: 1 }),
+            OpError::Fillet(FilletRefusal::ProbeUndecided(BoolError::InputNotLive)),
+            OpError::Fillet(FilletRefusal::ResultNotOneSolid { solids: 2 }),
         ]
         .iter()
         .map(ToString::to_string),

@@ -8,6 +8,15 @@ While the version is `0.0.z`, every release may break anything.
 
 ## [Unreleased]
 
+### Added
+
+- `ops::Operation::Fillet { solid, edges, radius }` rounds straight edges between two plane faces meeting at a right angle: a convex edge loses the material between its faces and a quarter cylinder tangent to both, a concave edge gains it. It builds only where each end of an edge is bounded by faces square to it, each face's band of width `radius` beside the edge lies on that face, what the rounding removes is all material (convex) or what it fills all void (concave), and the edges' radius neighbourhoods do not meet. What it cannot build it refuses by name: a reason particular to the fillet in `ops::FilletRefusal`, carried as `ops::OpError::Fillet`, a refusal of the boolean engine as `ops::OpError::Boolean`, and the refusals other operations give too. The result is `ops::OpOutput::Fillet { solid }`, superseding the input, and a refusal leaves the live solids as they were.
+- `nacre::prelude` holds `topo::Edge`, which `ops::Operation::Fillet` carries, and `ops::FilletRefusal`.
+
+### Changed
+
+- **Breaking:** `ops::Operation`, `ops::OpOutput` and `ops::OpError` have a variant `Fillet`, and `ops::LogCell` a variant `Edge` (a log naming an edge this model does not have). An exhaustive `match` on any of them needs the new arm.
+
 ## [0.0.2] - 2026-12-16
 
 ### Added

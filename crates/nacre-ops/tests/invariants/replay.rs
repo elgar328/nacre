@@ -675,6 +675,42 @@ fn a_log_naming_a_cell_that_does_not_exist_is_rejected_by_name() {
     }
 }
 
+/// A fillet's edges are cells of the log too: an edge the replayed model does not have is rejected
+/// by name, as a solid is.
+#[test]
+fn a_fillet_naming_an_edge_that_does_not_exist_is_rejected_by_name() {
+    let mut big = Model::new();
+    let e1 = extrude_op(&big, 0.0, 2.0, 1.0);
+    let e2 = extrude_op(&big, 5.0, 6.0, 1.0);
+    let OpOutput::Extrude { solid: first, .. } = apply(&mut big, &e1).expect("first") else {
+        unreachable!()
+    };
+    let OpOutput::Extrude { solid: second, .. } = apply(&mut big, &e2).expect("second") else {
+        unreachable!()
+    };
+    // An edge of the second solid: past every edge the first extrude alone makes.
+    let sh = big.shell(big.solid(second).outer);
+    let edge = big.face(sh.faces[0]).outer.half_edges[0].edge;
+    let log = vec![
+        e1,
+        Operation::Fillet {
+            solid: first,
+            edges: vec![edge],
+            radius: 0.25,
+        },
+    ];
+    match replay(&log) {
+        Err(nacre_ops::OpError::LogHandleOutOfRange { cell, index }) => {
+            assert_eq!(cell, nacre_ops::LogCell::Edge);
+            assert_eq!(index, edge.index());
+        }
+        other => panic!(
+            "expected a named reject, got {:?}",
+            other.map(|_| "a model")
+        ),
+    }
+}
+
 /// The comparator's own check: a value-only log reproduces its scratch-built twin item for item,
 /// and replaying twice is stable.
 #[test]
@@ -1208,6 +1244,7 @@ fn every_variant_log() -> (Vec<Operation>, Model) {
             Operation::Transform { .. } => "Transform",
             Operation::Mirror { .. } => "Mirror",
             Operation::Copy { .. } => "Copy",
+            Operation::Fillet { .. } => "Fillet",
         }
     }
     let mut m = Model::new();
@@ -1353,6 +1390,28 @@ fn every_variant_log() -> (Vec<Operation>, Model) {
             def: nacre_ops::DatumDef::ThroughVertices([vs[0], vs[1], vs[2]]),
         },
     );
+    // A block apart, one of its vertical edges rounded — the variant whose handles are edges.
+    let op = extrude_op(&m, 20.0, 24.0, 4.0);
+    let OpOutput::Extrude { solid: block, .. } = run(&mut m, op) else {
+        unreachable!()
+    };
+    let corner = faces_of(&m, block)
+        .iter()
+        .flat_map(|&f| m.face(f).outer.half_edges.clone())
+        .map(|he| he.edge)
+        .find(|&e| {
+            let [p, q] = m.edge(e).vertices.map(|v| m.vertex_point(v).as_array());
+            p[0] == 24.0 && p[1] == 24.0 && q[0] == 24.0 && q[1] == 24.0
+        })
+        .expect("the block's vertical edge at (24, 24)");
+    run(
+        &mut m,
+        Operation::Fillet {
+            solid: block,
+            edges: vec![corner],
+            radius: 1.0,
+        },
+    );
 
     let mut kinds: Vec<&str> = log.iter().map(variant).collect();
     kinds.sort_unstable();
@@ -1364,6 +1423,7 @@ fn every_variant_log() -> (Vec<Operation>, Model) {
             "Copy",
             "DatumPlane",
             "Extrude",
+            "Fillet",
             "Mirror",
             "Transform"
         ],
@@ -1469,6 +1529,29 @@ fn a_late_reject_is_not_index_neutral() {
                 )
             }),
         ),
+        (
+            "Fillet SolidNotLive",
+            Box::new(|| {
+                let (mut m, solid, faces) = seeded();
+                let edge = m.face(faces[0]).outer.half_edges[0].edge;
+                apply(
+                    &mut m,
+                    &Operation::Transform {
+                        solid,
+                        isometry: Isometry::translation([Rat::from_int(1); 3]),
+                    },
+                )
+                .expect("supersede it");
+                (
+                    m,
+                    Operation::Fillet {
+                        solid, // now superseded
+                        edges: vec![edge],
+                        radius: 0.5,
+                    },
+                )
+            }),
+        ),
     ] {
         let d = probe(name, &setup).unwrap_or_else(|| panic!("{name} was supposed to reject"));
         assert_eq!(
@@ -1517,6 +1600,43 @@ fn a_late_reject_is_not_index_neutral() {
             late += 1;
         }
         None => panic!("the corner-coincident cut was supposed to be declined"),
+    }
+
+    // A fillet reject — its probes and tools are built before the band test declines: the top
+    // edge of a plate 3 thick, at radius 4, whose side face is narrower than the band.
+    let fillet_setup = || {
+        let mut m = Model::new();
+        let plate = nacre_ops::fixtures::cuboid(&mut m, [0.0; 3], [10.0, 10.0, 3.0]);
+        let at = |m: &Model, v| m.vertex_point(v).as_array().map(|x| x.round() as i64);
+        let s = m.solid(plate).outer;
+        let edge = m
+            .shell(s)
+            .faces
+            .iter()
+            .flat_map(|&f| m.face(f).outer.half_edges.clone())
+            .map(|he| he.edge)
+            .find(|&e| {
+                let [u, v] = m.edge(e).vertices.map(|v| at(&m, v));
+                let mut ends = [u, v];
+                ends.sort();
+                ends == [[0, 10, 3], [10, 10, 3]]
+            })
+            .expect("the plate's top edge");
+        (
+            m,
+            Operation::Fillet {
+                solid: plate,
+                edges: vec![edge],
+                radius: 4.0,
+            },
+        )
+    };
+    match probe("Fillet(band off its face)", &fillet_setup) {
+        Some(d) => {
+            assert!(d > 0, "a fillet reject builds its probes before deciding");
+            late += 1;
+        }
+        None => panic!("the plate's fillet was supposed to be declined"),
     }
 
     println!("stat reject_delta_summary early={early} late={late}");
