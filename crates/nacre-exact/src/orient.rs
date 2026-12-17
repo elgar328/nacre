@@ -69,9 +69,8 @@ pub(crate) fn orient2d_big(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
 ///
 /// **Total**, like [`orient2d_rat`] and for the same reason: this is what a *validating
 /// constructor* consumes (is a caller's stated sketch origin on the plane they picked?), and a
-/// check that failed open on overflow would accept an off-plane origin — silent-wrong. The `Rat`
-/// route runs first; an overflow, or a `Wide` name, falls through to integer arithmetic that
-/// cannot overflow.
+/// check that failed open on overflow would accept an off-plane origin — silent-wrong. A `Narrow`
+/// name is [`plane_side_rat`]'s question; a `Wide` one is asked in integers that cannot overflow.
 ///
 /// The sign convention is the name's own: which side is positive depends on how the canonical
 /// coefficients came out, so callers should compare against `0`, not against each other across
@@ -79,21 +78,23 @@ pub(crate) fn orient2d_big(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
 #[doc(hidden)]
 pub fn plane_residual_sign(name: &PlaneName, p: [Rat; 3]) -> i8 {
     match name {
-        PlaneName::Narrow(c) => {
-            let narrow = || -> Option<i8> {
-                Some(rat_sign(
-                    c[3].checked_add(dot_rat(&[c[0], c[1], c[2]], &p)?)?,
-                ))
-            };
-            narrow().unwrap_or_else(|| {
-                // A canonical narrow name is a primitive integer vector (the invariant
-                // `plane_name_exact` normalizes to), so `numer()` is the value.
-                debug_assert!(c.iter().all(|r| r.denom() == 1));
-                residual_sign_big(&c.map(|x| num_bigint::BigInt::from(x.numer())), p)
-            })
-        }
+        PlaneName::Narrow(c) => match plane_side_rat(c, &p) {
+            Orient::Positive => 1,
+            Orient::Negative => -1,
+            Orient::Zero => 0,
+        },
         PlaneName::Wide(c) => residual_sign_big(c, p),
     }
+}
+
+/// **Which side of the plane `c·(x, 1) = 0` the point `p` is on** — the sign of
+/// `c₀·x + c₁·y + c₂·z + c₃`, for coefficients as they come: any scale, any denominators, a name
+/// or a plane nobody canonicalized. [`Orient::Zero`] exactly when `p` is on the plane.
+///
+/// Total: the dot product of `c` with `(p, 1)`, which is [`dot_sign_rat`]'s question.
+#[doc(hidden)]
+pub fn plane_side_rat(c: &[Rat; 4], p: &[Rat; 3]) -> Orient {
+    dot_sign_rat(c, &[p[0], p[1], p[2], Rat::from_int(1)])
 }
 
 /// [`plane_residual_sign`]'s unbounded arm — integer coefficients (which both name forms reduce
@@ -121,25 +122,72 @@ fn residual_sign_big(ci: &[num_bigint::BigInt; 4], p: [Rat; 3]) -> i8 {
 /// **A zero vector is parallel to everything**, this predicate included: `0 × b = 0`. Callers
 /// that mean "these two span a plane" therefore get the answer they want — a zero direction
 /// spans nothing — without a separate zero check.
+///
+/// The checked cross runs first and an overflow falls through to [`parallel_big`] — the shape of
+/// every sign here: the `Rat` road answers the common input at a fraction of the cost of lifting
+/// it.
 #[doc(hidden)]
 pub fn parallel_rat(a: &[Rat; 3], b: &[Rat; 3]) -> bool {
+    match cross3_rat(a, b) {
+        Some(c) => c.iter().all(|v| v.numer() == 0),
+        None => parallel_big(a, b),
+    }
+}
+
+/// [`parallel_rat`]'s unbounded arm, always taken — `pub(crate)` so the differential test can
+/// call it on inputs the `Rat` road answers (as [`orient2d_big`] is).
+pub(crate) fn parallel_big(a: &[Rat; 3], b: &[Rat; 3]) -> bool {
     use num_traits::Zero;
-    let (x, _) = lift3(a);
-    let (y, _) = lift3(b);
+    let (x, _) = lift(a);
+    let (y, _) = lift(b);
     let term = |i: usize, j: usize| &x[i] * &y[j] - &x[j] * &y[i];
     term(1, 2).is_zero() && term(2, 0).is_zero() && term(0, 1).is_zero()
 }
 
-/// **The sign of `a · b`** for rational vectors, exactly and always — [`Orient::Zero`] exactly
-/// when they are perpendicular. Bilinear, so each vector's positive denominator factors out of
-/// the answer and the lift's scales are dropped.
+/// **The sign of `a · b`** for rational arrays of any length, exactly and always —
+/// [`Orient::Zero`] exactly when they are perpendicular.
+///
+/// The checked [`dot_rat`] runs first; an overflow falls through to [`dot_sign_big`], which
+/// cannot overflow. A caller that asks only the sign asks this, not `dot_rat` and a comparison
+/// with zero — that comparison has no answer where the value leaves `i128`.
 #[doc(hidden)]
-pub fn dot_sign_rat(a: &[Rat; 3], b: &[Rat; 3]) -> Orient {
-    let (x, _) = lift3(a);
-    let (y, _) = lift3(b);
+pub fn dot_sign_rat<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Orient {
+    match dot_rat(a, b) {
+        Some(d) => orient_of(rat_sign(d)),
+        None => dot_sign_big(a, b),
+    }
+}
+
+/// [`dot_sign_rat`]'s unbounded arm, always taken. Bilinear, so each array's positive denominator
+/// factors out of the answer and the lift's scales are dropped.
+pub(crate) fn dot_sign_big<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Orient {
+    let (x, _) = lift(a);
+    let (y, _) = lift(b);
     orient_of(big_sign(
-        &(0..3).map(|i| &x[i] * &y[i]).sum::<num_bigint::BigInt>(),
+        &(0..N).map(|i| &x[i] * &y[i]).sum::<num_bigint::BigInt>(),
     ))
+}
+
+/// **The sign of `(u × v) · m`** — positive when `v` turns counter-clockwise from `u` about `m` by
+/// less than a half turn, [`Orient::Zero`] when the three are coplanar (`u ∥ v` included).
+/// Exactly and always: the checked product first, then [`turn_sign_big`].
+#[doc(hidden)]
+pub fn turn_sign_rat(u: &[Rat; 3], v: &[Rat; 3], m: &[Rat; 3]) -> Orient {
+    match cross3_rat(u, v).and_then(|c| dot_rat(&c, m)) {
+        Some(t) => orient_of(rat_sign(t)),
+        None => turn_sign_big(u, v, m),
+    }
+}
+
+/// [`turn_sign_rat`]'s unbounded arm, always taken — the determinant of the three rows, linear in
+/// each, so each row's positive denominator factors out.
+pub(crate) fn turn_sign_big(u: &[Rat; 3], v: &[Rat; 3], m: &[Rat; 3]) -> Orient {
+    let (a, b, c) = (lift(u).0, lift(v).0, lift(m).0);
+    orient_of(big_sign(&det3_big([
+        [&a[0], &a[1], &a[2]],
+        [&b[0], &b[1], &b[2]],
+        [&c[0], &c[1], &c[2]],
+    ])))
 }
 
 /// **How a plane stands to a cylinder's axis** — the one relation a plane × cylinder section
@@ -178,7 +226,7 @@ fn axis_relation_int(n: &[num_bigint::BigInt; 3], d: &[num_bigint::BigInt; 3]) -
 /// positive denominator, which the relation cannot see.
 #[doc(hidden)]
 pub fn axis_relation(n: &[Rat; 3], d: &[Rat; 3]) -> AxisRelation {
-    axis_relation_int(&lift3(n).0, &lift3(d).0)
+    axis_relation_int(&lift(n).0, &lift(d).0)
 }
 
 /// **A direction's line, in integers** — no sign and no scale, which is all a plane–axis
@@ -191,7 +239,7 @@ pub struct LineDir([num_bigint::BigInt; 3]);
 impl LineDir {
     /// The line a rational direction spans.
     pub fn of_rat(d: &[Rat; 3]) -> LineDir {
-        LineDir(lift3(d).0)
+        LineDir(lift(d).0)
     }
 
     /// The line of a plane name's normal.
@@ -303,8 +351,8 @@ pub fn int_cmp_coord(
 ///
 /// The terms are added left to right, so a partial sum that leaves `i128` is `None` even when the
 /// whole would fit back in it. The value twin of [`dot_sign_rat`], which answers only the sign and
-/// never overflows because it lifts to `BigInt`. A caller that needs the number takes this and
-/// handles the `None`.
+/// never overflows. A caller that needs the number takes this and handles the `None`; a caller
+/// that compares it with zero asks the sign instead.
 // The one home of the rational dot product, as the component-wise operations below are theirs:
 // the scan in `nacre-ops/tests/instruments/vec_arith.rs` catches the ordinary spellings of a copy.
 #[doc(hidden)]

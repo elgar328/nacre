@@ -151,7 +151,7 @@ impl MeetPoint {
         }
     }
 
-    /// **(integer components, positive common denominator)** — `lift3`'s twin for a point whose
+    /// **(integer components, positive common denominator)** — `lift`'s twin for a point whose
     /// width may exceed `Rat`.
     ///
     /// This is what lets a sign predicate take a meet *whatever* its width: the answer is a
@@ -161,7 +161,7 @@ impl MeetPoint {
         use num_bigint::BigInt;
         use num_integer::Integer;
         match self {
-            MeetPoint::Narrow(p) => lift3(p),
+            MeetPoint::Narrow(p) => lift(p),
             MeetPoint::Wide(p) => {
                 let d = p.iter().fold(BigInt::from(1), |l, (_, den)| l.lcm(den));
                 let num = core::array::from_fn(|i| {

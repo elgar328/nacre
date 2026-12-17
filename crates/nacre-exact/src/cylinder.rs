@@ -207,8 +207,8 @@ pub fn point_plane_clearance_rat(coeffs: &[Rat; 4], p: &[Rat; 3], r2: &BigRat) -
         !r2.is_negative(),
         "clearance compares against a non-negative squared radius"
     );
-    let (c, _dc) = lift4(coeffs);
-    let (pp, dp) = lift3(p);
+    let (c, _dc) = lift(coeffs);
+    let (pp, dp) = lift(p);
     let (rn, rd): (BigInt, BigInt) = (r2.numer().clone(), r2.denom().clone());
     let dot: BigInt = (0..3).map(|i| &c[i] * &pp[i]).sum::<BigInt>() + &c[3] * &dp;
     let nn: BigInt = (0..3).map(|i| &c[i] * &c[i]).sum();
@@ -222,10 +222,15 @@ pub fn point_plane_clearance_rat(coeffs: &[Rat; 4], p: &[Rat; 3], r2: &BigRat) -
 /// agree; a face merged into a class by *rounded* coefficients can therefore have vertices that
 /// do not satisfy the class root's exact name. Asking here turns that into a fact the caller can
 /// refuse on, instead of a `debug_assert` that says nothing in a release build.
+///
+/// A `Narrow` point is [`plane_side_rat`]'s question; a `Wide` one is asked in integers.
 #[doc(hidden)]
 pub fn point_on_plane_exact(coeffs: &[Rat; 4], p: &MeetPoint) -> bool {
     use num_bigint::BigInt;
-    let (c, _dc) = lift4(coeffs);
+    if let MeetPoint::Narrow(p) = p {
+        return plane_side_rat(coeffs, p) == Orient::Zero;
+    }
+    let (c, _dc) = lift(coeffs);
     let (pp, dp) = p.lift();
     // (C₀₋₂·P + C₃·Dp) / (Dc·Dp) — the denominators are positive, so only the numerator decides.
     (0..3).map(|i| &c[i] * &pp[i]).sum::<BigInt>() + &c[3] * &dp == BigInt::from(0)
@@ -341,9 +346,9 @@ fn strip_scale(
     // direction's own denominators enter only as positive squares in the common denominator, so
     // they cancel. The point's and the origin's do **not** — the `c` term breaks homogeneity in
     // `p`, the same way it does in `point_plane_clearance_rat`.
-    let (c, _dc) = lift4(coeffs);
-    let (oo, d_o) = lift3(o);
-    let (mm, _dm) = lift3(m);
+    let (c, _dc) = lift(coeffs);
+    let (oo, d_o) = lift(o);
+    let (mm, _dm) = lift(m);
     let (pp, dp) = p.lift();
     let (rn, rd): (BigInt, BigInt) = (r2.numer().clone(), r2.denom().clone());
     let (sn, sd): (BigInt, BigInt) = (rho2.numer().clone(), rho2.denom().clone());
@@ -645,8 +650,8 @@ fn orient_neg(o: Orient) -> Orient {
 #[doc(hidden)]
 pub fn point_axis_side(p: &MeetPoint, o: &[Rat; 3], m: &[Rat; 3], t: Rat) -> Orient {
     use num_bigint::BigInt;
-    let (oo, d_o) = lift3(o);
-    let (mm, d_m) = lift3(m);
+    let (oo, d_o) = lift(o);
+    let (mm, d_m) = lift(m);
     let (pp, dp) = p.lift();
     let (tn, td) = (BigInt::from(t.numer()), BigInt::from(t.denom()));
     let dot = |x: &[BigInt; 3], y: &[BigInt; 3]| -> BigInt {
@@ -661,7 +666,7 @@ pub fn point_axis_side(p: &MeetPoint, o: &[Rat; 3], m: &[Rat; 3], t: Rat) -> Ori
     let w: [BigInt; 3] = core::array::from_fn(|i| &pp[i] * &d_o - &oo[i] * &dp);
     // sign((p−o)·m − t·|m|²) with the positive common denominator `dp·d_o·d_m²·td` cleared:
     //   (W·M)·d_m·td  vs  tn·|M|²·dp·d_o
-    // Every cleared factor is positive — `lift3`/`lift` build denominators from an lcm of
+    // Every cleared factor is positive — `lift` builds denominators from an lcm of
     // `Rat` denominators, and `Rat` keeps its sign in the numerator — so the comparison is the
     // sign it claims to be.
     let lhs = dot(&w, &mm) * &d_m * &td;
@@ -704,8 +709,8 @@ fn lift_branch(
     let s_b = &sbn * &sad;
     let d_s = &cq * &sad * &sbd;
     // `p = base + s·dir` over `db·Ds·dd`, which is positive because every factor is.
-    let (bb, db) = lift3(&line.base());
-    let (dd, d_d) = lift3(&line.dir());
+    let (bb, db) = lift(&line.base());
+    let (dd, d_d) = lift(&line.dir());
     let den = &db * &d_s * &d_d;
     let a: [BigInt; 3] = core::array::from_fn(|i| &bb[i] * &d_s * &d_d + &s_a * &dd[i] * &db);
     let b: [BigInt; 3] = core::array::from_fn(|i| &s_b * &dd[i] * &db);
@@ -733,9 +738,9 @@ pub fn cylinder_strip_side_branch(
         dot_sign_rat(&[coeffs[0], coeffs[1], coeffs[2]], m) == Orient::Zero,
         "the strip only exists on a plane parallel to the axis"
     );
-    let (c, _dc) = lift4(coeffs);
-    let (oo, d_o) = lift3(o);
-    let (mm, _dm) = lift3(m);
+    let (c, _dc) = lift(coeffs);
+    let (oo, d_o) = lift(o);
+    let (mm, _dm) = lift(m);
     let (pa, pb, dp, big_c) = lift_branch(line, s);
     let (rn, rd): (BigInt, BigInt) = (r2.numer().clone(), r2.denom().clone());
     let n = [c[0].clone(), c[1].clone(), c[2].clone()];
@@ -780,8 +785,8 @@ pub fn point_axis_side_branch(
     t: Rat,
 ) -> Orient {
     use num_bigint::BigInt;
-    let (oo, d_o) = lift3(o);
-    let (mm, d_m) = lift3(m);
+    let (oo, d_o) = lift(o);
+    let (mm, d_m) = lift(m);
     let (pa, pb, dp, big_c) = lift_branch(line, s);
     let (tn, td) = (BigInt::from(t.numer()), BigInt::from(t.denom()));
     let dot = |x: &[BigInt; 3], y: &[BigInt; 3]| -> BigInt {
@@ -797,16 +802,6 @@ pub fn point_axis_side_branch(
     let x = dot(&wa, &mm) * &d_m * &td - &tn * &m2 * &dp * &d_o;
     let y = dot(&wb, &mm) * &d_m * &td;
     quad::sign1_int(&x, &y, &big_c)
-}
-
-/// A rational 4-vector (plane coefficients) as **(integer components, positive denominator)**.
-fn lift4(v: &[Rat; 4]) -> ([num_bigint::BigInt; 4], num_bigint::BigInt) {
-    use num_bigint::BigInt;
-    use num_integer::Integer;
-    let den: [BigInt; 4] = core::array::from_fn(|i| BigInt::from(v[i].denom()));
-    let d = den.iter().fold(BigInt::from(1), |l, x| l.lcm(x));
-    let num = core::array::from_fn(|i| BigInt::from(v[i].numer()) * (&d / &den[i]));
-    (num, d)
 }
 
 /// **A cylinder's exact statement** — a point on its axis, the axis direction, the seam direction
