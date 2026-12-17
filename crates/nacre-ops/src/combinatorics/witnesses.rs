@@ -120,10 +120,7 @@ fn ring_interior_candidates(
             Rat::from_int(0).checked_sub(Rat::from_int(1))?,
         ] {
             let k = lam.checked_mul(sign)?;
-            let mut p = *centre;
-            for i in 0..3 {
-                p[i] = p[i].checked_add(k.checked_mul(e[i])?)?;
-            }
+            let p = nacre_exact::vec_add_rat(centre, &nacre_exact::vec_scale_rat(e, k)?)?;
             debug_assert_eq!(
                 nacre_exact::quad::cylinder_radial_side(&p, &def.origin(), &def.dir(), r2),
                 nacre_exact::Orient::Negative,
@@ -168,10 +165,7 @@ fn ring_interior_candidates(
             continue;
         };
         for t in chord {
-            let mut p = *centre;
-            for i in 0..3 {
-                p[i] = p[i].checked_sub(t.checked_mul(wn[i])?)?;
-            }
+            let p = nacre_exact::vec_sub_rat(centre, &nacre_exact::vec_scale_rat(&wn, t)?)?;
             debug_assert_eq!(
                 nacre_exact::quad::cylinder_radial_side(&p, &def.origin(), &def.dir(), r2),
                 nacre_exact::Orient::Negative,
@@ -297,22 +291,15 @@ pub(crate) fn probe_dirs(m: &[nacre_exact::Rat; 3]) -> Vec<[nacre_exact::Rat; 3]
     use nacre_exact::Rat;
     let zero = Rat::from_int(0);
     let nonzero = |v: &[Rat; 3]| v.iter().any(|c| *c != zero);
-    let neg = |v: &[Rat; 3]| -> Option<[Rat; 3]> {
-        Some([
-            zero.checked_sub(v[0])?,
-            zero.checked_sub(v[1])?,
-            zero.checked_sub(v[2])?,
-        ])
-    };
     let mut dirs = vec![*m];
-    dirs.extend(neg(m));
+    dirs.extend(nacre_exact::vec_neg_rat(m));
     for k in 0..3 {
         let mut e = [zero; 3];
         e[k] = Rat::from_int(1);
         match nacre_exact::cross3_rat(&e, m) {
             Some(w) if nonzero(&w) => {
                 dirs.push(w);
-                dirs.extend(neg(&w));
+                dirs.extend(nacre_exact::vec_neg_rat(&w));
                 break;
             }
             _ => {}
@@ -378,15 +365,8 @@ fn holed_cap_candidates(
     f: &CompFace,
 ) -> Option<Vec<[nacre_exact::Rat; 3]>> {
     use nacre_exact::Rat;
-    let scale = |v: &[Rat; 3], s: Rat| -> Option<[Rat; 3]> {
-        Some([
-            v[0].checked_mul(s)?,
-            v[1].checked_mul(s)?,
-            v[2].checked_mul(s)?,
-        ])
-    };
     let (u1, u2) = nacre_exact::cyl_unit_frame(&def.dir(), &def.ref_dir())?;
-    let neg = |v: &[Rat; 3]| scale(v, Rat::from_int(-1));
+    let neg = nacre_exact::vec_neg_rat::<3>;
     let dirs = [u1, neg(&u1)?, u2, neg(&u2)?];
     // Probe circles midway between the outer rim and each hole's, at rational radii — which
     // needs the radii themselves. A face whose squared radii have no rational root is not probed
@@ -403,12 +383,7 @@ fn holed_cap_candidates(
     for rho in &radii {
         for u in &dirs {
             let at = || -> Option<[Rat; 3]> {
-                let step = scale(u, *rho)?;
-                let mut p = *centre;
-                for k in 0..3 {
-                    p[k] = p[k].checked_add(step[k])?;
-                }
-                Some(p)
+                nacre_exact::vec_add_rat(centre, &nacre_exact::vec_scale_rat(u, *rho)?)
             };
             let Some(p) = at() else {
                 return Some(out);

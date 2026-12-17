@@ -199,11 +199,7 @@ impl CylFaceInfo {
             let inv = nacre_exact::Rat::new(mm.denom(), mm.numer())?;
             let lambda = dot3_rat(&m, &mc)?.checked_mul(inv)?;
             let (o, oc) = (own.origin(), class.origin());
-            let w = [
-                o[0].checked_sub(oc[0])?,
-                o[1].checked_sub(oc[1])?,
-                o[2].checked_sub(oc[2])?,
-            ];
+            let w = nacre_exact::vec_sub_rat(&o, &oc)?;
             Some((lambda, dot3_rat(&w, &mc)?.checked_mul(inv)?))
         })();
         let moved = |range: Option<[nacre_exact::Rat; 2]>| {
@@ -263,10 +259,7 @@ impl Theta {
         o: &[nacre_exact::Rat; 3],
         m: &[nacre_exact::Rat; 3],
     ) -> Option<Self> {
-        let mut w = *p;
-        for k in 0..3 {
-            w[k] = p[k].checked_sub(o[k])?;
-        }
+        let w = nacre_exact::vec_sub_rat(p, o)?;
         Some(Self::At(nacre_exact::off_axis_rat(&w, m)?))
     }
 }

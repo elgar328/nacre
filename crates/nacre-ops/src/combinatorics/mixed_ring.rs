@@ -379,8 +379,8 @@ pub(crate) fn point_in_mixed_ring(
                         )?
                         .sign()
                 } else {
-                    let ra = [ca.r0[0].checked_sub(qx)?, ca.r0[1].checked_sub(qy)?];
-                    let rb = [cb.r0[0].checked_sub(qx)?, cb.r0[1].checked_sub(qy)?];
+                    let ra = nacre_exact::vec_sub_rat(&ca.r0, &[qx, qy])?;
+                    let rb = nacre_exact::vec_sub_rat(&cb.r0, &[qx, qy])?;
                     let cross = |x: &[Rat; 2], y: &[Rat; 2]| -> Option<Rat> {
                         x[0].checked_mul(y[1])?.checked_sub(x[1].checked_mul(y[0])?)
                     };

@@ -23,7 +23,7 @@
 //! turn — the one angle a door turns for the caller ([`arc_turns`]) — is computed into its end.
 
 use crate::{Profile2d, Ring2d};
-use nacre_exact::Rat;
+use nacre_exact::{Rat, vec_add_rat, vec_sub_rat};
 use nacre_geom::intersect::RingSide;
 use nacre_geom::mixed::{
     Edge2d, MixedRing, Undecidable, mixed_ring_self_intersection, mixed_rings_cross,
@@ -158,12 +158,8 @@ fn f2(p: [Rat; 2]) -> [f64; 2] {
     [p[0].to_f64(), p[1].to_f64()]
 }
 
-fn sub2(a: [Rat; 2], b: [Rat; 2]) -> Option<[Rat; 2]> {
-    Some([a[0].checked_sub(b[0])?, a[1].checked_sub(b[1])?])
-}
-
 fn dist2(a: [Rat; 2], b: [Rat; 2]) -> Option<Rat> {
-    let d = sub2(a, b)?;
+    let d = vec_sub_rat(&a, &b)?;
     d[0].checked_mul(d[0])?.checked_add(d[1].checked_mul(d[1])?)
 }
 
@@ -180,7 +176,7 @@ fn turned(center: [Rat; 2], v: [Rat; 2], quarter_turns: i32) -> Option<[Rat; 2]>
             [d[1], zero.checked_sub(d[0])?]
         };
     }
-    Some([center[0].checked_add(d[0])?, center[1].checked_add(d[1])?])
+    vec_add_rat(&center, &d)
 }
 
 /// The squared radius `|start − center|²` — rational for any two rational points, so no circle
@@ -228,7 +224,7 @@ pub fn arc_turns_rat(
         });
     }
     let r2 = r2_of(center, start)?;
-    let v = sub2(start, center).ok_or(SketchError::Undecidable)?;
+    let v = vec_sub_rat(&start, &center).ok_or(SketchError::Undecidable)?;
     let end = turned(center, v, quarter_turns).ok_or(SketchError::Undecidable)?;
     Ok((
         Edge2d::Arc {

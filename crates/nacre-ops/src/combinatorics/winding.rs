@@ -329,11 +329,7 @@ fn arc_extremum_winding(
         // — across the axis that is `ê_a`'s part off the axis, so `m × e' = m × ê_a`, the circle's.
         let inv = Rat::new(nm.denom(), nm.numer()).ok_or_else(width)?;
         let n_h = (|| {
-            let e = [
-                g[0].checked_mul(inv)?,
-                g[1].checked_mul(inv)?,
-                g[2].checked_mul(inv)?,
-            ];
+            let e = nacre_exact::vec_scale_rat(&g, inv)?;
             nacre_exact::cross3_rat(&m, &e)
         })()
         .ok_or_else(width)?;

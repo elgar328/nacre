@@ -48,11 +48,7 @@ pub(crate) fn point_in_faces_rat(
     // `dir·(x − p) > 0` — the mirror of the named road, which counts behind. Either half has the
     // same parity; what matters is that one road picks one.
     let Some(ahead) = (|| {
-        let n = [
-            zero.checked_sub(dir[0])?,
-            zero.checked_sub(dir[1])?,
-            zero.checked_sub(dir[2])?,
-        ];
+        let n = nacre_exact::vec_neg_rat(dir)?;
         Some([
             n[0],
             n[1],
@@ -136,13 +132,8 @@ pub(crate) fn point_in_faces_rat(
         if t < zero {
             continue; // behind the origin
         }
-        let Some(x) = (|| -> Option<[Rat; 3]> {
-            let mut x = *p;
-            for k in 0..3 {
-                x[k] = x[k].checked_add(t.checked_mul(dir[k])?)?;
-            }
-            Some(x)
-        })() else {
+        let Some(x) = (|| nacre_exact::vec_add_rat(p, &nacre_exact::vec_scale_rat(dir, t)?))()
+        else {
             return Ok(Said::Unformed);
         };
         // The face is read by the one coordinate reading of a face ([`rational_point_in_face`]); a
@@ -492,10 +483,7 @@ fn point_on_cylinder(
         .or_else(|| pierce_coords_rat(jd, cyls, n))
         .ok_or_else(|| undecided_reason(cyls, &name_planes(n)))?;
     let (o, m) = (def.origin(), def.dir());
-    let mut w = [Rat::from_int(0); 3];
-    for i in 0..3 {
-        w[i] = p[i].checked_sub(o[i]).ok_or(width)?;
-    }
+    let w = nacre_exact::vec_sub_rat(&p, &o).ok_or(width)?;
     let t = (|| {
         let mm = nacre_exact::dot3_rat(&m, &m)?;
         nacre_exact::dot3_rat(&m, &w)?.checked_mul(Rat::new(mm.denom(), mm.numer())?)
@@ -548,10 +536,7 @@ fn ruling_point_at(
 )> {
     use nacre_exact::quad::{CylinderMeet, QuadVal};
     let (o, m, r2) = (def.origin(), def.dir(), def.r2());
-    let mut w = [nacre_exact::Rat::from_int(0); 3];
-    for i in 0..3 {
-        w[i] = at[i].checked_sub(o[i])?;
-    }
+    let w = nacre_exact::vec_sub_rat(at, &o)?;
     let touching = nacre_exact::plane_from_point_normal(nacre_exact::off_axis_rat(&w, &m)?, *at)?;
     let rim = rim_plane(def, t)?;
     match nacre_exact::quad::plane_plane_cylinder(&touching, &rim, &o, &m, r2)? {
@@ -576,10 +561,7 @@ pub(crate) fn axis_param_on_cylinder(
     let (meet, s) = point.generator()?;
     let (o, m) = (def.origin(), def.dir());
     let base = meet.base();
-    let mut rel = [Rat::from_int(0); 3];
-    for k in 0..3 {
-        rel[k] = base[k].checked_sub(o[k])?;
-    }
+    let rel = nacre_exact::vec_sub_rat(&base, &o)?;
     let mm = dot3_rat(&m, &m)?;
     let inv = Rat::new(mm.denom(), mm.numer())?;
     QuadVal::from_rat(dot3_rat(&rel, &m)?.checked_mul(inv)?)
@@ -1074,10 +1056,7 @@ pub(crate) fn ruling_meets_lateral(
     // The ruling's point, as an axis parameter: `m·(at − o) / m·m`.
     let at_base = (|| {
         let mm = dot3_rat(&m, &m)?;
-        let mut d = [Rat::from_int(0); 3];
-        for k in 0..3 {
-            d[k] = at[k].checked_sub(o[k])?;
-        }
+        let d = nacre_exact::vec_sub_rat(&at, &o)?;
         dot3_rat(&m, &d)?.checked_mul(Rat::new(mm.denom(), mm.numer())?)
     })()
     .ok_or(width)?;

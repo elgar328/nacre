@@ -62,7 +62,7 @@ fn read(m: &Model, s: Handle<Solid>, a: [f64; 3], b: [f64; 3], convex: bool, int
     };
     assert!(ends.contains(&w.origin), "the origin is an end");
     let ww = nacre_exact::cross3_rat(&w.d1, &w.d2).unwrap();
-    let run = sub3(&other, &w.origin).unwrap();
+    let run = vec_sub_rat(&other, &w.origin).unwrap();
     assert_eq!(nacre_exact::dot3_rat(&run, &ww), Some(w.length));
     // The edges here run along an axis: the length is the one coordinate that differs.
     let length: f64 = (0..3).map(|k| (a[k] - b[k]).abs()).sum();

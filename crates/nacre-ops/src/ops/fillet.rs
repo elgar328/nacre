@@ -1,5 +1,6 @@
 use super::*;
 use crate::construct::RatFrame;
+use nacre_exact::{vec_scale_rat, vec_sub_rat};
 
 /// **Why a fillet was refused** — one name per cause, each the operation's own.
 ///
@@ -138,22 +139,6 @@ struct Wedge {
     planes: [[Rat; 4]; 2],
 }
 
-fn sub3(a: &[Rat; 3], b: &[Rat; 3]) -> Option<[Rat; 3]> {
-    Some([
-        a[0].checked_sub(b[0])?,
-        a[1].checked_sub(b[1])?,
-        a[2].checked_sub(b[2])?,
-    ])
-}
-
-fn scale3(v: &[Rat; 3], k: Rat) -> Option<[Rat; 3]> {
-    Some([
-        v[0].checked_mul(k)?,
-        v[1].checked_mul(k)?,
-        v[2].checked_mul(k)?,
-    ])
-}
-
 /// The overflow every rational step here can end in: the frame has no exact form to build in.
 fn wide() -> OpError {
     OpError::PlaneWithoutExactForm
@@ -208,7 +193,7 @@ fn outward(
     let k = Rat::new(len.denom(), len.numer())
         .and_then(|inv| inv.checked_mul(sign))
         .ok_or_else(wide)?;
-    Ok((c, scale3(&n, k).ok_or_else(wide)?))
+    Ok((c, vec_scale_rat(&n, k).ok_or_else(wide)?))
 }
 
 /// The world point of a three-plane vertex on `planes`, exactly.
@@ -268,7 +253,7 @@ fn wedge(
         return Err(refused(FilletRefusal::NotRightAngle { edge }));
     }
     let t = nacre_exact::cross3_rat(&n1, &n2).ok_or_else(wide)?;
-    let run = sub3(&p1, &p0).ok_or_else(wide)?;
+    let run = vec_sub_rat(&p1, &p0).ok_or_else(wide)?;
     let along = nacre_exact::dot3_rat(&run, &t).ok_or_else(wide)?;
     // `run` joins two points of the faces' meet line and `t` is a unit (`n₁ ⊥ n₂`, both unit), so
     // this is zero only where the edge's two ends are one point — the check above, asked of the
@@ -279,7 +264,7 @@ fn wedge(
     // The way a half-edge walks the edge, as a multiple of `t`.
     let walk = |he: HalfEdge| -> Option<[Rat; 3]> {
         let k = if he.forward == (along > zero) { 1 } else { -1 };
-        scale3(&t, Rat::from_int(k))
+        vec_scale_rat(&t, Rat::from_int(k))
     };
     let d1 = nacre_exact::cross3_rat(&n1, &walk(he1).ok_or_else(wide)?).ok_or_else(wide)?;
     let d2 = nacre_exact::cross3_rat(&n2, &walk(he2).ok_or_else(wide)?).ok_or_else(wide)?;

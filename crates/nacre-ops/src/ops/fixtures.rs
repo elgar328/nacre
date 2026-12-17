@@ -77,13 +77,9 @@ pub fn cylinder_through(
     center: [Rat; 2],
     seam: [Rat; 2],
 ) -> CylinderSolid {
-    let d = |i: usize| {
-        seam[i]
-            .checked_sub(center[i])
-            .expect("an offset inside `Rat`")
-    };
+    let d = nacre_exact::vec_sub_rat(&seam, &center).expect("an offset inside `Rat`");
     let sq = |v: Rat| v.checked_mul(v).expect("a square inside `Rat`");
-    let r2 = sq(d(0)).checked_add(sq(d(1))).expect("r² inside `Rat`");
+    let r2 = sq(d[0]).checked_add(sq(d[1])).expect("r² inside `Rat`");
     let arc = Edge2d::Arc {
         center,
         r2,

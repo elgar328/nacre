@@ -487,10 +487,8 @@ pub(super) fn rim_radial(
     vh: Handle<nacre_topo::Vertex>,
     cap: &[nacre_exact::Rat; 4],
 ) -> Result<QuadVec, CornerFail> {
-    use nacre_exact::Rat;
     use nacre_topo::Vertex;
     let (o, m) = (def.origin(), def.dir());
-    let zero = Rat::from_int(0);
     let width = CornerFail::Width;
     let centre = nacre_exact::axis_plane_meet(cap, &o, &m).ok_or(width)?;
     match *model.vertex(vh) {
@@ -507,14 +505,12 @@ pub(super) fn rim_radial(
             }
             let (line, s) = pierce_on(model, planes, def, rank)?;
             let (b, d) = (line.base(), line.dir());
-            let (mut r0, mut r1) = ([zero; 3], [zero; 3]);
-            for k in 0..3 {
-                r0[k] = b[k]
-                    .checked_add(s.a().checked_mul(d[k]).ok_or(width)?)
-                    .and_then(|x| x.checked_sub(centre[k]))
-                    .ok_or(width)?;
-                r1[k] = s.b().checked_mul(d[k]).ok_or(width)?;
-            }
+            let r0 = (|| {
+                let along = nacre_exact::vec_add_rat(&b, &nacre_exact::vec_scale_rat(&d, s.a())?)?;
+                nacre_exact::vec_sub_rat(&along, &centre)
+            })()
+            .ok_or(width)?;
+            let r1 = nacre_exact::vec_scale_rat(&d, s.b()).ok_or(width)?;
             // Both parts off the axis: the projection is linear, and leaves a vector across the
             // axis as it is.
             Ok(QuadVec {
@@ -660,17 +656,11 @@ fn lateral_stations_on_ruling(
     let own_side = beside.map(|ccw| ccw != axes_oppose(&own_m, &m));
     let zero = Rat::from_int(0);
     // The ruling's radial direction: `foot − o` off the axis.
-    let mut w = [zero; 3];
-    for k in 0..3 {
-        w[k] = foot[k].checked_sub(o[k]).ok_or(width)?;
-    }
+    let w = nacre_exact::vec_sub_rat(foot, &o).ok_or(width)?;
     let x = nacre_exact::off_axis_rat(&w, &m).ok_or(width)?;
     // The generator's point at the axis origin's height, `o + x`: a section's height on this
     // generator is where the plane meets it — for a plane across the axis, its height everywhere.
-    let mut g = o;
-    for k in 0..3 {
-        g[k] = o[k].checked_add(x[k]).ok_or(width)?;
-    }
+    let g = nacre_exact::vec_add_rat(&o, &x).ok_or(width)?;
     let mut stations: Vec<Station> = Vec::new();
     for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
         for he in &lp.half_edges {
@@ -781,10 +771,7 @@ pub(super) fn arc_extent(
             } else {
                 (f.max(t), zero)
             };
-            let mut neg = dperp;
-            for x in neg.iter_mut() {
-                *x = zero.checked_sub(*x)?;
-            }
+            let neg = nacre_exact::vec_neg_rat(&dperp)?;
             let (lo_off, lo_rad) = if arc_contains(arc, &rat_dir(&neg), axis)? {
                 (zero, rho2()?)
             } else {
@@ -843,11 +830,7 @@ pub(crate) fn chord_before(
         let w = jd.world_rat(c)?;
         let d = cross3_rat(&m, &[w[0], w[1], w[2]])?;
         if dot3_rat(&d, r)? > Rat::from_int(0) {
-            Some([
-                Rat::from_int(0).checked_sub(d[0])?,
-                Rat::from_int(0).checked_sub(d[1])?,
-                Rat::from_int(0).checked_sub(d[2])?,
-            ])
+            nacre_exact::vec_neg_rat(&d)
         } else {
             Some(d)
         }

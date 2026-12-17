@@ -34,9 +34,7 @@ pub(super) fn refuse_non_quarter_arcs(profile: &Profile2d) -> Result<(), OpError
             if s0 == e0 {
                 continue; // a whole circle
             }
-            let v = |p: [Rat; 2]| -> Option<[Rat; 2]> {
-                Some([p[0].checked_sub(center[0])?, p[1].checked_sub(center[1])?])
-            };
+            let v = |p: [Rat; 2]| nacre_exact::vec_sub_rat(&p, &center);
             let (a, b) = (
                 v(s0).ok_or(OpError::ProfileUndecidable)?,
                 v(e0).ok_or(OpError::ProfileUndecidable)?,

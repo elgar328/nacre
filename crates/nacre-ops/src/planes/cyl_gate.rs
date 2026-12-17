@@ -784,11 +784,7 @@ impl SharedRuling {
     /// The vector from the axis of `def` out to the line, square to the axis — the line's
     /// direction across the cylinder, read off [`SharedRuling::at`]. `None` is overflow.
     pub(crate) fn radial(&self, def: &nacre_topo::CylinderDef) -> Option<[nacre_exact::Rat; 3]> {
-        let o = def.origin();
-        let mut w = [nacre_exact::Rat::from_int(0); 3];
-        for k in 0..3 {
-            w[k] = self.at[k].checked_sub(o[k])?;
-        }
+        let w = nacre_exact::vec_sub_rat(&self.at, &def.origin())?;
         nacre_exact::off_axis_rat(&w, &def.dir())
     }
 
@@ -1574,14 +1570,9 @@ fn tangency_rows(
                         .and_then(|x| x.checked_mul(nacre_exact::Rat::new(1, 2)?))
                         .ok_or_else(width)?,
                 };
-                let mut p = [0.0f64; 3];
-                for j in 0..3 {
-                    p[j] = at[j]
-                        .checked_add(mid.checked_mul(m[j]).ok_or_else(width)?)
-                        .ok_or_else(width)?
-                        .to_f64();
-                }
-                Ok(Point3::from_array(p))
+                let step = nacre_exact::vec_scale_rat(&m, mid).ok_or_else(width)?;
+                let p = nacre_exact::vec_add_rat(at, &step).ok_or_else(width)?;
+                Ok(Point3::from_array(p.map(|x| x.to_f64())))
             })();
             let mat_side = read_mat_side();
             #[cfg(feature = "tangency-trace")]
@@ -1990,10 +1981,7 @@ fn line_runs_through_face(
     // A point's `(u, v)`: its offset across the line along `w`, and its axis parameter.
     let uv =
         |base: &[Rat; 3], dir: &[Rat; 3], s: QuadVal| -> Result<(QuadVal, QuadVal), RejectReason> {
-            let mut rel = [zero; 3];
-            for k in 0..3 {
-                rel[k] = base[k].checked_sub(foot[k]).ok_or(width)?;
-            }
+            let rel = nacre_exact::vec_sub_rat(base, foot).ok_or(width)?;
             let along = |e: &[Rat; 3], scale: Rat| -> Option<QuadVal> {
                 QuadVal::from_rat(dot3_rat(&rel, e)?.checked_mul(scale)?)
                     .checked_add(&s.checked_mul_rat(dot3_rat(dir, e)?.checked_mul(scale)?)?)
@@ -2026,11 +2014,7 @@ fn line_runs_through_face(
         if let (Corner::Rational(pa), Corner::Rational(pb)) = (a, b)
             && let (Some(pa), Some(pb)) = (pa.narrow(), pb.narrow())
         {
-            let mut d = [zero; 3];
-            for k in 0..3 {
-                d[k] = pb[k].checked_sub(pa[k]).ok_or(Fail::Unread(width))?;
-            }
-            return Ok(d);
+            return nacre_exact::vec_sub_rat(pb, pa).ok_or(Fail::Unread(width));
         }
         let [s0, s1] = model.edge(he.edge).surfaces;
         let other = match (s0 == face.surface, s1 == face.surface) {
@@ -2299,9 +2283,10 @@ fn line_runs_through_face(
             let on_arc = match theta {
                 Theta::Whole => true,
                 Theta::Arc(rim) => {
+                    let off = nacre_exact::vec_sub_rat(foot, centre).ok_or(width)?;
                     let mut x = [QuadVal::from_rat(zero); 3];
                     for c in 0..3 {
-                        x[c] = QuadVal::from_rat(foot[c].checked_sub(centre[c]).ok_or(width)?)
+                        x[c] = QuadVal::from_rat(off[c])
                             .checked_add(&v.checked_mul_rat(m[c]).ok_or(width)?)
                             .ok_or(width)?;
                     }
@@ -3574,30 +3559,17 @@ fn cross_sections_clear(
     }
     let inv_e1 = nacre_exact::inv_sqrt_rat(nacre_exact::dot3_rat(&e1, &e1)?)?;
     let inv_m = nacre_exact::inv_sqrt_rat(mm)?;
-    let scaled = |v: &[Rat; 3], k: Rat| -> Option<[Rat; 3]> {
-        Some([
-            v[0].checked_mul(k)?,
-            v[1].checked_mul(k)?,
-            v[2].checked_mul(k)?,
-        ])
-    };
-    let u1 = scaled(&e1, inv_e1)?;
-    let u2 = scaled(
+    let u1 = nacre_exact::vec_scale_rat(&e1, inv_e1)?;
+    let u2 = nacre_exact::vec_scale_rat(
         &nacre_exact::cross3_rat(&m, &e1)?,
         inv_m.checked_mul(inv_e1)?,
     )?;
     let chart = |p: &[Rat; 3]| -> Option<[Rat; 2]> {
-        let mut v = *p;
-        for k in 0..3 {
-            v[k] = v[k].checked_sub(o[k])?;
-        }
+        let v = nacre_exact::vec_sub_rat(p, &o)?;
         Some([
             nacre_exact::dot3_rat(&v, &u1)?,
             nacre_exact::dot3_rat(&v, &u2)?,
         ])
-    };
-    let add2 = |p: [Rat; 2], q: [Rat; 2]| -> Option<[Rat; 2]> {
-        Some([p[0].checked_add(q[0])?, p[1].checked_add(q[1])?])
     };
     let spec = |c: &nacre_topo::CylinderDef, fp: &Footprint| -> Option<ArcSpec> {
         let centre = chart(&c.origin())?;
@@ -3611,16 +3583,16 @@ fn cross_sections_clear(
             Theta::Arc(arc) => {
                 let arc = arc.about(&c.dir(), &m);
                 (
-                    add2(
-                        centre,
-                        [
+                    nacre_exact::vec_add_rat(
+                        &centre,
+                        &[
                             nacre_exact::dot3_rat(&arc.from, &u1)?,
                             nacre_exact::dot3_rat(&arc.from, &u2)?,
                         ],
                     )?,
-                    add2(
-                        centre,
-                        [
+                    nacre_exact::vec_add_rat(
+                        &centre,
+                        &[
                             nacre_exact::dot3_rat(&arc.to, &u1)?,
                             nacre_exact::dot3_rat(&arc.to, &u2)?,
                         ],
@@ -3631,7 +3603,7 @@ fn cross_sections_clear(
                 // A whole circle's seam, `centre + (r, 0)`, is a rational point only for a
                 // rational radius; without one this pair is not judged here (`None`, the
                 // caller's honest road).
-                let p = add2(centre, [c.radius_rat()?, zero])?;
+                let p = nacre_exact::vec_add_rat(&centre, &[c.radius_rat()?, zero])?;
                 (p, p)
             }
         };

@@ -30,7 +30,7 @@
 use crate::ops::Profile2d;
 #[cfg(test)]
 use crate::ops::SketchPlane;
-use nacre_exact::{Orient, Rat};
+use nacre_exact::{Orient, Rat, vec_add_rat, vec_neg_rat, vec_scale_rat, vec_sub_rat};
 use nacre_geom::mixed::Edge2d;
 use nacre_math::{Point3, Vector3};
 use nacre_store::Handle;
@@ -51,30 +51,6 @@ pub(crate) struct RatFrame {
     x: [Rat; 3],
     y: [Rat; 3],
     parity: i8,
-}
-
-fn scale(v: &[Rat; 3], k: Rat) -> Option<[Rat; 3]> {
-    Some([
-        v[0].checked_mul(k)?,
-        v[1].checked_mul(k)?,
-        v[2].checked_mul(k)?,
-    ])
-}
-
-fn sub(a: &[Rat; 3], b: &[Rat; 3]) -> Option<[Rat; 3]> {
-    Some([
-        a[0].checked_sub(b[0])?,
-        a[1].checked_sub(b[1])?,
-        a[2].checked_sub(b[2])?,
-    ])
-}
-
-fn add(a: &[Rat; 3], b: &[Rat; 3]) -> Option<[Rat; 3]> {
-    Some([
-        a[0].checked_add(b[0])?,
-        a[1].checked_add(b[1])?,
-        a[2].checked_add(b[2])?,
-    ])
 }
 
 #[cfg(test)]
@@ -193,7 +169,7 @@ impl RatFrame {
         if self.parity > 0 {
             Some(n)
         } else {
-            scale(&n, Rat::from_int(-1))
+            vec_neg_rat(&n)
         }
     }
 
@@ -208,15 +184,15 @@ impl RatFrame {
     /// the frame-node road, because that road is where the duplicate would appear.
     pub(crate) fn offset_plane_points(&self, d: Rat) -> Option<[[Rat; 3]; 3]> {
         let w = self.normal()?;
-        let p0 = add(&self.origin, &scale(&w, d)?)?;
-        Some([p0, add(&p0, &self.x)?, add(&p0, &self.y)?])
+        let p0 = vec_add_rat(&self.origin, &vec_scale_rat(&w, d)?)?;
+        Some([p0, vec_add_rat(&p0, &self.x)?, vec_add_rat(&p0, &self.y)?])
     }
 
     /// The sweep vector for a signed distance along the normal — the second of the two
     /// arithmetic steps a prism is built from. The distance arrives as its rational truth: a
     /// written decimal is lifted once, at the operation's door.
     pub(crate) fn sweep(&self, dist: Rat) -> Option<[Rat; 3]> {
-        scale(&self.normal()?, dist)
+        vec_scale_rat(&self.normal()?, dist)
     }
 
     /// A ring's sketch coordinates placed in space: `origin + x·u + y·v`, the first of
@@ -228,9 +204,9 @@ impl RatFrame {
     pub(crate) fn ring(&self, ring: &[[Rat; 2]]) -> Option<Vec<[Rat; 3]>> {
         ring.iter()
             .map(|p| {
-                let u = scale(&self.x, p[0])?;
-                let v = scale(&self.y, p[1])?;
-                add(&add(&self.origin, &u)?, &v)
+                let u = vec_scale_rat(&self.x, p[0])?;
+                let v = vec_scale_rat(&self.y, p[1])?;
+                vec_add_rat(&vec_add_rat(&self.origin, &u)?, &v)
             })
             .collect()
     }
@@ -238,7 +214,7 @@ impl RatFrame {
 
 /// Translate a ring by the sweep — where the two dimensions have to meet.
 pub(crate) fn swept(base: &[[Rat; 3]], sweep: &[Rat; 3]) -> Option<Vec<[Rat; 3]>> {
-    base.iter().map(|b| add(b, sweep)).collect()
+    base.iter().map(|b| vec_add_rat(b, sweep)).collect()
 }
 
 /// Down to the f64 cache, once, at the end. Equal rationals realize to equal bits —
@@ -380,12 +356,12 @@ impl SweptRat {
     /// The sweep in this ring's own frame, exactly: `top[k] − base[k]`, the same for every `k`.
     /// A cap reads its sense against it.
     pub(crate) fn sweep(&self) -> Option<[Rat; 3]> {
-        sub(&self.top[0], &self.base[0])
+        vec_sub_rat(&self.top[0], &self.base[0])
     }
 
     /// [`SweptRat::sweep`] reversed — the direction the base cap faces.
     pub(crate) fn sweep_back(&self) -> Option<[Rat; 3]> {
-        sub(&self.base[0], &self.top[0])
+        vec_sub_rat(&self.base[0], &self.top[0])
     }
 
     /// **Segment `i → i+1`'s wall, as the three points that define it** — `base[i]`, `base[j]`,
@@ -422,16 +398,16 @@ impl SweptRat {
                 return None;
             };
             let lifted = if top {
-                add(center, &sub(&self.top[k], &self.base[k])?)?
+                vec_add_rat(center, &vec_sub_rat(&self.top[k], &self.base[k])?)?
             } else {
                 *center
             };
             let v = ring[k];
-            let radial = sub(&v, &lifted)?;
+            let radial = vec_sub_rat(&v, &lifted)?;
             return Some([
                 lifted,
                 v,
-                add(&lifted, &nacre_exact::cross3_rat(&self.normal, &radial)?)?,
+                vec_add_rat(&lifted, &nacre_exact::cross3_rat(&self.normal, &radial)?)?,
             ]);
         }
         let f = |p: &[Rat; 3]| [p[0].to_f64(), p[1].to_f64(), p[2].to_f64()];
@@ -518,7 +494,7 @@ pub(crate) fn prism_rings_in(
         let base = f.ring(r.vertices())?;
         let top = swept(&base, &sweep)?;
         let base_f64 = out(&base)?;
-        let normal_world = out(&[add(&base[0], &normal)?])?.pop()? - base_f64[0];
+        let normal_world = out(&[vec_add_rat(&base[0], &normal)?])?.pop()? - base_f64[0];
         let winding = match (r.winding_sign()?, parity) {
             (w, 1) => w,
             (Orient::Positive, _) => Orient::Negative,
@@ -540,10 +516,10 @@ pub(crate) fn prism_rings_in(
                     // primitive makes, so the two roads intern alike); otherwise it stands raw —
                     // `ref_dir` is a direction, and the truth does not ask for its length.
                     let ref_dir = if r.len() == 1 {
-                        let chord = sub(&base[i], &c)?;
+                        let chord = vec_sub_rat(&base[i], &c)?;
                         match nacre_exact::sqrt_rat(*r2) {
                             Some(radius) => {
-                                scale(&chord, Rat::new(radius.denom(), radius.numer())?)?
+                                vec_scale_rat(&chord, Rat::new(radius.denom(), radius.numer())?)?
                             }
                             None => chord,
                         }
@@ -554,8 +530,8 @@ pub(crate) fn prism_rings_in(
                     // differences of realized points, so a motion frame turns them too.
                     let at = |p: &[Rat; 3]| -> Option<Point3> { out(&[*p])?.pop() };
                     let c_f64 = at(&c)?;
-                    let axis = at(&add(&c, &normal)?)? - c_f64;
-                    let refd = at(&add(&c, &ref_dir)?)? - c_f64;
+                    let axis = at(&vec_add_rat(&c, &normal)?)? - c_f64;
+                    let refd = at(&vec_add_rat(&c, &ref_dir)?)? - c_f64;
                     let cache = nacre_geom::Cylinder::from_axis(
                         c_f64,
                         axis,

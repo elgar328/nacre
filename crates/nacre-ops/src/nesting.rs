@@ -259,20 +259,9 @@ fn rim_and_centre<'a>(
         && let Some((u1, u2)) = nacre_exact::cyl_unit_frame(&def.dir(), &def.ref_dir())
         && let Some(r) = def.radius_rat()
     {
-        let neg = |v: &[nacre_exact::Rat; 3]| -> Option<[nacre_exact::Rat; 3]> {
-            let z = nacre_exact::Rat::from_int(0);
-            Some([
-                z.checked_sub(v[0])?,
-                z.checked_sub(v[1])?,
-                z.checked_sub(v[2])?,
-            ])
-        };
-        let at = |u: &[nacre_exact::Rat; 3]| -> Option<[nacre_exact::Rat; 3]> {
-            let mut p = centre;
-            for k in 0..3 {
-                p[k] = p[k].checked_add(r.checked_mul(u[k])?)?;
-            }
-            Some(p)
+        let neg = nacre_exact::vec_neg_rat::<3>;
+        let at = |u: &[nacre_exact::Rat; 3]| {
+            nacre_exact::vec_add_rat(&centre, &nacre_exact::vec_scale_rat(u, r)?)
         };
         for d in [Some(u1), neg(&u1), Some(u2), neg(&u2)] {
             // A point whose arithmetic left `i128` is simply not offered: the cell still has its

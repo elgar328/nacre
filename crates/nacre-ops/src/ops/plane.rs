@@ -1,4 +1,5 @@
 use super::*;
+use nacre_exact::{vec_add_rat, vec_neg_rat, vec_sub_rat};
 /// A sketch-plane frame: a 2-D point `(u, v)` maps to `origin + u·x + v·y`.
 /// The axes are unit and orthogonal (the constructors ensure it); the normal is `x × y`.
 ///
@@ -135,16 +136,13 @@ impl SketchPlane {
             // n₁ = 0, n₀ ≠ 0: u = ẑ × n; w0 = ŷ × n; det[ẑ, ŷ, n] = −n₀.
             ([neg(n[1]), n[0], zero], [n[2], zero, neg(n[0])], neg(n[0]))
         };
-        let w = if s > zero { w0 } else { w0.map(neg) };
-        let add = |a: [Rat; 3], b: [Rat; 3]| -> Option<[Rat; 3]> {
-            Some([
-                a[0].checked_add(b[0])?,
-                a[1].checked_add(b[1])?,
-                a[2].checked_add(b[2])?,
-            ])
+        let w = if s > zero {
+            w0
+        } else {
+            vec_neg_rat(&w0).expect("negation cannot overflow a lifted decimal")
         };
         Some(PlaneDef {
-            points: [o, add(o, u)?, add(o, w)?],
+            points: [o, vec_add_rat(&o, &u)?, vec_add_rat(&o, &w)?],
         })
     }
 
@@ -198,13 +196,7 @@ impl SketchPlane {
         self.def = self.def.and_then(|d| {
             let a = p.as_array().map(Rat::from_decimal);
             let origin = [a[0]?, a[1]?, a[2]?];
-            let shift = |q: [Rat; 3]| -> Option<[Rat; 3]> {
-                Some([
-                    q[0].checked_sub(d.points[0][0])?.checked_add(origin[0])?,
-                    q[1].checked_sub(d.points[0][1])?.checked_add(origin[1])?,
-                    q[2].checked_sub(d.points[0][2])?.checked_add(origin[2])?,
-                ])
-            };
+            let shift = |q: [Rat; 3]| vec_add_rat(&vec_sub_rat(&q, &d.points[0])?, &origin);
             Some(PlaneDef {
                 points: [origin, shift(d.points[1])?, shift(d.points[2])?],
             })
@@ -242,15 +234,8 @@ impl SketchPlane {
                 Some([a[0]?, a[1]?, a[2]?])
             };
             let o = lift(origin.as_array())?;
-            let add = |a: [Rat; 3], b: [Rat; 3]| -> Option<[Rat; 3]> {
-                Some([
-                    a[0].checked_add(b[0])?,
-                    a[1].checked_add(b[1])?,
-                    a[2].checked_add(b[2])?,
-                ])
-            };
-            let px = add(o, lift(x_axis.as_array())?)?;
-            let py = add(o, lift(y_axis.as_array())?)?;
+            let px = vec_add_rat(&o, &lift(x_axis.as_array())?)?;
+            let py = vec_add_rat(&o, &lift(y_axis.as_array())?)?;
             // Total: `None` means exactly one thing — the axes are parallel (or zero) in their
             // decimal truth, and name no plane.
             nacre_exact::plane_name_exact(o, px, py)?;
@@ -342,10 +327,6 @@ impl PlaneDef {
     /// constructor either lifted decimals (narrow) or added one lifted decimal to another —
     /// widths nowhere near `i128`'s ceiling.
     pub fn ref_dir(&self) -> [nacre_exact::Rat; 3] {
-        core::array::from_fn(|i| {
-            self.points[1][i]
-                .checked_sub(self.points[0][i])
-                .expect("constructor-bounded widths")
-        })
+        vec_sub_rat(&self.points[1], &self.points[0]).expect("constructor-bounded widths")
     }
 }

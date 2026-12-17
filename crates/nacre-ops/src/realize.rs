@@ -1074,12 +1074,7 @@ fn axis_tip(def: &nacre_topo::CylinderDef) -> Option<[nacre_exact::Rat; 3]> {
 
 /// `o + v` for the statement's origin `o`.
 fn tip(def: &nacre_topo::CylinderDef, v: &[nacre_exact::Rat; 3]) -> Option<[nacre_exact::Rat; 3]> {
-    let o = def.origin();
-    Some([
-        o[0].checked_add(v[0])?,
-        o[1].checked_add(v[1])?,
-        o[2].checked_add(v[2])?,
-    ])
+    nacre_exact::vec_add_rat(&def.origin(), v)
 }
 
 /// **A cylinder's axis in the world at `bits`** — the statement's origin replayed through `chain`,
@@ -2128,11 +2123,7 @@ fn seam_lift(
     }
     let nm = nacre_exact::dot3_rat(&n, m)?;
     let k = ne.checked_mul(nacre_exact::Rat::new(nm.denom(), nm.numer())?)?;
-    let mut out = [nacre_exact::Rat::from_int(0); 3];
-    for i in 0..3 {
-        out[i] = e1[i].checked_sub(k.checked_mul(m[i])?)?;
-    }
-    Some(out)
+    nacre_exact::vec_sub_rat(e1, &nacre_exact::vec_scale_rat(m, k)?)
 }
 
 /// [`seam_point`] met in the world: the seam's line — the cylinder's origin plus `r·ê`, along the
@@ -2335,20 +2326,13 @@ fn ruling_point(
     }
     let chain = cylinder_chain(model, chain).ok_or(RealizeError::NoMotionChain)?;
     let (base, dir) = (line.base(), line.dir());
-    let tip = [
-        base[0].checked_add(dir[0]),
-        base[1].checked_add(dir[1]),
-        base[2].checked_add(dir[2]),
-    ];
-    let [Some(t0), Some(t1), Some(t2)] = tip else {
-        return Err(RealizeError::NoCurvedPoint);
-    };
+    let tip = nacre_exact::vec_add_rat(&base, &dir).ok_or(RealizeError::NoCurvedPoint)?;
     let carried = |p: [nacre_exact::Rat; 3]| {
         replay(WitnessPoint::at(p), &chain)
             .map(|w| w.coord_hp(bits))
             .ok_or(RealizeError::NoMotionChain)
     };
-    let (b, t) = (carried(base)?, carried([t0, t1, t2])?);
+    let (b, t) = (carried(base)?, carried(tip)?);
     let s = nacre_exact::quad_hp(s, bits).ok_or(RealizeError::NoCurvedPoint)?;
     let on_ruling: [HpBounded; 3] =
         core::array::from_fn(|k| b[k].add(&t[k].sub(&b[k], bits).mul(&s, bits), bits));
@@ -2462,10 +2446,10 @@ fn swept_wall(
 ) -> Option<[nacre_exact::Rat; 4]> {
     let pm = nacre_exact::dot3_rat(&[p[0], p[1], p[2]], m)?;
     let qm = nacre_exact::dot3_rat(&[q[0], q[1], q[2]], m)?;
-    let mut w = [nacre_exact::Rat::from_int(0); 4];
-    for k in 0..4 {
-        w[k] = qm.checked_mul(p[k])?.checked_sub(pm.checked_mul(q[k])?)?;
-    }
+    let w = nacre_exact::vec_sub_rat(
+        &nacre_exact::vec_scale_rat(p, qm)?,
+        &nacre_exact::vec_scale_rat(q, pm)?,
+    )?;
     (w[..3].iter().any(|c| c.numer() != 0)).then_some(w)
 }
 

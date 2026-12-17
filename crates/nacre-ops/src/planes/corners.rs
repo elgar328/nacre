@@ -156,10 +156,7 @@ impl Corner {
             Self::Bounded { centre, rho, .. } => {
                 let zero = nacre_exact::Rat::from_int(0);
                 let q = (|| {
-                    let mut rel = [zero; 3];
-                    for k in 0..3 {
-                        rel[k] = centre[k].checked_sub(o[k])?;
-                    }
+                    let rel = nacre_exact::vec_sub_rat(centre, o)?;
                     let mm = nacre_exact::dot3_rat(m, m)?;
                     Some((
                         nacre_exact::dot3_rat(&rel, m)?.checked_sub(t.checked_mul(mm)?)?,
@@ -196,10 +193,7 @@ impl Corner {
             } => {
                 let zero = nacre_exact::Rat::from_int(0);
                 let end = (|| {
-                    let mut rel = [zero; 3];
-                    for k in 0..3 {
-                        rel[k] = centre[k].checked_sub(o[k])?;
-                    }
+                    let rel = nacre_exact::vec_sub_rat(centre, o)?;
                     let mm = nacre_exact::dot3_rat(m, m)?;
                     let q = nacre_exact::dot3_rat(&rel, m)?.checked_sub(t.checked_mul(mm)?)?;
                     let (lo_off, rho2_lo, hi_off, rho2_hi) = arc_extent(theta, rho2, axis, m)?;
@@ -596,11 +590,11 @@ fn bounded_corner(
     use nacre_exact::Rat;
     let (lo, hi) = vertex_reach_rat(paid, model, vh)?;
     let half = Rat::new(1, 2)?;
-    let mut centre = [Rat::from_int(0); 3];
+    let centre = nacre_exact::vec_scale_rat(&nacre_exact::vec_add_rat(&lo, &hi)?, half)?;
+    let span = nacre_exact::vec_sub_rat(&hi, &lo)?;
     let mut rho = Rat::from_int(0);
-    for k in 0..3 {
-        centre[k] = lo[k].checked_add(hi[k])?.checked_mul(half)?;
-        rho = rho.checked_add(hi[k].checked_sub(lo[k])?.checked_mul(half)?)?;
+    for s in span {
+        rho = rho.checked_add(s.checked_mul(half)?)?;
     }
     // A carrier's world name, for a plane; a cylinder carries no plane equation to be on.
     let planar = |h: Handle<Surface>| match model.surface(h) {
@@ -638,11 +632,7 @@ fn arc_of(model: &Model, face: &Face, he: &nacre_topo::HalfEdge) -> Result<Corne
     let [a, b] = model.edge(he.edge).vertices;
     let radial = |vh: Handle<Vertex>| -> Result<[nacre_exact::Rat; 3], CornerFail> {
         let p = vertex_point(model, vh)?;
-        let mut v = p;
-        for k in 0..3 {
-            v[k] = v[k].checked_sub(centre[k]).ok_or(CornerFail::Width)?;
-        }
-        Ok(v)
+        nacre_exact::vec_sub_rat(&p, &centre).ok_or(CornerFail::Width)
     };
     Ok(Corner::Round {
         centre,
@@ -771,11 +761,7 @@ pub(crate) fn arc_ends_along(
             return Some(*centre);
         }
         let k = off.checked_mul(Rat::new(dd.denom(), dd.numer())?)?;
-        let mut p = *centre;
-        for i in 0..3 {
-            p[i] = p[i].checked_add(k.checked_mul(d[i])?)?;
-        }
-        Some(p)
+        nacre_exact::vec_add_rat(centre, &nacre_exact::vec_scale_rat(d, k)?)
     };
     let margin = |reach2: Rat| {
         if reach2 == zero {
