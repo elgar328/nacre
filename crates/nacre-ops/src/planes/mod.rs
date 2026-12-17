@@ -305,17 +305,7 @@ pub(crate) fn axes_oppose(a: &[nacre_exact::Rat; 3], b: &[nacre_exact::Rat; 3]) 
     nacre_exact::dot_sign_rat(a, b) == nacre_exact::Orient::Negative
 }
 
-/// `(u × v)·m`: positive when `v` is counter-clockwise of `u` about `m` by less than a half turn,
-/// `0` when the two are parallel.
-fn turn(
-    u: &[nacre_exact::Rat; 3],
-    v: &[nacre_exact::Rat; 3],
-    m: &[nacre_exact::Rat; 3],
-) -> Option<nacre_exact::Rat> {
-    nacre_exact::dot_rat(&nacre_exact::cross3_rat(u, v)?, m)
-}
-
-/// [`turn`]'s sign with the second direction `x` carrying one radical: `(u × x)·m = x·(m × u)` is
+/// The sign of `(u × x)·m` ([`nacre_exact::turn_sign_rat`]) with the second direction `x` carrying one radical: `(u × x)·m = x·(m × u)` is
 /// linear in `x`, so it is one [`nacre_exact::quad::QuadVal`] and its sign is exact.
 fn turn_sign(
     u: &[nacre_exact::Rat; 3],
@@ -340,17 +330,16 @@ fn arc_contains(
     x: &[nacre_exact::quad::QuadVal; 3],
     m: &[nacre_exact::Rat; 3],
 ) -> Option<bool> {
-    use nacre_exact::{Orient, Rat};
-    let zero = Rat::from_int(0);
-    let ft = turn(&arc.from, &arc.to, m)?;
+    use nacre_exact::Orient;
+    let ft = nacre_exact::turn_sign_rat(&arc.from, &arc.to, m);
     // `(from × x)·m` and `(x × to)·m = −(to × x)·m`.
     let fx = turn_sign(&arc.from, x, m)?;
     let tx = turn_sign(&arc.to, x, m)?;
-    Some(if ft > zero {
+    Some(if ft == Orient::Positive {
         fx != Orient::Negative && tx != Orient::Positive
-    } else if ft < zero {
+    } else if ft == Orient::Negative {
         !(tx == Orient::Positive && fx == Orient::Negative)
-    } else if nacre_exact::dot_rat(&arc.from, &arc.to)? > zero {
+    } else if nacre_exact::dot_sign_rat(&arc.from, &arc.to) == Orient::Positive {
         true // `from` and `to` point the same way: the whole circle
     } else {
         fx != Orient::Negative // exactly a half turn

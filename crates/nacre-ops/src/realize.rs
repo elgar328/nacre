@@ -2405,7 +2405,7 @@ fn pierce_point(
     };
     let wall_of = |read: [Option<[nacre_exact::Rat; 4]>; 2], m: [nacre_exact::Rat; 3]| {
         let along = |c: &[nacre_exact::Rat; 4]| {
-            nacre_exact::dot_rat(&[c[0], c[1], c[2]], &m).is_some_and(|d| d.numer() == 0)
+            nacre_exact::dot_sign_rat(&[c[0], c[1], c[2]], &m) == nacre_exact::Orient::Zero
         };
         match read.map(|c| c.map(|c| (along(&c), c))) {
             [Some((true, w)), Some((false, _)) | None] => Some((w, planes[1])),

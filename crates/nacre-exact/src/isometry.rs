@@ -45,32 +45,28 @@ pub fn axis_rotation_fixes_plane(axis: Axis, coeffs: &[Rat; 4]) -> bool {
 }
 
 /// Whether the translation `offset` fixes the plane as a set: its component along the
-/// normal is exactly zero (`n · offset == 0`, checked — an overflow answers `false`,
-/// a conservative miss).
+/// normal is exactly zero (`n · offset == 0`, at any width).
 #[doc(hidden)]
 pub fn translation_fixes_plane(offset: &[Rat; 3], coeffs: &[Rat; 4]) -> bool {
-    dot_rat(&[coeffs[0], coeffs[1], coeffs[2]], offset) == Some(Rat::from_int(0))
+    dot_sign_rat(&[coeffs[0], coeffs[1], coeffs[2]], offset) == Orient::Zero
 }
 
 /// Whether the reflection in the coordinate plane `axis = offset` fixes the plane as a
 /// set: either the normal is perpendicular to the mirror axis (the plane contains the
 /// mirrored direction, so the set maps to itself), or the plane **is** the mirror plane
-/// (`n ∥ axis` and `n_axis · offset + d == 0`, checked — overflow answers `false`).
+/// (`n ∥ axis` and the mirror plane's point `offset` on it, at any width).
 /// Set-fixed only: the second case flips the normal's sense, which a canonical name
 /// does not carry.
 #[doc(hidden)]
 pub fn mirror_fixes_plane(axis: Axis, offset: Rat, coeffs: &[Rat; 4]) -> bool {
     let i = axis.index();
-    let zero = Rat::from_int(0);
     let z = crate::normal_zeros(coeffs);
     if z[i] {
         return true;
     }
-    (0..3).all(|k| k == i || z[k])
-        && coeffs[i]
-            .checked_mul(offset)
-            .and_then(|p| p.checked_add(coeffs[3]))
-            == Some(zero)
+    let mut on = [Rat::from_int(0); 3];
+    on[i] = offset;
+    (0..3).all(|k| k == i || z[k]) && plane_side_rat(coeffs, &on) == Orient::Zero
 }
 
 /// An axis-aligned rigid rotation: turn about `axis` (the line through the rational
@@ -149,9 +145,7 @@ impl Isometry {
     /// translation moves the plane iff its component along the normal is nonzero.
     /// So the condition is: the rotation, if any, has its axis parallel to
     /// `(a, b, c)`, and `(a, b, c) · translate == 0`. `d` plays no part — every
-    /// plane sharing the normal answers alike. Checked arithmetic; an overflow
-    /// answers `false`, a conservative miss (the plane is then carried on the
-    /// recorded path, slower but never wrong).
+    /// plane sharing the normal answers alike. Exact at any width.
     ///
     /// A reflection is not an `Isometry`; [`mirror_fixes_plane`] answers for the mirror
     /// motion, and a recorded chain is checked node by node with the same three atoms.

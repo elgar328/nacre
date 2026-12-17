@@ -356,17 +356,16 @@ pub fn name_along_points(name: &PlaneName, points: [&MeetPoint; 3]) -> Option<bo
         }
         let narrow = || -> Option<Option<bool>> {
             let (u, v) = (vec_sub_rat(b, a)?, vec_sub_rat(p, a)?);
-            let n = cross3_rat(&u, &v)?;
-            let dot = dot_rat(&[c[0], c[1], c[2]], &n)?;
-            let zero = Rat::from_int(0);
-            Some(if n.iter().all(|x| *x == zero) {
-                None
-            } else {
-                debug_assert!(
-                    dot != zero,
-                    "a name's normal is parallel to its own points' turn"
-                );
-                Some(dot > zero)
+            Some(match turn_sign_rat(&u, &v, &[c[0], c[1], c[2]]) {
+                Orient::Positive => Some(true),
+                Orient::Negative => Some(false),
+                Orient::Zero => {
+                    debug_assert!(
+                        parallel_rat(&u, &v),
+                        "a name's normal is parallel to its own points' turn"
+                    );
+                    None
+                }
             })
         };
         if let Some(answer) = narrow() {

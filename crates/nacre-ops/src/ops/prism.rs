@@ -1,4 +1,5 @@
 use super::*;
+use nacre_exact::Orient;
 /// **The frame's world basis in exact rationals, when it has one** — the one gate that decides
 /// whether a sketch is written in world coordinates or inside a motion node.
 ///
@@ -39,15 +40,11 @@ pub(super) fn refuse_non_quarter_arcs(profile: &Profile2d) -> Result<(), OpError
                 v(s0).ok_or(OpError::ProfileUndecidable)?,
                 v(e0).ok_or(OpError::ProfileUndecidable)?,
             );
-            let dot = nacre_exact::dot_rat(&a, &b);
-            let cross = a[0]
-                .checked_mul(b[1])
-                .and_then(|x| x.checked_sub(a[1].checked_mul(b[0])?));
-            let (Some(dot), Some(cross)) = (dot, cross) else {
-                return Err(OpError::ProfileUndecidable);
-            };
+            let dot = nacre_exact::dot_sign_rat(&a, &b);
+            let cross = nacre_exact::orient2d_rat([zero; 2], a, b);
             // A quarter, a half, three quarters: perpendicular radii, or opposite ones.
-            if !((dot == zero && cross != zero) || (dot < zero && cross == zero)) {
+            let quarter = matches!((dot, cross), (Orient::Zero, 1 | -1) | (Orient::Negative, 0));
+            if !quarter {
                 return Err(OpError::ArcSweepNotQuarterTurn);
             }
         }
@@ -217,9 +214,8 @@ pub(crate) fn build_prism(
     // its own frame — a motion carries them alike, so their dot's sign is the world's.
     let sweep_up = {
         let e = &outer_ring.exact;
-        let d = nacre_exact::dot_rat(&e.normal, &e.sweep().ok_or(OpError::DegenerateGeometry)?)
-            .ok_or(OpError::DegenerateGeometry)?;
-        d > nacre_exact::Rat::from_int(0)
+        let sweep = e.sweep().ok_or(OpError::DegenerateGeometry)?;
+        nacre_exact::dot_sign_rat(&e.normal, &sweep) == Orient::Positive
     };
     let outer_pts = oriented_ring(outer_ring, sweep_up, true)?;
     let hole_pts: Vec<Swept> = inner_rings

@@ -243,7 +243,7 @@ pub(crate) fn point_in_mixed_ring(
     debug_assert!(
         [e1, e2].iter().all(|e| {
             let n = [wc_coeffs[0], wc_coeffs[1], wc_coeffs[2]];
-            nacre_exact::dot_rat(&n, e).is_none_or(|v| v == Rat::from_int(0))
+            nacre_exact::dot_sign_rat(&n, e) == Orient::Zero
         }),
         "the chart is the chart of the plane the walk reads"
     );

@@ -805,11 +805,10 @@ pub fn ccw_tangent_side(
     m: &[Rat; 3],
     at: (&MeetLine, &QuadVal),
 ) -> Option<i8> {
-    let nm = crate::dot_rat(n, m)?;
-    let tilt = match nm.cmp(&Rat::from_int(0)) {
-        std::cmp::Ordering::Greater => 1,
-        std::cmp::Ordering::Less => -1,
-        std::cmp::Ordering::Equal => return None,
+    let tilt = match crate::dot_sign_rat(n, m) {
+        Orient::Positive => 1,
+        Orient::Negative => -1,
+        Orient::Zero => return None,
     };
     Some(tilt * axial_side(&crate::cross3_rat(d, n)?, o, m, at)?)
 }
@@ -1359,7 +1358,7 @@ pub fn radical_plane(
         !is_zero3(m1) && !is_zero3(m2),
         "cylinder axes must be nonzero"
     );
-    if !is_zero3(&cross3_rat(m1, m2)?) {
+    if !crate::parallel_rat(m1, m2) {
         return Some(RadicalPlane::NotParallel);
     }
     // With one direction `m` for both (parallel axes have one projector), a cylinder is

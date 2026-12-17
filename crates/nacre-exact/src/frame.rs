@@ -60,13 +60,11 @@ pub fn plane_frame_placed(
     named: Option<([Rat; 3], [Rat; 3])>,
     flip: bool,
 ) -> Option<PlaneFrame> {
-    let zero = Rat::from_int(0);
     let c = if flip { vec_neg_rat(&c)? } else { c };
     let (origin, ref_dir) = match named {
         Some((origin, ref_dir)) => {
             let n = [c[0], c[1], c[2]];
-            let rn = dot_rat(&ref_dir, &n)?;
-            let ref_dir = if rn == zero {
+            let ref_dir = if dot_sign_rat(&ref_dir, &n) == Orient::Zero {
                 ref_dir
             } else {
                 off_axis_scaled_rat(&ref_dir, &n)?

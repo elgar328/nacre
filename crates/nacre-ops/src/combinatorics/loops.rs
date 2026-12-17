@@ -536,11 +536,10 @@ pub(crate) fn arc_leaving_side(
         return Some((if ccw { ts } else { -ts }, false));
     }
     let centre = nacre_exact::axis_plane_meet(p?, &def.origin(), &def.dir())?;
-    let at_centre = nacre_exact::dot_rat(&[q[0], q[1], q[2]], &centre)?.checked_add(q[3])?;
-    match at_centre.cmp(&nacre_exact::Rat::from_int(0)) {
-        std::cmp::Ordering::Greater => Some((1, true)),
-        std::cmp::Ordering::Less => Some((-1, true)),
-        std::cmp::Ordering::Equal => None,
+    match nacre_exact::plane_side_rat(q, &centre) {
+        nacre_exact::Orient::Positive => Some((1, true)),
+        nacre_exact::Orient::Negative => Some((-1, true)),
+        nacre_exact::Orient::Zero => None,
     }
 }
 

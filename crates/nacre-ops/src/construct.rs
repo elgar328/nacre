@@ -151,10 +151,10 @@ impl RatFrame {
     ///
     /// `None` when they are not, or on `i128` overflow in the check.
     pub(crate) fn orthonormal(origin: [Rat; 3], x: [Rat; 3], y: [Rat; 3]) -> Option<RatFrame> {
-        let (one, zero) = (Rat::from_int(1), Rat::from_int(0));
+        let one = Rat::from_int(1);
         (nacre_exact::dot_rat(&x, &x)? == one
             && nacre_exact::dot_rat(&y, &y)? == one
-            && nacre_exact::dot_rat(&x, &y)? == zero)
+            && nacre_exact::dot_sign_rat(&x, &y) == nacre_exact::Orient::Zero)
             .then_some(RatFrame {
                 origin,
                 x,

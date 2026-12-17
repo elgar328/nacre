@@ -146,8 +146,7 @@ fn a_normal_zero_is_an_exact_zero_at_either_width() {
 }
 
 /// [`Isometry::fixes_plane`] — the set-invariance predicate the invariant-plane
-/// restatement gates on. Hand-known planes and motions; the overflow case locks the
-/// conservative direction (a miss records a node — slower, never wrong).
+/// restatement gates on. Hand-known planes and motions, the last one past `i128`.
 mod fixes_plane {
     use super::*;
 
@@ -192,9 +191,9 @@ mod fixes_plane {
     }
 
     #[test]
-    fn an_overflowing_dot_is_a_conservative_miss() {
-        // a·tx and −b·ty would cancel to a true zero, but each product overflows
-        // i128 — the checked arithmetic answers false rather than guessing.
+    fn an_overflowing_dot_still_finds_its_zero() {
+        // a·tx and b·ty cancel to a true zero, though each product leaves i128; one unit more
+        // along y does not.
         let wide = 1i128 << 100;
         let plane = [
             Rat::from_int(wide),
@@ -202,10 +201,38 @@ mod fixes_plane {
             Rat::from_int(0),
             Rat::from_int(-1),
         ];
-        let iso =
-            Isometry::translation([Rat::from_int(wide), Rat::from_int(-wide), Rat::from_int(0)]);
-        assert!(!iso.fixes_plane(&plane));
+        let slide = |dy: i128| {
+            Isometry::translation([
+                Rat::from_int(wide),
+                Rat::from_int(-wide + dy),
+                Rat::from_int(0),
+            ])
+        };
+        assert!(
+            dot_rat(&[plane[0], plane[1], plane[2]], &slide(0).translate).is_none(),
+            "premise: the checked dot overflows"
+        );
+        assert!(slide(0).fixes_plane(&plane));
+        assert!(!slide(1).fixes_plane(&plane));
     }
+}
+
+/// **A named `+u` in the plane is kept whatever its scale** — the in-plane test
+/// [`plane_frame_placed`] makes is a sign, so `2¹⁰⁰·(1, −1, 0)` on the plane with normal
+/// `(2³⁰, 2³⁰, 1)`, whose products with the normal leave `i128`, names the frame `(1, −1, 0)` does.
+#[test]
+fn a_named_direction_past_i128_names_its_frame() {
+    let r = Rat::from_int;
+    let (k, big) = (1i128 << 30, 1i128 << 100);
+    let c = [r(k), r(k), r(1), r(0)];
+    let named = |u: [Rat; 3]| plane_frame_placed(c, Some(([r(0); 3], u)), false);
+    let wide = [r(big), r(-big), r(0)];
+    assert!(
+        dot_rat(&wide, &[c[0], c[1], c[2]]).is_none(),
+        "premise: the checked dot overflows"
+    );
+    let small = named([r(1), r(-1), r(0)]).expect("a frame");
+    assert_eq!(named(wide), Some(small));
 }
 
 /// [`plane_name_from_meets`] — the name of a plane through meets of any width,

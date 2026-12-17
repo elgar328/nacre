@@ -1,6 +1,6 @@
 use super::*;
 use crate::construct::RatFrame;
-use nacre_exact::{vec_scale_rat, vec_sub_rat};
+use nacre_exact::{Orient, vec_scale_rat, vec_sub_rat};
 
 /// **Why a fillet was refused** — one name per cause, each the operation's own.
 ///
@@ -249,26 +249,30 @@ fn wedge(
     let ((name1, n1), (name2, n2)) = (outward(model, f1, edge)?, outward(model, f2, edge)?);
     let (p0, p1) = (corner(model, at0, edge)?, corner(model, at1, edge)?);
     let zero = Rat::from_int(0);
-    if nacre_exact::dot_rat(&n1, &n2).ok_or_else(wide)? != zero {
+    if nacre_exact::dot_sign_rat(&n1, &n2) != Orient::Zero {
         return Err(refused(FilletRefusal::NotRightAngle { edge }));
     }
     let t = nacre_exact::cross3_rat(&n1, &n2).ok_or_else(wide)?;
     let run = vec_sub_rat(&p1, &p0).ok_or_else(wide)?;
-    let along = nacre_exact::dot_rat(&run, &t).ok_or_else(wide)?;
+    let along = nacre_exact::dot_sign_rat(&run, &t);
     // `run` joins two points of the faces' meet line and `t` is a unit (`n₁ ⊥ n₂`, both unit), so
     // this is zero only where the edge's two ends are one point — the check above, asked of the
     // points. Unreached in the suite.
-    if along == zero {
+    if along == Orient::Zero {
         return Err(not_straight());
     }
     // The way a half-edge walks the edge, as a multiple of `t`.
     let walk = |he: HalfEdge| -> Option<[Rat; 3]> {
-        let k = if he.forward == (along > zero) { 1 } else { -1 };
+        let k = if he.forward == (along == Orient::Positive) {
+            1
+        } else {
+            -1
+        };
         vec_scale_rat(&t, Rat::from_int(k))
     };
     let d1 = nacre_exact::cross3_rat(&n1, &walk(he1).ok_or_else(wide)?).ok_or_else(wide)?;
     let d2 = nacre_exact::cross3_rat(&n2, &walk(he2).ok_or_else(wide)?).ok_or_else(wide)?;
-    let convex = nacre_exact::dot_rat(&n1, &d2).ok_or_else(wide)? < zero;
+    let convex = nacre_exact::dot_sign_rat(&n1, &d2) == Orient::Negative;
     let w = nacre_exact::cross3_rat(&d1, &d2).ok_or_else(wide)?;
     let s = nacre_exact::dot_rat(&run, &w).ok_or_else(wide)?;
     let (origin, length) = if s > zero {
@@ -289,7 +293,7 @@ fn wedge(
             }
             let square = matches!(model.surface(face.surface), Surface::Plane { .. }) && {
                 let (c, _) = stated(model, face.surface, edge)?;
-                nacre_exact::cross3_rat(&[c[0], c[1], c[2]], &t).ok_or_else(wide)? == [zero; 3]
+                nacre_exact::parallel_rat(&[c[0], c[1], c[2]], &t)
             };
             if !square {
                 return Err(refused(FilletRefusal::EndNotSquare { edge }));

@@ -675,25 +675,19 @@ impl<W: PlaneWitness> Judge<'_, W> {
             nacre_exact::dot3_hp(&nacre_exact::cross3_hp(x, y, prec), &m, prec).sign()
         };
         arcs.iter().all(|[from, to]| {
-            let exact_turn = nacre_exact::cross3_rat(from, to)
-                .and_then(|c| nacre_exact::dot_rat(&c, &def.dir()));
-            let Some(ft) = exact_turn else {
-                return false;
-            };
-            let zero = Rat::from_int(0);
+            let ft = nacre_exact::turn_sign_rat(from, to, &def.dir());
             let (f, t) = (hp(from), hp(to));
-            if ft > zero {
+            if ft == Orient::Positive {
                 // Inside exactly when `v` is counter-clockwise of `from` and clockwise of `to`.
                 turn(&f, &v) == Some(false) || turn(&v, &t) == Some(false)
-            } else if ft < zero {
+            } else if ft == Orient::Negative {
                 // The complement of the shorter way round from `to` to `from`.
                 turn(&t, &v) == Some(true) && turn(&v, &f) == Some(true)
             } else {
-                // `from` and `to` on one line: the dot product says which way. An overflow says
-                // neither, and reading it as a half turn would clear a whole one.
-                match nacre_exact::dot_rat(from, to) {
-                    Some(d) if d < zero => turn(&f, &v) == Some(false), // exactly a half turn
-                    _ => false, // the whole turn, or not known
+                // `from` and `to` on one line: the dot product says which way.
+                match nacre_exact::dot_sign_rat(from, to) {
+                    Orient::Negative => turn(&f, &v) == Some(false), // exactly a half turn
+                    _ => false,                                      // the whole turn
                 }
             }
         })

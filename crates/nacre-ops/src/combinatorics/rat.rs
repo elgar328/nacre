@@ -753,12 +753,8 @@ pub(crate) fn conjugate_midpoint(
     // otherwise surface as a wrong containment answer two layers up.
     debug_assert!(
         [pa[0], pa[1]].iter().all(|&k| {
-            jd.world_rat(k).is_none_or(|c| {
-                let n = [c[0], c[1], c[2]];
-                nacre_exact::dot_rat(&n, &p)
-                    .and_then(|v| v.checked_add(c[3]))
-                    .is_none_or(|v| v == nacre_exact::Rat::from_int(0))
-            })
+            jd.world_rat(k)
+                .is_none_or(|c| nacre_exact::plane_side_rat(&c, &p) == nacre_exact::Orient::Zero)
         }),
         "a chord midpoint is on both of its planes"
     );
@@ -798,10 +794,7 @@ fn rational_ends_midpoint(
             shared.is_none_or(|ks| {
                 ks.iter().all(|&k| {
                     jd.world_rat(k).is_none_or(|c| {
-                        let n = [c[0], c[1], c[2]];
-                        nacre_exact::dot_rat(&n, &p)
-                            .and_then(|v| v.checked_add(c[3]))
-                            .is_none_or(|v| v == nacre_exact::Rat::from_int(0))
+                        nacre_exact::plane_side_rat(&c, &p) == nacre_exact::Orient::Zero
                     })
                 })
             })
@@ -1122,7 +1115,7 @@ impl Chart2dRat {
 ///
 /// **`p` and the corners lie on the plane.** Off it the two projections differ (the chart's is
 /// orthogonal, this one runs along `ê_k`); every caller asks of a point on the class it reads, and
-/// a debug build checks each one whose residual `Rat` can form.
+/// a debug build checks each one.
 pub(crate) fn plane_polygon_side(
     plane: &[nacre_exact::Rat; 4],
     p: &[nacre_exact::Rat; 3],
@@ -1132,11 +1125,9 @@ pub(crate) fn plane_polygon_side(
     let n = [plane[0], plane[1], plane[2]];
     let k = (0..3).find(|&k| n[k] != zero)?;
     debug_assert!(
-        core::iter::once(p).chain(corners).all(|x| {
-            nacre_exact::dot_rat(&n, x)
-                .and_then(|v| v.checked_add(plane[3]))
-                .is_none_or(|r| r == zero)
-        }),
+        core::iter::once(p)
+            .chain(corners)
+            .all(|x| nacre_exact::plane_side_rat(plane, x) == nacre_exact::Orient::Zero),
         "a polygon is read of points on its plane"
     );
     #[cfg(test)]

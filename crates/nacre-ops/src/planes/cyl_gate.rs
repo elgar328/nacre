@@ -986,7 +986,7 @@ pub(crate) fn plane_holds_ruling(
     dir: &[nacre_exact::Rat; 3],
 ) -> bool {
     nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], dir) == nacre_exact::Orient::Zero
-        && nacre_exact::plane_residual_sign(&nacre_exact::PlaneName::Narrow(*w), at) == 0
+        && nacre_exact::plane_side_rat(w, &at) == nacre_exact::Orient::Zero
 }
 
 /// **The ruling a sectioned class `c` shares with the cutting class `x`, as a proof** — `c`'s
@@ -1004,9 +1004,7 @@ fn hinge_ruling(
     let (p, d) = model.plane_hinge(jd.planes[c].surf)?;
     let w = jd.world_rat(x)?;
     let (o, m) = (def.origin(), def.dir());
-    let along = nacre_exact::cross3_rat(&d, &m)?
-        .iter()
-        .all(|v| *v == nacre_exact::Rat::from_int(0));
+    let along = nacre_exact::parallel_rat(&d, &m);
     let on_x = plane_holds_ruling(&w, p, &d);
     let on_cyl = nacre_exact::quad::cylinder_radial_side(&p, &o, &m, def.r2()) == Zero;
     (along && on_x && on_cyl).then_some(p)
@@ -2249,20 +2247,13 @@ fn line_runs_through_face(
                 // The arc beside the end: along its tangent there, the way it leaves the start or
                 // comes into the end — or, where that tangent runs along the line (the end is the
                 // circle's extreme point across it), towards the centre, the way the circle bends.
-                let beside = (|| {
-                    let t = cross3_rat(axis, &radial)?;
-                    let along = dot_rat(&t, &w)?;
-                    let along = if ccw == leaving {
-                        along
-                    } else {
-                        zero.checked_sub(along)?
-                    };
-                    if along != zero {
-                        return Some(along > zero);
+                let beside = match nacre_exact::turn_sign_rat(axis, &radial, &w) {
+                    nacre_exact::Orient::Positive => ccw == leaving,
+                    nacre_exact::Orient::Negative => ccw != leaving,
+                    nacre_exact::Orient::Zero => {
+                        nacre_exact::dot_sign_rat(&radial, &w) == nacre_exact::Orient::Negative
                     }
-                    Some(dot_rat(&radial, &w)? < zero)
-                })()
-                .ok_or(width)?;
+                };
                 let (_, v) = point_uv(corner)?;
                 // `beside` is the `+w` side, «above» in reading `0`; reading `1` swaps.
                 out.push(SideChange::exact(v, [beside, !beside]));

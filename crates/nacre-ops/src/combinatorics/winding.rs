@@ -199,8 +199,7 @@ impl KeyCmp<'_> {
     /// that axis (`x = base`). This is where **equality comes from**: two such points can share
     /// the coordinate exactly — every node of a ring on the wall `x = 9`, or a box's corner on that
     /// wall against a bore's pierce point on it while the ring lies on a cap — and an interval can
-    /// prove two coordinates apart, never equal. `None` where either side does not state it, or on
-    /// overflow.
+    /// prove two coordinates apart, never equal. `None` where either side does not state it.
     fn both_stated(
         &self,
         t: [usize; 3],
@@ -216,10 +215,14 @@ impl KeyCmp<'_> {
                 .then(|| self.jd.world_rat(c))
                 .flatten()
         })?;
-        // `−d/n − base` has the sign of `−(n·base + d)·n`.
-        let v = w[axis].checked_mul(line.base()[axis])?.checked_add(w[3])?;
-        let sign = |r: nacre_exact::Rat| i8::from(r > zero) - i8::from(r < zero);
-        Some(-sign(v) * sign(w[axis]))
+        // `−d/n − base` has the sign of `−(n·base + d)·n`, and `n·base + d` is the plane's
+        // residual at `base` — its other two normal components are zero.
+        let v = match nacre_exact::plane_side_rat(&w, &line.base()) {
+            nacre_exact::Orient::Positive => 1,
+            nacre_exact::Orient::Negative => -1,
+            nacre_exact::Orient::Zero => 0,
+        };
+        Some(-v * if w[axis] > zero { 1 } else { -1 })
     }
 }
 
@@ -383,14 +386,7 @@ fn arc_extremum_winding(
                 NodePoint::Three(t) => {
                     let q = node_coords_rat(jd, NodeId::three_planes(Canon3::three(*t)))
                         .ok_or_else(width)?;
-                    let v = nacre_exact::dot_rat(&n_h, &q)
-                        .and_then(|v| v.checked_add(h_plane[3]))
-                        .ok_or_else(width)?;
-                    match v.cmp(&zero) {
-                        std::cmp::Ordering::Greater => Orient::Positive,
-                        std::cmp::Ordering::Less => Orient::Negative,
-                        std::cmp::Ordering::Equal => Orient::Zero,
-                    }
+                    nacre_exact::plane_side_rat(&h_plane, &q)
                 }
                 NodePoint::Pierce(b) => {
                     let (line, s) = b.exact().ok_or_else(width)?;

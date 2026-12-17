@@ -648,13 +648,11 @@ fn lateral_stations_on_ruling(
     foot: &[nacre_exact::Rat; 3],
     beside: Option<bool>,
 ) -> Result<Vec<[Station; 2]>, RejectReason> {
-    use nacre_exact::Rat;
     let width = RejectReason::WitnessNotRational;
     let unread = RejectReason::CylinderGateUndecided;
     let (o, m) = (def.origin(), def.dir());
     let own_m = stated.dir();
     let own_side = beside.map(|ccw| ccw != axes_oppose(&own_m, &m));
-    let zero = Rat::from_int(0);
     // The ruling's radial direction: `foot − o` off the axis.
     let w = nacre_exact::vec_sub_rat(foot, &o).ok_or(width)?;
     let x = nacre_exact::off_axis_rat(&w, &m).ok_or(width)?;
@@ -678,10 +676,9 @@ fn lateral_stations_on_ruling(
             let n = [coeffs[0], coeffs[1], coeffs[2]];
             if nacre_exact::axis_relation(&n, &m) == nacre_exact::AxisRelation::Along {
                 // A ruling edge: off the line it never meets it; on it, the face ends there.
-                let side = nacre_exact::dot_rat(&n, foot)
-                    .and_then(|v| v.checked_add(coeffs[3]))
-                    .ok_or(width)?;
-                if side == zero && beside.is_none() {
+                if nacre_exact::plane_side_rat(&coeffs, foot) == nacre_exact::Orient::Zero
+                    && beside.is_none()
+                {
                     return Err(unread);
                 }
             } else {
@@ -824,23 +821,24 @@ pub(crate) fn chord_before(
     a: usize,
     b: usize,
 ) -> Result<bool, RejectReason> {
-    use nacre_exact::{Rat, cross3_rat, dot_rat};
+    use nacre_exact::{Orient, Rat, cross3_rat};
     let m = def.dir();
     let inward = |c: usize| -> Option<[Rat; 3]> {
         let w = jd.world_rat(c)?;
         let d = cross3_rat(&m, &[w[0], w[1], w[2]])?;
-        if dot_rat(&d, r)? > Rat::from_int(0) {
+        if nacre_exact::dot_sign_rat(&d, r) == Orient::Positive {
             nacre_exact::vec_neg_rat(&d)
         } else {
             Some(d)
         }
     };
-    let turn = (|| dot_rat(&cross3_rat(&inward(a)?, &inward(b)?)?, &m))()
+    let (da, db) = inward(a)
+        .zip(inward(b))
         .ok_or(RejectReason::WitnessNotRational)?;
-    match turn.cmp(&Rat::from_int(0)) {
-        core::cmp::Ordering::Greater => Ok(true),
-        core::cmp::Ordering::Less => Ok(false),
-        core::cmp::Ordering::Equal => Err(RejectReason::CylinderStagesDisagree),
+    match nacre_exact::turn_sign_rat(&da, &db, &m) {
+        Orient::Positive => Ok(true),
+        Orient::Negative => Ok(false),
+        Orient::Zero => Err(RejectReason::CylinderStagesDisagree),
     }
 }
 

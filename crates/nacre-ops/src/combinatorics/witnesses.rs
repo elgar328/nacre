@@ -414,9 +414,7 @@ pub(super) fn planes_through_line(
     for k in 0..3 {
         if let Some(n) = nacre_exact::cross3_rat(&basis(k), dir)
             && n.iter().any(|c| *c != zero)
-            && (ns.is_empty()
-                || nacre_exact::cross3_rat(&ns[0], &n)
-                    .is_some_and(|c| c.iter().any(|v| *v != zero)))
+            && (ns.is_empty() || !nacre_exact::parallel_rat(&ns[0], &n))
         {
             ns.push(n);
         }
