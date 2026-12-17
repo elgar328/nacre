@@ -712,27 +712,6 @@ fn a_seam_past_the_replay_budget_waits_for_the_paid_door() {
     }
 }
 
-/// A reference direction that leans along the axis must lose exactly that lean.
-#[test]
-fn the_perpendicular_component_removes_the_axial_lean() {
-    let axis = [r(0), r(0), r(1)];
-    // Already perpendicular: unchanged up to the `m·m` scale (1 here).
-    assert_eq!(
-        perp_component(&[r(1), r(0), r(0)], &axis).unwrap(),
-        [r(1), r(0), r(0)]
-    );
-    // Leaning: `(1,0,5)` against `+z` keeps only its `x`.
-    assert_eq!(
-        perp_component(&[r(1), r(0), r(5)], &axis).unwrap(),
-        [r(1), r(0), r(0)]
-    );
-    // A non-unit axis scales but still projects: `(0,0,2)` gives `m·m = 4`.
-    assert_eq!(
-        perp_component(&[r(3), r(0), r(7)], &[r(0), r(0), r(2)]).unwrap(),
-        [r(12), r(0), r(0)]
-    );
-}
-
 /// **The rank is the order about the cylinder's axis from its `ref_dir`.**
 ///
 /// The oracle the integration test uses — "the point is on the cylinder" — is satisfied by

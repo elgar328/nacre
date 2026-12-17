@@ -3549,14 +3549,8 @@ fn cross_sections_clear(
     use nacre_geom::mixed::ArcSpec;
     let zero = Rat::from_int(0);
     let (o, m, e) = (a.origin(), a.dir(), a.ref_dir());
-    let (mm, em) = (
-        nacre_exact::dot3_rat(&m, &m)?,
-        nacre_exact::dot3_rat(&e, &m)?,
-    );
-    let mut e1 = [zero; 3];
-    for k in 0..3 {
-        e1[k] = mm.checked_mul(e[k])?.checked_sub(em.checked_mul(m[k])?)?;
-    }
+    let mm = nacre_exact::dot3_rat(&m, &m)?;
+    let e1 = nacre_exact::off_axis_scaled_rat(&e, &m)?;
     let inv_e1 = nacre_exact::inv_sqrt_rat(nacre_exact::dot3_rat(&e1, &e1)?)?;
     let inv_m = nacre_exact::inv_sqrt_rat(mm)?;
     let u1 = nacre_exact::vec_scale_rat(&e1, inv_e1)?;

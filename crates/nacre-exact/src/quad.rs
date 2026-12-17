@@ -24,8 +24,8 @@
 //! structural equality is deliberately not offered until a consumer needs it by name.
 
 use crate::{
-    BigRat, HpBounded, MeetPoint, Orient, Rat, cross3_rat, dot3_rat, vec_add_rat, vec_scale_rat,
-    vec_sub_rat,
+    BigRat, HpBounded, MeetPoint, Orient, Rat, cross3_rat, dot3_rat, off_axis_scaled_rat,
+    vec_add_rat, vec_scale_rat, vec_sub_rat,
 };
 use num_bigint::BigInt;
 
@@ -1370,10 +1370,7 @@ pub fn radical_plane(
     let d = vec_sub_rat(o1, o2)?;
     let mm = dot3_rat(m, m)?;
     let dm = dot3_rat(&d, m)?;
-    let mut n = [Rat::from_int(0); 3];
-    for (k, out) in n.iter_mut().enumerate() {
-        *out = mm.checked_mul(d[k])?.checked_sub(dm.checked_mul(m[k])?)?;
-    }
+    let n = off_axis_scaled_rat(&d, m)?;
     if is_zero3(&n) {
         return Some(RadicalPlane::Coaxial);
     }
@@ -1936,14 +1933,7 @@ pub fn circular_order_about_seam(
 ) -> Option<SeamOrder> {
     let m = dir;
     // e₁ = (m·m)·ref − (ref·m)·m: rational, ⊥ m, positively proportional to the unit e₁.
-    let mm = dot3_rat(m, m)?;
-    let rm = dot3_rat(ref_dir, m)?;
-    let mut e1 = [Rat::from_int(0); 3];
-    for (k, out) in e1.iter_mut().enumerate() {
-        *out = mm
-            .checked_mul(ref_dir[k])?
-            .checked_sub(rm.checked_mul(m[k])?)?;
-    }
+    let e1 = off_axis_scaled_rat(ref_dir, m)?;
     // `ref_dir ∥ axis` pins no seam — `CylinderDef::new` forbids it, but this pure-numeric
     // door sits outside that guard, and without the check it would fall through to the
     // off-surface assert with the wrong diagnosis.

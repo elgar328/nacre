@@ -43,3 +43,45 @@ fn a_tilt_past_the_normal_range_is_no_answer() {
         assert_eq!(def.radius_f64(), None);
     }
 }
+
+/// **The scaled part across an axis keeps exactly what is off the axis** — `(m·m)v − (v·m)m`,
+/// against `+z` and a non-unit `+z`, and against an axis on no coordinate axis with negative
+/// components, where the answer must also be square to the axis.
+#[test]
+fn the_scaled_part_across_an_axis_removes_the_axial_part() {
+    let z = [r(0), r(0), r(1)];
+    // Already across: unchanged up to the `m·m` scale (1 here).
+    assert_eq!(
+        off_axis_scaled_rat(&[r(1), r(0), r(0)], &z),
+        Some([r(1), r(0), r(0)])
+    );
+    // Leaning: `(1, 0, 5)` against `+z` keeps only its `x`.
+    assert_eq!(
+        off_axis_scaled_rat(&[r(1), r(0), r(5)], &z),
+        Some([r(1), r(0), r(0)])
+    );
+    // A non-unit axis scales but still projects: `(0, 0, 2)` gives `m·m = 4`.
+    assert_eq!(
+        off_axis_scaled_rat(&[r(3), r(0), r(7)], &[r(0), r(0), r(2)]),
+        Some([r(12), r(0), r(0)])
+    );
+    // `m = (1, 2, 3)`, `v = (4, −5, 6)`: `m·m = 14`, `v·m = 12`, so `14v − 12m`.
+    let m = [r(1), r(2), r(3)];
+    let across = off_axis_scaled_rat(&[r(4), r(-5), r(6)], &m).expect("narrow");
+    assert_eq!(across, [r(44), r(-94), r(48)]);
+    assert_eq!(dot3_rat(&across, &m), Some(r(0)));
+    // Along the axis, either sense: nothing is across.
+    assert_eq!(
+        off_axis_scaled_rat(&[r(-3), r(-6), r(-9)], &m),
+        Some([r(0); 3])
+    );
+}
+
+/// **A component that leaves `i128` is `None`** — `(m·m)v` with `m·m = 3` on a component near
+/// the ceiling.
+#[test]
+fn the_scaled_part_across_an_axis_overflows_to_none() {
+    let big = Rat::from_int(i128::MAX / 2);
+    let m = [r(1), r(1), r(1)];
+    assert_eq!(off_axis_scaled_rat(&[r(0), r(0), big], &m), None);
+}

@@ -168,6 +168,22 @@ pub fn off_axis_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
     vec_sub_rat(v, &vec_scale_rat(m, k)?)
 }
 
+/// **The part of `v` across the direction `m`, scaled by `m·m`** — `(m·m)v − (v·m)m`, exact:
+/// [`off_axis_rat`] times `m·m`, with no division, so it is rational wherever the inputs are. A
+/// cylinder's seam direction is this of its `ref_dir` about its axis, and the part of one axis
+/// origin's offset across a parallel axis is this too. `0` for `v` along `m` (and for `m = 0`);
+/// `None` where a value leaves `i128`.
+///
+/// For every cylinder the kit builds, `ref_dir` is already across the axis, so the corpus cannot
+/// tell this from `(m·m)·ref_dir` — the unit tests are what lock it. `CylinderDef::new` asks only
+/// `ref_dir × dir ≠ 0`: a slanted `ref_dir` is a representable statement, and this is the step that
+/// keeps its seam on the rim.
+#[doc(hidden)]
+pub fn off_axis_scaled_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
+    let (mm, vm) = (dot3_rat(m, m)?, dot3_rat(v, m)?);
+    vec_sub_rat(&vec_scale_rat(v, mm)?, &vec_scale_rat(m, vm)?)
+}
+
 /// **How a point's distance from a plane compares with `r`**, the radius stated as its square
 /// `r2` — [`Orient::Negative`] inside the slab of half-width `r` about the plane, [`Orient::Zero`]
 /// exactly at distance `r`, [`Orient::Positive`] clear of it. Exact and total.

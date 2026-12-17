@@ -69,14 +69,7 @@ pub fn plane_frame_placed(
             let ref_dir = if rn == zero {
                 ref_dir
             } else {
-                let nn = dot3_rat(&n, &n)?;
-                let mut u = [zero; 3];
-                for (k, x) in u.iter_mut().enumerate() {
-                    *x = nn
-                        .checked_mul(ref_dir[k])?
-                        .checked_sub(rn.checked_mul(n[k])?)?;
-                }
-                u
+                off_axis_scaled_rat(&ref_dir, &n)?
             };
             (origin, ref_dir)
         }

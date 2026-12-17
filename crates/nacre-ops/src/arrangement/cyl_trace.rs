@@ -394,16 +394,10 @@ fn order_decline(f: combinatorics::CircleOrderFail) -> DeclineKind {
 /// The seam's direction off the axis, `(m·m)·ref − (ref·m)·m` — rational and perpendicular to `m`,
 /// as its smallest integer vector ([`primitive`]).
 fn seam_direction(def: &nacre_topo::CylinderDef) -> Option<[Rat; 3]> {
-    let (m, r) = (def.dir(), def.ref_dir());
-    let (mm, rm) = (
-        nacre_exact::dot3_rat(&m, &m)?,
-        nacre_exact::dot3_rat(&r, &m)?,
-    );
-    let mut e = [Rat::from_int(0); 3];
-    for k in 0..3 {
-        e[k] = mm.checked_mul(r[k])?.checked_sub(rm.checked_mul(m[k])?)?;
-    }
-    primitive(e)
+    primitive(nacre_exact::off_axis_scaled_rat(
+        &def.ref_dir(),
+        &def.dir(),
+    )?)
 }
 
 /// **A direction as its smallest integer vector** — denominators cleared, the content divided out.

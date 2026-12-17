@@ -1052,7 +1052,7 @@ impl CylinderStatement {
     /// `def`'s rationals — `None` where `e₁`, its square, `r² / e₁·e₁` or a tip leaves `Rat`, or
     /// `r²` is wider than `Rat`.
     fn read(def: &nacre_topo::CylinderDef) -> Option<Self> {
-        let e1 = perp_component(&def.ref_dir(), &def.dir())?;
+        let e1 = nacre_exact::off_axis_scaled_rat(&def.ref_dir(), &def.dir())?;
         let ee = nacre_exact::dot3_rat(&e1, &e1)?;
         let q = def
             .r2()
@@ -2102,7 +2102,7 @@ fn seam_point_stated(
     let coeffs = crate::planes::world_narrow(model, cap).ok()?;
     let (o, m, r2, e) = (def.origin(), def.dir(), def.r2(), def.ref_dir());
     let centre = nacre_exact::axis_plane_meet(&coeffs, &o, &m)?;
-    let e1 = perp_component(&e, &m)?;
+    let e1 = nacre_exact::off_axis_scaled_rat(&e, &m)?;
     nacre_exact::seam_point_hp(centre, e1, seam_lift(&coeffs, &e1, &m)?, r2, bits)
 }
 
@@ -2655,26 +2655,6 @@ pub(crate) enum ChainLink {
     Extends,
     /// Minted here. Read the table if it helps, but do not write to it.
     Fresh,
-}
-
-/// **`e₁ = (m·m)e − (e·m)m`** — the part of `e` perpendicular to `m`, unnormalized (the caller
-/// divides by its length, which is the one radical).
-///
-/// **A no-op for every cylinder the kit builds today**, whose `ref_dir` is already perpendicular
-/// to the axis — so no fixture can tell this from `mm·e`, and planting that very mutation left the
-/// corpus green. It is kept, and unit-tested directly, because `CylinderDef::new` only requires
-/// `ref_dir × dir ≠ 0`: a slanted reference direction is a *representable* statement, and this is
-/// the step that stops it landing off the rim.
-fn perp_component(
-    e: &[nacre_exact::Rat; 3],
-    m: &[nacre_exact::Rat; 3],
-) -> Option<[nacre_exact::Rat; 3]> {
-    let (mm, em) = (nacre_exact::dot3_rat(m, m)?, nacre_exact::dot3_rat(e, m)?);
-    let mut out = [nacre_exact::Rat::from_int(0); 3];
-    for k in 0..3 {
-        out[k] = mm.checked_mul(e[k])?.checked_sub(em.checked_mul(m[k])?)?;
-    }
-    Some(out)
 }
 
 #[cfg(test)]
