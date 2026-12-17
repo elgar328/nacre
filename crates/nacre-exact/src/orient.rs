@@ -328,9 +328,10 @@ pub fn cross3_rat(x: &[Rat; 3], y: &[Rat; 3]) -> Option<[Rat; 3]> {
     ])
 }
 
-// The component-wise arithmetic of rational arrays has this one home. Any length — the operations
-// do not care how many components there are, and a rule with a dimension in it would be one with a
-// count.
+// The component-wise arithmetic of rational arrays has this one home, and the bodies below are the
+// only spelled-out copies `nacre-ops/tests/instruments/vec_arith.rs` allows. Any length — the
+// operations do not care how many components there are, and a rule with a dimension in it would be
+// one with a count.
 
 /// `a + b` component-wise in checked [`Rat`] — `None` when any component overflows.
 #[doc(hidden)]

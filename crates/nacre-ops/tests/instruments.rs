@@ -33,5 +33,7 @@ mod point_width;
 mod reject_calls;
 #[path = "instruments/silencers.rs"]
 mod silencers;
+#[path = "instruments/vec_arith.rs"]
+mod vec_arith;
 #[path = "instruments/walk.rs"]
 mod walk;

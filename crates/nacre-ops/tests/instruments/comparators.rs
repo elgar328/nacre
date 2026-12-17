@@ -110,7 +110,7 @@ fn entries_in_file(text: &str) -> usize {
 }
 
 /// Every product source of the workspace: `crates/*/src/**/*.rs`, minus any `tests` folder.
-fn product_sources() -> Vec<(String, std::path::PathBuf)> {
+pub fn product_sources() -> Vec<(String, std::path::PathBuf)> {
     let crates = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .parent()
         .expect("crates/")

@@ -520,16 +520,13 @@ doc). 그래서 스크립트의 모든 중간값이 끝까지 살아 있고, 살
 2,000줄을 넘는다 — 각각 주제별 폴더로 나눈다. 옮길 때 볼 것은 overview 「작업 스타일」의 «테스트의 자리»·«파일 경로에 기대는
 테스트» 문단이다.
 
-### checked `Rat` 3-벡터 산술의 사본
+### 상수항에 누적하는 내적 루프 여섯
 
-checked `Rat` 3-벡터의 합·차·스칼라배·부호 바꾸기를 한 곳이 답하지 않고 자리마다 따로 쓴다 — 이름 있는 함수(`construct.rs`
-의 `add`·`sub`·`scale`, `fillet.rs` 의 `sub3`·`scale3`, `nacre-exact` `quad.rs` 의 `sub3`), 클로저(`plane_name.rs:20`,
-`plane.rs` 둘, `cylinder.rs:23`, `cyl_gate.rs:3577`, `witnesses.rs:381`), 문자 그대로 쓴 세 줄(`realize.rs`·`axis_affine.rs`·
-`isometry.rs`·`motion.rs` 등), `for k in 0..3` 루프. 거친 스캔(`[0]`·`[1]`·`[2]` 의 같은 checked 연산, 또는 `0..3` 루프 안의
-checked 연산)이 잡는 제품 코드 후보는 61 곳(ops 43·exact 16·topo 2), 시험에 24 곳 더 — 내적(`dot3_rat` 자신도 걸린다)·행렬
-일·중점이 섞여 있어 사본의 수가 아니다. 규칙: 합·차·스칼라배·부호 바꾸기는 `nacre-exact` 한 곳(`orient.rs` 의 `dot3_rat`·
-`cross3_rat` 곁, 접미사 `_rat`)이 답한다. 옮기기 전에 자리마다 인자 타입부터 본다(「가지 말 것」 «접미사만 다른 형제 함수» 행) —
-2·4 원소판과 중점 `(a+b)·½` 은 다른 명제다.
+`Rat` 배열의 성분별 합·차·스칼라배·부호 바꾸기는 `nacre-exact` 의 `vec_*_rat` 넷이 답하고 `tests/instruments/vec_arith.rs`
+가 사본을 막는다. 남은 것은 상수항에 성분 곱을 차례로 누적하는 루프 여섯 — `plane_residual_sign`, `AxisAffine`·`Isometry` 의
+`plane_coeffs`, `plane_from_point_normal`, `in_faces.rs` 의 `rim_plane`, `names.rs` 의 `shared_line`. `dot3_rat` 으로 바꾸면
+중간값이 달라 넘침 집합이 바뀔 수 있으니 자리마다 그 집합을 재고 옮긴다. `Isometry::plane_coeffs`·`rim_plane`·`shared_line` 은
+루프 안에서 성분 하나를 지역 변수로 짓거나 곱 안에서 빼어, 스캔이 못 본다.
 
 ## 보류 — 인구가 생기면
 
