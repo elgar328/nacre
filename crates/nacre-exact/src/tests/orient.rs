@@ -96,3 +96,106 @@ fn an_axis_relation_is_exact_and_scale_free() {
         assert_eq!(axis_relation(&scaled, &z), want, "scaled {n:?}");
     }
 }
+
+fn rat(n: i128) -> Rat {
+    Rat::from_int(n)
+}
+
+/// `[1, 2, …, N]`, then the same with component `at` replaced by `v`.
+fn ramp<const N: usize>() -> [Rat; N] {
+    core::array::from_fn(|k| rat(k as i128 + 1))
+}
+
+fn with<const N: usize>(at: usize, v: Rat) -> [Rat; N] {
+    let mut out = ramp::<N>();
+    out[at] = v;
+    out
+}
+
+/// **Every component is computed, and an overflow in any one of them is `None`** — checked at each
+/// position, the last included, for each length: a body that stopped one short of `N` (or ran a
+/// fixed `0..3`) is green on the values and red here.
+fn every_position_overflows<const N: usize>() {
+    let max = rat(i128::MAX);
+    let min = rat(i128::MIN);
+    for at in 0..N {
+        assert_eq!(
+            vec_add_rat(&with::<N>(at, max), &ramp::<N>()),
+            None,
+            "add, N = {N}, at {at}"
+        );
+        assert_eq!(
+            vec_sub_rat(&with::<N>(at, min), &ramp::<N>()),
+            None,
+            "sub, N = {N}, at {at}"
+        );
+        assert_eq!(
+            vec_scale_rat(&with::<N>(at, max), rat(2)),
+            None,
+            "scale, N = {N}, at {at}"
+        );
+        assert_eq!(
+            vec_neg_rat(&with::<N>(at, min)),
+            None,
+            "neg, N = {N}, at {at}"
+        );
+    }
+}
+
+#[test]
+fn a_vector_operation_overflows_in_any_component() {
+    every_position_overflows::<2>();
+    every_position_overflows::<3>();
+    every_position_overflows::<4>();
+}
+
+#[test]
+fn vector_operations_compute_each_component() {
+    let a = [rat(5), Rat::new(-1, 3).unwrap(), rat(7), rat(6)];
+    let b = [rat(2), Rat::new(1, 2).unwrap(), rat(-4), rat(9)];
+    assert_eq!(
+        vec_add_rat(&a, &b),
+        Some([rat(7), Rat::new(1, 6).unwrap(), rat(3), rat(15)])
+    );
+    // No component is zero, so a body that skips one is red; the operand order is `a − b`, which
+    // differs from `b − a` in every component here.
+    assert_eq!(
+        vec_sub_rat(&a, &b),
+        Some([rat(3), Rat::new(-5, 6).unwrap(), rat(11), rat(-3)])
+    );
+    assert_eq!(
+        vec_scale_rat(&a, Rat::new(-3, 2).unwrap()),
+        Some([
+            Rat::new(-15, 2).unwrap(),
+            Rat::new(1, 2).unwrap(),
+            Rat::new(-21, 2).unwrap(),
+            rat(-9)
+        ])
+    );
+    assert_eq!(
+        vec_neg_rat(&a),
+        Some([rat(-5), Rat::new(1, 3).unwrap(), rat(-7), rat(-6)])
+    );
+    let p = [rat(1), rat(-2)];
+    assert_eq!(vec_sub_rat(&p, &[rat(4), rat(1)]), Some([rat(-3), rat(-3)]));
+    assert_eq!(vec_add_rat(&p, &[rat(4), rat(1)]), Some([rat(5), rat(-1)]));
+}
+
+/// The two spellings of a negation the kernel used, `0 − x` and `x·(−1)`, fail on the same inputs:
+/// a numerator of `i128::MIN` and nothing else — a denominator of `i128::MIN` cannot occur, since
+/// `Rat` keeps the sign on the numerator.
+#[test]
+fn a_negation_is_a_scale_by_minus_one() {
+    let minus_one = rat(-1);
+    for v in [
+        [rat(i128::MIN), rat(1), rat(0)],
+        [rat(i128::MAX), Rat::new(i128::MIN + 1, 3).unwrap(), rat(-1)],
+        [
+            Rat::new(1, i128::MAX).unwrap(),
+            rat(0),
+            Rat::new(-7, 9).unwrap(),
+        ],
+    ] {
+        assert_eq!(vec_neg_rat(&v), vec_scale_rat(&v, minus_one), "{v:?}");
+    }
+}

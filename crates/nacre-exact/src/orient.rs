@@ -328,6 +328,53 @@ pub fn cross3_rat(x: &[Rat; 3], y: &[Rat; 3]) -> Option<[Rat; 3]> {
     ])
 }
 
+// The component-wise arithmetic of rational arrays has this one home. Any length — the operations
+// do not care how many components there are, and a rule with a dimension in it would be one with a
+// count.
+
+/// `a + b` component-wise in checked [`Rat`] — `None` when any component overflows.
+#[doc(hidden)]
+pub fn vec_add_rat<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Option<[Rat; N]> {
+    let mut out = *a;
+    for (k, x) in out.iter_mut().enumerate() {
+        *x = a[k].checked_add(b[k])?;
+    }
+    Some(out)
+}
+
+/// `a − b` component-wise in checked [`Rat`] — `None` when any component overflows.
+#[doc(hidden)]
+pub fn vec_sub_rat<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Option<[Rat; N]> {
+    let mut out = *a;
+    for (k, x) in out.iter_mut().enumerate() {
+        *x = a[k].checked_sub(b[k])?;
+    }
+    Some(out)
+}
+
+/// `k·v` component-wise in checked [`Rat`] — `None` when any component overflows.
+#[doc(hidden)]
+pub fn vec_scale_rat<const N: usize>(v: &[Rat; N], k: Rat) -> Option<[Rat; N]> {
+    let mut out = *v;
+    for (i, x) in out.iter_mut().enumerate() {
+        *x = v[i].checked_mul(k)?;
+    }
+    Some(out)
+}
+
+/// `−v` component-wise in checked [`Rat`] — `None` exactly when a component's numerator is
+/// `i128::MIN`, whose negation is not an `i128`. Spelled `0 − x`, which fails on the same inputs as
+/// `x·(−1)` ([`vec_scale_rat`] by `−1`): both overflow only in the numerator.
+#[doc(hidden)]
+pub fn vec_neg_rat<const N: usize>(v: &[Rat; N]) -> Option<[Rat; N]> {
+    let zero = Rat::from_int(0);
+    let mut out = *v;
+    for (i, x) in out.iter_mut().enumerate() {
+        *x = zero.checked_sub(v[i])?;
+    }
+    Some(out)
+}
+
 /// `sign(det[n₀; n₁; n₂])` over the three planes' integer normals — how the line `p ∩ a` runs
 /// relative to plane `b`, the integer twin of `nacre_predicates::det3_sign` on plane normals
 /// (`d` never enters). Direction-sensitive in every row: negating one normal negates the
