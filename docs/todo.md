@@ -432,8 +432,8 @@ debug 만이고 답은 맞다(「가지 말 것」 «도달 가능한 실패를 
 `hollow_solid_step_volume_matches_occt`(`nacre-oracle` 의 `src/tests/lib/rotated.rs`)는 관문의 무시 스윕(`cargo test --workspace
 -- --ignored`)에서 `occt_props` 가 `GeometryFailed`(helper 의 종료 코드 1)를 받아 질 때가 있다 — 스윕 두 판 가운데 한 판, 혼자서는
 세 번 모두 초록. 임시 STEP 파일 이름은 프로세스 id 와 순번이라 겹치지 않는다. 원인(부하 아래 OCCT 의 읽기·속성 계산이 실패하는지,
-helper 가 다른 까닭으로 1 을 내는지)은 재지 않았다 — `GeometryFailed` 는 helper 의 stderr 를 버리므로, 그것을 실으면 다음
-실패가 원인을 말한다.
+helper 가 다른 까닭으로 1 을 내는지)은 재지 않았다 — 실패는 helper 의 stderr 를 싣고(`GeometryFailed` 의 문자열), 다음
+실패의 그 말이 원인이다.
 
 ## 다음 — 내부 정비: 사용자가 보는 답을 바꾸지 않는 것
 

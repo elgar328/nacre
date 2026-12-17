@@ -111,6 +111,44 @@ fn parse_reports_non_numeric() {
     ));
 }
 
+/// An exit the helper does not promise carries its stderr too. A command the helper does not know
+/// ends in its usage text and exit 64 before DRAWEXE starts, so this runs without OCCT.
+#[test]
+fn an_unknown_command_fails_with_the_helpers_words() {
+    match run_helper("bogus", &[]) {
+        Err(OracleError::Io(msg)) => assert!(msg.contains("usage: occt-helper"), "{msg}"),
+        other => panic!("expected Io with the helper's usage, got {other:?}"),
+    }
+}
+
+/// Exit 1 on `props`: a file with no STEP in it reads no shape, and the error says so.
+#[test]
+#[ignore = "requires OCCT DRAWEXE (run with --ignored)"]
+fn a_step_with_no_shape_fails_with_the_helpers_words() {
+    match occt_props("not a step file") {
+        Err(OracleError::GeometryFailed(msg)) => {
+            assert!(msg.contains("stepread produced no shape"), "{msg}")
+        }
+        other => panic!("expected GeometryFailed with the helper's words, got {other:?}"),
+    }
+}
+
+/// Exit 1 on a boolean: the common of two boxes apart leaves OCCT no shape to measure, and the
+/// error says so.
+#[test]
+#[ignore = "requires OCCT DRAWEXE (run with --ignored)"]
+fn an_empty_boolean_fails_with_the_helpers_words() {
+    let mut m = Model::new();
+    let a = nacre_ops::fixtures::cuboid(&mut m, [0.0; 3], [1.0; 3]);
+    let b = nacre_ops::fixtures::cuboid(&mut m, [5.0; 3], [6.0; 3]);
+    match occt_boolean_of(&m, OcctBool::Common, a, b) {
+        Err(OracleError::GeometryFailed(msg)) => {
+            assert!(msg.contains("could not parse OCCT output"), "{msg}")
+        }
+        other => panic!("expected GeometryFailed with the helper's words, got {other:?}"),
+    }
+}
+
 // End-to-end oracle tests: they shell out to DRAWEXE, so they are #[ignore]d
 // (the pre-commit hook still compiles + clippy + fmt them). Run on a machine
 // with `brew install opencascade`:  cargo test -p nacre-oracle -- --ignored

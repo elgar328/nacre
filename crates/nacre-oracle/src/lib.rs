@@ -52,8 +52,9 @@ pub enum OracleError {
     HelperMissing,
     /// The helper read no shape from a STEP (missing file, empty, non-solid), or a boolean left
     /// no shape — helper exit 1. Which of the two is the caller's to tell: an operand OCCT reads
-    /// on its own ([`occt_props`]) was read.
-    GeometryFailed,
+    /// on its own ([`occt_props`]) was read. Carries the helper's stderr: its first line says
+    /// why, and DRAWEXE's output follows when DRAWEXE ran.
+    GeometryFailed(String),
     /// DRAWEXE crashed on the input, or did not take the helper's reader settings — helper
     /// exit 2. Carries stderr for triage.
     Crashed(String),
@@ -63,7 +64,8 @@ pub enum OracleError {
     Faulty(Vec<Fault>),
     /// [`nacre_step::to_step`] rejected the model (its `StepError`, stringified).
     Export(String),
-    /// Filesystem or subprocess I/O failed.
+    /// Filesystem or subprocess I/O failed, or the helper exited with a status it does not
+    /// promise — then the message carries that status and the helper's stderr.
     Io(String),
     /// The helper's stdout could not be parsed into [`OcctProps`].
     Parse(String),
@@ -163,44 +165,62 @@ fn helper_path() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../tools/occt-helper/occt-helper")
 }
 
-/// Score STEP text against the OCCT oracle: write it to a unique temp file, run
-/// `occt-helper props`, and parse the result.
-pub fn occt_props(step: &str) -> Result<OcctProps, OracleError> {
+/// Run `occt-helper <command>` on `steps`, each STEP text in a temp file of its own, and hand back
+/// its stdout. Any other exit is an error that carries the helper's stderr: exit 1
+/// [`OracleError::GeometryFailed`], exit 2 [`OracleError::Crashed`], any other status
+/// [`OracleError::Io`].
+fn run_helper(command: &str, steps: &[&str]) -> Result<String, OracleError> {
     let helper = helper_path();
     if !helper.is_file() {
         return Err(OracleError::HelperMissing);
     }
 
-    // Unique temp path: pid + a process-lifetime counter (no external deps).
+    // Unique temp paths: pid + a process-lifetime counter + the step's place (no external deps).
     static SEQ: AtomicUsize = AtomicUsize::new(0);
     let n = SEQ.fetch_add(1, Ordering::Relaxed);
-    let mut path = std::env::temp_dir();
-    path.push(format!("nacre-oracle-{}-{}.step", std::process::id(), n));
-
-    std::fs::write(&path, step).map_err(|e| OracleError::Io(e.to_string()))?;
+    let mut files = TempFiles(Vec::with_capacity(steps.len()));
+    for (i, step) in steps.iter().enumerate() {
+        let path =
+            std::env::temp_dir().join(format!("nacre-oracle-{}-{n}-{i}.step", std::process::id()));
+        // Listed before the write, so a write that fails part way leaves no file behind.
+        files.0.push(path.clone());
+        std::fs::write(&path, step).map_err(|e| OracleError::Io(e.to_string()))?;
+    }
 
     let output = std::process::Command::new(&helper)
-        .arg("props")
-        .arg(&path)
+        .arg(command)
+        .args(&files.0)
         .output();
-
-    // Best-effort cleanup; ignore removal errors.
-    let _ = std::fs::remove_file(&path);
+    drop(files);
 
     let output = output.map_err(|e| OracleError::Io(e.to_string()))?;
+    let stderr = || String::from_utf8_lossy(&output.stderr).into_owned();
     match output.status.code() {
-        Some(0) => {
-            let stdout = String::from_utf8_lossy(&output.stdout);
-            OcctProps::parse(&stdout)
-        }
-        Some(1) => Err(OracleError::GeometryFailed),
-        Some(2) => Err(OracleError::Crashed(
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )),
+        Some(0) => Ok(String::from_utf8_lossy(&output.stdout).into_owned()),
+        Some(1) => Err(OracleError::GeometryFailed(stderr())),
+        Some(2) => Err(OracleError::Crashed(stderr())),
         other => Err(OracleError::Io(format!(
-            "occt-helper exited with unexpected status {other:?}"
+            "occt-helper exited with unexpected status {other:?}: {}",
+            stderr()
         ))),
     }
+}
+
+/// The temp files of one [`run_helper`] call, removed on every way out of it. Removal is best
+/// effort: an error removing one is ignored.
+struct TempFiles(Vec<PathBuf>);
+
+impl Drop for TempFiles {
+    fn drop(&mut self) {
+        for path in &self.0 {
+            let _ = std::fs::remove_file(path);
+        }
+    }
+}
+
+/// Score STEP text against the OCCT oracle: run `occt-helper props` on it and parse the result.
+pub fn occt_props(step: &str) -> Result<OcctProps, OracleError> {
+    OcctProps::parse(&run_helper("props", &[step])?)
 }
 
 /// Convenience: export a [`Model`] to STEP, then score it with [`occt_props`].
@@ -234,57 +254,14 @@ impl OcctBool {
     }
 }
 
-/// Score the OCCT boolean of two single-solid STEP texts: write each to a unique
-/// temp file, run `occt-helper <fuse|cut|common>`, and parse the result's props.
+/// Score the OCCT boolean of two single-solid STEP texts: run `occt-helper <fuse|cut|common>` on
+/// them and parse the result's props.
 ///
 /// Each input must be a single-solid STEP ([`nacre_step::to_step_solids`] of one solid); a
 /// multi-root STEP would have OCCT operate on only its first shape. This is the
 /// Boolean ground truth — the answer key for nacre's boolean.
 pub fn occt_boolean(kind: OcctBool, a_step: &str, b_step: &str) -> Result<OcctProps, OracleError> {
-    let helper = helper_path();
-    if !helper.is_file() {
-        return Err(OracleError::HelperMissing);
-    }
-
-    // Two unique temp paths: pid + a process-lifetime counter (no external deps).
-    static SEQ: AtomicUsize = AtomicUsize::new(0);
-    let stamp = |tag: char| {
-        let n = SEQ.fetch_add(1, Ordering::Relaxed);
-        let mut path = std::env::temp_dir();
-        path.push(format!(
-            "nacre-oracle-{}-{}{}.step",
-            std::process::id(),
-            tag,
-            n
-        ));
-        path
-    };
-    let a_path = stamp('a');
-    let b_path = stamp('b');
-    std::fs::write(&a_path, a_step).map_err(|e| OracleError::Io(e.to_string()))?;
-    std::fs::write(&b_path, b_step).map_err(|e| OracleError::Io(e.to_string()))?;
-
-    let output = std::process::Command::new(&helper)
-        .arg(kind.as_str())
-        .arg(&a_path)
-        .arg(&b_path)
-        .output();
-
-    // Best-effort cleanup; ignore removal errors.
-    let _ = std::fs::remove_file(&a_path);
-    let _ = std::fs::remove_file(&b_path);
-
-    let output = output.map_err(|e| OracleError::Io(e.to_string()))?;
-    match output.status.code() {
-        Some(0) => OcctProps::parse(&String::from_utf8_lossy(&output.stdout)),
-        Some(1) => Err(OracleError::GeometryFailed),
-        Some(2) => Err(OracleError::Crashed(
-            String::from_utf8_lossy(&output.stderr).into_owned(),
-        )),
-        other => Err(OracleError::Io(format!(
-            "occt-helper exited with unexpected status {other:?}"
-        ))),
-    }
+    OcctProps::parse(&run_helper(kind.as_str(), &[a_step, b_step])?)
 }
 
 /// Convenience: export solids `a` and `b` from `model` (each as a single-solid

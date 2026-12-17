@@ -530,9 +530,9 @@ fn all_booleans_match_occt(
         let occt = occt_boolean_of(&m, occt_kind, a, b);
         let reads = |h: Handle<Solid>| {
             let step = nacre_step::to_step_solids(&m, &[h], "oracle").unwrap();
-            occt_props(&step).is_ok()
+            occt_props(&step).err()
         };
-        let operands_read = reads(a) && reads(b);
+        let operand_errors = [reads(a), reads(b)];
         let solids = boolean(&mut m, kind, a, b).unwrap();
         assert_eq!(solids.len(), want, "{kind:?} swap {swap}: nacre's bodies");
         let vol: f64 = solids
@@ -556,14 +556,14 @@ fn all_booleans_match_occt(
                     o.area
                 );
             }
-            Err(OracleError::GeometryFailed) => {
+            Err(OracleError::GeometryFailed(msg)) => {
                 assert!(
-                    operands_read,
-                    "{kind:?} swap {swap}: OCCT reads both operands"
+                    operand_errors.iter().all(Option::is_none),
+                    "{kind:?} swap {swap}: OCCT reads both operands: {operand_errors:?}\n{msg}"
                 );
                 assert!(
                     solids.is_empty(),
-                    "{kind:?} swap {swap}: occt left no shape, nacre {vol}"
+                    "{kind:?} swap {swap}: occt left no shape, nacre {vol}\n{msg}"
                 );
             }
             Err(e) => panic!("{kind:?} swap {swap}: occt {e:?}"),
