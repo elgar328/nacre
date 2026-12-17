@@ -26,7 +26,7 @@ use super::*;
 pub fn plane_origin_projection(coeffs: [Rat; 4]) -> Option<[Rat; 3]> {
     let zero = Rat::from_int(0);
     let n = [coeffs[0], coeffs[1], coeffs[2]];
-    let nn = dot3_rat(&n, &n)?;
+    let nn = dot_rat(&n, &n)?;
     if nn == zero {
         return None;
     }
@@ -315,7 +315,7 @@ fn three_planes_int(m: [[num_bigint::BigInt; 4]; 3]) -> Option<MeetPoint> {
 #[doc(hidden)]
 pub fn plane_offset(coeffs: [Rat; 4], t: Rat) -> Option<[Rat; 4]> {
     let n = [coeffs[0], coeffs[1], coeffs[2]];
-    let nn = dot3_rat(&n, &n)?;
+    let nn = dot_rat(&n, &n)?;
     if nn == Rat::from_int(0) {
         return None; // not a plane
     }

@@ -306,7 +306,7 @@ fn arc_extremum_winding(
         // (`n ∥ m`) `e'` is `ê_a`'s part off the axis, the circle's own. The first world axis the
         // section spans is the first with `g* ≠ 0` (`g* = 0` is a plane `x_a = const`, on which
         // the coordinate does not move).
-        let nm = nacre_exact::dot3_rat(&n_p, &m).ok_or_else(width)?;
+        let nm = nacre_exact::dot_rat(&n_p, &m).ok_or_else(width)?;
         let g_star = |a: usize| -> Option<[Rat; 3]> {
             let mut g = [zero; 3];
             for k in 0..3 {
@@ -333,7 +333,7 @@ fn arc_extremum_winding(
             nacre_exact::cross3_rat(&m, &e)
         })()
         .ok_or_else(width)?;
-        let h_plane = nacre_exact::dot3_rat(&n_h, &o)
+        let h_plane = nacre_exact::dot_rat(&n_h, &o)
             .and_then(|d| zero.checked_sub(d))
             .map(|d| [n_h[0], n_h[1], n_h[2], d])
             .ok_or_else(width)?;
@@ -386,7 +386,7 @@ fn arc_extremum_winding(
                 NodePoint::Three(t) => {
                     let q = node_coords_rat(jd, NodeId::three_planes(Canon3::three(*t)))
                         .ok_or_else(width)?;
-                    let v = nacre_exact::dot3_rat(&n_h, &q)
+                    let v = nacre_exact::dot_rat(&n_h, &q)
                         .and_then(|v| v.checked_add(h_plane[3]))
                         .ok_or_else(width)?;
                     match v.cmp(&zero) {

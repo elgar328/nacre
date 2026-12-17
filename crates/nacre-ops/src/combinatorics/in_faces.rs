@@ -53,7 +53,7 @@ pub(crate) fn point_in_faces_rat(
             n[0],
             n[1],
             n[2],
-            zero.checked_sub(nacre_exact::dot3_rat(&n, p)?)?,
+            zero.checked_sub(nacre_exact::dot_rat(&n, p)?)?,
         ])
     })() else {
         return Ok(Said::Unformed);
@@ -104,8 +104,8 @@ pub(crate) fn point_in_faces_rat(
         };
         let n = [coeffs[0], coeffs[1], coeffs[2]];
         let (Some(nd), Some(residual)) = (
-            nacre_exact::dot3_rat(&n, dir),
-            nacre_exact::dot3_rat(&n, p).and_then(|v| v.checked_add(coeffs[3])),
+            nacre_exact::dot_rat(&n, dir),
+            nacre_exact::dot_rat(&n, p).and_then(|v| v.checked_add(coeffs[3])),
         ) else {
             return Ok(Said::Unformed);
         };
@@ -485,8 +485,8 @@ fn point_on_cylinder(
     let (o, m) = (def.origin(), def.dir());
     let w = nacre_exact::vec_sub_rat(&p, &o).ok_or(width)?;
     let t = (|| {
-        let mm = nacre_exact::dot3_rat(&m, &m)?;
-        nacre_exact::dot3_rat(&m, &w)?.checked_mul(Rat::new(mm.denom(), mm.numer())?)
+        let mm = nacre_exact::dot_rat(&m, &m)?;
+        nacre_exact::dot_rat(&m, &w)?.checked_mul(Rat::new(mm.denom(), mm.numer())?)
     })()
     .ok_or(width)?;
     let (rim, line, s) = ruling_point_at(def, &p, t).ok_or(width)?;
@@ -556,16 +556,16 @@ pub(crate) fn axis_param_on_cylinder(
     def: &nacre_topo::CylinderDef,
 ) -> Option<nacre_exact::quad::QuadVal> {
     use nacre_exact::quad::QuadVal;
-    use nacre_exact::{Rat, dot3_rat};
+    use nacre_exact::{Rat, dot_rat};
     let point = point_on_cylinder(jd, cyls, n, def).ok()?;
     let (meet, s) = point.generator()?;
     let (o, m) = (def.origin(), def.dir());
     let base = meet.base();
     let rel = nacre_exact::vec_sub_rat(&base, &o)?;
-    let mm = dot3_rat(&m, &m)?;
+    let mm = dot_rat(&m, &m)?;
     let inv = Rat::new(mm.denom(), mm.numer())?;
-    QuadVal::from_rat(dot3_rat(&rel, &m)?.checked_mul(inv)?)
-        .checked_add(&s.checked_mul_rat(dot3_rat(&meet.dir(), &m)?.checked_mul(inv)?)?)
+    QuadVal::from_rat(dot_rat(&rel, &m)?.checked_mul(inv)?)
+        .checked_add(&s.checked_mul_rat(dot_rat(&meet.dir(), &m)?.checked_mul(inv)?)?)
 }
 
 /// [`lateral_face_crossings`] for a probe ray named by three plane classes: it states the ray's
@@ -612,7 +612,7 @@ fn curved_count(
     let Some(half) = (|| {
         let d = stored_line_dir(jd, a, b)?;
         let at = nacre_exact::three_planes_rat([ca, cb, cc])?;
-        let d0 = nacre_exact::Rat::from_int(0).checked_sub(nacre_exact::dot3_rat(&d, &at)?)?;
+        let d0 = nacre_exact::Rat::from_int(0).checked_sub(nacre_exact::dot_rat(&d, &at)?)?;
         Some([d[0], d[1], d[2], d0])
     })() else {
         return Err(Said::Abstain);
@@ -1050,14 +1050,14 @@ pub(crate) fn ruling_meets_lateral(
     at: [nacre_exact::Rat; 3],
     ends: [NodeId; 2],
 ) -> Result<RingSide, RejectReason> {
-    use nacre_exact::{Rat, dot3_rat};
+    use nacre_exact::{Rat, dot_rat};
     let width = RejectReason::WitnessNotRational;
     let (o, m) = (def.origin(), def.dir());
     // The ruling's point, as an axis parameter: `m·(at − o) / m·m`.
     let at_base = (|| {
-        let mm = dot3_rat(&m, &m)?;
+        let mm = dot_rat(&m, &m)?;
         let d = nacre_exact::vec_sub_rat(&at, &o)?;
-        dot3_rat(&m, &d)?.checked_mul(Rat::new(mm.denom(), mm.numer())?)
+        dot_rat(&m, &d)?.checked_mul(Rat::new(mm.denom(), mm.numer())?)
     })()
     .ok_or(width)?;
     // Where plane class `c` crosses this ruling — a rim's, an arc's (a circle's and a section's

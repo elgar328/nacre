@@ -344,7 +344,7 @@ pub fn name_along_points(name: &PlaneName, points: [&MeetPoint; 3]) -> Option<bo
         let narrow = || -> Option<Option<bool>> {
             let (u, v) = (vec_sub_rat(b, a)?, vec_sub_rat(p, a)?);
             let n = cross3_rat(&u, &v)?;
-            let dot = dot3_rat(&[c[0], c[1], c[2]], &n)?;
+            let dot = dot_rat(&[c[0], c[1], c[2]], &n)?;
             let zero = Rat::from_int(0);
             Some(if n.iter().all(|x| *x == zero) {
                 None

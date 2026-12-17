@@ -419,7 +419,7 @@ fn the_interval_dot_and_cross_products_hold_the_exact_ones() {
     };
     holds(
         &dot3_hp(&ah, &bh, prec),
-        crate::dot3_rat(&a, &b).expect("fits"),
+        crate::dot_rat(&a, &b).expect("fits"),
     );
     let cross = crate::cross3_rat(&a, &b).expect("fits");
     for (got, truth) in cross3_hp(&ah, &bh, prec).iter().zip(cross) {

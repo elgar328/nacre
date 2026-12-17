@@ -609,7 +609,7 @@ fn fold_inside_replay(m: &Model, leaf: Handle<nacre_topo::MotionNode>, what: &st
         if let Ok(w) = m.chain_plane_coeffs(leaf, [p[0], p[1], p[2], r(-1, 1)]) {
             carried += 1;
             // Two points of `p·x = 1` in the frame — its foot and a step across `p` — replayed.
-            let pp = nacre_exact::dot3_rat(&p, &p).expect("small");
+            let pp = nacre_exact::dot_rat(&p, &p).expect("small");
             let inv = R::new(pp.denom(), pp.numer()).expect("nonzero");
             let foot = p.map(|c| c.checked_mul(inv).expect("small"));
             let k = (0..3).find(|&k| p[k] != r(0, 1)).expect("a normal");

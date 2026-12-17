@@ -24,7 +24,7 @@
 //! structural equality is deliberately not offered until a consumer needs it by name.
 
 use crate::{
-    BigRat, HpBounded, MeetPoint, Orient, Rat, cross3_rat, dot3_rat, off_axis_scaled_rat,
+    BigRat, HpBounded, MeetPoint, Orient, Rat, cross3_rat, dot_rat, off_axis_scaled_rat,
     vec_add_rat, vec_scale_rat, vec_sub_rat,
 };
 use num_bigint::BigInt;
@@ -774,7 +774,7 @@ pub fn axial_side(
 
 /// [`axial_side`] for a normal `w` already across the axis: the plane through `o` with normal `w`.
 fn side_of_axis_plane(w: &[Rat; 3], o: &[Rat; 3], at: (&MeetLine, &QuadVal)) -> Option<i8> {
-    let d = Rat::from_int(0).checked_sub(crate::dot3_rat(w, o)?)?;
+    let d = Rat::from_int(0).checked_sub(crate::dot_rat(w, o)?)?;
     Some(match plane_side(&[w[0], w[1], w[2], d], at.0, at.1) {
         Orient::Positive => 1,
         Orient::Negative => -1,
@@ -804,7 +804,7 @@ pub fn ccw_tangent_side(
     m: &[Rat; 3],
     at: (&MeetLine, &QuadVal),
 ) -> Option<i8> {
-    let nm = crate::dot3_rat(n, m)?;
+    let nm = crate::dot_rat(n, m)?;
     let tilt = match nm.cmp(&Rat::from_int(0)) {
         std::cmp::Ordering::Greater => 1,
         std::cmp::Ordering::Less => -1,
@@ -1223,10 +1223,10 @@ pub fn plane_plane_cylinder(
     }
     // Deterministic base: Cramer for { n₁·x = −d₁, n₂·x = −d₂, ℓ·x = 0 }. The system's
     // determinant is ℓ·(n₁×n₂) = |ℓ|² > 0.
-    let det = dot3_rat(&l, &l)?;
+    let det = dot_rat(&l, &l)?;
     let rhs = [zero.checked_sub(p1[3])?, zero.checked_sub(p2[3])?, zero];
     let col = |k: usize| -> [Rat; 3] { [n1[k], n2[k], l[k]] };
-    let det3 = |c0: &V3, c1: &V3, c2: &V3| -> Option<Rat> { dot3_rat(c0, &cross3_rat(c1, c2)?) };
+    let det3 = |c0: &V3, c1: &V3, c2: &V3| -> Option<Rat> { dot_rat(c0, &cross3_rat(c1, c2)?) };
     let mut base = [zero; 3];
     for (k, out) in base.iter_mut().enumerate() {
         // Replace column k by the rhs (columns here are the rows' k-th entries).
@@ -1284,12 +1284,12 @@ fn line_cylinder_quadratic(
 ) -> Option<[Rat; 3]> {
     let m = axis;
     let w0 = vec_sub_rat(&line.base, origin)?;
-    let mm = dot3_rat(m, m)?;
-    let ll = dot3_rat(&line.dir, &line.dir)?;
-    let lm = dot3_rat(&line.dir, m)?;
-    let w0m = dot3_rat(&w0, m)?;
-    let w0l = dot3_rat(&w0, &line.dir)?;
-    let w0w0 = dot3_rat(&w0, &w0)?;
+    let mm = dot_rat(m, m)?;
+    let ll = dot_rat(&line.dir, &line.dir)?;
+    let lm = dot_rat(&line.dir, m)?;
+    let w0m = dot_rat(&w0, m)?;
+    let w0l = dot_rat(&w0, &line.dir)?;
+    let w0w0 = dot_rat(&w0, &w0)?;
     let a = ll.checked_mul(mm)?.checked_sub(lm.checked_mul(lm)?)?;
     let b =
         Rat::from_int(2).checked_mul(w0l.checked_mul(mm)?.checked_sub(w0m.checked_mul(lm)?)?)?;
@@ -1368,16 +1368,16 @@ pub fn radical_plane(
     // So the plane is `n·p − K/2 = 0`; `n = 0` exactly when `d` runs along the axis.
     let m = m1;
     let d = vec_sub_rat(o1, o2)?;
-    let mm = dot3_rat(m, m)?;
-    let dm = dot3_rat(&d, m)?;
+    let mm = dot_rat(m, m)?;
+    let dm = dot_rat(&d, m)?;
     let n = off_axis_scaled_rat(&d, m)?;
     if is_zero3(&n) {
         return Some(RadicalPlane::Coaxial);
     }
     let sum = vec_add_rat(o1, o2)?;
     let k = mm
-        .checked_mul(dot3_rat(o1, o1)?.checked_sub(dot3_rat(o2, o2)?)?)?
-        .checked_sub(dm.checked_mul(dot3_rat(&sum, m)?)?)?
+        .checked_mul(dot_rat(o1, o1)?.checked_sub(dot_rat(o2, o2)?)?)?
+        .checked_sub(dm.checked_mul(dot_rat(&sum, m)?)?)?
         .checked_sub(mm.checked_mul(r2_1.narrow()?.checked_sub(r2_2.narrow()?)?)?)?;
     let half_k = k.checked_mul(Rat::new(1, 2)?)?;
     Some(RadicalPlane::Plane([
@@ -1946,8 +1946,7 @@ pub fn circular_order_about_seam(
     // w(s)·e as a QuadVal: (u·e) + s·(ℓ·e), u = base − origin.
     let dot_w = |(line, s): (&MeetLine, &QuadVal), e: &V3| -> Option<QuadVal> {
         let u = vec_sub_rat(&line.base, origin)?;
-        QuadVal::from_rat(dot3_rat(&u, e)?)
-            .checked_add(&s.checked_mul_rat(dot3_rat(&line.dir, e)?)?)
+        QuadVal::from_rat(dot_rat(&u, e)?).checked_add(&s.checked_mul_rat(dot_rat(&line.dir, e)?)?)
     };
     let class = |p: (&MeetLine, &QuadVal)| -> Option<SeamClass> {
         Some(match dot_w(p, &e2)?.sign() {
@@ -1992,7 +1991,7 @@ pub fn circular_order_about_seam(
     let (l2, s2) = second;
     let u1 = vec_sub_rat(&l1.base, origin)?;
     let u2 = vec_sub_rat(&l2.base, origin)?;
-    let trip = |x: &V3, y: &V3| -> Option<Rat> { dot3_rat(&cross3_rat(x, y)?, m) };
+    let trip = |x: &V3, y: &V3| -> Option<Rat> { dot_rat(&cross3_rat(x, y)?, m) };
     let k0 = trip(&u1, &u2)?;
     let k1 = trip(&l1.dir, &u2)?;
     let k2 = trip(&u1, &l2.dir)?;

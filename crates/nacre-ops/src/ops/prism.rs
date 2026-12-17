@@ -39,9 +39,7 @@ pub(super) fn refuse_non_quarter_arcs(profile: &Profile2d) -> Result<(), OpError
                 v(s0).ok_or(OpError::ProfileUndecidable)?,
                 v(e0).ok_or(OpError::ProfileUndecidable)?,
             );
-            let dot = a[0]
-                .checked_mul(b[0])
-                .and_then(|x| x.checked_add(a[1].checked_mul(b[1])?));
+            let dot = nacre_exact::dot_rat(&a, &b);
             let cross = a[0]
                 .checked_mul(b[1])
                 .and_then(|x| x.checked_sub(a[1].checked_mul(b[0])?));
@@ -219,7 +217,7 @@ pub(crate) fn build_prism(
     // its own frame — a motion carries them alike, so their dot's sign is the world's.
     let sweep_up = {
         let e = &outer_ring.exact;
-        let d = nacre_exact::dot3_rat(&e.normal, &e.sweep().ok_or(OpError::DegenerateGeometry)?)
+        let d = nacre_exact::dot_rat(&e.normal, &e.sweep().ok_or(OpError::DegenerateGeometry)?)
             .ok_or(OpError::DegenerateGeometry)?;
         d > nacre_exact::Rat::from_int(0)
     };

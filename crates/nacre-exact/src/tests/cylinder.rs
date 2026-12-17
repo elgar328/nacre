@@ -69,7 +69,7 @@ fn the_scaled_part_across_an_axis_removes_the_axial_part() {
     let m = [r(1), r(2), r(3)];
     let across = off_axis_scaled_rat(&[r(4), r(-5), r(6)], &m).expect("narrow");
     assert_eq!(across, [r(44), r(-94), r(48)]);
-    assert_eq!(dot3_rat(&across, &m), Some(r(0)));
+    assert_eq!(dot_rat(&across, &m), Some(r(0)));
     // Along the axis, either sense: nothing is across.
     assert_eq!(
         off_axis_scaled_rat(&[r(-3), r(-6), r(-9)], &m),

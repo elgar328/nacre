@@ -187,7 +187,7 @@ fn outward(
     let f = model.face(face);
     let (c, sense) = stated(model, f.surface, edge)?;
     let n = [c[0], c[1], c[2]];
-    let len = nacre_exact::sqrt_rat(nacre_exact::dot3_rat(&n, &n).ok_or_else(wide)?)
+    let len = nacre_exact::sqrt_rat(nacre_exact::dot_rat(&n, &n).ok_or_else(wide)?)
         .ok_or(refused(FilletRefusal::NormalNotRational { edge }))?;
     let sign = Rat::from_int(i128::from(sense.sign() * f.orientation.sign()));
     let k = Rat::new(len.denom(), len.numer())
@@ -249,12 +249,12 @@ fn wedge(
     let ((name1, n1), (name2, n2)) = (outward(model, f1, edge)?, outward(model, f2, edge)?);
     let (p0, p1) = (corner(model, at0, edge)?, corner(model, at1, edge)?);
     let zero = Rat::from_int(0);
-    if nacre_exact::dot3_rat(&n1, &n2).ok_or_else(wide)? != zero {
+    if nacre_exact::dot_rat(&n1, &n2).ok_or_else(wide)? != zero {
         return Err(refused(FilletRefusal::NotRightAngle { edge }));
     }
     let t = nacre_exact::cross3_rat(&n1, &n2).ok_or_else(wide)?;
     let run = vec_sub_rat(&p1, &p0).ok_or_else(wide)?;
-    let along = nacre_exact::dot3_rat(&run, &t).ok_or_else(wide)?;
+    let along = nacre_exact::dot_rat(&run, &t).ok_or_else(wide)?;
     // `run` joins two points of the faces' meet line and `t` is a unit (`n₁ ⊥ n₂`, both unit), so
     // this is zero only where the edge's two ends are one point — the check above, asked of the
     // points. Unreached in the suite.
@@ -268,9 +268,9 @@ fn wedge(
     };
     let d1 = nacre_exact::cross3_rat(&n1, &walk(he1).ok_or_else(wide)?).ok_or_else(wide)?;
     let d2 = nacre_exact::cross3_rat(&n2, &walk(he2).ok_or_else(wide)?).ok_or_else(wide)?;
-    let convex = nacre_exact::dot3_rat(&n1, &d2).ok_or_else(wide)? < zero;
+    let convex = nacre_exact::dot_rat(&n1, &d2).ok_or_else(wide)? < zero;
     let w = nacre_exact::cross3_rat(&d1, &d2).ok_or_else(wide)?;
-    let s = nacre_exact::dot3_rat(&run, &w).ok_or_else(wide)?;
+    let s = nacre_exact::dot_rat(&run, &w).ok_or_else(wide)?;
     let (origin, length) = if s > zero {
         (p0, s)
     } else {

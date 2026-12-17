@@ -65,7 +65,7 @@ pub fn plane_frame_placed(
     let (origin, ref_dir) = match named {
         Some((origin, ref_dir)) => {
             let n = [c[0], c[1], c[2]];
-            let rn = dot3_rat(&ref_dir, &n)?;
+            let rn = dot_rat(&ref_dir, &n)?;
             let ref_dir = if rn == zero {
                 ref_dir
             } else {
@@ -114,7 +114,7 @@ pub fn plane_frame_named(
 ) -> Option<PlaneFrame> {
     let n = reduce_direction([coeffs[0], coeffs[1], coeffs[2]])?;
     let u_raw = reduce_direction(ref_dir)?;
-    let (uu, nn) = (dot3_rat(&u_raw, &u_raw)?, dot3_rat(&n, &n)?);
+    let (uu, nn) = (dot_rat(&u_raw, &u_raw)?, dot_rat(&n, &n)?);
     // **`v_raw` is exact, and taking it exactly is what makes the axes come out exactly.**
     // Realizing `v̂` as `ŵ × û` in f64 costs two roundings that do not cancel: a plain wall whose
     // `v` is exactly `ẑ` came out `0.999999999999999_7`, which is a frame that is not quite

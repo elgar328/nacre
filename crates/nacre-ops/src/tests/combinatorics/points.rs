@@ -591,7 +591,7 @@ fn two_points_on_a_ruling_stand_as_their_sections_do_there() {
             .find(|&c| {
                 let w = jd.world_rat(c).expect("a named class");
                 (0..3).all(|i| (w[i] == ri(0)) == (n[i] == 0))
-                    && nacre_exact::dot3_rat(&[w[0], w[1], w[2]], &p)
+                    && nacre_exact::dot_rat(&[w[0], w[1], w[2]], &p)
                         .and_then(|d| d.checked_add(w[3]))
                         == Some(ri(0))
             })

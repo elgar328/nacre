@@ -31,7 +31,7 @@ use crate::intersect::{
     RingSide, on_segment_2d_rat, orient2d_rat, ray_step_crossing, segments_meet_2d_rat, spike_rat,
 };
 use nacre_exact::quad::QuadVal;
-use nacre_exact::{Orient, Rat, vec_add_rat, vec_scale_rat, vec_sub_rat};
+use nacre_exact::{Orient, Rat, dot_rat, vec_add_rat, vec_scale_rat, vec_sub_rat};
 
 /// The step leaving a ring vertex: straight to the next vertex, or an arc around `center`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,13 +117,9 @@ impl Step {
 
 // ─── small exact arithmetic ───────────────────────────────────────────────────────────────────
 
-fn dot2(a: [Rat; 2], b: [Rat; 2]) -> Option<Rat> {
-    a[0].checked_mul(b[0])?.checked_add(a[1].checked_mul(b[1])?)
-}
-
 fn dist2(a: [Rat; 2], b: [Rat; 2]) -> Option<Rat> {
     let d = vec_sub_rat(&a, &b)?;
-    dot2(d, d)
+    dot_rat(&d, &d)
 }
 
 fn recip(x: Rat) -> Option<Rat> {
@@ -265,12 +261,12 @@ enum LineCircle {
 fn line_circle(p: [Rat; 2], d: [Rat; 2], c: [Rat; 2], r2: Rat) -> Option<LineCircle> {
     // |p + t·d − c|² = r²  ⇒  (d·d)t² + 2(d·w)t + (w·w − r²) = 0,  w = p − c.
     let w = vec_sub_rat(&p, &c)?;
-    let aa = dot2(d, d)?;
+    let aa = dot_rat(&d, &d)?;
     if aa == Rat::from_int(0) {
         return None; // a zero direction names no line
     }
-    let bb = Rat::from_int(2).checked_mul(dot2(d, w)?)?;
-    let cc = dot2(w, w)?.checked_sub(r2)?;
+    let bb = Rat::from_int(2).checked_mul(dot_rat(&d, &w)?)?;
+    let cc = dot_rat(&w, &w)?.checked_sub(r2)?;
     let disc = bb
         .checked_mul(bb)?
         .checked_sub(Rat::from_int(4).checked_mul(aa)?.checked_mul(cc)?)?;
@@ -385,7 +381,7 @@ fn arcs_meet(a: &Arc, b: &Arc, skip: &[[Rat; 2]]) -> Option<bool> {
     // every common point. Its base `c_a + (h/|d|²)·d`, `h = (|d|² + r_a² − r_b²)/2`, and direction
     // `d⊥` are rational; where it meets circle `a` is the one radical of this question.
     let d = vec_sub_rat(&b.c, &a.c)?;
-    let d2 = dot2(d, d)?;
+    let d2 = dot_rat(&d, &d)?;
     let h = d2
         .checked_add(a.r2)?
         .checked_sub(b.r2)?

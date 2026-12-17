@@ -23,7 +23,7 @@
 //! turn — the one angle a door turns for the caller ([`arc_turns`]) — is computed into its end.
 
 use crate::{Profile2d, Ring2d};
-use nacre_exact::{Rat, vec_add_rat, vec_sub_rat};
+use nacre_exact::{Rat, dot_rat, vec_add_rat, vec_sub_rat};
 use nacre_geom::intersect::RingSide;
 use nacre_geom::mixed::{
     Edge2d, MixedRing, Undecidable, mixed_ring_self_intersection, mixed_rings_cross,
@@ -160,7 +160,7 @@ fn f2(p: [Rat; 2]) -> [f64; 2] {
 
 fn dist2(a: [Rat; 2], b: [Rat; 2]) -> Option<Rat> {
     let d = vec_sub_rat(&a, &b)?;
-    d[0].checked_mul(d[0])?.checked_add(d[1].checked_mul(d[1])?)
+    dot_rat(&d, &d)
 }
 
 /// `center + rot(v, quarter turns)` — a quarter turn counter-clockwise is `(x, y) → (−y, x)`,

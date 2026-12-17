@@ -157,9 +157,9 @@ impl Corner {
                 let zero = nacre_exact::Rat::from_int(0);
                 let q = (|| {
                     let rel = nacre_exact::vec_sub_rat(centre, o)?;
-                    let mm = nacre_exact::dot3_rat(m, m)?;
+                    let mm = nacre_exact::dot_rat(m, m)?;
                     Some((
-                        nacre_exact::dot3_rat(&rel, m)?.checked_sub(t.checked_mul(mm)?)?,
+                        nacre_exact::dot_rat(&rel, m)?.checked_sub(t.checked_mul(mm)?)?,
                         mm,
                     ))
                 })();
@@ -194,8 +194,8 @@ impl Corner {
                 let zero = nacre_exact::Rat::from_int(0);
                 let end = (|| {
                     let rel = nacre_exact::vec_sub_rat(centre, o)?;
-                    let mm = nacre_exact::dot3_rat(m, m)?;
-                    let q = nacre_exact::dot3_rat(&rel, m)?.checked_sub(t.checked_mul(mm)?)?;
+                    let mm = nacre_exact::dot_rat(m, m)?;
+                    let q = nacre_exact::dot_rat(&rel, m)?.checked_sub(t.checked_mul(mm)?)?;
                     let (lo_off, rho2_lo, hi_off, rho2_hi) = arc_extent(theta, rho2, axis, m)?;
                     Some(match want {
                         nacre_exact::Orient::Positive => (q.checked_add(hi_off)?, rho2_hi),
@@ -754,7 +754,7 @@ pub(crate) fn arc_ends_along(
 ) -> Option<(ArcEnd, ArcEnd)> {
     use nacre_exact::Rat;
     let zero = Rat::from_int(0);
-    let dd = nacre_exact::dot3_rat(d, d)?;
+    let dd = nacre_exact::dot_rat(d, d)?;
     let (lo_off, rho2_lo, hi_off, rho2_hi) = arc_extent(theta, rho2, axis, d)?;
     let shifted = |off: Rat| -> Option<[Rat; 3]> {
         if off == zero {

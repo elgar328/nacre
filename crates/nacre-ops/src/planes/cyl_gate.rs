@@ -1963,7 +1963,7 @@ fn line_runs_through_face(
 ) -> Result<LineContact, RejectReason> {
     use super::corners::Corner;
     use core::cmp::Ordering;
-    use nacre_exact::{BigRat, QuadVal, Rat, StripSide, cross3_rat, dot3_rat};
+    use nacre_exact::{BigRat, QuadVal, Rat, StripSide, cross3_rat, dot_rat};
     debug_assert!(
         nacre_exact::point_on_plane_exact(coeffs, &nacre_exact::MeetPoint::Narrow(*foot)),
         "the line lies on the face's plane"
@@ -1976,15 +1976,15 @@ fn line_runs_through_face(
     let n = [coeffs[0], coeffs[1], coeffs[2]];
     // `w` is the direction across the line in the wall's plane; `StripSide::Plus` is its side.
     let w = cross3_rat(&n, m).ok_or(width)?;
-    let mm = dot3_rat(m, m).ok_or(width)?;
+    let mm = dot_rat(m, m).ok_or(width)?;
     let inv_mm = Rat::new(mm.denom(), mm.numer()).ok_or(width)?;
     // A point's `(u, v)`: its offset across the line along `w`, and its axis parameter.
     let uv =
         |base: &[Rat; 3], dir: &[Rat; 3], s: QuadVal| -> Result<(QuadVal, QuadVal), RejectReason> {
             let rel = nacre_exact::vec_sub_rat(base, foot).ok_or(width)?;
             let along = |e: &[Rat; 3], scale: Rat| -> Option<QuadVal> {
-                QuadVal::from_rat(dot3_rat(&rel, e)?.checked_mul(scale)?)
-                    .checked_add(&s.checked_mul_rat(dot3_rat(dir, e)?.checked_mul(scale)?)?)
+                QuadVal::from_rat(dot_rat(&rel, e)?.checked_mul(scale)?)
+                    .checked_add(&s.checked_mul_rat(dot_rat(dir, e)?.checked_mul(scale)?)?)
             };
             Ok((
                 along(&w, Rat::from_int(1)).ok_or(width)?,
@@ -2037,11 +2037,11 @@ fn line_runs_through_face(
     // direction `d`, `v − u·(d·m)/((d·w)(m·m))`.
     let crossing = |he: &nacre_topo::HalfEdge, a: &Corner, b: &Corner| -> Result<QuadVal, Fail> {
         let d = step_dir(he, a, b)?;
-        let dw = dot3_rat(&d, &w).ok_or(Fail::Unread(width))?;
+        let dw = dot_rat(&d, &w).ok_or(Fail::Unread(width))?;
         if dw == zero {
             return Err(Fail::Misfit);
         }
-        let kk = dot3_rat(&d, m)
+        let kk = dot_rat(&d, m)
             .and_then(|dm| dm.checked_mul(Rat::new(dw.denom(), dw.numer())?))
             .and_then(|x| x.checked_mul(inv_mm))
             .ok_or(Fail::Unread(width))?;
@@ -2054,7 +2054,7 @@ fn line_runs_through_face(
     // point's reach in space into its reach along the line (`v` is `rel·m/(m·m)`) and across it
     // (`u` is `rel·w`); a box's `rho` is at least its Euclidean radius.
     let reach_v = nacre_exact::sqrt_upper_rat(inv_mm);
-    let reach_u = dot3_rat(&w, &w).and_then(nacre_exact::sqrt_upper_rat);
+    let reach_u = dot_rat(&w, &w).and_then(nacre_exact::sqrt_upper_rat);
     // A range's ends moved outward onto the `f64` grid: the range is only compared afterwards.
     let outward = |[lo, hi]: [Rat; 2]| -> Option<[Rat; 2]> {
         Some([
@@ -2209,7 +2209,7 @@ fn line_runs_through_face(
             v.as_rat().ok_or_else(unreadable)?,
         );
         let roots = (|| {
-            let ww = dot3_rat(&w, &w)?;
+            let ww = dot_rat(&w, &w)?;
             let d2 = u
                 .checked_mul(u)?
                 .checked_mul(Rat::new(ww.denom(), ww.numer())?)?;
@@ -2251,7 +2251,7 @@ fn line_runs_through_face(
                 // circle's extreme point across it), towards the centre, the way the circle bends.
                 let beside = (|| {
                     let t = cross3_rat(axis, &radial)?;
-                    let along = dot3_rat(&t, &w)?;
+                    let along = dot_rat(&t, &w)?;
                     let along = if ccw == leaving {
                         along
                     } else {
@@ -2260,7 +2260,7 @@ fn line_runs_through_face(
                     if along != zero {
                         return Some(along > zero);
                     }
-                    Some(dot3_rat(&radial, &w)? < zero)
+                    Some(dot_rat(&radial, &w)? < zero)
                 })()
                 .ok_or(width)?;
                 let (_, v) = point_uv(corner)?;
@@ -2767,8 +2767,8 @@ fn lateral_reach(
     use nacre_exact::Rat;
     let zero = Rat::from_int(0);
     let (o, m, r2) = (def.origin(), def.dir(), def.r2());
-    let dm = nacre_exact::dot3_rat(d, &m)?;
-    let base = nacre_exact::dot3_rat(d, &o)?;
+    let dm = nacre_exact::dot_rat(d, &m)?;
+    let base = nacre_exact::dot_rat(d, &o)?;
     let (lo, hi) = if dm == zero {
         (base, base)
     } else {
@@ -3549,9 +3549,9 @@ fn cross_sections_clear(
     use nacre_geom::mixed::ArcSpec;
     let zero = Rat::from_int(0);
     let (o, m, e) = (a.origin(), a.dir(), a.ref_dir());
-    let mm = nacre_exact::dot3_rat(&m, &m)?;
+    let mm = nacre_exact::dot_rat(&m, &m)?;
     let e1 = nacre_exact::off_axis_scaled_rat(&e, &m)?;
-    let inv_e1 = nacre_exact::inv_sqrt_rat(nacre_exact::dot3_rat(&e1, &e1)?)?;
+    let inv_e1 = nacre_exact::inv_sqrt_rat(nacre_exact::dot_rat(&e1, &e1)?)?;
     let inv_m = nacre_exact::inv_sqrt_rat(mm)?;
     let u1 = nacre_exact::vec_scale_rat(&e1, inv_e1)?;
     let u2 = nacre_exact::vec_scale_rat(
@@ -3561,8 +3561,8 @@ fn cross_sections_clear(
     let chart = |p: &[Rat; 3]| -> Option<[Rat; 2]> {
         let v = nacre_exact::vec_sub_rat(p, &o)?;
         Some([
-            nacre_exact::dot3_rat(&v, &u1)?,
-            nacre_exact::dot3_rat(&v, &u2)?,
+            nacre_exact::dot_rat(&v, &u1)?,
+            nacre_exact::dot_rat(&v, &u2)?,
         ])
     };
     let spec = |c: &nacre_topo::CylinderDef, fp: &Footprint| -> Option<ArcSpec> {
@@ -3580,15 +3580,15 @@ fn cross_sections_clear(
                     nacre_exact::vec_add_rat(
                         &centre,
                         &[
-                            nacre_exact::dot3_rat(&arc.from, &u1)?,
-                            nacre_exact::dot3_rat(&arc.from, &u2)?,
+                            nacre_exact::dot_rat(&arc.from, &u1)?,
+                            nacre_exact::dot_rat(&arc.from, &u2)?,
                         ],
                     )?,
                     nacre_exact::vec_add_rat(
                         &centre,
                         &[
-                            nacre_exact::dot3_rat(&arc.to, &u1)?,
-                            nacre_exact::dot3_rat(&arc.to, &u2)?,
+                            nacre_exact::dot_rat(&arc.to, &u1)?,
+                            nacre_exact::dot_rat(&arc.to, &u2)?,
                         ],
                     )?,
                 )

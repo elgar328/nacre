@@ -305,7 +305,7 @@ fn outer_by_witness(
     // The trace's two roots on the plane through the axis along `d`.
     let roots = |d: [Rat; 3]| -> Option<(MeetLine, [QuadVal; 2])> {
         let n = nacre_exact::cross3_rat(&m, &d)?;
-        let d0 = Rat::from_int(0).checked_sub(nacre_exact::dot3_rat(&n, &o)?)?;
+        let d0 = Rat::from_int(0).checked_sub(nacre_exact::dot_rat(&n, &o)?)?;
         match plane_plane_cylinder(coeffs, &[n[0], n[1], n[2], d0], &o, &m, def.r2())? {
             CylinderMeet::Pair { line, s } => Some((line, s)),
             _ => None,

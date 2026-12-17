@@ -1053,7 +1053,7 @@ impl CylinderStatement {
     /// `r²` is wider than `Rat`.
     fn read(def: &nacre_topo::CylinderDef) -> Option<Self> {
         let e1 = nacre_exact::off_axis_scaled_rat(&def.ref_dir(), &def.dir())?;
-        let ee = nacre_exact::dot3_rat(&e1, &e1)?;
+        let ee = nacre_exact::dot_rat(&e1, &e1)?;
         let q = def
             .r2()
             .narrow()?
@@ -2117,11 +2117,11 @@ fn seam_lift(
     m: &[nacre_exact::Rat; 3],
 ) -> Option<[nacre_exact::Rat; 3]> {
     let n = [coeffs[0], coeffs[1], coeffs[2]];
-    let ne = nacre_exact::dot3_rat(&n, e1)?;
+    let ne = nacre_exact::dot_rat(&n, e1)?;
     if ne.numer() == 0 {
         return Some(*e1);
     }
-    let nm = nacre_exact::dot3_rat(&n, m)?;
+    let nm = nacre_exact::dot_rat(&n, m)?;
     let k = ne.checked_mul(nacre_exact::Rat::new(nm.denom(), nm.numer())?)?;
     nacre_exact::vec_sub_rat(e1, &nacre_exact::vec_scale_rat(m, k)?)
 }
@@ -2191,7 +2191,7 @@ pub(crate) fn pair_rulings(
 /// `None` on overflow.
 pub(crate) fn pair_feet_plane(c: &nacre_topo::CylinderDef) -> Option<[nacre_exact::Rat; 4]> {
     let (o, m) = (c.origin(), c.dir());
-    let k = nacre_exact::Rat::from_int(0).checked_sub(nacre_exact::dot3_rat(&m, &o)?)?;
+    let k = nacre_exact::Rat::from_int(0).checked_sub(nacre_exact::dot_rat(&m, &o)?)?;
     Some([m[0], m[1], m[2], k])
 }
 
@@ -2407,7 +2407,7 @@ fn pierce_point(
     };
     let wall_of = |read: [Option<[nacre_exact::Rat; 4]>; 2], m: [nacre_exact::Rat; 3]| {
         let along = |c: &[nacre_exact::Rat; 4]| {
-            nacre_exact::dot3_rat(&[c[0], c[1], c[2]], &m).is_some_and(|d| d.numer() == 0)
+            nacre_exact::dot_rat(&[c[0], c[1], c[2]], &m).is_some_and(|d| d.numer() == 0)
         };
         match read.map(|c| c.map(|c| (along(&c), c))) {
             [Some((true, w)), Some((false, _)) | None] => Some((w, planes[1])),
@@ -2444,8 +2444,8 @@ fn swept_wall(
     q: &[nacre_exact::Rat; 4],
     m: &[nacre_exact::Rat; 3],
 ) -> Option<[nacre_exact::Rat; 4]> {
-    let pm = nacre_exact::dot3_rat(&[p[0], p[1], p[2]], m)?;
-    let qm = nacre_exact::dot3_rat(&[q[0], q[1], q[2]], m)?;
+    let pm = nacre_exact::dot_rat(&[p[0], p[1], p[2]], m)?;
+    let qm = nacre_exact::dot_rat(&[q[0], q[1], q[2]], m)?;
     let w = nacre_exact::vec_sub_rat(
         &nacre_exact::vec_scale_rat(p, qm)?,
         &nacre_exact::vec_scale_rat(q, pm)?,

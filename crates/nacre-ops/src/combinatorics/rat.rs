@@ -755,7 +755,7 @@ pub(crate) fn conjugate_midpoint(
         [pa[0], pa[1]].iter().all(|&k| {
             jd.world_rat(k).is_none_or(|c| {
                 let n = [c[0], c[1], c[2]];
-                nacre_exact::dot3_rat(&n, &p)
+                nacre_exact::dot_rat(&n, &p)
                     .and_then(|v| v.checked_add(c[3]))
                     .is_none_or(|v| v == nacre_exact::Rat::from_int(0))
             })
@@ -799,7 +799,7 @@ fn rational_ends_midpoint(
                 ks.iter().all(|&k| {
                     jd.world_rat(k).is_none_or(|c| {
                         let n = [c[0], c[1], c[2]];
-                        nacre_exact::dot3_rat(&n, &p)
+                        nacre_exact::dot_rat(&n, &p)
                             .and_then(|v| v.checked_add(c[3]))
                             .is_none_or(|v| v == nacre_exact::Rat::from_int(0))
                     })
@@ -1096,8 +1096,8 @@ impl Chart2dRat {
     /// A point's chart coordinates.
     pub(crate) fn project(&self, p: &[nacre_exact::Rat; 3]) -> Option<[nacre_exact::Rat; 2]> {
         Some([
-            nacre_exact::dot3_rat(p, &self.e1)?,
-            nacre_exact::dot3_rat(p, &self.e2)?,
+            nacre_exact::dot_rat(p, &self.e1)?,
+            nacre_exact::dot_rat(p, &self.e2)?,
         ])
     }
 
@@ -1133,7 +1133,7 @@ pub(crate) fn plane_polygon_side(
     let k = (0..3).find(|&k| n[k] != zero)?;
     debug_assert!(
         core::iter::once(p).chain(corners).all(|x| {
-            nacre_exact::dot3_rat(&n, x)
+            nacre_exact::dot_rat(&n, x)
                 .and_then(|v| v.checked_add(plane[3]))
                 .is_none_or(|r| r == zero)
         }),

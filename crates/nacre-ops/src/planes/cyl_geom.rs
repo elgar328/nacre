@@ -105,12 +105,12 @@ pub(crate) fn trace_band(
         return Some([t, t]);
     }
     let nperp = nacre_exact::off_axis_rat(&n, &m)?;
-    let nm = nacre_exact::dot3_rat(&n, &m)?;
+    let nm = nacre_exact::dot_rat(&n, &m)?;
     let nm2 = nm.checked_mul(nm)?;
     let delta2 = def
         .r2()
         .narrow()?
-        .checked_mul(nacre_exact::dot3_rat(&nperp, &nperp)?)?
+        .checked_mul(nacre_exact::dot_rat(&nperp, &nperp)?)?
         .checked_mul(nacre_exact::Rat::new(nm2.denom(), nm2.numer())?)?;
     let delta = nacre_exact::sqrt_upper_rat(delta2)?;
     Some([t.checked_sub(delta)?, t.checked_add(delta)?])
@@ -438,16 +438,16 @@ impl QuadVec {
         v: &[nacre_exact::Rat; 3],
         m: &[nacre_exact::Rat; 3],
     ) -> Option<nacre_exact::QuadVal> {
-        let a = nacre_exact::dot3_rat(&nacre_exact::cross3_rat(&self.r0, v)?, m)?;
-        let b = nacre_exact::dot3_rat(&nacre_exact::cross3_rat(&self.r1, v)?, m)?;
+        let a = nacre_exact::dot_rat(&nacre_exact::cross3_rat(&self.r0, v)?, m)?;
+        let b = nacre_exact::dot_rat(&nacre_exact::cross3_rat(&self.r1, v)?, m)?;
         nacre_exact::QuadVal::new(a, b, self.c)
     }
 
     /// `self · v` for a rational `v`.
     fn dot(&self, v: &[nacre_exact::Rat; 3]) -> Option<nacre_exact::QuadVal> {
         nacre_exact::QuadVal::new(
-            nacre_exact::dot3_rat(&self.r0, v)?,
-            nacre_exact::dot3_rat(&self.r1, v)?,
+            nacre_exact::dot_rat(&self.r0, v)?,
+            nacre_exact::dot_rat(&self.r1, v)?,
             self.c,
         )
     }
@@ -540,7 +540,7 @@ fn arc_holds_beside(
 ) -> Option<bool> {
     use nacre_exact::Orient;
     let turn = |u: &[nacre_exact::Rat; 3], v: &[nacre_exact::Rat; 3]| {
-        nacre_exact::dot3_rat(&nacre_exact::cross3_rat(u, v)?, m)
+        nacre_exact::dot_rat(&nacre_exact::cross3_rat(u, v)?, m)
     };
     let ft = from.bilinear_sign(to, turn)?;
     let fx = from.turn_to(x, m)?.sign();
@@ -554,7 +554,7 @@ fn arc_holds_beside(
         Orient::Positive => fx != Orient::Negative && xt != Orient::Negative,
         Orient::Negative => !(xt == Orient::Negative && fx == Orient::Negative),
         Orient::Zero => {
-            from.bilinear_sign(to, nacre_exact::dot3_rat)? == Orient::Positive
+            from.bilinear_sign(to, nacre_exact::dot_rat)? == Orient::Positive
                 || fx != Orient::Negative
         }
     };
@@ -678,7 +678,7 @@ fn lateral_stations_on_ruling(
             let n = [coeffs[0], coeffs[1], coeffs[2]];
             if nacre_exact::axis_relation(&n, &m) == nacre_exact::AxisRelation::Along {
                 // A ruling edge: off the line it never meets it; on it, the face ends there.
-                let side = nacre_exact::dot3_rat(&n, foot)
+                let side = nacre_exact::dot_rat(&n, foot)
                     .and_then(|v| v.checked_add(coeffs[3]))
                     .ok_or(width)?;
                 if side == zero && beside.is_none() {
@@ -747,7 +747,7 @@ pub(super) fn arc_extent(
     let zero = Rat::from_int(0);
     // `d⊥`, `d` off the axis: the direction of the radial term's peak.
     let dperp = nacre_exact::off_axis_rat(d, axis)?;
-    let dperp2 = nacre_exact::dot3_rat(&dperp, &dperp)?;
+    let dperp2 = nacre_exact::dot_rat(&dperp, &dperp)?;
     // The radial peak `ρ² = r²|d⊥|²`, formed only by a side that reaches it: a wide square (`r2`
     // past `Rat`) declines there, and an end an arc stops at — or one direction — needs no radius.
     let rho2 = || r2.narrow()?.checked_mul(dperp2);
@@ -758,13 +758,13 @@ pub(super) fn arc_extent(
             Some((zero, rho2, zero, rho2))
         }
         Theta::At(x) => {
-            let dx = nacre_exact::dot3_rat(d, x)?;
+            let dx = nacre_exact::dot_rat(d, x)?;
             Some((dx, zero, dx, zero))
         }
         Theta::Arc(arc) => {
             let (f, t) = (
-                nacre_exact::dot3_rat(d, &arc.from)?,
-                nacre_exact::dot3_rat(d, &arc.to)?,
+                nacre_exact::dot_rat(d, &arc.from)?,
+                nacre_exact::dot_rat(d, &arc.to)?,
             );
             let (hi_off, hi_rad) = if arc_contains(arc, &rat_dir(&dperp), axis)? {
                 (zero, rho2()?)
@@ -824,18 +824,18 @@ pub(crate) fn chord_before(
     a: usize,
     b: usize,
 ) -> Result<bool, RejectReason> {
-    use nacre_exact::{Rat, cross3_rat, dot3_rat};
+    use nacre_exact::{Rat, cross3_rat, dot_rat};
     let m = def.dir();
     let inward = |c: usize| -> Option<[Rat; 3]> {
         let w = jd.world_rat(c)?;
         let d = cross3_rat(&m, &[w[0], w[1], w[2]])?;
-        if dot3_rat(&d, r)? > Rat::from_int(0) {
+        if dot_rat(&d, r)? > Rat::from_int(0) {
             nacre_exact::vec_neg_rat(&d)
         } else {
             Some(d)
         }
     };
-    let turn = (|| dot3_rat(&cross3_rat(&inward(a)?, &inward(b)?)?, &m))()
+    let turn = (|| dot_rat(&cross3_rat(&inward(a)?, &inward(b)?)?, &m))()
         .ok_or(RejectReason::WitnessNotRational)?;
     match turn.cmp(&Rat::from_int(0)) {
         core::cmp::Ordering::Greater => Ok(true),

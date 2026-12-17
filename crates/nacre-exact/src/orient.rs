@@ -300,15 +300,26 @@ pub fn int_cmp_coord(
     big_sign(&(&na[axis] * &db - &nb[axis] * &da)) * big_sign(&da) * big_sign(&db)
 }
 
-/// `x·y` in checked [`Rat`] — `None` is overflow, which every reader takes as "not stated".
+/// `x·y` in checked [`Rat`], for rational arrays of any length — `None` is overflow, which every
+/// reader takes as "not stated".
 ///
-/// The value twin of [`dot_sign_rat`], which answers only the sign and never overflows because it
-/// lifts to `BigInt`. A caller that needs the number takes this and handles the `None`.
+/// The terms are added left to right, so a partial sum that leaves `i128` is `None` even when the
+/// whole would fit back in it. The value twin of [`dot_sign_rat`], which answers only the sign and
+/// never overflows because it lifts to `BigInt`. A caller that needs the number takes this and
+/// handles the `None`.
+// The one home of the rational dot product, as the component-wise operations below are theirs:
+// the scan in `nacre-ops/tests/instruments/vec_arith.rs` catches the ordinary spellings of a copy.
 #[doc(hidden)]
-pub fn dot3_rat(x: &[Rat; 3], y: &[Rat; 3]) -> Option<Rat> {
-    x[0].checked_mul(y[0])?
-        .checked_add(x[1].checked_mul(y[1])?)?
-        .checked_add(x[2].checked_mul(y[2])?)
+pub fn dot_rat<const N: usize>(x: &[Rat; N], y: &[Rat; N]) -> Option<Rat> {
+    let Some(first) = x.first() else {
+        return Some(Rat::from_int(0));
+    };
+    // Starting from the first term saves one `Rat` addition, a gcd.
+    let mut acc = first.checked_mul(y[0])?;
+    for (k, xk) in x.iter().enumerate().skip(1) {
+        acc = acc.checked_add(xk.checked_mul(y[k])?)?;
+    }
+    Some(acc)
 }
 
 /// `x × y` in checked [`Rat`] — `None` is overflow.

@@ -92,7 +92,7 @@ fn ring_interior_candidates(
     // diagonal steps `e1 ± e2` were needed to step off both; ordered, no face of the suite or the
     // census needs one (measured: no diagonal candidate was ever the first inside).
     for e in [e1, e2] {
-        let len2 = nacre_exact::dot3_rat(e, e)?;
+        let len2 = nacre_exact::dot_rat(e, e)?;
         // A step strictly inside the circle along `e`. With a rational radius it is `r/(|e|²+1)`
         // — the spelling the corpus was measured with, kept verbatim so a stated radius walks the
         // same points it always did. Without one it is `min(r², 1)/(2(|e|²+1))`, inside because
@@ -146,8 +146,8 @@ fn ring_interior_candidates(
         };
         let wn = [w[0], w[1], w[2]];
         let Some(chord) = (|| {
-            let nn = nacre_exact::dot3_rat(&wn, &wn)?;
-            let q = nacre_exact::dot3_rat(&wn, centre)?
+            let nn = nacre_exact::dot_rat(&wn, &wn)?;
+            let q = nacre_exact::dot_rat(&wn, centre)?
                 .checked_add(w[3])?
                 .checked_mul(recip(nn)?)?;
             if q == zero {
@@ -430,7 +430,7 @@ pub(super) fn planes_through_line(
             n[0],
             n[1],
             n[2],
-            zero.checked_sub(nacre_exact::dot3_rat(&n, p)?)?,
+            zero.checked_sub(nacre_exact::dot_rat(&n, p)?)?,
         ])
     };
     Some([plane(n0)?, plane(n1)?])

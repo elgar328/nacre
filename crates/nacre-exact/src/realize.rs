@@ -662,7 +662,7 @@ pub fn seam_point_hp(
     r2: &BigRat,
     prec: usize,
 ) -> Option<[HpBounded; 3]> {
-    let inv = inv_sqrt_hp(dot3_rat(&e1, &e1)?, prec)?;
+    let inv = inv_sqrt_hp(dot_rat(&e1, &e1)?, prec)?;
     let scale = match sqrt_rat_big(r2) {
         Some(radius) => HpBounded::of_rat(radius, prec).mul(&inv, prec),
         None => sqrt_hp_big(r2, prec)?.mul(&inv, prec),

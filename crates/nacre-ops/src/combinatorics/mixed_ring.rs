@@ -243,7 +243,7 @@ pub(crate) fn point_in_mixed_ring(
     debug_assert!(
         [e1, e2].iter().all(|e| {
             let n = [wc_coeffs[0], wc_coeffs[1], wc_coeffs[2]];
-            nacre_exact::dot3_rat(&n, e).is_none_or(|v| v == Rat::from_int(0))
+            nacre_exact::dot_rat(&n, e).is_none_or(|v| v == Rat::from_int(0))
         }),
         "the chart is the chart of the plane the walk reads"
     );
@@ -262,9 +262,9 @@ pub(crate) fn point_in_mixed_ring(
             let (line, s) = pierce_meet(jd, cyl, def, nd)?.into_exact()?;
             let (b, d) = (line.base(), line.dir());
             let coord = |e: &[Rat; 3]| -> Option<(Rat, Rat)> {
-                let along = nacre_exact::dot3_rat(&d, e)?;
+                let along = nacre_exact::dot_rat(&d, e)?;
                 Some((
-                    nacre_exact::dot3_rat(&b, e)?.checked_add(s.a().checked_mul(along)?)?,
+                    nacre_exact::dot_rat(&b, e)?.checked_add(s.a().checked_mul(along)?)?,
                     s.b().checked_mul(along)?,
                 ))
             };
@@ -449,8 +449,8 @@ pub(crate) fn point_in_mixed_ring(
                 for root in s.into_iter().flatten() {
                     // Right of the probe along the ray: chart-x of the root.
                     let (bse, dir) = (line.base(), line.dir());
-                    let x = QuadVal::from_rat(nacre_exact::dot3_rat(&bse, e1)?)
-                        .checked_add(&root.checked_mul_rat(nacre_exact::dot3_rat(&dir, e1)?)?)?;
+                    let x = QuadVal::from_rat(nacre_exact::dot_rat(&bse, e1)?)
+                        .checked_add(&root.checked_mul_rat(nacre_exact::dot_rat(&dir, e1)?)?)?;
                     let xsign = x.checked_sub(&QuadVal::from_rat(qx))?.sign();
                     let rootp = (line.clone(), root);
                     match xsign {

@@ -52,7 +52,7 @@ fn read(m: &Model, s: Handle<Solid>, a: [f64; 3], b: [f64; 3], convex: bool, int
     // `dᵢ`; and the sweep runs from the origin to the other end, the length's own way.
     for (f, d) in w.faces.iter().zip([w.d1, w.d2]) {
         let c = crate::planes::world_narrow(m, m.face(*f).surface).unwrap();
-        assert_eq!(nacre_exact::dot3_rat(&[c[0], c[1], c[2]], &d), Some(q(0)));
+        assert_eq!(nacre_exact::dot_rat(&[c[0], c[1], c[2]], &d), Some(q(0)));
     }
     let ends = [a, b].map(|p| p.map(|x| Rat::from_decimal(x).unwrap()));
     let other = if ends[0] == w.origin {
@@ -63,7 +63,7 @@ fn read(m: &Model, s: Handle<Solid>, a: [f64; 3], b: [f64; 3], convex: bool, int
     assert!(ends.contains(&w.origin), "the origin is an end");
     let ww = nacre_exact::cross3_rat(&w.d1, &w.d2).unwrap();
     let run = vec_sub_rat(&other, &w.origin).unwrap();
-    assert_eq!(nacre_exact::dot3_rat(&run, &ww), Some(w.length));
+    assert_eq!(nacre_exact::dot_rat(&run, &ww), Some(w.length));
     // The edges here run along an axis: the length is the one coordinate that differs.
     let length: f64 = (0..3).map(|k| (a[k] - b[k]).abs()).sum();
     assert_eq!(w.length, Rat::from_decimal(length).unwrap());

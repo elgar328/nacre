@@ -42,7 +42,7 @@ fn the_half_open_arc_is_the_closed_arc_less_its_end() {
     .map(|&(a, b, c, d)| [q(a, b), q(c, d), z])
     .collect();
     let same_way = |u: &[Rat; 3], v: &[Rat; 3]| {
-        nacre_exact::cross3_rat(u, v).unwrap() == [z; 3] && nacre_exact::dot3_rat(u, v).unwrap() > z
+        nacre_exact::cross3_rat(u, v).unwrap() == [z; 3] && nacre_exact::dot_rat(u, v).unwrap() > z
     };
     let mut half_turns = 0;
     let mut long_arcs = 0;
@@ -52,7 +52,7 @@ fn the_half_open_arc_is_the_closed_arc_less_its_end() {
                 continue; // `from == to` is a whole rim, which the cover reads before asking
             }
             let turn =
-                nacre_exact::dot3_rat(&nacre_exact::cross3_rat(from, to).unwrap(), &m).unwrap();
+                nacre_exact::dot_rat(&nacre_exact::cross3_rat(from, to).unwrap(), &m).unwrap();
             if turn == z {
                 half_turns += 1;
             } else if turn < z {

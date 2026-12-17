@@ -21,8 +21,8 @@ pub fn cyl_unit_frame(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([Rat; 3], [
         return None;
     }
     let cross = cross3_rat(dir, ref_dir)?;
-    let inv_e = inv_sqrt_rat(dot3_rat(ref_dir, ref_dir)?)?;
-    let inv_m = inv_sqrt_rat(dot3_rat(dir, dir)?)?;
+    let inv_e = inv_sqrt_rat(dot_rat(ref_dir, ref_dir)?)?;
+    let inv_m = inv_sqrt_rat(dot_rat(dir, dir)?)?;
     Some((
         vec_scale_rat(ref_dir, inv_e)?,
         vec_scale_rat(&cross, inv_e.checked_mul(inv_m)?)?,
@@ -131,11 +131,11 @@ pub fn rim_tilt_f64(name: &PlaneName, def: &CylinderDef) -> Option<[f64; 2]> {
 #[doc(hidden)]
 pub fn axis_param_of_plane(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Option<Rat> {
     let n = [coeffs[0], coeffs[1], coeffs[2]];
-    let nm = dot3_rat(&n, m)?;
+    let nm = dot_rat(&n, m)?;
     if nm == Rat::from_int(0) {
         return None;
     }
-    let no_d = dot3_rat(&n, o)?.checked_add(coeffs[3])?;
+    let no_d = dot_rat(&n, o)?.checked_add(coeffs[3])?;
     Rat::from_int(0)
         .checked_sub(no_d)?
         .checked_mul(Rat::new(nm.denom(), nm.numer())?)
@@ -158,9 +158,9 @@ pub fn axis_plane_meet(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Option<
 /// the common case of a plane across a cylinder's axis.
 #[doc(hidden)]
 pub fn off_axis_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
-    let mm = dot3_rat(m, m)?;
+    let mm = dot_rat(m, m)?;
     let inv = Rat::new(mm.denom(), mm.numer())?;
-    let vm = dot3_rat(v, m)?;
+    let vm = dot_rat(v, m)?;
     if vm == Rat::from_int(0) {
         return Some(*v);
     }
@@ -180,7 +180,7 @@ pub fn off_axis_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
 /// keeps its seam on the rim.
 #[doc(hidden)]
 pub fn off_axis_scaled_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
-    let (mm, vm) = (dot3_rat(m, m)?, dot3_rat(v, m)?);
+    let (mm, vm) = (dot_rat(m, m)?, dot_rat(v, m)?);
     vec_sub_rat(&vec_scale_rat(v, mm)?, &vec_scale_rat(m, vm)?)
 }
 

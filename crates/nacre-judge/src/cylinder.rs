@@ -676,7 +676,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
         };
         arcs.iter().all(|[from, to]| {
             let exact_turn = nacre_exact::cross3_rat(from, to)
-                .and_then(|c| nacre_exact::dot3_rat(&c, &def.dir()));
+                .and_then(|c| nacre_exact::dot_rat(&c, &def.dir()));
             let Some(ft) = exact_turn else {
                 return false;
             };
@@ -691,7 +691,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
             } else {
                 // `from` and `to` on one line: the dot product says which way. An overflow says
                 // neither, and reading it as a half turn would clear a whole one.
-                match nacre_exact::dot3_rat(from, to) {
+                match nacre_exact::dot_rat(from, to) {
                     Some(d) if d < zero => turn(&f, &v) == Some(false), // exactly a half turn
                     _ => false, // the whole turn, or not known
                 }
@@ -939,8 +939,8 @@ impl PiercePoint {
     pub fn stated_axis(&self, def: &CylinderDef) -> Option<QuadVal> {
         let (line, s) = self.exact()?;
         let m = def.dir();
-        QuadVal::from_rat(nacre_exact::dot3_rat(&line.base(), &m)?)
-            .checked_add(&s.checked_mul_rat(nacre_exact::dot3_rat(&line.dir(), &m)?)?)
+        QuadVal::from_rat(nacre_exact::dot_rat(&line.base(), &m)?)
+            .checked_add(&s.checked_mul_rat(nacre_exact::dot_rat(&line.dir(), &m)?)?)
     }
 
     /// The exact pair, moved out.

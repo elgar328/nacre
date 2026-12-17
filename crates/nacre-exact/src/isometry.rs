@@ -49,7 +49,7 @@ pub fn axis_rotation_fixes_plane(axis: Axis, coeffs: &[Rat; 4]) -> bool {
 /// a conservative miss).
 #[doc(hidden)]
 pub fn translation_fixes_plane(offset: &[Rat; 3], coeffs: &[Rat; 4]) -> bool {
-    dot3_rat(&[coeffs[0], coeffs[1], coeffs[2]], offset) == Some(Rat::from_int(0))
+    dot_rat(&[coeffs[0], coeffs[1], coeffs[2]], offset) == Some(Rat::from_int(0))
 }
 
 /// Whether the reflection in the coordinate plane `axis = offset` fixes the plane as a

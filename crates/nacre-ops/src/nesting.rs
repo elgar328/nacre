@@ -280,7 +280,7 @@ fn rim_and_centre<'a>(
             debug_assert!(
                 jd.world_rat(wc).is_none_or(|c| {
                     let n = [c[0], c[1], c[2]];
-                    nacre_exact::dot3_rat(&n, &p)
+                    nacre_exact::dot_rat(&n, &p)
                         .and_then(|d| d.checked_add(c[3]))
                         .is_none_or(|v| v == nacre_exact::Rat::from_int(0))
                 }),

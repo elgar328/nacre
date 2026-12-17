@@ -189,18 +189,18 @@ impl CylFaceInfo {
     /// leaves a reading unstated (`None`, the whole circle is never narrower), as a face whose
     /// reading could not be made has it.
     pub(crate) fn restated_in(&mut self, class: &nacre_topo::CylinderDef) {
-        use nacre_exact::dot3_rat;
+        use nacre_exact::dot_rat;
         let Some(own) = self.stated.clone() else {
             return;
         };
         let (m, mc) = (own.dir(), class.dir());
         let map = (|| {
-            let mm = dot3_rat(&mc, &mc)?;
+            let mm = dot_rat(&mc, &mc)?;
             let inv = nacre_exact::Rat::new(mm.denom(), mm.numer())?;
-            let lambda = dot3_rat(&m, &mc)?.checked_mul(inv)?;
+            let lambda = dot_rat(&m, &mc)?.checked_mul(inv)?;
             let (o, oc) = (own.origin(), class.origin());
             let w = nacre_exact::vec_sub_rat(&o, &oc)?;
-            Some((lambda, dot3_rat(&w, &mc)?.checked_mul(inv)?))
+            Some((lambda, dot_rat(&w, &mc)?.checked_mul(inv)?))
         })();
         let moved = |range: Option<[nacre_exact::Rat; 2]>| {
             let ([lo, hi], (lambda, mu)) = (range?, map?);
@@ -312,7 +312,7 @@ fn turn(
     v: &[nacre_exact::Rat; 3],
     m: &[nacre_exact::Rat; 3],
 ) -> Option<nacre_exact::Rat> {
-    nacre_exact::dot3_rat(&nacre_exact::cross3_rat(u, v)?, m)
+    nacre_exact::dot_rat(&nacre_exact::cross3_rat(u, v)?, m)
 }
 
 /// [`turn`]'s sign with the second direction `x` carrying one radical: `(u × x)·m = x·(m × u)` is
@@ -350,7 +350,7 @@ fn arc_contains(
         fx != Orient::Negative && tx != Orient::Positive
     } else if ft < zero {
         !(tx == Orient::Positive && fx == Orient::Negative)
-    } else if nacre_exact::dot3_rat(&arc.from, &arc.to)? > zero {
+    } else if nacre_exact::dot_rat(&arc.from, &arc.to)? > zero {
         true // `from` and `to` point the same way: the whole circle
     } else {
         fx != Orient::Negative // exactly a half turn

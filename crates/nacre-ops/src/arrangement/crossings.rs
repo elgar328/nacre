@@ -692,7 +692,7 @@ impl AxisCoord {
             NodeKind::ThreePlane(t) => {
                 if let Some(p) = combinatorics::node_coords_rat(jd, n) {
                     return Some(Self::Exact(nacre_exact::quad::QuadVal::from_rat(
-                        nacre_exact::dot3_rat(&p, &def.dir())?,
+                        nacre_exact::dot_rat(&p, &def.dir())?,
                     )));
                 }
                 Some(Self::across_axis(jd, def, &t)?.unwrap_or(Self::Three(t)))
@@ -740,8 +740,8 @@ impl AxisCoord {
         };
         let t = crate::planes::axis_param_of_plane(&w, def)?;
         Some(Some(Self::Exact(nacre_exact::quad::QuadVal::from_rat(
-            nacre_exact::dot3_rat(&def.origin(), &m)?
-                .checked_add(t.checked_mul(nacre_exact::dot3_rat(&m, &m)?)?)?,
+            nacre_exact::dot_rat(&def.origin(), &m)?
+                .checked_add(t.checked_mul(nacre_exact::dot_rat(&m, &m)?)?)?,
         ))))
     }
 

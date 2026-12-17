@@ -199,3 +199,60 @@ fn a_negation_is_a_scale_by_minus_one() {
         assert_eq!(vec_neg_rat(&v), vec_scale_rat(&v, minus_one), "{v:?}");
     }
 }
+
+/// **The dot product reads every term, and an overflow in any one of them is `None`** — a product
+/// past `i128` (`MAX·2`) at each position, the last included, and a sum past it (`MAX` then a
+/// positive term), for each length: a body that stopped one term short is green on a value that
+/// happens to fit and red here.
+fn every_dot_term_overflows<const N: usize>() {
+    let max = rat(i128::MAX);
+    let twos = [rat(2); N];
+    let ones = [rat(1); N];
+    for at in 0..N {
+        assert_eq!(
+            dot_rat(&with::<N>(at, max), &twos),
+            None,
+            "product, N = {N}, at {at}"
+        );
+        assert_eq!(
+            dot_rat(&with::<N>(at, max), &ones),
+            None,
+            "sum, N = {N}, at {at}"
+        );
+    }
+}
+
+#[test]
+fn a_dot_product_overflows_in_any_term() {
+    every_dot_term_overflows::<2>();
+    every_dot_term_overflows::<3>();
+    every_dot_term_overflows::<4>();
+}
+
+#[test]
+fn a_dot_product_sums_every_term() {
+    let a = [rat(5), Rat::new(-1, 3).unwrap(), rat(7), rat(6)];
+    let b = [rat(2), Rat::new(1, 2).unwrap(), rat(-4), rat(9)];
+    // 10 − 1/6 − 28 + 54: no term is zero and the terms have both signs, so a body that skips a
+    // term or subtracts one is red.
+    assert_eq!(dot_rat(&a, &b), Rat::new(215, 6));
+    assert_eq!(
+        dot_rat(&[a[0], a[1], a[2]], &[b[0], b[1], b[2]]),
+        Rat::new(-109, 6)
+    );
+    assert_eq!(dot_rat(&[a[0], a[1]], &[b[0], b[1]]), Rat::new(59, 6));
+    assert_eq!(dot_rat::<0>(&[], &[]), Some(rat(0)));
+}
+
+/// **The terms are added left to right** — the order every caller's overflow set was measured in.
+/// `MAX + 1 − 1` leaves `i128` after the second term though the whole is `MAX`; `MAX − 1 + 1`
+/// never does.
+#[test]
+fn a_dot_product_adds_its_terms_left_to_right() {
+    let ones = [rat(1); 3];
+    assert_eq!(dot_rat(&[rat(i128::MAX), rat(1), rat(-1)], &ones), None);
+    assert_eq!(
+        dot_rat(&[rat(i128::MAX), rat(-1), rat(1)], &ones),
+        Some(rat(i128::MAX))
+    );
+}
