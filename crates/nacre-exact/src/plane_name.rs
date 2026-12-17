@@ -17,14 +17,7 @@ pub fn plane_from_point_normal(n: [Rat; 3], point: [Rat; 3]) -> Option<[Rat; 4]>
 /// orientation. `None` if the points are collinear (no plane) or on `i128` overflow.
 #[doc(hidden)]
 pub fn plane_through_points(a: [Rat; 3], b: [Rat; 3], c: [Rat; 3]) -> Option<[Rat; 4]> {
-    let d = |p: [Rat; 3], q: [Rat; 3]| -> Option<[Rat; 3]> {
-        Some([
-            p[0].checked_sub(q[0])?,
-            p[1].checked_sub(q[1])?,
-            p[2].checked_sub(q[2])?,
-        ])
-    };
-    let (u, v) = (d(b, a)?, d(c, a)?);
+    let (u, v) = (vec_sub_rat(&b, &a)?, vec_sub_rat(&c, &a)?);
     let n = cross3_rat(&u, &v)?;
     if n.iter().all(|c| *c == Rat::from_int(0)) {
         return None; // collinear
@@ -349,14 +342,7 @@ pub fn name_along_points(name: &PlaneName, points: [&MeetPoint; 3]) -> Option<bo
             return Some(positive);
         }
         let narrow = || -> Option<Option<bool>> {
-            let e = |q: &[Rat; 3]| -> Option<[Rat; 3]> {
-                Some([
-                    q[0].checked_sub(a[0])?,
-                    q[1].checked_sub(a[1])?,
-                    q[2].checked_sub(a[2])?,
-                ])
-            };
-            let (u, v) = (e(b)?, e(p)?);
+            let (u, v) = (vec_sub_rat(b, a)?, vec_sub_rat(p, a)?);
             let n = cross3_rat(&u, &v)?;
             let dot = dot3_rat(&[c[0], c[1], c[2]], &n)?;
             let zero = Rat::from_int(0);

@@ -265,11 +265,7 @@ impl Isometry {
                 m
             }
         };
-        Some([
-            turned[0].checked_add(self.translate[0])?,
-            turned[1].checked_add(self.translate[1])?,
-            turned[2].checked_add(self.translate[2])?,
-        ])
+        vec_add_rat(&turned, &self.translate)
     }
 
     /// **This isometry's rotation applied to a rational direction**, exactly — the rational twin

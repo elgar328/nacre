@@ -31,7 +31,7 @@ use crate::intersect::{
     RingSide, on_segment_2d_rat, orient2d_rat, ray_step_crossing, segments_meet_2d_rat, spike_rat,
 };
 use nacre_exact::quad::QuadVal;
-use nacre_exact::{Orient, Rat};
+use nacre_exact::{Orient, Rat, vec_add_rat, vec_scale_rat, vec_sub_rat};
 
 /// The step leaving a ring vertex: straight to the next vertex, or an arc around `center`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -117,16 +117,12 @@ impl Step {
 
 // ─── small exact arithmetic ───────────────────────────────────────────────────────────────────
 
-fn sub2(a: [Rat; 2], b: [Rat; 2]) -> Option<[Rat; 2]> {
-    Some([a[0].checked_sub(b[0])?, a[1].checked_sub(b[1])?])
-}
-
 fn dot2(a: [Rat; 2], b: [Rat; 2]) -> Option<Rat> {
     a[0].checked_mul(b[0])?.checked_add(a[1].checked_mul(b[1])?)
 }
 
 fn dist2(a: [Rat; 2], b: [Rat; 2]) -> Option<Rat> {
-    let d = sub2(a, b)?;
+    let d = vec_sub_rat(&a, &b)?;
     dot2(d, d)
 }
 
@@ -268,7 +264,7 @@ enum LineCircle {
 
 fn line_circle(p: [Rat; 2], d: [Rat; 2], c: [Rat; 2], r2: Rat) -> Option<LineCircle> {
     // |p + t·d − c|² = r²  ⇒  (d·d)t² + 2(d·w)t + (w·w − r²) = 0,  w = p − c.
-    let w = sub2(p, c)?;
+    let w = vec_sub_rat(&p, &c)?;
     let aa = dot2(d, d)?;
     if aa == Rat::from_int(0) {
         return None; // a zero direction names no line
@@ -305,7 +301,7 @@ fn line_circle_params(p: [Rat; 2], d: [Rat; 2], c: [Rat; 2], r2: Rat) -> Option<
 /// Does the closed segment `p → q` meet the arc anywhere except at the points in `skip`
 /// (the vertices the two steps share)? Touching counts, as it does for two segments.
 fn segment_meets_arc(p: [Rat; 2], qq: [Rat; 2], arc: &Arc, skip: &[[Rat; 2]]) -> Option<bool> {
-    let d = sub2(qq, p)?;
+    let d = vec_sub_rat(&qq, &p)?;
     let one = QuadVal::from_rat(Rat::from_int(1));
     for t in line_circle_params(p, d, arc.c, arc.r2)? {
         if t.sign() == Orient::Negative || one.checked_sub(&t)?.sign() == Orient::Negative {
@@ -388,17 +384,14 @@ fn arcs_meet(a: &Arc, b: &Arc, skip: &[[Rat; 2]]) -> Option<bool> {
     // Distinct centres: the radical line `2(c_b − c_a)·x = |c_b|² − |c_a|² + r_a² − r_b²` carries
     // every common point. Its base `c_a + (h/|d|²)·d`, `h = (|d|² + r_a² − r_b²)/2`, and direction
     // `d⊥` are rational; where it meets circle `a` is the one radical of this question.
-    let d = sub2(b.c, a.c)?;
+    let d = vec_sub_rat(&b.c, &a.c)?;
     let d2 = dot2(d, d)?;
     let h = d2
         .checked_add(a.r2)?
         .checked_sub(b.r2)?
         .checked_mul(Rat::new(1, 2)?)?;
     let k = h.checked_mul(recip(d2)?)?;
-    let base = [
-        a.c[0].checked_add(k.checked_mul(d[0])?)?,
-        a.c[1].checked_add(k.checked_mul(d[1])?)?,
-    ];
+    let base = vec_add_rat(&a.c, &vec_scale_rat(&d, k)?)?;
     let perp = [Rat::from_int(0).checked_sub(d[1])?, d[0]];
     for t in line_circle_params(base, perp, a.c, a.r2)? {
         let x = point_at(base, perp, &t)?;

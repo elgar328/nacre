@@ -218,11 +218,7 @@ impl Model {
             }
             // The same line: parallel, and the pivot on it.
             let (q, e) = axis_line(motion)?;
-            let off = [
-                q[0].checked_sub(p[0])?,
-                q[1].checked_sub(p[1])?,
-                q[2].checked_sub(p[2])?,
-            ];
+            let off = nacre_exact::vec_sub_rat(&q, &p)?;
             let on_line = |v: [Rat; 3]| {
                 nacre_exact::cross3_rat(&v, &d).is_some_and(|c| c.iter().all(|x| *x == zero))
             };
@@ -280,11 +276,7 @@ impl Model {
                         nacre_exact::Axis::Z => 2,
                     }] = Rat::from_int(1);
                     let o = out.origin();
-                    let off = [
-                        pivot[0].checked_sub(o[0])?,
-                        pivot[1].checked_sub(o[1])?,
-                        pivot[2].checked_sub(o[2])?,
-                    ];
+                    let off = nacre_exact::vec_sub_rat(&pivot, &o)?;
                     let on_axis = |v: [Rat; 3]| {
                         nacre_exact::cross3_rat(&v, &out.dir())
                             .is_some_and(|c| c.iter().all(|x| *x == zero))

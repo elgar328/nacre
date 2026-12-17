@@ -171,13 +171,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
         if self.planes[k].world_sense()? > 0 {
             return Some(c);
         }
-        let zero = Rat::from_int(0);
-        Some([
-            zero.checked_sub(c[0])?,
-            zero.checked_sub(c[1])?,
-            zero.checked_sub(c[2])?,
-            zero.checked_sub(c[3])?,
-        ])
+        nacre_exact::vec_neg_rat(&c)
     }
 
     /// **Canonical → outward**: the sign that carries plane `k`'s world name ([`Self::world_rat`])

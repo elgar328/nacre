@@ -23,7 +23,10 @@
 //! two spellings — subtracting two of them is the same-radical arithmetic below, and refuses);
 //! structural equality is deliberately not offered until a consumer needs it by name.
 
-use crate::{BigRat, HpBounded, MeetPoint, Orient, Rat, cross3_rat, dot3_rat};
+use crate::{
+    BigRat, HpBounded, MeetPoint, Orient, Rat, cross3_rat, dot3_rat, vec_add_rat, vec_scale_rat,
+    vec_sub_rat,
+};
 use num_bigint::BigInt;
 
 /// A quadratic algebraic scalar `a + b·√c`, exact.
@@ -559,14 +562,6 @@ fn biquad_sign_int(
 
 type V3 = [Rat; 3];
 
-fn sub3(x: &V3, y: &V3) -> Option<V3> {
-    Some([
-        x[0].checked_sub(y[0])?,
-        x[1].checked_sub(y[1])?,
-        x[2].checked_sub(y[2])?,
-    ])
-}
-
 fn is_zero3(x: &V3) -> bool {
     let zero = Rat::from_int(0);
     x.iter().all(|c| *c == zero)
@@ -606,11 +601,7 @@ impl MeetLine {
 
     /// The line's point at parameter `t`, `base + t·dir`, exact; `None` on overflow.
     pub fn point_at(&self, t: Rat) -> Option<V3> {
-        let mut p = [Rat::from_int(0); 3];
-        for (k, out) in p.iter_mut().enumerate() {
-            *out = self.base[k].checked_add(t.checked_mul(self.dir[k])?)?;
-        }
-        Some(p)
+        vec_add_rat(&self.base, &vec_scale_rat(&self.dir, t)?)
     }
 }
 
@@ -1292,7 +1283,7 @@ fn line_cylinder_quadratic(
     r2: &BigRat,
 ) -> Option<[Rat; 3]> {
     let m = axis;
-    let w0 = sub3(&line.base, origin)?;
+    let w0 = vec_sub_rat(&line.base, origin)?;
     let mm = dot3_rat(m, m)?;
     let ll = dot3_rat(&line.dir, &line.dir)?;
     let lm = dot3_rat(&line.dir, m)?;
@@ -1376,7 +1367,7 @@ pub fn radical_plane(
     // across the axis) and `K = (m·m)(|o₁|² − |o₂|²) − (d·m)·((o₁ + o₂)·m) − (m·m)(r₁² − r₂²)`.
     // So the plane is `n·p − K/2 = 0`; `n = 0` exactly when `d` runs along the axis.
     let m = m1;
-    let d = sub3(o1, o2)?;
+    let d = vec_sub_rat(o1, o2)?;
     let mm = dot3_rat(m, m)?;
     let dm = dot3_rat(&d, m)?;
     let mut n = [Rat::from_int(0); 3];
@@ -1386,11 +1377,7 @@ pub fn radical_plane(
     if is_zero3(&n) {
         return Some(RadicalPlane::Coaxial);
     }
-    let sum = [
-        o1[0].checked_add(o2[0])?,
-        o1[1].checked_add(o2[1])?,
-        o1[2].checked_add(o2[2])?,
-    ];
+    let sum = vec_add_rat(o1, o2)?;
     let k = mm
         .checked_mul(dot3_rat(o1, o1)?.checked_sub(dot3_rat(o2, o2)?)?)?
         .checked_sub(dm.checked_mul(dot3_rat(&sum, m)?)?)?
@@ -1968,7 +1955,7 @@ pub fn circular_order_about_seam(
 
     // w(s)·e as a QuadVal: (u·e) + s·(ℓ·e), u = base − origin.
     let dot_w = |(line, s): (&MeetLine, &QuadVal), e: &V3| -> Option<QuadVal> {
-        let u = sub3(&line.base, origin)?;
+        let u = vec_sub_rat(&line.base, origin)?;
         QuadVal::from_rat(dot3_rat(&u, e)?)
             .checked_add(&s.checked_mul_rat(dot3_rat(&line.dir, e)?)?)
     };
@@ -2013,8 +2000,8 @@ pub fn circular_order_about_seam(
     // ℚ(√c₁,√c₂) element the biquadratic sign closes.
     let (l1, s1) = first;
     let (l2, s2) = second;
-    let u1 = sub3(&l1.base, origin)?;
-    let u2 = sub3(&l2.base, origin)?;
+    let u1 = vec_sub_rat(&l1.base, origin)?;
+    let u2 = vec_sub_rat(&l2.base, origin)?;
     let trip = |x: &V3, y: &V3| -> Option<Rat> { dot3_rat(&cross3_rat(x, y)?, m) };
     let k0 = trip(&u1, &u2)?;
     let k1 = trip(&l1.dir, &u2)?;

@@ -61,15 +61,7 @@ pub fn plane_frame_placed(
     flip: bool,
 ) -> Option<PlaneFrame> {
     let zero = Rat::from_int(0);
-    let c = if flip {
-        let mut neg = [zero; 4];
-        for (k, x) in neg.iter_mut().enumerate() {
-            *x = zero.checked_sub(c[k])?;
-        }
-        neg
-    } else {
-        c
-    };
+    let c = if flip { vec_neg_rat(&c)? } else { c };
     let (origin, ref_dir) = match named {
         Some((origin, ref_dir)) => {
             let n = [c[0], c[1], c[2]];

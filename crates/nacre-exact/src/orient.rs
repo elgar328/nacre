@@ -18,8 +18,8 @@ pub fn orient2d_rat(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
     // The exact-`Rat` twin of `nacre_predicates::orient2d` (same convention); the `BigInt` arm
     // clears denominators in `plane_name_big`'s shape.
     let narrow = || -> Option<i8> {
-        let u = [b[0].checked_sub(a[0])?, b[1].checked_sub(a[1])?];
-        let v = [c[0].checked_sub(a[0])?, c[1].checked_sub(a[1])?];
+        let u = vec_sub_rat(&b, &a)?;
+        let v = vec_sub_rat(&c, &a)?;
         let det = u[0]
             .checked_mul(v[1])?
             .checked_sub(u[1].checked_mul(v[0])?)?;

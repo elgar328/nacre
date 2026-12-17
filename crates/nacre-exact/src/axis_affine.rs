@@ -60,13 +60,9 @@ impl AxisAffine {
         m[j][i] = s;
         m[j][j] = c;
         let linear = AxisAffine { m, t: None };
-        let t = linear.dir_rat(r.pivot).and_then(|mp| {
-            Some([
-                r.pivot[0].checked_sub(mp[0])?,
-                r.pivot[1].checked_sub(mp[1])?,
-                r.pivot[2].checked_sub(mp[2])?,
-            ])
-        });
+        let t = linear
+            .dir_rat(r.pivot)
+            .and_then(|mp| vec_sub_rat(&r.pivot, &mp));
         Some(AxisAffine { m, t })
     }
 
@@ -80,12 +76,7 @@ impl AxisAffine {
         }
         let t = (|| {
             let moved = outer.dir_rat(self.t?)?;
-            let o = outer.t?;
-            Some([
-                moved[0].checked_add(o[0])?,
-                moved[1].checked_add(o[1])?,
-                moved[2].checked_add(o[2])?,
-            ])
+            vec_add_rat(&moved, &outer.t?)
         })();
         AxisAffine { m, t }
     }
@@ -147,12 +138,7 @@ impl AxisAffine {
     /// The map applied to a point: `M·p + t`.
     pub fn point_rat(&self, p: [Rat; 3]) -> Option<[Rat; 3]> {
         let q = self.dir_rat(p)?;
-        let t = self.t?;
-        Some([
-            q[0].checked_add(t[0])?,
-            q[1].checked_add(t[1])?,
-            q[2].checked_add(t[2])?,
-        ])
+        vec_add_rat(&q, &self.t?)
     }
 
     /// The image of the plane `n·x + d = 0`, canonicalized ([`canonical_plane_coeffs`]):
@@ -183,15 +169,7 @@ impl AxisAffine {
             }
         }
         let linear = AxisAffine { m, t: None };
-        let t = self.t.and_then(|t| {
-            let back = linear.dir_rat(t)?;
-            let zero = Rat::from_int(0);
-            Some([
-                zero.checked_sub(back[0])?,
-                zero.checked_sub(back[1])?,
-                zero.checked_sub(back[2])?,
-            ])
-        });
+        let t = self.t.and_then(|t| vec_neg_rat(&linear.dir_rat(t)?));
         AxisAffine { m, t }
     }
 

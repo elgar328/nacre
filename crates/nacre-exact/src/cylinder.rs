@@ -20,19 +20,12 @@ pub fn cyl_unit_frame(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([Rat; 3], [
     if parallel_rat(ref_dir, dir) || dot_sign_rat(ref_dir, dir) != Orient::Zero {
         return None;
     }
-    let scale = |v: &[Rat; 3], k: Rat| -> Option<[Rat; 3]> {
-        Some([
-            v[0].checked_mul(k)?,
-            v[1].checked_mul(k)?,
-            v[2].checked_mul(k)?,
-        ])
-    };
     let cross = cross3_rat(dir, ref_dir)?;
     let inv_e = inv_sqrt_rat(dot3_rat(ref_dir, ref_dir)?)?;
     let inv_m = inv_sqrt_rat(dot3_rat(dir, dir)?)?;
     Some((
-        scale(ref_dir, inv_e)?,
-        scale(&cross, inv_e.checked_mul(inv_m)?)?,
+        vec_scale_rat(ref_dir, inv_e)?,
+        vec_scale_rat(&cross, inv_e.checked_mul(inv_m)?)?,
     ))
 }
 
@@ -155,11 +148,7 @@ pub fn axis_param_of_plane(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Opt
 #[doc(hidden)]
 pub fn axis_plane_meet(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
     let t = axis_param_of_plane(coeffs, o, m)?;
-    let mut p = *o;
-    for k in 0..3 {
-        p[k] = o[k].checked_add(t.checked_mul(m[k])?)?;
-    }
-    Some(p)
+    vec_add_rat(o, &vec_scale_rat(m, t)?)
 }
 
 /// **The part of `v` perpendicular to the direction `m`** — `v − (v·m / m·m)·m`, exact: a point's
@@ -176,11 +165,7 @@ pub fn off_axis_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
         return Some(*v);
     }
     let k = vm.checked_mul(inv)?;
-    let mut out = *v;
-    for i in 0..3 {
-        out[i] = v[i].checked_sub(k.checked_mul(m[i])?)?;
-    }
-    Some(out)
+    vec_sub_rat(v, &vec_scale_rat(m, k)?)
 }
 
 /// **How a point's distance from a plane compares with `r`**, the radius stated as its square
