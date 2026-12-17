@@ -1,9 +1,11 @@
-//! **Component-wise arithmetic of `Rat` arrays has one home** — `nacre_exact`'s `vec_add_rat`,
-//! `vec_sub_rat`, `vec_scale_rat` and `vec_neg_rat` — and product code calls it rather than
-//! spelling the components out again.
+//! **Arithmetic of `Rat` arrays has one home** — the components in `nacre_exact`'s `vec_add_rat`,
+//! `vec_sub_rat`, `vec_scale_rat` and `vec_neg_rat`, the dot product in `dot_rat`, the plane
+//! through a point in `plane_coeffs_at_rat` — and product code calls it rather than spelling it
+//! out again.
 //!
-//! The scan reads the places where one element's value is written, and catches a value that
-//! starts directly with a checked `add`, `sub` or `mul` on that same element:
+//! For the components the scan ([`copies_in`]) reads the places where one element's value is
+//! written, and catches a value that starts directly with a checked `add`, `sub` or `mul` on that
+//! same element:
 //!
 //! - an array literal's element `i` — `[a[0].checked_sub(b[0])?, …]` — counted when an element
 //!   beside it is caught too, as one changed element among copied ones (`[n₀, n₁, n₂, d − t]`) is
@@ -20,20 +22,34 @@
 //! scalar on the left, as `zero.checked_sub(v[k])` and `mm.checked_mul(e[k])` are — where `E…` may
 //! itself go on into one of the three (`s.checked_mul(a[k].checked_sub(b[k])?)`).
 //!
+//! For the dot product and the plane ([`dot_copies_in`]) it catches a product of elements
+//! accumulated in a loop, a sum of products unrolled, and zero minus a `dot_rat`.
+//!
 //! Being textual it can be talked around: a named closure handed to `.map(neg)`, an element bound
-//! to a local first, the second element of a `zip`. It reads no types: a `QuadVal` or integer
-//! array spelled the same way is caught too, and its file goes on [`ALLOWED`] with the reason. It
-//! is a tripwire on the ordinary way to write a copy, not a proof — so
-//! [`the_scan_reads_what_it_should`] pins the rule against literal lines.
+//! to a local first, the second element of a `zip`; a dot accumulated by a `fold`, over a `zip` or
+//! over a reversed range (`(0..3).rev()`), unrolled from the last index down, or summed from
+//! products bound to names first; a dot bound to a name — or handed to a closure,
+//! `.and_then(|d| zero.checked_sub(d))` — before it is taken from zero. It reads no types: a
+//! `QuadVal` or integer array spelled the same way is caught too, and its file goes on [`ALLOWED`]
+//! with the reason. It is a tripwire on the ordinary way to write a copy, not a proof — so
+//! [`the_scan_reads_what_it_should`] and [`the_dot_scan_reads_what_it_should`] pin the rules
+//! against literal lines.
 
 use std::collections::BTreeMap;
 
-/// The files allowed to spell components out, with how many places and why.
-const ALLOWED: &[(&str, usize, &str)] = &[(
-    "nacre-exact/src/orient.rs",
-    4,
-    "the home: the four functions every other place calls",
-)];
+/// The files allowed to spell the arithmetic out, with how many places and why.
+const ALLOWED: &[(&str, usize, &str)] = &[
+    (
+        "nacre-exact/src/orient.rs",
+        5,
+        "the home: the four component functions and `dot_rat`",
+    ),
+    (
+        "nacre-exact/src/plane_name.rs",
+        1,
+        "the home: `plane_coeffs_at_rat`",
+    ),
+];
 
 /// The checked operations a component-wise copy spells.
 const OPS: [&str; 3] = [".checked_add(", ".checked_sub(", ".checked_mul("];
@@ -470,11 +486,171 @@ fn copies_in(text: &str) -> usize {
         .count()
 }
 
+/// The indices the loops around char index `at` bind: `k` of `for k in 0..`, and the counter of an
+/// `.enumerate()` walk's `(k, …)`.
+fn loop_indices(s: &[char], at: usize) -> Vec<String> {
+    enclosing_loops(s, at)
+        .iter()
+        .filter_map(|h| {
+            let pattern = h.strip_prefix("for ")?.split_once(" in ")?.0;
+            let k = match pattern.strip_prefix('(') {
+                Some(pair) => pair.split(',').next()?.trim(),
+                None => pattern.trim(),
+            };
+            binds_index(h, k).then(|| k.to_string())
+        })
+        .collect()
+}
+
+/// `t` is a whole path ending in a numeric index, `X[i]`: `X` and `i`.
+fn indexed_by_number(t: &str) -> Option<(&str, usize)> {
+    if path_len(t) != t.len() {
+        return None;
+    }
+    let inner = t.strip_suffix(']')?;
+    let open = inner.rfind('[')?;
+    Some((&inner[..open], inner[open + 1..].parse().ok()?))
+}
+
+/// `t` past any leading `name::` steps.
+fn past_path_prefix(t: &str) -> &str {
+    let mut t = t;
+    loop {
+        let n = t.chars().take_while(|c| ident(*c)).count();
+        match t[n..].strip_prefix("::") {
+            Some(rest) if n > 0 => t = rest,
+            _ => return t,
+        }
+    }
+}
+
+/// The value `arg` starts with is a product on element `X[k]`: `X[k].checked_mul(…)`, or
+/// `S.checked_mul(X[k]…)` with the scalar on the left.
+fn product_on_index(arg: &str, k: &str) -> bool {
+    let e = Element::Index(k.to_string());
+    if element_len(arg, &e).is_some_and(|n| arg[n..].starts_with(".checked_mul(")) {
+        return true;
+    }
+    let n = path_len(arg);
+    n > 0
+        && arg[n..]
+            .strip_prefix(".checked_mul(")
+            .is_some_and(|rest| element_len(rest, &e).is_some())
+}
+
+/// The term `X[i].checked_mul(Y[i])` at the start of `t`: its two bases, `i`, and its length.
+fn index_product(t: &str) -> Option<([&str; 2], usize, usize)> {
+    let n = path_len(t);
+    let (x, i) = indexed_by_number(&t[..n])?;
+    let rest = t[n..].strip_prefix(".checked_mul(")?;
+    let m = path_len(rest);
+    let (y, j) = indexed_by_number(&rest[..m])?;
+    (i == j && rest[m..].starts_with(')')).then_some(([x, y], i, n + ".checked_mul(".len() + m + 1))
+}
+
+/// What follows a term when it goes on into a sum: `?.checked_add(` or
+/// `.and_then(|v| v.checked_add(`, for any name `v` — the rest after it.
+fn into_a_sum(t: &str) -> Option<&str> {
+    if let Some(rest) = t.strip_prefix("?.checked_add(") {
+        return Some(rest);
+    }
+    let rest = t.strip_prefix(".and_then(|")?;
+    let (v, rest) = rest.split_once('|')?;
+    let rest = rest.trim_start().strip_prefix(v.trim())?;
+    rest.strip_prefix(".checked_add(")
+}
+
+/// How many dot products `text` spells out instead of calling `nacre_exact::dot_rat`, and how
+/// many planes through a point it spells as `0 − dot_rat(n, p)` instead of calling
+/// `nacre_exact::plane_coeffs_at_rat`:
+///
+/// - an **accumulation** — `x = x.checked_add(V)` or `checked_sub`, in a loop that binds `k`, where
+///   `V` is a product on element `X[k]` ([`product_on_index`]);
+/// - an **unrolled sum** — `X[i].checked_mul(Y[i])` going on into a sum ([`into_a_sum`]) whose
+///   argument starts with the next index's product of the same two arrays, in either order —
+///   counted once per chain, at its first term;
+/// - **zero minus a dot** — `.checked_sub(` on `Rat::from_int(0)` or on a name `zero`, its
+///   argument a call of `dot_rat` (path prefixes read past).
+fn dot_copies_in(text: &str) -> usize {
+    let code = code_of(text);
+    let s: Vec<char> = code.chars().collect();
+    let byte_of = |c: usize| code.char_indices().nth(c).map_or(code.len(), |(b, _)| b);
+    let mut count = 0;
+    // Accumulations and zero minus a dot: both read a `checked_add`/`checked_sub` call.
+    for op in [".checked_add(", ".checked_sub("] {
+        let mut from = 0;
+        while let Some(at) = code[from..].find(op) {
+            let byte = from + at;
+            from = byte + op.len();
+            let dot = code[..byte].chars().count();
+            let start = receiver_start(&s, dot);
+            let receiver: String = s[start..dot].iter().collect();
+            let arg = &code[from..];
+            if op == ".checked_sub("
+                && (receiver == "zero" || receiver.ends_with("Rat::from_int(0)"))
+                && past_path_prefix(arg).starts_with("dot_rat(")
+            {
+                count += 1;
+                continue;
+            }
+            if receiver.is_empty() || !receiver.chars().all(ident) {
+                continue;
+            }
+            let lhs = code[..byte_of(start)].trim_end();
+            let Some(lhs) = lhs.strip_suffix('=') else {
+                continue;
+            };
+            if lhs.ends_with(['=', '<', '>', '!', '+', '-', '*', '/']) {
+                continue;
+            }
+            let lhs = lhs.trim_end();
+            let accumulates = trailing_name(lhs) == Some(receiver.as_str())
+                && !lhs[..lhs.len() - receiver.len()].ends_with(['.', ':']);
+            if accumulates
+                && loop_indices(&s, start)
+                    .iter()
+                    .any(|k| product_on_index(arg, k))
+            {
+                count += 1;
+            }
+        }
+    }
+    // Unrolled sums: a link from one index's product to the next; a chain counts at its first.
+    let mut links: Vec<(usize, usize)> = Vec::new();
+    let mut from = 0;
+    while let Some(at) = code[from..].find(".checked_mul(") {
+        let byte = from + at;
+        from = byte + ".checked_mul(".len();
+        let dot = code[..byte].chars().count();
+        let first = byte_of(receiver_start(&s, dot));
+        let Some((bases, i, len)) = index_product(&code[first..]) else {
+            continue;
+        };
+        let Some(rest) = into_a_sum(&code[first + len..]) else {
+            continue;
+        };
+        let next = code.len() - rest.len();
+        let Some((next_bases, j, _)) = index_product(rest) else {
+            continue;
+        };
+        let same = next_bases == bases || next_bases == [bases[1], bases[0]];
+        if same && j == i + 1 {
+            links.push((first, next));
+        }
+    }
+    count
+        + links
+            .iter()
+            .filter(|(first, _)| !links.iter().any(|(_, next)| next == first))
+            .count()
+}
+
 #[test]
-fn component_wise_rat_arithmetic_calls_the_one_home() {
+fn rat_array_arithmetic_calls_its_one_home() {
     let mut found: BTreeMap<String, usize> = BTreeMap::new();
     for (rel, path) in crate::comparators::product_sources() {
-        let n = copies_in(&std::fs::read_to_string(&path).expect("read"));
+        let text = std::fs::read_to_string(&path).expect("read");
+        let n = copies_in(&text) + dot_copies_in(&text);
         if n > 0 {
             found.insert(rel, n);
         }
@@ -485,9 +661,9 @@ fn component_wise_rat_arithmetic_calls_the_one_home() {
         .collect();
     assert_eq!(
         found, allowed,
-        "a `Rat` array's components are added, subtracted, scaled or negated one by one outside \
-         the list -- call `nacre_exact::vec_add_rat`, `vec_sub_rat`, `vec_scale_rat` or \
-         `vec_neg_rat`"
+        "`Rat` array arithmetic is spelled out outside the list -- call \
+         `nacre_exact::vec_add_rat`, `vec_sub_rat`, `vec_scale_rat` or `vec_neg_rat` for \
+         components, `dot_rat` for a sum of products, `plane_coeffs_at_rat` for `[n, -n.p]`"
     );
 }
 
@@ -792,6 +968,146 @@ fn the_scan_reads_what_it_should() {
     );
     assert_eq!(
         one("// [a[0].checked_sub(b[0])?, a[1].checked_sub(b[1])?]"),
+        0,
+        "a comment"
+    );
+}
+
+/// The dot product's rules on strings, as [`the_scan_reads_what_it_should`] is for the components'.
+#[test]
+fn the_dot_scan_reads_what_it_should() {
+    let one = |t: &str| dot_copies_in(t);
+    // Accumulations.
+    assert_eq!(
+        one("for k in 0..3 {\n    acc = acc.checked_add(c[k].checked_mul(p[k])?)?;\n}"),
+        1
+    );
+    assert_eq!(
+        one(
+            "for (i, ni) in n.iter().enumerate() {\n    d = d.checked_sub(n[i].checked_mul(q[i])?)?;\n}"
+        ),
+        1,
+        "subtracted, under an enumerate counter"
+    );
+    assert_eq!(
+        one(
+            "for (k, xk) in x.iter().enumerate() {\n    acc = acc.checked_add(xk.checked_mul(y[k])?)?;\n}"
+        ),
+        1,
+        "the element on the right of the product"
+    );
+    assert_eq!(
+        one(
+            "for k in 0..3 {\n    v = v.checked_add(c[k].checked_mul(sr.at[k].checked_sub(o[k])?)?)?;\n}"
+        ),
+        1,
+        "a difference inside the product"
+    );
+    assert_eq!(
+        one(
+            "for k in 0..3 {\n    d = d.checked_add(n[k].checked_mul(p[k])?)?;\n    let q = p[k].checked_add(t[k])?;\n    d = d.checked_sub(m[k].checked_mul(q)?)?;\n}"
+        ),
+        2,
+        "two in one loop, one factor bound to a name"
+    );
+    assert_eq!(
+        one("for k in 0..3 {\n    acc = acc.checked_add(c[k])?;\n}"),
+        0,
+        "a sum of elements"
+    );
+    assert_eq!(
+        one("for k in 0..3 {\n    acc = acc.checked_add(&x[k].checked_mul_rat(mu[k])?)?;\n}"),
+        0,
+        "another kind of number"
+    );
+    assert_eq!(
+        one("for k in 0..3 {\n    b = a.checked_add(c[k].checked_mul(p[k])?)?;\n}"),
+        0,
+        "no accumulation: another name is written"
+    );
+    assert_eq!(
+        one("for k in 0..3 {\n    f(k);\n}\nacc = acc.checked_add(c[k].checked_mul(p[k])?)?;"),
+        0,
+        "a loop that closed before it"
+    );
+    // Unrolled sums.
+    assert_eq!(
+        one("a[0].checked_mul(b[0])?.checked_add(a[1].checked_mul(b[1])?)"),
+        1
+    );
+    assert_eq!(
+        one(
+            "x[0].checked_mul(y[0])?\n    .checked_add(x[1].checked_mul(y[1])?)?\n    .checked_add(x[2].checked_mul(y[2])?)"
+        ),
+        1,
+        "three terms, counted once"
+    );
+    assert_eq!(
+        one("a[0].checked_mul(b[0]).and_then(|x| x.checked_add(a[1].checked_mul(b[1])?))"),
+        1,
+        "through `and_then`"
+    );
+    assert_eq!(
+        one("a[0].checked_mul(b[0])?.checked_add(b[1].checked_mul(a[1])?)"),
+        1,
+        "the factors in the other order"
+    );
+    assert_eq!(
+        one("d[0].checked_mul(d[0])?.checked_add(d[1].checked_mul(d[1])?)"),
+        1,
+        "a squared length"
+    );
+    assert_eq!(
+        one("a[1].checked_mul(b[2])?.checked_sub(a[2].checked_mul(b[1])?)"),
+        0,
+        "a cross product's crossed factors"
+    );
+    assert_eq!(
+        one("a[0].checked_mul(b[1])?.checked_add(a[1].checked_mul(b[2])?)"),
+        0,
+        "a sum whose factors stand at different indices"
+    );
+    assert_eq!(
+        one("a[0].checked_mul(b[0])?.checked_sub(a[1].checked_mul(b[1])?)"),
+        0,
+        "a difference of products"
+    );
+    assert_eq!(
+        one("a[0].checked_mul(b[0])?.checked_add(c[1].checked_mul(d[1])?)"),
+        0,
+        "two terms of different arrays"
+    );
+    // A plane through a point.
+    assert_eq!(
+        one("let k = nacre_exact::Rat::from_int(0).checked_sub(nacre_exact::dot_sq(m, o)?)?;"),
+        0,
+        "another function"
+    );
+    assert_eq!(
+        one("let k = nacre_exact::Rat::from_int(0).checked_sub(nacre_exact::dot_rat(m, o)?)?;"),
+        1
+    );
+    assert_eq!(
+        one("let d = Rat::from_int(0).checked_sub(crate::dot_rat(w, o)?)?;"),
+        1
+    );
+    assert_eq!(
+        one("[n[0], n[1], n[2], zero.checked_sub(dot_rat(&n, &p)?)?]"),
+        1,
+        "in the literal, from a zero bound to a name"
+    );
+    assert_eq!(
+        one("dot_rat(o1, o1)?.checked_sub(dot_rat(o2, o2)?)"),
+        0,
+        "a dot taken from another"
+    );
+    assert_eq!(
+        one("c[3].checked_sub(dot_rat(&n, &t)?)"),
+        0,
+        "a dot taken from a constant term"
+    );
+    assert_eq!(
+        one("// acc: a[0].checked_mul(b[0])?.checked_add(a[1].checked_mul(b[1])?)"),
         0,
         "a comment"
     );

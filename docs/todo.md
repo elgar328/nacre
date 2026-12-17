@@ -520,13 +520,13 @@ doc). 그래서 스크립트의 모든 중간값이 끝까지 살아 있고, 살
 2,000줄을 넘는다 — 각각 주제별 폴더로 나눈다. 옮길 때 볼 것은 overview 「작업 스타일」의 «테스트의 자리»·«파일 경로에 기대는
 테스트» 문단이다.
 
-### 상수항에 누적하는 내적 루프 여섯
+### 부호만 읽는 자리가 넘치면 거절하는 것
 
-`Rat` 배열의 성분별 합·차·스칼라배·부호 바꾸기는 `nacre-exact` 의 `vec_*_rat` 넷이 답하고 `tests/instruments/vec_arith.rs`
-가 사본을 막는다. 남은 것은 상수항에 성분 곱을 차례로 누적하는 루프 여섯 — `plane_residual_sign`, `AxisAffine`·`Isometry` 의
-`plane_coeffs`, `plane_from_point_normal`, `in_faces.rs` 의 `rim_plane`, `names.rs` 의 `shared_line`. `dot3_rat` 으로 바꾸면
-중간값이 달라 넘침 집합이 바뀔 수 있으니 자리마다 그 집합을 재고 옮긴다. `Isometry::plane_coeffs`·`rim_plane`·`shared_line` 은
-루프 안에서 성분 하나를 지역 변수로 짓거나 곱 안에서 빼어, 스캔이 못 본다.
+내적이나 평면 잔차의 **부호만** 읽으면서 checked `dot_rat` 으로 값을 짓는 자리들이 있다 — `quad.rs` 의 `tilt`, `fillet.rs` 의 `along`·`convex`,
+`prism.rs` 의 `sweep_up`, `planes/mod.rs` 의 `arc_contains`, 잔차는 `loops.rs` 의 `at_centre` 같은 것. 값이 `i128` 을 넘치면 대개 거절하고,
+`translation_fixes_plane`·`pierce_point` 는 «0 이 아니다» 로 읽는다. 그 부호는 `dot_sign_rat`·`plane_residual_sign` 이 늘 답한다. 첫걸음은
+`dot_rat` 을 부르는 자리 전부를 «값을 쓴다 / 부호만 읽는다» 로 가르고, 부호만 읽는 자리마다 거기서 답해도 이어지는 계산이 곧 넘치는지
+재는 것이다 — 둘 다 하지 않았다.
 
 ## 보류 — 인구가 생기면
 
