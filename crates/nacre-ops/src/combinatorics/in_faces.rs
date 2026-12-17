@@ -47,15 +47,8 @@ pub(crate) fn point_in_faces_rat(
     // The half this road counts is **ahead** of the origin, so its cut plane's negative side is
     // `dir·(x − p) > 0` — the mirror of the named road, which counts behind. Either half has the
     // same parity; what matters is that one road picks one.
-    let Some(ahead) = (|| {
-        let n = nacre_exact::vec_neg_rat(dir)?;
-        Some([
-            n[0],
-            n[1],
-            n[2],
-            zero.checked_sub(nacre_exact::dot_rat(&n, p)?)?,
-        ])
-    })() else {
+    let Some(ahead) = (|| nacre_exact::plane_coeffs_at_rat(&nacre_exact::vec_neg_rat(dir)?, p))()
+    else {
         return Ok(Said::Unformed);
     };
     let Some(line) = planes_through_line(p, dir) else {
@@ -612,8 +605,7 @@ fn curved_count(
     let Some(half) = (|| {
         let d = stored_line_dir(jd, a, b)?;
         let at = nacre_exact::three_planes_rat([ca, cb, cc])?;
-        let d0 = nacre_exact::Rat::from_int(0).checked_sub(nacre_exact::dot_rat(&d, &at)?)?;
-        Some([d[0], d[1], d[2], d0])
+        nacre_exact::plane_coeffs_at_rat(&d, &at)
     })() else {
         return Err(Said::Abstain);
     };
@@ -628,12 +620,8 @@ fn curved_count(
 /// the axis. The loops road builds it for every ⊥ class it meets.
 fn rim_plane(def: &nacre_topo::CylinderDef, t: nacre_exact::Rat) -> Option<[nacre_exact::Rat; 4]> {
     let (o, m) = (def.origin(), def.dir());
-    let mut d0 = nacre_exact::Rat::from_int(0);
-    for k in 0..3 {
-        let at = o[k].checked_add(t.checked_mul(m[k])?)?;
-        d0 = d0.checked_sub(m[k].checked_mul(at)?)?;
-    }
-    Some([m[0], m[1], m[2], d0])
+    let at = nacre_exact::vec_add_rat(&o, &nacre_exact::vec_scale_rat(&m, t)?)?;
+    nacre_exact::plane_coeffs_at_rat(&m, &at)
 }
 
 /// **A point of a lateral's chart, as [`loop_parity`] asks it** — the plane whose section the

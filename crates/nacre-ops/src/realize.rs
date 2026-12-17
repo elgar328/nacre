@@ -2190,9 +2190,7 @@ pub(crate) fn pair_rulings(
 /// The plane [`pair_rulings`] gives each ruling's foot on: across `c`'s axis, through its origin.
 /// `None` on overflow.
 pub(crate) fn pair_feet_plane(c: &nacre_topo::CylinderDef) -> Option<[nacre_exact::Rat; 4]> {
-    let (o, m) = (c.origin(), c.dir());
-    let k = nacre_exact::Rat::from_int(0).checked_sub(nacre_exact::dot_rat(&m, &o)?)?;
-    Some([m[0], m[1], m[2], k])
+    nacre_exact::plane_coeffs_at_rat(&c.dir(), &c.origin())
 }
 
 /// **Which of `rulings` passes through `foot`** — its place in the list, or `None` where none

@@ -333,10 +333,7 @@ fn arc_extremum_winding(
             nacre_exact::cross3_rat(&m, &e)
         })()
         .ok_or_else(width)?;
-        let h_plane = nacre_exact::dot_rat(&n_h, &o)
-            .and_then(|d| zero.checked_sub(d))
-            .map(|d| [n_h[0], n_h[1], n_h[2], d])
-            .ok_or_else(width)?;
+        let h_plane = nacre_exact::plane_coeffs_at_rat(&n_h, &o).ok_or_else(width)?;
         let ext = match plane_plane_cylinder(&cap, &h_plane, &o, &m, r2).ok_or_else(width)? {
             // `s` ascends along `line.dir()`, and the two roots are the section's extremes of
             // coordinate `a` — they differ in `a`, so `dir[a] ≠ 0` and the smaller one is read off

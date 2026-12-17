@@ -425,13 +425,6 @@ pub(super) fn planes_through_line(
         }
     }
     let [n0, n1] = <[[Rat; 3]; 2]>::try_from(ns).ok()?;
-    let plane = |n: [Rat; 3]| -> Option<[Rat; 4]> {
-        Some([
-            n[0],
-            n[1],
-            n[2],
-            zero.checked_sub(nacre_exact::dot_rat(&n, p)?)?,
-        ])
-    };
+    let plane = |n: [Rat; 3]| nacre_exact::plane_coeffs_at_rat(&n, p);
     Some([plane(n0)?, plane(n1)?])
 }

@@ -1179,3 +1179,35 @@ fn the_cache_frame_rounds_the_true_unit_frame() {
     assert_eq!(wide, cyl_unit_frame_f64(&v(1, 1, 1), &v(1, -1, 0)).unwrap());
     assert!(cyl_unit_frame_f64(&v(0, 0, 1), &v(0, 0, 2)).is_none());
 }
+
+/// **The plane through a point keeps its normal as stated** — `[n, −n·p]` with `n` neither scaled
+/// nor sign-fixed, while [`crate::plane_from_point_normal`] is the same plane canonicalized: a
+/// normal of `2` stays `2`, a normal along `−x` stays `−1` (the canonical form would make both
+/// `[1, 0, 0, −3]`), and the constant is `−n·p`, not `+n·p`.
+#[test]
+fn the_plane_through_a_point_keeps_its_stated_normal() {
+    use crate::{Rat, plane_coeffs_at_rat, plane_from_point_normal};
+    let q = |n: i128| Rat::from_int(n);
+    let p = [q(3), q(1), q(5)];
+    assert_eq!(
+        plane_coeffs_at_rat(&[q(2), q(0), q(0)], &p),
+        Some([q(2), q(0), q(0), q(-6)])
+    );
+    assert_eq!(
+        plane_coeffs_at_rat(&[q(-1), q(0), q(0)], &p),
+        Some([q(-1), q(0), q(0), q(3)])
+    );
+    assert_eq!(
+        plane_from_point_normal([q(-1), q(0), q(0)], p),
+        Some([q(1), q(0), q(0), q(-3)])
+    );
+    // Every component of the normal is read: 1·3 + 2·1 + 3·5 = 20.
+    assert_eq!(
+        plane_coeffs_at_rat(&[q(1), q(2), q(3)], &p),
+        Some([q(1), q(2), q(3), q(-20)])
+    );
+    assert_eq!(
+        plane_coeffs_at_rat(&[q(i128::MAX), q(0), q(0)], &[q(2), q(0), q(0)]),
+        None
+    );
+}

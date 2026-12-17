@@ -774,12 +774,13 @@ pub fn axial_side(
 
 /// [`axial_side`] for a normal `w` already across the axis: the plane through `o` with normal `w`.
 fn side_of_axis_plane(w: &[Rat; 3], o: &[Rat; 3], at: (&MeetLine, &QuadVal)) -> Option<i8> {
-    let d = Rat::from_int(0).checked_sub(crate::dot_rat(w, o)?)?;
-    Some(match plane_side(&[w[0], w[1], w[2], d], at.0, at.1) {
-        Orient::Positive => 1,
-        Orient::Negative => -1,
-        Orient::Zero => 0,
-    })
+    Some(
+        match plane_side(&crate::plane_coeffs_at_rat(w, o)?, at.0, at.1) {
+            Orient::Positive => 1,
+            Orient::Negative => -1,
+            Orient::Zero => 0,
+        },
+    )
 }
 
 /// **Which way a plane section of the cylinder runs at one of its points, against a direction

@@ -5,11 +5,24 @@ use super::*;
 /// rational by construction rather than lifted from f64 coefficients. `None` on `i128` overflow.
 #[doc(hidden)]
 pub fn plane_from_point_normal(n: [Rat; 3], point: [Rat; 3]) -> Option<[Rat; 4]> {
-    let mut d = Rat::from_int(0);
-    for i in 0..3 {
-        d = d.checked_sub(n[i].checked_mul(point[i])?)?;
-    }
-    canonical_plane_coeffs([n[0], n[1], n[2], d])
+    canonical_plane_coeffs(plane_coeffs_at_rat(&n, &point)?)
+}
+
+/// The plane with normal `n` through `p` as stated — `[n, −n·p]`, the normal neither scaled nor
+/// sign-fixed, so the plane's positive side is the one `n` points to. `None` on `i128` overflow.
+///
+/// [`plane_from_point_normal`] is this canonicalized, for a caller that wants the plane's name; a
+/// caller that reads a side off `n`'s own direction takes this one.
+// The one home of the plane through a point: the scan in
+// `nacre-ops/tests/instruments/vec_arith.rs` catches the ordinary spellings of another `0 − n·p`.
+#[doc(hidden)]
+pub fn plane_coeffs_at_rat(n: &[Rat; 3], p: &[Rat; 3]) -> Option<[Rat; 4]> {
+    Some([
+        n[0],
+        n[1],
+        n[2],
+        Rat::from_int(0).checked_sub(dot_rat(n, p)?)?,
+    ])
 }
 
 /// The canonical rational plane through three points, normal `(b − a) × (c − a)` — the exact twin
