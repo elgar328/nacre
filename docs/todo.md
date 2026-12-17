@@ -861,3 +861,12 @@ design 「미결」의 계보 참조(`OpRef`)·op 로그 소유자(`Document`)·
 `Unrealized` 면 `left_unrealized`, `Ceiling` 이면 법선이 `Unrealized` 가 아닐 때 `left_undecided` 다.
 `a_datum_through_wide_meets_keeps_its_name` 이 그 꼴이지만, 치른 실현이 답하는 꼭짓점을 픽스처가 손으로 `Unrealized` 로
 넣은 것이다 — 제품 도로의 인구는 재지 않았다.
+
+### 걷기는 면의 곡면만 옮긴다 — 인구가 생기면
+
+`transform_solid` 는 면의 곡면만 옮기고(1단계) 간선의 담체 둘을 그 표(`surf_map`)에서 꺼낸다(4단계). `validate` 는 한 곡면
+위 두 면 사이 간선이 그 곡면과 다른 곡면 하나를 담체로 드는 것을 허락하므로(원통 패널과 이웃 띠가 공유하는 호), 그 다른 곡면이
+어느 면의 곡면도 아니면 꺼내기가 패닉한다 — 정점 정의는 제 면의 평면이고 간선 담체 하나만 외래인 손 구성 솔리드를 옮기면
+그렇다. 그런 간선을 가진 솔리드는 nacre-ops 스위트·census 에서 0 이다(손 픽스처 `a_foreign_definition_is_rejected` 는 정점
+정의도 외래라 걷기 전에 거절되고, 같은 반지름 동축 원통 둘의 fuse 는 옆면이 한 면으로 합쳐진다) — 생기면 걷기가 읽는 곡면을
+간선 담체까지 모두 옮긴다.

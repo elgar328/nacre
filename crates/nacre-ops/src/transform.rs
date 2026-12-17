@@ -759,8 +759,10 @@ fn transform_solid(
     let mut memo = crate::realize::PlaneMemo::default();
     for &eh in &edge_order {
         let e = *model.edge(eh);
-        // The carriers move with the surfaces (pass 1 mapped every reachable one, so the
-        // lookups cannot miss); `push_edge` re-canonicalizes the pair. A rigid image keeps what
+        // The carriers move with the surfaces pass 1 mapped, which are the faces' surfaces only:
+        // an edge between two faces on one surface may carry another surface (`validate` allows
+        // it), and that carrier is not in `surf_map`, so the lookup panics. No solid in the suite
+        // or the census has one (todo); `push_edge` re-canonicalizes the pair. A rigid image keeps what
         // decided the source edge's curve: its endpoints stay apart (`Coincident`), and the
         // plane–axis relation is a relation of directions a rigid motion keeps
         // (`Model::plane_cylinder_relation` reads the moved statements through their chains, so
