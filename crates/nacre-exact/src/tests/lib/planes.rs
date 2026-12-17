@@ -1211,3 +1211,20 @@ fn the_plane_through_a_point_keeps_its_stated_normal() {
         None
     );
 }
+
+/// **A turn leaves the pivot's coordinate along its axis out of the plane** — a plane across the
+/// axis is its own image, however far along the axis the pivot is stated. Here the product of that
+/// coordinate with the normal's `2` would leave `i128`, so a spelling that multiplies the two
+/// answers `None`.
+#[test]
+fn a_turn_leaves_the_pivot_along_its_axis_out_of_the_plane() {
+    use crate::{Angle, Axis, Isometry, Rat, Rotation};
+    let q = |n: i128| Rat::from_int(n);
+    let turn = Isometry::rotation(Rotation {
+        axis: Axis::Z,
+        pivot: [q(0), q(0), q(i128::MAX)],
+        angle: Angle::from_deg(q(90)).unwrap(),
+    });
+    let plane = [q(0), q(0), q(2), q(1)];
+    assert_eq!(turn.plane_coeffs(plane), Some(plane));
+}

@@ -81,11 +81,9 @@ pub fn plane_residual_sign(name: &PlaneName, p: [Rat; 3]) -> i8 {
     match name {
         PlaneName::Narrow(c) => {
             let narrow = || -> Option<i8> {
-                let mut acc = c[3];
-                for k in 0..3 {
-                    acc = acc.checked_add(c[k].checked_mul(p[k])?)?;
-                }
-                Some(rat_sign(acc))
+                Some(rat_sign(
+                    c[3].checked_add(dot_rat(&[c[0], c[1], c[2]], &p)?)?,
+                ))
             };
             narrow().unwrap_or_else(|| {
                 // A canonical narrow name is a primitive integer vector (the invariant

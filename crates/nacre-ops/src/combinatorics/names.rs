@@ -535,14 +535,10 @@ pub(crate) fn shared_line(
     // canonicalized.
     let (o, m) = (def.origin(), def.dir());
     let c = nacre_exact::cross3_rat(&m, &[w[0], w[1], w[2]])?;
-    let mut v = nacre_exact::Rat::from_int(0);
-    for k in 0..3 {
-        v = v.checked_add(c[k].checked_mul(sr.at[k].checked_sub(o[k])?)?)?;
-    }
-    let side = match v.cmp(&nacre_exact::Rat::from_int(0)) {
-        std::cmp::Ordering::Greater => 1,
-        std::cmp::Ordering::Less => -1,
-        std::cmp::Ordering::Equal => 0,
+    let side = match nacre_exact::dot_sign_rat(&c, &nacre_exact::vec_sub_rat(&sr.at, &o)?) {
+        nacre_exact::Orient::Positive => 1,
+        nacre_exact::Orient::Negative => -1,
+        nacre_exact::Orient::Zero => 0,
     };
     Some(SharedLine { other, cyl, side })
 }

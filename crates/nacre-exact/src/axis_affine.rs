@@ -145,11 +145,7 @@ impl AxisAffine {
     /// `n' = M·n`, `d' = d − n'·t` (`M` is orthogonal, so `n·x = n'·(M·x)`).
     pub fn plane_coeffs(&self, c: [Rat; 4]) -> Option<[Rat; 4]> {
         let n = self.dir_rat([c[0], c[1], c[2]])?;
-        let t = self.t?;
-        let mut d = c[3];
-        for k in 0..3 {
-            d = d.checked_sub(n[k].checked_mul(t[k])?)?;
-        }
+        let d = c[3].checked_sub(dot_rat(&n, &self.t?)?)?;
         canonical_plane_coeffs([n[0], n[1], n[2], d])
     }
 

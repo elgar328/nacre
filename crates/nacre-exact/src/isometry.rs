@@ -226,13 +226,15 @@ impl Isometry {
                 (m, r.pivot)
             }
         };
-        // d' = d + n·p − n'·(p + t)
-        let mut d = c[3];
-        for k in 0..3 {
-            d = d.checked_add(n[k].checked_mul(pivot[k])?)?;
-            let q = pivot[k].checked_add(self.translate[k])?;
-            d = d.checked_sub(n2[k].checked_mul(q)?)?;
-        }
+        // d' = d + n·p − n'·(p + t), read as d + (n − n')·p − n'·t: the rotation fixes its axis's
+        // component of the normal, so that component of `n − n'` is exactly zero and the pivot's
+        // coordinate along the axis enters no product. Written as `n·p − n'·(p + t)`, its two
+        // equal terms would cancel only in the partial sums, where they can leave `i128`. The price
+        // is the subtraction `n − n'`, which can leave `i128` where that spelling would not: the
+        // normal `(i128::MAX, 1, 0)` turned 90° about z, the pivot at the origin.
+        let d = c[3]
+            .checked_add(dot_rat(&vec_sub_rat(&n, &n2)?, &pivot)?)?
+            .checked_sub(dot_rat(&n2, &self.translate)?)?;
         canonical_plane_coeffs([n2[0], n2[1], n2[2], d])
     }
 
