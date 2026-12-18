@@ -32,6 +32,12 @@
 //! bound by `let mut` or `if let Some(…)`, unpacked from a tuple, matched on, or carried through
 //! a closure before it is compared talks it around.
 //!
+//! **A sign changes spelling in one place** — `Orient`'s `signum`, `from_positive`, negation and
+//! `Ordering` conversions, `Rat::sign`, exact's `big_orient` (and `big_sign`, its integer) — and
+//! product code calls it rather than writing `Positive => 1` again. [`spelling_changes_in`] catches
+//! a match arm or an `if` chain that moves a sign from one spelling to another, and its file goes
+//! on [`SPELLING_ALLOWED`] when the move is another job (a rank, a parity, an `f64`).
+//!
 //! Being textual it can be talked around: a named closure handed to `.map(neg)`, an element bound
 //! to a local first, the second element of a `zip`; a dot accumulated by a `fold`, over a `zip` or
 //! over a reversed range (`(0..3).rev()`), unrolled from the last index down, or summed from
@@ -39,8 +45,8 @@
 //! `.and_then(|d| zero.checked_sub(d))` — before it is taken from zero. It reads no types: a
 //! `QuadVal` or integer array spelled the same way is caught too, and its file goes on [`ALLOWED`]
 //! with the reason. It is a tripwire on the ordinary way to write a copy, not a proof — so
-//! [`the_scan_reads_what_it_should`] and [`the_dot_scan_reads_what_it_should`] pin the rules
-//! against literal lines.
+//! [`the_scan_reads_what_it_should`], [`the_dot_scan_reads_what_it_should`] and
+//! [`the_spelling_scan_reads_what_it_should`] pin the rules against literal lines.
 
 use std::collections::BTreeMap;
 
@@ -679,9 +685,12 @@ fn zero_at(t: &str) -> Option<usize> {
 const COMPARISONS: [&str; 6] = [" == ", " != ", " <= ", " >= ", " < ", " > "];
 
 /// `t` starts with a comparison of the value just read against zero: ` == Z` (or `!=`, `<`, `>`,
-/// `<=`, `>=`), `.cmp(&Z)`, `.numer()` against `0` by any of those, or a component walk
+/// `<=`, `>=`), `.cmp(&Z)`, `.sign()`, `.numer()` against `0` by any of those, or a component walk
 /// `.iter().all/any(|x| *x == Z)`.
 fn compared_with_zero(t: &str) -> bool {
+    if t.starts_with(".sign()") {
+        return true;
+    }
     for op in COMPARISONS {
         if let Some(rest) = t.strip_prefix(op) {
             return zero_at(rest).is_some();
@@ -879,6 +888,382 @@ fn sign_reads_in(text: &str) -> usize {
                 all &= zero_test;
             }
             if uses > 0 && all {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
+/// The files allowed to move a sign between spellings by hand, with how many places and why.
+const SPELLING_ALLOWED: &[(&str, usize, &str)] = &[
+    (
+        "nacre-exact/src/rat.rs",
+        14,
+        "the home: `Orient`'s `signum`, `from_positive`, negation and `Ordering` conversions, and \
+         `Rat::sign`",
+    ),
+    (
+        "nacre-exact/src/bigkernel.rs",
+        3,
+        "the home: `big_orient`, which `big_sign` reads",
+    ),
+    (
+        "nacre-exact/src/quad.rs",
+        2,
+        "`root_sum_side`'s ladder and `cylinders_nested`'s answer a comparison of radicals, not a \
+         sign spelled before",
+    ),
+    (
+        "nacre-judge/src/kernel/frame3/det3.rs",
+        1,
+        "`chain_parity` turns a count's parity into `±1`, not a value's sign",
+    ),
+    (
+        "nacre-ops/src/combinatorics/direction.rs",
+        4,
+        "a turn's three answers as priority tiers, and a tie broken by `before` — ranks, not signs",
+    ),
+    (
+        "nacre-tess/src/polygon/monotone.rs",
+        1,
+        "a sort's comparator reads «comes before» as `Less` — an order, not a sign",
+    ),
+    (
+        "nacre-predicates/src/lib.rs",
+        1,
+        "`sgn` of an `f64`, in the crate `nacre_exact` stands on, where `Orient` is not",
+    ),
+];
+
+/// The types whose variants spell a sign.
+const SIGN_TYPES: [&str; 3] = ["Orient", "Ordering", "Sign"];
+
+/// The variants that spell a sign: `Orient`'s, `Ordering`'s and `num_bigint::Sign`'s.
+const SIGN_VARIANTS: [&str; 9] = [
+    "Positive", "Negative", "Zero", "Less", "Equal", "Greater", "Plus", "Minus", "NoSign",
+];
+
+/// The integer suffixes a sign literal may carry.
+const INT_SUFFIXES: [&str; 12] = [
+    "i8", "i16", "i32", "i64", "i128", "isize", "u8", "u16", "u32", "u64", "u128", "usize",
+];
+
+/// `t` names a sign variant: bare, or under a path whose last step is one of [`SIGN_TYPES`].
+fn sign_variant(t: &str) -> bool {
+    let t = t.trim();
+    if !t.chars().all(|c| ident(c) || c == ':') {
+        return false;
+    }
+    let (path, last) = match t.rsplit_once("::") {
+        Some((p, l)) => (Some(p), l),
+        None => (None, t),
+    };
+    SIGN_VARIANTS.contains(&last)
+        && path.is_none_or(|p| SIGN_TYPES.contains(&p.rsplit("::").next().unwrap_or(p)))
+}
+
+/// `t` is `-1`, `0` or `1`, with an integer suffix or without.
+fn sign_literal(t: &str) -> bool {
+    let t = t.trim();
+    let body = t.strip_prefix('-').unwrap_or(t);
+    let Some(rest) = body.strip_prefix(['0', '1']) else {
+        return false;
+    };
+    let suffix = rest.trim_start_matches('_');
+    suffix.is_empty() || INT_SUFFIXES.contains(&suffix)
+}
+
+/// What `t` is once the carriers around it are taken off: `return` (with its `;`), a block holding
+/// nothing but it, a reference `&`, parentheses, `Some(…)` and `Ok(…)`. A `pattern` is taken out of
+/// any one-argument constructor too (`Decision::Sign(…)`); a value is taken out of a tuple's first
+/// element instead, as a value's `End(0)` is an index and `(1, true)` still carries the sign.
+fn peeled(t: &str, pattern: bool) -> String {
+    let mut t = t.trim().to_string();
+    loop {
+        if let Some(r) = t.strip_prefix("return ") {
+            t = r.trim().trim_end_matches(';').trim_end().to_string();
+            continue;
+        }
+        if let Some(r) = t.strip_prefix('&') {
+            t = r.trim().to_string();
+            continue;
+        }
+        let s: Vec<char> = t.chars().collect();
+        let Some(&last) = s.last() else {
+            return t;
+        };
+        if !matches!(last, ')' | '}') {
+            return t;
+        }
+        let Some(o) = opener(&s, s.len() - 1) else {
+            return t;
+        };
+        let head: String = s[..o].iter().collect();
+        let parts = pieces(&s, o);
+        let inner = |(a, b): (usize, usize)| s[a..b].iter().collect::<String>();
+        t = match last {
+            '}' if o == 0 => inner((1, s.len() - 1)).trim().to_string(),
+            ')' if head.is_empty() && (parts.len() == 1 || !pattern) && !parts.is_empty() => {
+                inner(parts[0])
+            }
+            ')' if parts.len() == 1
+                && (["Some", "Ok"].contains(&head.as_str())
+                    || (pattern
+                        && !head.is_empty()
+                        && head.chars().all(|c| ident(c) || c == ':'))) =>
+            {
+                inner(parts[0])
+            }
+            _ => return t,
+        };
+    }
+}
+
+/// `t` cut at its first top-level ` if ` — a match arm's pattern without its guard.
+fn without_guard(t: &str) -> &str {
+    let mut depth = 0usize;
+    for (b, c) in t.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            ' ' if depth == 0 && t[b..].starts_with(" if ") => return &t[..b],
+            _ => {}
+        }
+    }
+    t
+}
+
+/// `t` split at its top-level `|` — a pattern's alternatives.
+fn alternatives(t: &str) -> Vec<String> {
+    let (mut out, mut from, mut depth) = (Vec::new(), 0, 0usize);
+    for (b, c) in t.char_indices() {
+        match c {
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth = depth.saturating_sub(1),
+            '|' if depth == 0 => {
+                out.push(t[from..b].to_string());
+                from = b + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(t[from..].to_string());
+    out.into_iter()
+        .map(|a| a.trim().to_string())
+        .filter(|a| !a.is_empty())
+        .collect()
+}
+
+/// The pattern of the match arm whose `=>` is at `arrow`: back to the `,` or bracket before it, or
+/// to the block that closes the arm before it.
+fn arm_pattern(s: &[char], arrow: usize) -> String {
+    let mut k = arrow;
+    while k > 0 {
+        match s[k - 1] {
+            ')' | ']' => match opener(s, k - 1) {
+                Some(o) => k = o,
+                None => break,
+            },
+            '}' => {
+                let Some(o) = opener(s, k - 1) else {
+                    break;
+                };
+                if s[..o].iter().collect::<String>().trim_end().ends_with("=>") {
+                    break;
+                }
+                k = o;
+            }
+            ',' | ';' | '(' | '[' | '{' => break,
+            _ => k -= 1,
+        }
+    }
+    s[k..arrow].iter().collect()
+}
+
+/// The value of the match arm whose `=>` is at `arrow`: its block, or up to the `,` or bracket
+/// that ends it.
+fn arm_value(s: &[char], arrow: usize) -> String {
+    let mut k = arrow + 2;
+    while s.get(k).is_some_and(|c| c.is_whitespace()) {
+        k += 1;
+    }
+    let from = k;
+    if s.get(k) == Some(&'{') {
+        return closer(s, k).map_or(String::new(), |c| s[k..=c].iter().collect());
+    }
+    while k < s.len() {
+        match s[k] {
+            '(' | '[' | '{' => match closer(s, k) {
+                Some(c) => k = c + 1,
+                None => break,
+            },
+            ',' | ')' | ']' | '}' => break,
+            _ => k += 1,
+        }
+    }
+    s[from..k].iter().collect()
+}
+
+/// The conditions and the bodies of the `if` chain whose `if` is at `at`, when it ends in a plain
+/// `else`.
+fn chain_parts(s: &[char], at: usize) -> Option<(Vec<String>, Vec<String>)> {
+    let (mut conditions, mut bodies) = (Vec::new(), Vec::new());
+    let mut k = at;
+    loop {
+        // `k` is at an `if`: its condition runs to the first `{` outside a bracket group.
+        k += 2;
+        let from = k;
+        loop {
+            match s.get(k)? {
+                '{' => break,
+                '(' | '[' => k = closer(s, k)? + 1,
+                ';' | ')' | ']' | '}' => return None,
+                '=' if s.get(k + 1) == Some(&'>') => return None,
+                _ => k += 1,
+            }
+        }
+        conditions.push(s[from..k].iter().collect());
+        let close = closer(s, k)?;
+        bodies.push(s[k + 1..close].iter().collect());
+        let rest: String = s[close + 1..].iter().collect();
+        let rest = rest.trim_start();
+        let gap = s.len() - (close + 1) - rest.chars().count();
+        let after_else = rest.strip_prefix("else ")?;
+        let next = close + 1 + gap + "else ".len();
+        if after_else.starts_with("if ") {
+            k = next;
+            continue;
+        }
+        if !after_else.starts_with('{') {
+            return None;
+        }
+        let close = closer(s, next)?;
+        bodies.push(s[next + 1..close].iter().collect());
+        return Some((conditions, bodies));
+    }
+}
+
+/// `t` is a zero: one [`zero_at`] reads, or the literal `0` (`0.0`, suffixed or not).
+fn a_zero(t: &str) -> bool {
+    let t = t.trim();
+    zero_at(t) == Some(t.len()) || {
+        let rest = t.strip_prefix('0').unwrap_or("x");
+        let rest = rest
+            .strip_prefix(".0")
+            .unwrap_or(rest)
+            .trim_start_matches('_');
+        rest.is_empty() || INT_SUFFIXES.contains(&rest) || ["f32", "f64"].contains(&rest)
+    }
+}
+
+/// The condition `t` compares a value with zero, on either side, by one of [`COMPARISONS`].
+fn compares_with_zero(t: &str) -> bool {
+    let t = t.trim();
+    COMPARISONS.iter().any(|op| {
+        t.split_once(op)
+            .is_some_and(|(l, r)| !r.contains(op) && (a_zero(l) || a_zero(r)))
+    })
+}
+
+/// The two values the condition `t` compares by one of [`COMPARISONS`], whichever side each is on.
+fn compared_pair(t: &str) -> Option<[&str; 2]> {
+    let (l, r) = COMPARISONS.iter().find_map(|op| t.split_once(op))?;
+    let mut pair = [l.trim(), r.trim()];
+    pair.sort_unstable();
+    Some(pair)
+}
+
+/// How many places in `text` move a sign from one spelling to another by hand — the work of
+/// `Orient`'s `signum`, `from_positive`, negation and `Ordering` conversions, `Rat::sign` and
+/// `big_orient`:
+///
+/// - a **match arm** whose pattern is a sign variant ([`SIGN_VARIANTS`], under its type's path or
+///   bare, inside a one-argument constructor such as `Some(…)`, or several joined by `|`) and whose
+///   value, once [`peeled`] of `return`, a block, `Some(…)`/`Ok(…)` and a tuple's first element, is
+///   a sign literal (`-1`, `0`, `1`, suffixed or not) or a sign variant; or whose pattern is sign
+///   literals, or `true`/`false`, and whose value is a sign variant;
+/// - an **`if` chain** ending in `else` whose bodies, peeled, are all sign variants, or are all
+///   sign literals, one of them `-1`, where every condition compares a value with zero — a number's
+///   sign by hand;
+/// - a **three-way comparison with zero**, `x.cmp(&Z)` or `Z.cmp(x)` with `Z` a spelling
+///   [`zero_at`] reads (not the integer `0`), whatever wraps it (`Orient::from`, `.into()`, a
+///   `match`) — a `Rat`'s sign, which `Rat::sign` reads;
+/// - a **difference of two comparisons of one pair as `i8`**, `i8::from(x > y) - i8::from(x < y)`
+///   in any order — `Orient::from(x.cmp(&y)).signum()` by hand.
+///
+/// An arm or a chain is one place. A tuple pattern (`(Positive, Negative) => …`), a name under a
+/// guard (`d if d > 0.0 => 1`), a comparison (`o == Positive`), `matches!`, a value that is a name
+/// (`Negative => -up`) or a call (`Positive => of(1)`), `as i8`, and a `bool` turned into a literal
+/// (`if pos { 1 } else { -1 }`, `true => 1`) are not read: a `bool` there is as often a direction
+/// (`ccw`, `up`, `flip`) as a sign, and the text cannot tell which.
+fn spelling_changes_in(text: &str) -> usize {
+    let code = code_of(text);
+    let s: Vec<char> = code.chars().collect();
+    // What a prefix test at `k` reads — bounded, so a test at every character stays linear.
+    let ahead = |k: usize| -> String { s[k..s.len().min(k + 120)].iter().collect() };
+    let word_starts = |k: usize| k == 0 || !(ident(s[k - 1]) || matches!(s[k - 1], '.' | ':'));
+    let mut count = 0;
+    for k in 0..s.len().saturating_sub(1) {
+        if s[k] == '.' && s[k..].starts_with(&['.', 'c', 'm', 'p', '(']) {
+            let rest = ahead(k + ".cmp(".len());
+            let rest = rest.strip_prefix('&').unwrap_or(&rest);
+            if zero_at(rest).is_some_and(|n| rest[n..].starts_with(')')) {
+                count += 1;
+            }
+        }
+        if word_starts(k) && (ident(s[k]) || s[k] == '[') {
+            let rest = ahead(k);
+            if zero_at(&rest).is_some_and(|n| rest[n..].starts_with(".cmp(")) {
+                count += 1;
+            }
+            if rest.starts_with("i8::from(")
+                && let Some(c) = closer(&s, k + "i8::from".len())
+                && ahead(c + 1).starts_with(" - i8::from(")
+                && let Some(d) = closer(&s, c + " - i8::from(".len())
+            {
+                let inner = |a: usize, b: usize| s[a..b].iter().collect::<String>();
+                let first = inner(k + "i8::from(".len(), c);
+                let second = inner(c + " - i8::from(".len() + 1, d);
+                let pair = compared_pair(&first);
+                if pair.is_some() && pair == compared_pair(&second) {
+                    count += 1;
+                }
+            }
+        }
+        if s[k] == '=' && s[k + 1] == '>' {
+            let pattern = arm_pattern(&s, k);
+            let alts: Vec<String> = alternatives(without_guard(pattern.trim()))
+                .iter()
+                .map(|a| peeled(a, true))
+                .collect();
+            if alts.is_empty() {
+                continue;
+            }
+            let value = peeled(&arm_value(&s, k), false);
+            let from_variant = alts.iter().all(|a| sign_variant(a))
+                && (sign_literal(&value) || sign_variant(&value));
+            let from_literal = alts.iter().all(|a| sign_literal(a)) && sign_variant(&value);
+            let from_bool =
+                alts.iter().all(|a| a == "true" || a == "false") && sign_variant(&value);
+            if from_variant || from_literal || from_bool {
+                count += 1;
+            }
+        }
+        let starts_if = s[k..].starts_with(&['i', 'f', ' '])
+            && (k == 0 || !ident(s[k - 1]))
+            && !s[..k]
+                .iter()
+                .collect::<String>()
+                .trim_end()
+                .ends_with("else");
+        if starts_if && let Some((conditions, bodies)) = chain_parts(&s, k) {
+            let bodies: Vec<String> = bodies.iter().map(|b| peeled(b, false)).collect();
+            if bodies.iter().all(|b| sign_variant(b))
+                || (bodies.iter().all(|b| sign_literal(b))
+                    && bodies.iter().any(|b| b.starts_with('-'))
+                    && conditions.iter().all(|c| compares_with_zero(c)))
+            {
                 count += 1;
             }
         }
@@ -1463,6 +1848,16 @@ fn the_sign_scan_reads_what_it_should() {
         1,
         "a residual bound to a name"
     );
+    assert_eq!(
+        one("let o = dot_rat(&a, &b)?.sign();"),
+        1,
+        "`Rat::sign` of the value"
+    );
+    assert_eq!(
+        one("let d = dot_rat(&a, &b)?;\nlet o = d.sign();"),
+        1,
+        "`Rat::sign` of a name"
+    );
     // Values that are used, and spellings that are not this question.
     assert_eq!(
         one("if zero == dot_rat(&a, &b)? * k {}"),
@@ -1538,4 +1933,230 @@ fn the_sign_scan_reads_what_it_should() {
     );
     assert_eq!(one("dot_sign_rat(&a, &b) == Orient::Zero"), 0);
     assert_eq!(one("// dot_rat(&a, &b)? == zero"), 0, "a comment");
+}
+
+#[test]
+fn a_sign_changes_spelling_in_one_place() {
+    let mut found: BTreeMap<String, usize> = BTreeMap::new();
+    for (rel, path) in crate::comparators::product_sources() {
+        let text = std::fs::read_to_string(&path).expect("read");
+        let n = spelling_changes_in(&text);
+        if n > 0 {
+            found.insert(rel, n);
+        }
+    }
+    let allowed: BTreeMap<String, usize> = SPELLING_ALLOWED
+        .iter()
+        .map(|(f, n, _)| (f.to_string(), *n))
+        .collect();
+    assert_eq!(
+        found, allowed,
+        "a sign is moved between spellings by hand outside the list -- call `Orient::signum`, \
+         `Orient::from_positive`, `-o`, `Orient::from(ordering)`, `Ordering::from(o)`, \
+         `x.sign()` for a `Rat`, or exact's `big_sign`/`big_orient`"
+    );
+}
+
+/// The spelling rules on strings, as [`the_scan_reads_what_it_should`] is for the components'.
+#[test]
+fn the_spelling_scan_reads_what_it_should() {
+    let one = |t: &str| spelling_changes_in(t);
+    // Match arms, one place each.
+    assert_eq!(
+        one(
+            "match o {\n    Orient::Positive => 1,\n    Orient::Negative => -1,\n    Orient::Zero => 0,\n}"
+        ),
+        3
+    );
+    assert_eq!(
+        one("match o { Positive => 1i8, Negative => -1_i8, Zero => 0 }"),
+        3,
+        "bare variants, suffixed literals"
+    );
+    assert_eq!(
+        one(
+            "match o {\n    Orient::Positive => {\n        1\n    }\n    Orient::Negative => -1,\n    _ => 0,\n}"
+        ),
+        2,
+        "a block value; `_` is no sign"
+    );
+    assert_eq!(
+        one("match side { Some(Orient::Positive) => return Some((1, true)), _ => None }"),
+        1,
+        "a wrapped pattern; `return`, `Some` and a tuple's first element peeled off the value"
+    );
+    assert_eq!(
+        one(
+            "match d { Decision::Sign(Orient::Negative) | Decision::Sign(Orient::Zero) => Ok(-1), _ => Err(e) }"
+        ),
+        1,
+        "alternatives under a constructor"
+    );
+    assert_eq!(
+        one(
+            "match x.cmp(&y) { core::cmp::Ordering::Greater => Orient::Positive, Ordering::Less => Orient::Negative, Ordering::Equal => Orient::Zero }"
+        ),
+        3,
+        "`Ordering` to `Orient`"
+    );
+    assert_eq!(
+        one(
+            "match o { Orient::Positive => Orient::Negative, Orient::Negative => Orient::Positive, Orient::Zero => Orient::Zero }"
+        ),
+        3,
+        "negation"
+    );
+    assert_eq!(
+        one("match b.sign() { Sign::Plus => 1, Sign::Minus => -1, Sign::NoSign => 0 }"),
+        3,
+        "a `BigInt`'s sign"
+    );
+    assert_eq!(
+        one("match s { 1 => Orient::Positive, -1 => Orient::Negative, _ => Orient::Zero }"),
+        2,
+        "literals to variants"
+    );
+    assert_eq!(
+        one("match v.sign()? { true => Some(Ordering::Greater), false => Some(Ordering::Less) }"),
+        2,
+        "a definite `bool` to a variant"
+    );
+    assert_eq!(
+        one(
+            "match o { Orient::Zero if toward != Toward::At => {} o => return Some(of(o.signum())) }"
+        ),
+        0,
+        "a guarded arm with an empty block, and a binding"
+    );
+    assert_eq!(
+        one(
+            "match o { Orient::Positive => { return 1; } Orient::Negative => { return -1; } _ => {} }"
+        ),
+        2,
+        "`return` with its `;` in a block"
+    );
+    // A `Rat` compared three ways with zero, one place each.
+    assert_eq!(one("Orient::from(x.cmp(&Rat::from_int(0)))"), 1);
+    assert_eq!(
+        one("Some(-v * nacre_exact::Orient::from(w[axis].cmp(&zero)).signum())"),
+        1,
+        "under a path"
+    );
+    assert_eq!(
+        one(
+            "match h2.cmp(&zero) { Ordering::Less => Vec::new(), Ordering::Equal => one(), Ordering::Greater => two() }"
+        ),
+        1,
+        "a match whose arms are not signs"
+    );
+    assert_eq!(one("Orient::from(zero.cmp(&x))"), 1, "zero first");
+    assert_eq!(
+        one("nacre_exact::Rat::from_int(0).cmp(x)"),
+        1,
+        "zero first, under a path"
+    );
+    assert_eq!(one("Orient::from(side.cmp(&0))"), 0, "an integer's sign");
+    assert_eq!(
+        one("Orient::from(a.cmp(&b))"),
+        0,
+        "a comparison of two values"
+    );
+    assert_eq!(one("nonzero.cmp(&x)"), 0, "a name ending in zero");
+    assert_eq!(
+        one("x.cmp(&zero[i])"),
+        0,
+        "an element of an array named zero"
+    );
+    // Two comparisons' difference as `i8`.
+    assert_eq!(one("return Ok(i8::from(x > y) - i8::from(x < y));"), 1);
+    assert_eq!(one("i8::from(x < y) - i8::from(y < x)"), 1, "another order");
+    assert_eq!(one("i8::from(a) - i8::from(b)"), 0, "no comparison");
+    assert_eq!(
+        one("i8::from(added > 0) - i8::from(removed > 0)"),
+        0,
+        "two pairs compared"
+    );
+    // `if` chains, one place each.
+    assert_eq!(
+        one("if positive { Orient::Positive } else { Orient::Negative }"),
+        1
+    );
+    assert_eq!(
+        one(
+            "let s = if d[k] > zero {\n    1i8\n} else if d[k] < zero {\n    -1\n} else {\n    0\n};"
+        ),
+        1,
+        "a number's sign by hand"
+    );
+    assert_eq!(
+        one("if x > zero { return 1; } else { return -1; }"),
+        1,
+        "`return` bodies"
+    );
+    assert_eq!(
+        one("Some(-v * if w[axis] > zero { 1 } else { -1 })"),
+        1,
+        "two bodies, the condition against zero"
+    );
+    assert_eq!(
+        one(
+            "if s == dir { Ordering::Less } else if s == -dir { Ordering::Greater } else { Ordering::Equal }"
+        ),
+        1,
+        "variant bodies whatever the condition"
+    );
+    // Not read: other jobs, and the spellings the doc names as talked around.
+    assert_eq!(
+        one("match o { Orient::Zero => dot_sign_rat(&a, &b) == Orient::Negative, _ => false }"),
+        0,
+        "a comparison as the value"
+    );
+    assert_eq!(
+        one("match c { Equal => Some(OnPiece::End(0)), _ => None }"),
+        0,
+        "an index under a constructor"
+    );
+    assert_eq!(
+        one("match ccw(w, back)? { Ordering::Less => 2u8, _ => 3 }"),
+        0,
+        "not a sign literal"
+    );
+    assert_eq!(
+        one("match (a, b) { (Positive, Negative) => 1, _ => 0 }"),
+        0,
+        "a tuple pattern"
+    );
+    assert_eq!(
+        one("match ccw { true => 1, false => -1 }"),
+        0,
+        "a direction flag"
+    );
+    assert_eq!(
+        one("match o { Positive => of(1), _ => of(0) }"),
+        0,
+        "a call as the value"
+    );
+    assert_eq!(
+        one("match o { Negative => -up, _ => up }"),
+        0,
+        "a name as the value"
+    );
+    assert_eq!(one("if ccw { 1 } else { -1 }"), 0, "a chain on a `bool`");
+    assert_eq!(
+        one("if d > PI { -1 } else if d <= -PI { 1 } else { 0 }"),
+        0,
+        "against another bound"
+    );
+    assert_eq!(
+        one("let extra = if rem > 0 { 1 } else { 0 };"),
+        0,
+        "a count of one or none"
+    );
+    assert_eq!(
+        one("if keeps { (1, [true, true]) } else { (0, [false, false]) }"),
+        0
+    );
+    assert_eq!(one("if o == Orient::Positive { a } else { b }"), 0);
+    assert_eq!(one("matches!(o, Orient::Positive)"), 0);
+    assert_eq!(one("// match o { Orient::Positive => 1 }"), 0, "a comment");
 }

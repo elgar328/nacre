@@ -527,10 +527,14 @@ doc). 그래서 스크립트의 모든 중간값이 끝까지 살아 있고, 살
 유리수 부호는 넘치지 않는 부호 함수가 답하지만(design 「숫자 규칙」 7) 근호 낀 수에는 아직 그런 집이 없다. 수 기계(실대수적
 수)가 `QuadVal` 의 자리를 정하므로 그 단위에서 함께 본다.
 
-### `Orient` 를 `1`·`-1`·`0` 으로 옮기는 `match` 아홉 벌
+### 손으로 옮기는 부호 — `bool` 의 `if` 스무 벌과 `f64` 셋
 
-`quad.rs` 둘, `orient.rs` 의 `plane_residual_sign`, judge 의 `cylinder.rs`·`predicate.rs`, ops 의 `names.rs`·
-`incidence_order.rs`, `winding.rs` 둘이 같은 `match` 를 따로 쓴다. 한 명제의 철자이므로 `Orient` 의 메서드 하나로 모은다.
+`if ccw { 1 } else { -1 }` 꼴이 열한 파일에 스무 곳 있다. 대부분 방향 깃발(`ccw`·`up`·`flip`)이고 몇은 두 부호가
+같은가(`quad.rs` 의 `positive(&pm) == positive(&qm)`)라, 글자로는 부호인지 방향인지 가를 수 없어 `vec_arith.rs` 의 철자
+스캔이 읽지 않는다. 한 함수로 모을지, 깃발을 `Orient` 로 들고 다닐지 정한다.
+
+`nacre_predicates` 판별식의 `f64` 부호도 judge `orient3d_filter`, tess `side`·`side_idx` 가 `> 0.0` 으로 따로 읽는다 —
+비공개인 `sgn` 을 숨긴 채 열지 정한다.
 
 ## 보류 — 인구가 생기면
 

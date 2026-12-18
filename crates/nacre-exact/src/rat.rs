@@ -18,7 +18,7 @@ pub enum Orient {
 }
 
 // A sign changes spelling here and nowhere else, so a hand-written `Positive => 1` elsewhere
-// cannot drift from the one below.
+// cannot drift from the one below; `vec_arith.rs`'s spelling scan holds product code to it.
 impl Orient {
     /// `+1`, `0` or `−1`.
     #[doc(hidden)]
