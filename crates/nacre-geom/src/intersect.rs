@@ -144,11 +144,6 @@ pub fn point_in_ring_2d_rat(p: [Rat; 2], ring: &[[Rat; 2]]) -> RingSide {
     if n < 3 {
         return RingSide::Outside;
     }
-    let sgn = |o: core::cmp::Ordering| match o {
-        core::cmp::Ordering::Greater => Orient::Positive,
-        core::cmp::Ordering::Less => Orient::Negative,
-        core::cmp::Ordering::Equal => Orient::Zero,
-    };
     let mut inside = false;
     for i in 0..n {
         let (a, b) = (ring[i], ring[(i + 1) % n]);
@@ -157,9 +152,9 @@ pub fn point_in_ring_2d_rat(p: [Rat; 2], ring: &[[Rat; 2]]) -> RingSide {
             return RingSide::OnBoundary;
         }
         match ray_step_crossing(
-            sgn(a[1].cmp(&p[1])),
-            sgn(b[1].cmp(&p[1])),
-            sgn(side.cmp(&0)),
+            Orient::from(a[1].cmp(&p[1])),
+            Orient::from(b[1].cmp(&p[1])),
+            Orient::from(side.cmp(&0)),
         ) {
             Some(true) => inside = !inside,
             Some(false) => {}

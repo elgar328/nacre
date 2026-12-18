@@ -24,8 +24,8 @@
 //! structural equality is deliberately not offered until a consumer needs it by name.
 
 use crate::{
-    BigRat, HpBounded, MeetPoint, Orient, Rat, cross3_rat, dot_rat, off_axis_scaled_rat,
-    vec_add_rat, vec_scale_rat, vec_sub_rat,
+    BigRat, HpBounded, MeetPoint, Orient, Rat, big_orient, big_sign, cross3_rat, dot_rat,
+    off_axis_scaled_rat, vec_add_rat, vec_scale_rat, vec_sub_rat,
 };
 use num_bigint::BigInt;
 
@@ -184,11 +184,7 @@ impl QuadVal {
         // (every plane-named corner the mixed-ring parity evaluates), and `integerize` would
         // otherwise build four BigInts to learn that `b·√c` is zero.
         if self.b == Rat::from_int(0) {
-            return match self.a.cmp(&Rat::from_int(0)) {
-                core::cmp::Ordering::Greater => Orient::Positive,
-                core::cmp::Ordering::Less => Orient::Negative,
-                core::cmp::Ordering::Equal => Orient::Zero,
-            };
+            return self.a.sign();
         }
         // Integerize the radical first: √(p/q) = √(p·q)/q, folding 1/q into b.
         let (big_a, big_b, big_c) = integerize(self.a, self.b, self.c);
@@ -217,11 +213,7 @@ impl QuadVal {
                 other.c,
             )?
         };
-        Some(match sign {
-            Orient::Negative => core::cmp::Ordering::Less,
-            Orient::Zero => core::cmp::Ordering::Equal,
-            Orient::Positive => core::cmp::Ordering::Greater,
-        })
+        Some(sign.into())
     }
 }
 
@@ -370,14 +362,6 @@ pub fn cmp_coord_branch(
     biquad_sign_int(&a, &b, &c, &BigInt::from(0), &p.c, &q.c)
 }
 
-fn sign_big(x: &BigInt) -> Orient {
-    match x.sign() {
-        num_bigint::Sign::Plus => Orient::Positive,
-        num_bigint::Sign::Minus => Orient::Negative,
-        num_bigint::Sign::NoSign => Orient::Zero,
-    }
-}
-
 fn orient_mul(x: Orient, y: Orient) -> Orient {
     match (x, y) {
         (Orient::Zero, _) | (_, Orient::Zero) => Orient::Zero,
@@ -402,16 +386,16 @@ pub(crate) fn sign1_int(a: &BigInt, b: &BigInt, c: &BigInt) -> Orient {
     use num_bigint::Sign::NoSign;
     debug_assert!(c.sign() != num_bigint::Sign::Minus, "radicand must be ≥ 0");
     if c.sign() == NoSign || b.sign() == NoSign {
-        return sign_big(a);
+        return big_orient(a);
     }
     if a.sign() == NoSign {
-        return sign_big(b);
+        return big_orient(b);
     }
-    let (sa, sb) = (sign_big(a), sign_big(b));
+    let (sa, sb) = (big_orient(a), big_orient(b));
     if sa == sb {
         return sa;
     }
-    orient_mul(sa, sign_big(&(a * a - b * b * c)))
+    orient_mul(sa, big_orient(&(a * a - b * b * c)))
 }
 
 /// `sign(A + B√u + C√v + D√(u·v))` for rationals with `u, v ≥ 0` — the second storey of the
@@ -774,13 +758,7 @@ pub fn axial_side(
 
 /// [`axial_side`] for a normal `w` already across the axis: the plane through `o` with normal `w`.
 fn side_of_axis_plane(w: &[Rat; 3], o: &[Rat; 3], at: (&MeetLine, &QuadVal)) -> Option<i8> {
-    Some(
-        match plane_side(&crate::plane_coeffs_at_rat(w, o)?, at.0, at.1) {
-            Orient::Positive => 1,
-            Orient::Negative => -1,
-            Orient::Zero => 0,
-        },
-    )
+    Some(plane_side(&crate::plane_coeffs_at_rat(w, o)?, at.0, at.1).signum())
 }
 
 /// **Which way a plane section of the cylinder runs at one of its points, against a direction
@@ -805,10 +783,9 @@ pub fn ccw_tangent_side(
     m: &[Rat; 3],
     at: (&MeetLine, &QuadVal),
 ) -> Option<i8> {
-    let tilt = match crate::dot_sign_rat(n, m) {
-        Orient::Positive => 1,
-        Orient::Negative => -1,
-        Orient::Zero => return None,
+    let tilt = match crate::dot_sign_rat(n, m).signum() {
+        0 => return None,
+        s => s,
     };
     Some(tilt * axial_side(&crate::cross3_rat(d, n)?, o, m, at)?)
 }
@@ -885,30 +862,21 @@ pub fn section_height_order(
         tilt,
     } = SectionPair::of(p, q, def)?;
     let zero = BigInt::from(0);
-    let sign = |x: &BigInt| -> i8 {
-        match x.cmp(&zero) {
-            core::cmp::Ordering::Greater => 1,
-            core::cmp::Ordering::Less => -1,
-            core::cmp::Ordering::Equal => 0,
-        }
-    };
     let of = |s: i8| SectionOrder::Ordered((s * tilt).cmp(&0));
     let Some(at) = at else {
         return Some(match meet_of(&nr, &r_o, &o_den, def) {
             SectionMeet::Cross => SectionOrder::Crosses,
-            _ => of(sign(&r_o)),
+            _ => of(big_sign(&r_o)),
         });
     };
     if nr.iter().all(|c| *c == zero) {
-        return Some(of(sign(&r_o)));
+        return Some(of(big_sign(&r_o)));
     }
     let one = BigInt::from(1);
     let rq: [BigQ; 4] = core::array::from_fn(|k| (r[k].clone(), one.clone()));
     match plane_side_big(&rq, at.0, at.1) {
-        Orient::Positive => return Some(of(1)),
-        Orient::Negative => return Some(of(-1)),
-        Orient::Zero if toward == Toward::At => return Some(of(0)),
-        Orient::Zero => {}
+        Orient::Zero if toward != Toward::At => {}
+        o => return Some(of(o.signum())),
     }
     // `dR/dθ = n_R·(m × g) = g·(n_R × m)`: the side of the plane through the axis with normal
     // `w = n_R × m` (already across the axis), which [`axial_side`] reads for a narrow `w`.
@@ -924,11 +892,7 @@ pub fn section_height_order(
         (w[2].clone(), one.clone()),
         (-dot(&w, &o), o_den.clone()),
     ];
-    let slope = match plane_side_big(&through_axis, at.0, at.1) {
-        Orient::Positive => 1,
-        Orient::Negative => -1,
-        Orient::Zero => 0,
-    };
+    let slope = plane_side_big(&through_axis, at.0, at.1).signum();
     if slope != 0 {
         return Some(of(if toward == Toward::After {
             slope
@@ -941,7 +905,7 @@ pub fn section_height_order(
         r_o != zero,
         "a plane along the axis touching the cylinder passes off the axis"
     );
-    Some(of(sign(&r_o)))
+    Some(of(big_sign(&r_o)))
 }
 
 /// **How two plane sections of a cylinder meet**: nowhere, touching at one generator, crossing at
@@ -1644,19 +1608,11 @@ pub(crate) fn on_axis(p: &V3, origin: &V3, dir: &V3) -> bool {
     radial_dist2_int(p, origin, dir).0.is_zero()
 }
 
-fn sign_of(x: &BigInt) -> Orient {
-    match x.sign() {
-        num_bigint::Sign::Minus => Orient::Negative,
-        num_bigint::Sign::NoSign => Orient::Zero,
-        num_bigint::Sign::Plus => Orient::Positive,
-    }
-}
-
 /// [`cylinder_radial_side`]'s body: `sign(dist² − r²)` in integers, `sign(num·S − R·den)` for
 /// `r² = R/S`.
 fn radial_side_int(p: &V3, origin: &V3, dir: &V3, r2: &BigRat) -> Orient {
     let (num, den) = radial_dist2_int(p, origin, dir);
-    sign_of(&(&num * r2.denom() - r2.numer() * &den))
+    big_orient(&(&num * r2.denom() - r2.numer() * &den))
 }
 
 /// **Three radicands on one integer scale**: `dist² = num/den` and the two squared radii `a`, `b`,
@@ -2006,11 +1962,7 @@ pub fn circular_order_about_seam(
     let big_c = b2.checked_mul(k2.checked_add(k3.checked_mul(a1)?)?)?;
     let big_d = k3.checked_mul(b1)?.checked_mul(b2)?;
     let cross_sign = biquad_sign(big_a, big_b, big_c, big_d, rad1, rad2)?;
-    Some(SeamOrder::Ordered(match cross_sign {
-        Orient::Positive => Ordering::Less,
-        Orient::Negative => Ordering::Greater,
-        Orient::Zero => Ordering::Equal,
-    }))
+    Some(SeamOrder::Ordered(Ordering::from(cross_sign).reverse()))
 }
 
 /// **The points `meet` puts on the cylinder, in seam-first order about it** — the order

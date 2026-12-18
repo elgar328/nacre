@@ -14,3 +14,4 @@ mod angles_and_trig;
 mod cylinder_strip;
 mod decimals_and_wide;
 mod planes;
+mod sign_spelling;

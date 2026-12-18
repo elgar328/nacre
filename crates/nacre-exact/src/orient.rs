@@ -23,25 +23,16 @@ pub fn orient2d_rat(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
         let det = u[0]
             .checked_mul(v[1])?
             .checked_sub(u[1].checked_mul(v[0])?)?;
-        Some(rat_sign(det))
+        Some(det.sign().signum())
     };
     narrow().unwrap_or_else(|| orient2d_big(a, b, c))
-}
-
-/// `-1 / 0 / +1` of a rational.
-fn rat_sign(x: Rat) -> i8 {
-    match x.cmp(&Rat::from_int(0)) {
-        core::cmp::Ordering::Less => -1,
-        core::cmp::Ordering::Equal => 0,
-        core::cmp::Ordering::Greater => 1,
-    }
 }
 
 /// [`orient2d_rat`]'s unbounded arm, always taken — the differential test needs to call it on
 /// inputs the `Rat` route handles, which it cannot do through the filter (the 2-D analogue of
 /// [`plane_name_big`]'s arrangement).
 pub(crate) fn orient2d_big(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
-    use num_bigint::{BigInt, Sign};
+    use num_bigint::BigInt;
     use num_integer::Integer;
 
     // Clear each point's denominators once (positive by `Ratio`'s reduction invariant), then the
@@ -57,11 +48,7 @@ pub(crate) fn orient2d_big(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
         core::array::from_fn(|i| &q[i] * &da - &pa[i] * dq)
     };
     let (u, v) = (edge(&pb, &db), edge(&pc, &dc));
-    match (&u[0] * &v[1] - &u[1] * &v[0]).sign() {
-        Sign::Minus => -1,
-        Sign::NoSign => 0,
-        Sign::Plus => 1,
-    }
+    big_sign(&(&u[0] * &v[1] - &u[1] * &v[0]))
 }
 
 /// **The sign of a plane's residual at a rational point** — `sign(a·x + b·y + c·z + d)` for the
@@ -78,11 +65,7 @@ pub(crate) fn orient2d_big(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
 #[doc(hidden)]
 pub fn plane_residual_sign(name: &PlaneName, p: [Rat; 3]) -> i8 {
     match name {
-        PlaneName::Narrow(c) => match plane_side_rat(c, &p) {
-            Orient::Positive => 1,
-            Orient::Negative => -1,
-            Orient::Zero => 0,
-        },
+        PlaneName::Narrow(c) => plane_side_rat(c, &p).signum(),
         PlaneName::Wide(c) => residual_sign_big(c, p),
     }
 }
@@ -101,17 +84,13 @@ pub fn plane_side_rat(c: &[Rat; 4], p: &[Rat; 3]) -> Orient {
 /// to), a rational point. Clearing the point's denominators multiplies the residual by a
 /// positive factor, which cannot move the sign.
 fn residual_sign_big(ci: &[num_bigint::BigInt; 4], p: [Rat; 3]) -> i8 {
-    use num_bigint::{BigInt, Sign};
+    use num_bigint::BigInt;
     use num_integer::Integer;
     let den = p.map(|r| BigInt::from(r.denom()));
     let l = den.iter().fold(BigInt::from(1), |acc, x| acc.lcm(x));
     let num: [BigInt; 3] = core::array::from_fn(|i| BigInt::from(p[i].numer()) * (&l / &den[i]));
     let res: BigInt = (0..3).map(|i| &ci[i] * &num[i]).sum::<BigInt>() + &ci[3] * &l;
-    match res.sign() {
-        Sign::Minus => -1,
-        Sign::NoSign => 0,
-        Sign::Plus => 1,
-    }
+    big_sign(&res)
 }
 
 /// **Whether two rational directions are parallel** — `a × b = 0`, exactly and always.
@@ -153,7 +132,7 @@ pub(crate) fn parallel_big(a: &[Rat; 3], b: &[Rat; 3]) -> bool {
 #[doc(hidden)]
 pub fn dot_sign_rat<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Orient {
     match dot_rat(a, b) {
-        Some(d) => orient_of(rat_sign(d)),
+        Some(d) => d.sign(),
         None => dot_sign_big(a, b),
     }
 }
@@ -163,9 +142,7 @@ pub fn dot_sign_rat<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Orient {
 pub(crate) fn dot_sign_big<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Orient {
     let (x, _) = lift(a);
     let (y, _) = lift(b);
-    orient_of(big_sign(
-        &(0..N).map(|i| &x[i] * &y[i]).sum::<num_bigint::BigInt>(),
-    ))
+    big_orient(&(0..N).map(|i| &x[i] * &y[i]).sum::<num_bigint::BigInt>())
 }
 
 /// **The sign of `(u × v) · m`** — positive when `v` turns counter-clockwise from `u` about `m` by
@@ -174,7 +151,7 @@ pub(crate) fn dot_sign_big<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Orient
 #[doc(hidden)]
 pub fn turn_sign_rat(u: &[Rat; 3], v: &[Rat; 3], m: &[Rat; 3]) -> Orient {
     match cross3_rat(u, v).and_then(|c| dot_rat(&c, m)) {
-        Some(t) => orient_of(rat_sign(t)),
+        Some(t) => t.sign(),
         None => turn_sign_big(u, v, m),
     }
 }
@@ -183,11 +160,11 @@ pub fn turn_sign_rat(u: &[Rat; 3], v: &[Rat; 3], m: &[Rat; 3]) -> Orient {
 /// each, so each row's positive denominator factors out.
 pub(crate) fn turn_sign_big(u: &[Rat; 3], v: &[Rat; 3], m: &[Rat; 3]) -> Orient {
     let (a, b, c) = (lift(u).0, lift(v).0, lift(m).0);
-    orient_of(big_sign(&det3_big([
+    big_orient(&det3_big([
         [&a[0], &a[1], &a[2]],
         [&b[0], &b[1], &b[2]],
         [&c[0], &c[1], &c[2]],
-    ])))
+    ]))
 }
 
 /// **How a plane stands to a cylinder's axis** — the one relation a plane × cylinder section
@@ -294,15 +271,6 @@ fn axis_index(axis: Axis) -> usize {
         Axis::X => 0,
         Axis::Y => 1,
         Axis::Z => 2,
-    }
-}
-
-/// `big_sign`'s answer as the geometry's [`Orient`].
-pub(super) fn orient_of(s: i8) -> Orient {
-    match s {
-        1 => Orient::Positive,
-        -1 => Orient::Negative,
-        _ => Orient::Zero,
     }
 }
 

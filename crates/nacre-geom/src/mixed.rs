@@ -157,14 +157,6 @@ fn eq_q(a: &QPt, b: [Rat; 2]) -> Option<bool> {
     )
 }
 
-fn sign_rat(x: Rat) -> Orient {
-    match x.cmp(&Rat::from_int(0)) {
-        core::cmp::Ordering::Greater => Orient::Positive,
-        core::cmp::Ordering::Less => Orient::Negative,
-        core::cmp::Ordering::Equal => Orient::Zero,
-    }
-}
-
 // ─── arcs ─────────────────────────────────────────────────────────────────────────────────────
 
 /// An arc as the predicates read it: centre, squared radius, and its two ends in
@@ -272,7 +264,7 @@ fn line_circle(p: [Rat; 2], d: [Rat; 2], c: [Rat; 2], r2: Rat) -> Option<LineCir
         .checked_sub(Rat::from_int(4).checked_mul(aa)?.checked_mul(cc)?)?;
     let inv2a = recip(Rat::from_int(2).checked_mul(aa)?)?;
     let mid = Rat::from_int(0).checked_sub(bb)?.checked_mul(inv2a)?;
-    Some(match sign_rat(disc) {
+    Some(match disc.sign() {
         Orient::Negative => LineCircle::Miss,
         Orient::Zero => LineCircle::Touch(mid),
         Orient::Positive => {
@@ -444,9 +436,9 @@ fn point_in_mixed_ring_opt(p: [Rat; 2], ring: MixedRing<'_>) -> Option<RingSide>
                     return Some(RingSide::OnBoundary);
                 }
                 match ray_step_crossing(
-                    sign_rat(a[1].checked_sub(p[1])?),
-                    sign_rat(b[1].checked_sub(p[1])?),
-                    sign_rat(Rat::from_int(i128::from(side))),
+                    a[1].checked_sub(p[1])?.sign(),
+                    b[1].checked_sub(p[1])?.sign(),
+                    Orient::from(side.cmp(&0)),
                 ) {
                     Some(true) => inside = !inside,
                     Some(false) => {}
@@ -462,7 +454,7 @@ fn point_in_mixed_ring_opt(p: [Rat; 2], ring: MixedRing<'_>) -> Option<RingSide>
                 // The ray's line `y = p.y` against the circle: `x = c.x ± √(r² − dy²)`.
                 let dy = p[1].checked_sub(arc.c[1])?;
                 let disc = r2.checked_sub(dy.checked_mul(dy)?)?;
-                let xs: Vec<QuadVal> = match sign_rat(disc) {
+                let xs: Vec<QuadVal> = match disc.sign() {
                     Orient::Negative => vec![],
                     Orient::Zero => vec![QuadVal::from_rat(arc.c[0])],
                     Orient::Positive => {
@@ -473,7 +465,7 @@ fn point_in_mixed_ring_opt(p: [Rat; 2], ring: MixedRing<'_>) -> Option<RingSide>
                         ]
                     }
                 };
-                let tangent = sign_rat(disc) == Orient::Zero;
+                let tangent = disc.sign() == Orient::Zero;
                 for x in xs {
                     let pt: QPt = [x, QuadVal::from_rat(p[1])];
                     if !arc.contains(&pt)? {

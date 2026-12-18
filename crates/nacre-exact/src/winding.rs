@@ -17,18 +17,9 @@ use super::*;
 #[doc(hidden)]
 pub fn sign_a_plus_b_pi_int(a: &num_bigint::BigInt, b: &num_bigint::BigInt) -> Option<Orient> {
     use num_bigint::BigInt;
-    use num_traits::{Signed, Zero};
-    let sign = |x: &BigInt| {
-        if x.is_zero() {
-            Orient::Zero
-        } else if x.is_positive() {
-            Orient::Positive
-        } else {
-            Orient::Negative
-        }
-    };
+    use num_traits::Zero;
     if b.is_zero() {
-        return Some(sign(a));
+        return Some(big_orient(a));
     }
     let den: BigInt = "10000000000000000000000000000000000000"
         .parse()
@@ -40,7 +31,7 @@ pub fn sign_a_plus_b_pi_int(a: &num_bigint::BigInt, b: &num_bigint::BigInt) -> O
         .parse()
         .expect("π high");
     // f(x) at x = num/den has the sign of a·den + b·num.
-    let at = |num: &BigInt| sign(&(a * &den + b * num));
+    let at = |num: &BigInt| big_orient(&(a * &den + b * num));
     let (s_lo, s_hi) = (at(&lo), at(&hi));
     (s_lo == s_hi && s_lo != Orient::Zero).then_some(s_lo)
 }

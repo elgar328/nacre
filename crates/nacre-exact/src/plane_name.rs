@@ -378,15 +378,7 @@ pub fn name_along_points(name: &PlaneName, points: [&MeetPoint; 3]) -> Option<bo
 }
 
 fn dot_sign(a: &[num_bigint::BigInt; 3], b: &[num_bigint::BigInt; 3]) -> Orient {
-    use num_traits::Zero;
-    let d: num_bigint::BigInt = (0..3).map(|i| &a[i] * &b[i]).sum();
-    if d.is_zero() {
-        Orient::Zero
-    } else if d > num_bigint::BigInt::zero() {
-        Orient::Positive
-    } else {
-        Orient::Negative
-    }
+    big_orient(&(0..3).map(|i| &a[i] * &b[i]).sum())
 }
 
 /// **The canonical representative of a rational plane** `a·x + b·y + c·z + d = 0`.

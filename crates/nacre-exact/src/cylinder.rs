@@ -212,7 +212,7 @@ pub fn point_plane_clearance_rat(coeffs: &[Rat; 4], p: &[Rat; 3], r2: &BigRat) -
     let (rn, rd): (BigInt, BigInt) = (r2.numer().clone(), r2.denom().clone());
     let dot: BigInt = (0..3).map(|i| &c[i] * &pp[i]).sum::<BigInt>() + &c[3] * &dp;
     let nn: BigInt = (0..3).map(|i| &c[i] * &c[i]).sum();
-    orient_of(big_sign(&(&rd * (&dot * &dot) - &rn * nn * (&dp * &dp))))
+    big_orient(&(&rd * (&dot * &dot) - &rn * nn * (&dp * &dp)))
 }
 
 /// **Does `p` satisfy these coefficients exactly?** — `n·p + c = 0`, at any width.
@@ -374,7 +374,7 @@ fn strip_scale(
     let nn = dot(&n, &n);
     let m2 = dot(&mm, &mm);
     StripScale {
-        u_sign: orient_of(big_sign(&u)),
+        u_sign: big_orient(&u),
         uu: &u * &u * &rd * &sd,
         ww: (&rn * &nn * (&d_o * &d_o) - &g * &g * &rd) * &m2 * (&dp * &dp) * &sd,
         rr: &sn * &nn * &m2 * (&dp * &dp) * (&d_o * &d_o) * &rd,
@@ -581,7 +581,7 @@ pub fn cylinder_ruling_reached_extent(
         }
     };
     // `U_hi + √rr < σ√ww` is the same question with `U` and `σ` both negated.
-    !strip_end_beyond(&s_hi, orient_neg(s_hi.u_sign), -sigma, touch_counts)
+    !strip_end_beyond(&s_hi, -s_hi.u_sign, -sigma, touch_counts)
 }
 
 /// Is `su·√uu − √rr > σ·√ww` (or `≥`, when `strict` is false)? — one end of a reach against the
@@ -609,15 +609,6 @@ fn strip_end_beyond(s: &StripScale, su: Orient, sigma: i8, strict: bool) -> bool
         // `−√uu ? √rr (+ √ww)` — likewise, only as an equality of zeros.
         (Orient::Negative, 0) => !strict && nil(&s.uu) && nil(&s.rr),
         (Orient::Negative, _) => !strict && nil(&s.uu) && nil(&s.rr) && nil(&s.ww),
-    }
-}
-
-/// `Orient`'s negation — the sign of `−x` from the sign of `x`.
-fn orient_neg(o: Orient) -> Orient {
-    match o {
-        Orient::Positive => Orient::Negative,
-        Orient::Negative => Orient::Positive,
-        Orient::Zero => Orient::Zero,
     }
 }
 
@@ -671,11 +662,7 @@ pub fn point_axis_side(p: &MeetPoint, o: &[Rat; 3], m: &[Rat; 3], t: Rat) -> Ori
     // sign it claims to be.
     let lhs = dot(&w, &mm) * &d_m * &td;
     let rhs = &tn * &m2 * &dp * &d_o;
-    match big_sign(&(lhs - rhs)) {
-        1 => Orient::Positive,
-        -1 => Orient::Negative,
-        _ => Orient::Zero,
-    }
+    big_orient(&(lhs - rhs))
 }
 
 /// **A branch point's coordinates as `(A + B√C) / D`** — integer throughout, `D > 0`, `C ≥ 0`.

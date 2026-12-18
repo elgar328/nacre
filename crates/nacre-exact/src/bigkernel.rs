@@ -1,11 +1,16 @@
 use super::*;
-/// `-1 / 0 / +1` of a `BigInt`.
+/// `-1 / 0 / +1` of a `BigInt` — [`big_orient`] as an integer.
 pub(super) fn big_sign(x: &num_bigint::BigInt) -> i8 {
+    big_orient(x).signum()
+}
+
+/// The sign of a `BigInt` as an [`Orient`].
+pub(super) fn big_orient(x: &num_bigint::BigInt) -> Orient {
     use num_bigint::Sign;
     match x.sign() {
-        Sign::Minus => -1,
-        Sign::NoSign => 0,
-        Sign::Plus => 1,
+        Sign::Minus => Orient::Negative,
+        Sign::NoSign => Orient::Zero,
+        Sign::Plus => Orient::Positive,
     }
 }
 

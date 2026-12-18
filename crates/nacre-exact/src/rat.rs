@@ -17,6 +17,72 @@ pub enum Orient {
     Zero,
 }
 
+// A sign changes spelling here and nowhere else, so a hand-written `Positive => 1` elsewhere
+// cannot drift from the one below.
+impl Orient {
+    /// `+1`, `0` or `−1`.
+    #[doc(hidden)]
+    #[inline]
+    pub const fn signum(self) -> i8 {
+        match self {
+            Orient::Positive => 1,
+            Orient::Negative => -1,
+            Orient::Zero => 0,
+        }
+    }
+
+    /// A definite sign held as `bool` (`true` = positive).
+    #[doc(hidden)]
+    #[inline]
+    pub const fn from_positive(positive: bool) -> Orient {
+        if positive {
+            Orient::Positive
+        } else {
+            Orient::Negative
+        }
+    }
+}
+
+#[doc(hidden)]
+impl core::ops::Neg for Orient {
+    type Output = Orient;
+    /// The sign of `−x` from the sign of `x`.
+    #[inline]
+    fn neg(self) -> Orient {
+        match self {
+            Orient::Positive => Orient::Negative,
+            Orient::Negative => Orient::Positive,
+            Orient::Zero => Orient::Zero,
+        }
+    }
+}
+
+/// `Greater` is `Positive`: the sign of `a − b` is `a.cmp(&b)`.
+#[doc(hidden)]
+impl From<core::cmp::Ordering> for Orient {
+    #[inline]
+    fn from(o: core::cmp::Ordering) -> Orient {
+        match o {
+            core::cmp::Ordering::Greater => Orient::Positive,
+            core::cmp::Ordering::Less => Orient::Negative,
+            core::cmp::Ordering::Equal => Orient::Zero,
+        }
+    }
+}
+
+/// `Positive` is `Greater` — the inverse of `Orient`'s `From<Ordering>`.
+#[doc(hidden)]
+impl From<Orient> for core::cmp::Ordering {
+    #[inline]
+    fn from(o: Orient) -> core::cmp::Ordering {
+        match o {
+            Orient::Positive => core::cmp::Ordering::Greater,
+            Orient::Negative => core::cmp::Ordering::Less,
+            Orient::Zero => core::cmp::Ordering::Equal,
+        }
+    }
+}
+
 impl Rat {
     /// Construct `num/den` in lowest terms, the sign on the numerator. `None` exactly when that
     /// value is not a `Rat`: `den == 0`, or its lowest-terms numerator or denominator leaves `i128`
@@ -190,6 +256,13 @@ impl Rat {
     /// Reduced denominator (`> 0`).
     pub fn denom(self) -> i128 {
         *self.0.denom()
+    }
+
+    /// The sign of `self` — the one place a `Rat`'s sign is read as an [`Orient`].
+    #[doc(hidden)]
+    #[inline]
+    pub fn sign(self) -> Orient {
+        Orient::from(self.cmp(&Rat::from_int(0)))
     }
 
     /// Bit-width of the larger of |numer|, |denom| — the rational's size.
