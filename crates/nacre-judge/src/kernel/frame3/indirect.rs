@@ -137,11 +137,7 @@ pub(super) fn plane_hp_through(
 /// `sign(D)·sign(M)` combined into an orientation (both must be definite).
 fn combine(dsign: Option<bool>, msign: Option<bool>) -> Option<Orient> {
     match (dsign, msign) {
-        (Some(dp), Some(mp)) => Some(if dp == mp {
-            Orient::Positive
-        } else {
-            Orient::Negative
-        }),
+        (Some(dp), Some(mp)) => Some(Orient::from_positive(dp == mp)),
         _ => None,
     }
 }

@@ -362,15 +362,14 @@ fn the_pre_rotation_shortcut_agrees_with_the_escalation() {
             ] {
                 for k in 0..3 {
                     let got = jd(&ps).cmp_coord(a, b, k);
-                    let want = to_i8(
-                        indirect_cmp_coord_judge(
-                            borrow_triple(a.map(|i| plane_def(&ps, i))),
-                            borrow_triple(b.map(|i| plane_def(&ps, i))),
-                            k,
-                            fixture(),
-                        )
-                        .orient(),
-                    );
+                    let want = indirect_cmp_coord_judge(
+                        borrow_triple(a.map(|i| plane_def(&ps, i))),
+                        borrow_triple(b.map(|i| plane_def(&ps, i))),
+                        k,
+                        fixture(),
+                    )
+                    .orient()
+                    .signum();
                     assert_eq!(
                         got, want,
                         "{deg}° about {axis:?}, {what}, axis {k}: shortcut {got} vs \
@@ -437,15 +436,14 @@ fn a_chain_about_two_axes_is_declined() {
                  decidable in the pre-rotation frame"
         );
         // …and the toleranced path still answers it, so declining costs only speed.
-        let want = to_i8(
-            indirect_cmp_coord_judge(
-                borrow_triple(a.map(|i| plane_def(&ps, i))),
-                borrow_triple(b.map(|i| plane_def(&ps, i))),
-                k,
-                fixture(),
-            )
-            .orient(),
-        );
+        let want = indirect_cmp_coord_judge(
+            borrow_triple(a.map(|i| plane_def(&ps, i))),
+            borrow_triple(b.map(|i| plane_def(&ps, i))),
+            k,
+            fixture(),
+        )
+        .orient()
+        .signum();
         assert_eq!(jd(&ps).cmp_coord(a, b, k), want);
     }
 }
@@ -598,15 +596,14 @@ fn identity_planes(named: bool) -> Vec<RW> {
 
 /// The escalation's answer — what the identity must agree with, on no shared code.
 fn escalated(ps: &[RW], a: [usize; 3], b: [usize; 3], axis: usize) -> i8 {
-    to_i8(
-        indirect_cmp_coord_judge(
-            borrow_triple(a.map(|i| plane_def(ps, i))),
-            borrow_triple(b.map(|i| plane_def(ps, i))),
-            axis,
-            fixture(),
-        )
-        .orient(),
+    indirect_cmp_coord_judge(
+        borrow_triple(a.map(|i| plane_def(ps, i))),
+        borrow_triple(b.map(|i| plane_def(ps, i))),
+        axis,
+        fixture(),
     )
+    .orient()
+    .signum()
 }
 
 /// **Where the shared planes hold a coordinate, it is equal with no arithmetic** — one shared
@@ -726,7 +723,9 @@ fn escalated_dir(ps: &[RW], p: usize, a: usize, b: usize) -> i8 {
     ps[p].frame_sign()
         * ps[a].frame_sign()
         * ps[b].frame_sign()
-        * to_i8(dir_sign_judge(borrow3(d(p)), borrow3(d(a)), borrow3(d(b)), fixture()).orient())
+        * dir_sign_judge(borrow3(d(p)), borrow3(d(a)), borrow3(d(b)), fixture())
+            .orient()
+            .signum()
 }
 
 /// **Three normals dependent by their indices or their known zeros give `0` outright** — a

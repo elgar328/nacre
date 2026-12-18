@@ -157,13 +157,7 @@ impl StepCorner {
 /// 「가지 말 것」, the row on comparing coordinates by intervals alone), which is why the walk's
 /// zero arms — a corner on the ray, the probe on a step — are reached only from exact values.
 fn interval_orient(v: &nacre_exact::HpBounded) -> Option<nacre_exact::Orient> {
-    v.sign().map(|positive| {
-        if positive {
-            nacre_exact::Orient::Positive
-        } else {
-            nacre_exact::Orient::Negative
-        }
-    })
+    v.sign().map(nacre_exact::Orient::from_positive)
 }
 
 #[cfg(test)]
@@ -496,11 +490,7 @@ pub(crate) fn point_in_mixed_ring(
                             ccw,
                         )?;
                         debug_assert!(touch || !along, "a simple root left along the ray");
-                        let ty = if side > 0 {
-                            Orient::Positive
-                        } else {
-                            Orient::Negative
-                        };
+                        let ty = Orient::from_positive(side > 0);
                         #[cfg(test)]
                         tie_probe::arc_end_decided();
                         Some(ray_step_crossing(Orient::Zero, ty, ty) == Some(true))

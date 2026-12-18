@@ -545,11 +545,7 @@ fn arc_holds_beside(
     let ft = from.bilinear_sign(to, turn)?;
     let fx = from.turn_to(x, m)?.sign();
     // `(x × to)·m = −(to × x)·m`.
-    let xt = match to.turn_to(x, m)?.sign() {
-        Orient::Positive => Orient::Negative,
-        Orient::Negative => Orient::Positive,
-        Orient::Zero => Orient::Zero,
-    };
+    let xt = -to.turn_to(x, m)?.sign();
     let held = match ft {
         Orient::Positive => fx != Orient::Negative && xt != Orient::Negative,
         Orient::Negative => !(xt == Orient::Negative && fx == Orient::Negative),

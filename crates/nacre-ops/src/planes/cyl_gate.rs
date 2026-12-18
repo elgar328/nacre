@@ -2212,10 +2212,10 @@ fn line_runs_through_face(
                 .checked_mul(u)?
                 .checked_mul(Rat::new(ww.denom(), ww.numer())?)?;
             let h2 = rho2.narrow()?.checked_sub(d2)?.checked_mul(inv_mm)?;
-            Some(match h2.cmp(&zero) {
-                Ordering::Less => Vec::new(),
-                Ordering::Equal => vec![(QuadVal::from_rat(v), true)],
-                Ordering::Greater => vec![
+            Some(match h2.sign() {
+                nacre_exact::Orient::Negative => Vec::new(),
+                nacre_exact::Orient::Zero => vec![(QuadVal::from_rat(v), true)],
+                nacre_exact::Orient::Positive => vec![
                     (QuadVal::new(v, Rat::from_int(-1), h2)?, false),
                     (QuadVal::new(v, Rat::from_int(1), h2)?, false),
                 ],

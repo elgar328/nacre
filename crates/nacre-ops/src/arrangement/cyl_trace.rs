@@ -1191,8 +1191,9 @@ fn climb_over(
         .and_then(combinatorics::PiercePoint::into_exact)
         .ok_or(DeclineKind::ObliqueSection)?;
     match section_height_order(trace, curve, def, Some((&line, &s)), Toward::After) {
-        Some(SectionOrder::Ordered(core::cmp::Ordering::Greater)) => Ok(1),
-        Some(SectionOrder::Ordered(core::cmp::Ordering::Less)) => Ok(-1),
+        Some(SectionOrder::Ordered(o)) if o != core::cmp::Ordering::Equal => {
+            Ok(nacre_exact::Orient::from(o).signum())
+        }
         _ => Err(DeclineKind::ObliqueSection),
     }
 }

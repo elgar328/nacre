@@ -164,7 +164,7 @@ fn meet(planes: [(&WitnessPoint, &WitnessPoint, &WitnessPoint); 3], p: usize) ->
 /// A sign read at `prec` and `2·prec`; the truth only when both are the same nonzero sign.
 fn stable(at: impl Fn(usize) -> Option<bool>, prec: usize) -> Option<Orient> {
     match (at(prec), at(2 * prec)) {
-        (Some(a), Some(b)) if a == b => Some(orient_of(a)),
+        (Some(a), Some(b)) if a == b => Some(Orient::from_positive(a)),
         _ => None,
     }
 }

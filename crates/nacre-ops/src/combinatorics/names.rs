@@ -535,11 +535,7 @@ pub(crate) fn shared_line(
     // canonicalized.
     let (o, m) = (def.origin(), def.dir());
     let c = nacre_exact::cross3_rat(&m, &[w[0], w[1], w[2]])?;
-    let side = match nacre_exact::dot_sign_rat(&c, &nacre_exact::vec_sub_rat(&sr.at, &o)?) {
-        nacre_exact::Orient::Positive => 1,
-        nacre_exact::Orient::Negative => -1,
-        nacre_exact::Orient::Zero => 0,
-    };
+    let side = nacre_exact::dot_sign_rat(&c, &nacre_exact::vec_sub_rat(&sr.at, &o)?).signum();
     Some(SharedLine { other, cyl, side })
 }
 

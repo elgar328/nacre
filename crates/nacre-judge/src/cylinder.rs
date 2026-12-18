@@ -428,14 +428,11 @@ impl<W: PlaneWitness> Judge<'_, W> {
         a: AxisValue<'_>,
         b: AxisValue<'_>,
     ) -> Option<core::cmp::Ordering> {
-        use core::cmp::Ordering;
         if let (AxisValue::Stated(x), AxisValue::Stated(y)) = (a, b) {
             return x.cmp_value(y);
         }
-        match self.axis_diff(def, a, b, self.standard.prec)?.sign()? {
-            true => Some(Ordering::Greater),
-            false => Some(Ordering::Less),
-        }
+        let positive = self.axis_diff(def, a, b, self.standard.prec)?.sign()?;
+        Some(Orient::from_positive(positive).into())
     }
 
     /// `m · (x_a − x_b)` at `prec`, a stated value realized.
@@ -621,11 +618,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
             .mul(&mm, prec)
             .sub(&wm.mul(&wm, prec), prec)
             .sub(&r2.mul(&mm, prec), prec);
-        Some(if v.sign()? {
-            Orient::Positive
-        } else {
-            Orient::Negative
-        })
+        Some(Orient::from_positive(v.sign()?))
     }
 
     /// **Does the line along cylinder `def`'s axis miss every arc of `arcs`?** — each arc two radial
@@ -912,7 +905,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
 
 /// An interval's sign as `±1`, `None` where it straddles zero.
 fn sign_i8(v: &HpBounded) -> Option<i8> {
-    v.sign().map(|pos| if pos { 1 } else { -1 })
+    v.sign().map(|pos| Orient::from_positive(pos).signum())
 }
 
 fn negate(x: &HpBounded, prec: usize) -> HpBounded {
@@ -964,12 +957,7 @@ impl PiercePoint {
             Self::Exact(line, s) => {
                 let co = jd.world_rat(q)?;
                 let fix = jd.outward_fix(q)?;
-                let side = fix
-                    * match nacre_exact::quad::plane_side(&co, line, s) {
-                        Orient::Positive => 1,
-                        Orient::Negative => -1,
-                        Orient::Zero => 0,
-                    };
+                let side = fix * nacre_exact::quad::plane_side(&co, line, s).signum();
                 // **The interval body reads the sign the exact one does**, checked wherever it
                 // decides: both read `q`'s name turned by `κ · frame_sign`, so a convention that
                 // differed (a facing, a sign) would show on the first named point.

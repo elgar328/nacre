@@ -427,7 +427,7 @@ impl<'a, W> Judge<'a, W> {
         if !matches!(d, Decision::Sign(_)) {
             self.notes.push(Evidence { site, outcome: d });
         }
-        to_i8(d.orient())
+        d.orient().signum()
     }
 }
 
@@ -930,14 +930,6 @@ fn forced_rank_deficient(zeros: &[[bool; 3]], cols: &[usize]) -> bool {
         false
     }
     !assign(zeros, cols, &mut [false; 3])
-}
-
-fn to_i8(o: Orient) -> i8 {
-    match o {
-        Orient::Positive => 1,
-        Orient::Negative => -1,
-        Orient::Zero => 0,
-    }
 }
 
 /// Borrow an owned plane def as the `&WitnessPoint` tuple the judges take.

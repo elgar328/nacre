@@ -71,17 +71,12 @@ impl KeyCmp<'_> {
     /// (a class with no world statement among its three) is ordered by intervals instead
     /// ([`Self::unstated`]).
     fn cmp(&self, a: &NodePoint, b: &NodePoint, axis: usize) -> Result<i8, BoolError> {
-        use nacre_exact::{Orient, quad};
+        use nacre_exact::quad;
         let jd = self.jd;
         let bounded = |k: &NodePoint| matches!(k, NodePoint::Pierce(m) if m.exact().is_none());
         if bounded(a) || bounded(b) {
             return self.bounded(a, b, axis);
         }
-        let sign = |o: Orient| match o {
-            Orient::Positive => 1i8,
-            Orient::Negative => -1,
-            Orient::Zero => 0,
-        };
         // Through [`node_coords_rat`], not a second copy of the three-plane solve — the rational
         // meet is stated once. The round-trip through the name is free: the solve is symmetric in
         // its three planes, so canonical order changes nothing.
@@ -94,19 +89,19 @@ impl KeyCmp<'_> {
             (NodePoint::Three(x), NodePoint::Pierce(m)) => match meet(*x) {
                 Some(p) => {
                     let (line, s) = exact(m)?;
-                    sign(quad::cmp_coord_meet_branch(&p, line, s, axis))
+                    quad::cmp_coord_meet_branch(&p, line, s, axis).signum()
                 }
                 None => self.unstated(*x, m, axis)?,
             },
             (NodePoint::Pierce(m), NodePoint::Three(y)) => match meet(*y) {
                 Some(p) => {
                     let (line, s) = exact(m)?;
-                    -sign(quad::cmp_coord_meet_branch(&p, line, s, axis))
+                    -quad::cmp_coord_meet_branch(&p, line, s, axis).signum()
                 }
                 None => -self.unstated(*y, m, axis)?,
             },
             (NodePoint::Pierce(a), NodePoint::Pierce(b)) => {
-                sign(quad::cmp_coord_branch(exact(a)?, exact(b)?, axis))
+                quad::cmp_coord_branch(exact(a)?, exact(b)?, axis).signum()
             }
         };
         Ok(order)
@@ -146,7 +141,7 @@ impl KeyCmp<'_> {
             }
         };
         if let (Some(x), Some(y)) = (stated(a), stated(b)) {
-            return Ok(i8::from(x > y) - i8::from(x < y));
+            return Ok(nacre_exact::Orient::from(x.cmp(&y)).signum());
         }
         if let (NodePoint::Pierce(x), NodePoint::Pierce(y)) = (a, b)
             && let (Some((px, cx)), Some((py, cy))) =
@@ -217,12 +212,8 @@ impl KeyCmp<'_> {
         })?;
         // `−d/n − base` has the sign of `−(n·base + d)·n`, and `n·base + d` is the plane's
         // residual at `base` — its other two normal components are zero.
-        let v = match nacre_exact::plane_side_rat(&w, &line.base()) {
-            nacre_exact::Orient::Positive => 1,
-            nacre_exact::Orient::Negative => -1,
-            nacre_exact::Orient::Zero => 0,
-        };
-        Some(-v * if w[axis] > zero { 1 } else { -1 })
+        let v = nacre_exact::plane_side_rat(&w, &line.base()).signum();
+        Some(-v * w[axis].sign().signum())
     }
 }
 

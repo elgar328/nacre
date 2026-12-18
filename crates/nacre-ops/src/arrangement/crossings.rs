@@ -428,13 +428,7 @@ pub(super) fn split_segments_at(
             .collect::<Result<_, BoolError>>()?;
         let cmp = |i: usize, j: usize| -> Option<core::cmp::Ordering> {
             let a = combinatorics::locate(jd, cyls, pair[0], pair[1], keyed[i].0)?;
-            Some(
-                match combinatorics::order_located(jd, pair[0], pair[1], &a, &on[j])? {
-                    -1 => core::cmp::Ordering::Less,
-                    1 => core::cmp::Ordering::Greater,
-                    _ => core::cmp::Ordering::Equal,
-                },
-            )
+            Some(combinatorics::order_located(jd, pair[0], pair[1], &a, &on[j])?.cmp(&0))
         };
         // A crossing that lands **on** an endpoint is one point wearing two names — a three-plane
         // one and a pierce one. Names the alias table knows as one point were folded above; what

@@ -17,11 +17,7 @@ fn cmp_combine(sm: Option<bool>, sda: Option<bool>, sdb: Option<bool>) -> Option
     match (sm, sda, sdb) {
         (Some(m), Some(a), Some(b)) => {
             let negatives = [m, a, b].iter().filter(|&&s| !s).count();
-            Some(if negatives % 2 == 0 {
-                Orient::Positive
-            } else {
-                Orient::Negative
-            })
+            Some(Orient::from_positive(negatives % 2 == 0))
         }
         _ => None,
     }
@@ -115,15 +111,6 @@ pub fn indirect_cmp_coord_judge(
     })
 }
 
-/// A definite `bool` sign (`true` = positive) as an [`Orient`].
-pub(super) fn orient_of(pos: bool) -> Orient {
-    if pos {
-        Orient::Positive
-    } else {
-        Orient::Negative
-    }
-}
-
 /// The sign of `det[n_a; n_b; n_c]`, the determinant of the three planes' normals —
 /// `sign((n_a × n_b) · n_c)`, which decides how the line `a ∩ b` runs relative to plane `c`. This is exactly the
 /// Cramer `D` of the three planes ([`cramer_iv`] / [`cramer_hp`]); the interval filter
@@ -159,7 +146,7 @@ pub fn dir_sign_judge(
         plane_iv(c.0, c.1, c.2),
     ]);
     if let Some(pos) = d.sign() {
-        return Decision::Sign(orient_of(pos));
+        return Decision::Sign(Orient::from_positive(pos));
     }
     // **The one judgement whose limit is an angle.** Its question is about directions, so the
     // coincidence length has to be converted: a deviation of `coincidence` across a model of size
@@ -173,7 +160,7 @@ pub fn dir_sign_judge(
         let planes = [ph(a), ph(b), ph(c)];
         let dh = normals_det_hp(&planes, prec);
         match dh.sign() {
-            Some(pos) => Ok(orient_of(pos)),
+            Some(pos) => Ok(Orient::from_positive(pos)),
             None => Err(dir_gap(&dh, &planes, prec)),
         }
     })
@@ -199,7 +186,7 @@ pub fn normals_agree_judge(
     let (pa, pb) = (plane_iv(a.0, a.1, a.2), plane_iv(b.0, b.1, b.2));
     let dot = (0..3).fold(Bounded::new(0.0, 0.0), |acc, k| acc.add(pa[k].mul(pb[k])));
     if let Some(pos) = dot.sign() {
-        return Decision::Sign(orient_of(pos));
+        return Decision::Sign(Orient::from_positive(pos));
     }
     parallel_dot_climb(
         |prec| {
@@ -236,7 +223,7 @@ pub fn lines_agree_judge(
         nacre_exact::dot3_hp(&a, &b, prec)
     };
     if let Some(pos) = dot_at(j.prec).sign() {
-        return Decision::Sign(orient_of(pos));
+        return Decision::Sign(Orient::from_positive(pos));
     }
     parallel_dot_climb(dot_at, j)
 }
@@ -253,7 +240,7 @@ fn parallel_dot_climb(mut dot: impl FnMut(usize) -> HpBounded, j: ProofStandard)
     escalate(j, limit, |prec| {
         let d = dot(prec);
         match d.sign() {
-            Some(pos) => Ok(orient_of(pos)),
+            Some(pos) => Ok(Orient::from_positive(pos)),
             None => Err(denom_lo(&d).err().unwrap_or(Gap::Unresolved { short: 1 })),
         }
     })

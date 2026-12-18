@@ -263,12 +263,8 @@ fn wedge(
     }
     // The way a half-edge walks the edge, as a multiple of `t`.
     let walk = |he: HalfEdge| -> Option<[Rat; 3]> {
-        let k = if he.forward == (along == Orient::Positive) {
-            1
-        } else {
-            -1
-        };
-        vec_scale_rat(&t, Rat::from_int(k))
+        let s = i128::from(along.signum());
+        vec_scale_rat(&t, Rat::from_int(if he.forward { s } else { -s }))
     };
     let d1 = nacre_exact::cross3_rat(&n1, &walk(he1).ok_or_else(wide)?).ok_or_else(wide)?;
     let d2 = nacre_exact::cross3_rat(&n2, &walk(he2).ok_or_else(wide)?).ok_or_else(wide)?;

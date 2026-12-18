@@ -343,11 +343,7 @@ impl Swept {
             .map(|k| self.exact.segs[(2 * n - 2 - k) % n].reversed())
             .collect();
         self.exact.segs = segs;
-        self.exact.winding = match self.exact.winding {
-            Orient::Positive => Orient::Negative,
-            Orient::Negative => Orient::Positive,
-            Orient::Zero => Orient::Zero,
-        };
+        self.exact.winding = -self.exact.winding;
         self
     }
 }
@@ -495,12 +491,8 @@ pub(crate) fn prism_rings_in(
         let top = swept(&base, &sweep)?;
         let base_f64 = out(&base)?;
         let normal_world = out(&[vec_add_rat(&base[0], &normal)?])?.pop()? - base_f64[0];
-        let winding = match (r.winding_sign()?, parity) {
-            (w, 1) => w,
-            (Orient::Positive, _) => Orient::Negative,
-            (Orient::Negative, _) => Orient::Positive,
-            (Orient::Zero, _) => Orient::Zero,
-        };
+        let w = r.winding_sign()?;
+        let winding = if parity == 1 { w } else { -w };
         let segs = r
             .edges()
             .iter()

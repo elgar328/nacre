@@ -673,9 +673,8 @@ fn body_side(
     let tau: i8 = match combinatorics::height_order_on_generator(jd, k, def, end, start)
         .ok_or(DeclineKind::Ruling)?
     {
-        core::cmp::Ordering::Greater => 1,
-        core::cmp::Ordering::Less => -1,
         core::cmp::Ordering::Equal => return Err(DeclineKind::CylHoleFeature), // no length
+        o => nacre_exact::Orient::from(o).signum(),
     };
     let theta_dot_stored: i8 = if plus_theta_is_above(jd, wc, side).ok_or(DeclineKind::Ruling)? {
         1

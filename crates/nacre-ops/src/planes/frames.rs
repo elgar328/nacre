@@ -124,7 +124,7 @@ impl WorkingPlane {
                 _ => return None,
             }
         }
-        side.map(|o| if o == Orient::Positive { -1 } else { 1 })
+        side.map(|o| -o.signum())
     }
 }
 
@@ -161,8 +161,7 @@ pub(crate) fn face_facing(
         (&b[0], &b[1], &b[2]),
         jd.standard,
     ) {
-        nacre_judge::Decision::Sign(nacre_exact::Orient::Positive) => Ok(1),
-        nacre_judge::Decision::Sign(nacre_exact::Orient::Negative) => Ok(-1),
+        nacre_judge::Decision::Sign(o) if o != nacre_exact::Orient::Zero => Ok(o.signum()),
         outcome => Err(outcome),
     }
 }

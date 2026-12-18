@@ -448,14 +448,10 @@ fn ruling_line_turn(
     };
     let dot = nacre_exact::dot_sign_rat(&[n[0], n[1], n[2]], &r.axis);
     let up = if r.up { 1 } else { -1 };
-    Ok(match dot {
-        nacre_exact::Orient::Positive => -up,
-        nacre_exact::Orient::Negative => up,
-        // `m · n_carrier = 0` means the segment's line is parallel to the ruling — no crossing
-        // could have put them at one node, so a `0` here is the degenerate concurrency the
-        // walk's `UnorderedEdges` bucket names.
-        nacre_exact::Orient::Zero => 0,
-    })
+    // `m · n_carrier = 0` means the segment's line is parallel to the ruling — no crossing could
+    // have put them at one node, so a `0` here is the degenerate concurrency the walk's
+    // `UnorderedEdges` bucket names.
+    Ok(-up * dot.signum())
 }
 
 /// `turn(line, arc)` with the line's sense factored out — the `sign(d·(x−c))` above, times the
@@ -666,12 +662,11 @@ fn line_along_ruling(
         return Ok(None);
     }
     let way = match stored_line_dir(jd, p, carrier) {
-        Some(d) => match nacre_exact::dot_sign_rat(&d, &r.axis) {
-            nacre_exact::Orient::Positive => 1,
-            nacre_exact::Orient::Negative => -1,
+        Some(d) => match nacre_exact::dot_sign_rat(&d, &r.axis).signum() {
             // A zero turn puts the line along the axis, so `d · m` cannot vanish; if it does, the
             // pair is not the shape this answers.
-            nacre_exact::Orient::Zero => return Ok(None),
+            0 => return Ok(None),
+            s => s,
         },
         // A class with no world statement (a sectioned class here): the same product on the
         // stored facings' intervals, which a line along the axis keeps away from zero. A named

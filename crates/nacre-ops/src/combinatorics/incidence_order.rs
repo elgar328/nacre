@@ -245,15 +245,8 @@ pub(crate) fn between_on_line(
     let mut order: Vec<usize> = (0..mid.len()).collect();
     try_sort_by(&mut order, |&i, &j| {
         order_located(jd, p, q, &mid[i].1, &mid[j].2)
-            .map(|s| {
-                if s == dir {
-                    std::cmp::Ordering::Less
-                } else if s == -dir {
-                    std::cmp::Ordering::Greater
-                } else {
-                    std::cmp::Ordering::Equal
-                }
-            })
+            // `s` and `dir` are signs and `dir` is not zero: `s · dir = +1` puts `i` first.
+            .map(|s| 0.cmp(&(s * dir)))
             .ok_or(())
     })
     .ok()?;
@@ -637,7 +630,6 @@ fn order_located_quad(
     a: &Located<'_>,
     b: &OnLine,
 ) -> Option<i8> {
-    use nacre_exact::Orient;
     use nacre_exact::quad::cmp_coord_branch;
     let (m1, m2, meets) = match (a, b) {
         // Unreachable — two plane-pinned points returned through the integer road above. Spelled
@@ -658,30 +650,16 @@ fn order_located_quad(
             }
         }
     };
-    let sign = |o: Orient| -> i8 {
-        match o {
-            Orient::Positive => 1,
-            Orient::Negative => -1,
-            Orient::Zero => 0,
-        }
-    };
     // The axis is the first component the line's direction has, and the order along the line is
     // the order on that axis times that component's sign. The direction is the rational one:
     // on an axis where the true component is `0` every point of the line has the same coordinate,
     // so an axis picked off the rounded plane caches there reads two distinct points as one.
     let d = stored_line_dir(jd, p, q)?;
-    let zero = nacre_exact::Rat::from_int(0);
     let (k, dsign) = (0..3).find_map(|k| {
-        let s = if d[k] > zero {
-            1i8
-        } else if d[k] < zero {
-            -1
-        } else {
-            0
-        };
+        let s = d[k].sign().signum();
         (s != 0).then_some((k, s))
     })?;
-    let order = sign(cmp_coord_branch(m1, m2, k)) * dsign;
+    let order = cmp_coord_branch(m1, m2, k).signum() * dsign;
     // The box road's convention (`sign((a − b)·d)` along the stored direction), checked against
     // the exact one wherever both answer — the road a pair with a nameless point takes, so a
     // difference between the two would order such a point against its named neighbours wrongly.

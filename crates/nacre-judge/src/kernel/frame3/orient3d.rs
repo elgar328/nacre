@@ -17,10 +17,8 @@ pub fn orient3d_filter(
     pc: &WitnessPoint,
     pd: &WitnessPoint,
 ) -> Option<Orient> {
-    match orient3d_iv([pa, pb, pc, pd]).sign() {
-        Some(true) => return Some(Orient::Positive),
-        Some(false) => return Some(Orient::Negative),
-        None => {}
+    if let Some(pos) = orient3d_iv([pa, pb, pc, pd]).sign() {
+        return Some(Orient::from_positive(pos));
     }
     // One shared rigid motion cancels out of `det[a−d, b−d, c−d]` (`det(R) = 1`), so the same
     // question is answered exactly on the pre-rotation coordinates — no tolerance, no escalation.
@@ -53,7 +51,7 @@ pub fn orient3d_judge(
     escalate(j, j.coincidence, |prec| {
         let det = det3_hp(pa, pb, pc, pd, prec);
         match det.sign() {
-            Some(pos) => Ok(orient_of(pos)),
+            Some(pos) => Ok(Orient::from_positive(pos)),
             // Only now is the area term worth forming: the sign decides on the first try in all
             // but the coincident cases, and the cross product is six high-precision products.
             None => Err(distance_bound(det.error, &cross_of(pb, pc, pd, prec), prec)),

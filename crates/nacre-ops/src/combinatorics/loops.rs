@@ -537,9 +537,8 @@ pub(crate) fn arc_leaving_side(
     }
     let centre = nacre_exact::axis_plane_meet(p?, &def.origin(), &def.dir())?;
     match nacre_exact::plane_side_rat(q, &centre) {
-        nacre_exact::Orient::Positive => Some((1, true)),
-        nacre_exact::Orient::Negative => Some((-1, true)),
         nacre_exact::Orient::Zero => None,
+        o => Some((o.signum(), true)),
     }
 }
 
