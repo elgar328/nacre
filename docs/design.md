@@ -151,6 +151,8 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 7. **`Rat` 을 넓히지 않는다(C8).** 넓어지는 것은 중간값(BigInt 이름 유도·`Expansion` 술어·
    BigFloat 상승)뿐이다. 근거는 규칙 1 이다 — 저장되는 값의 폭은 사용자가 쓴 기하가 정하고 연산을 쌓아도
    자라지 않으므로, 넓은 그릇이 필요한 자리는 저장이 아니라 계산이다.
+   **답이 부호인 물음은 부호 함수가 답한다**(`dot_sign_rat`·`plane_side_rat`·`turn_sign_rat`·`parallel_rat`·
+   `orient2d_rat` — 넘치지 않는다). checked `dot_rat`·`cross3_rat` 은 값을 쓰는 곳에서만 부른다(`vec_arith.rs` 의 스캔).
 
 
 ### 수의 이름 — 접미사는 결과가 어떤 수이고 얼마나 믿을 수 있는지를 말한다

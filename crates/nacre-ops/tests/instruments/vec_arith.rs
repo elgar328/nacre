@@ -25,6 +25,13 @@
 //! For the dot product and the plane ([`dot_copies_in`]) it catches a product of elements
 //! accumulated in a loop, a sum of products unrolled, and zero minus a `dot_rat`.
 //!
+//! **A sign is asked of the sign functions** — `dot_sign_rat`, `plane_side_rat`, `turn_sign_rat`,
+//! `parallel_rat`, `orient2d_rat` — which answer at any width; a checked `dot_rat` or `cross3_rat`
+//! compared with zero has no answer where its value leaves `i128`. [`sign_reads_in`] catches the
+//! call compared on the spot and the call bound to a name that is only ever compared; a value
+//! bound by `let mut` or `if let Some(…)`, unpacked from a tuple, matched on, or carried through
+//! a closure before it is compared talks it around.
+//!
 //! Being textual it can be talked around: a named closure handed to `.map(neg)`, an element bound
 //! to a local first, the second element of a `zip`; a dot accumulated by a `fold`, over a `zip` or
 //! over a reversed range (`(0..3).rev()`), unrolled from the last index down, or summed from
@@ -645,6 +652,240 @@ fn dot_copies_in(text: &str) -> usize {
             .count()
 }
 
+/// `t` starts with a spelling of zero — `zero`, `Rat::from_int(0)` under any path, `[zero; 3]`,
+/// or either inside `Some(…)` — and its length.
+fn zero_at(t: &str) -> Option<usize> {
+    if let Some(rest) = t.strip_prefix("Some(") {
+        let n = zero_at(rest)?;
+        return rest[n..].starts_with(')').then_some(n + "Some()".len());
+    }
+    let n = if t.starts_with("zero") {
+        "zero".len()
+    } else if t.starts_with("[zero; 3]") {
+        "[zero; 3]".len()
+    } else {
+        // Path steps before `Rat::` — `nacre_exact::`, `crate::` — are read past one at a time.
+        let mut rest = t;
+        while !rest.starts_with("Rat::from_int(0)") {
+            let n = rest.chars().take_while(|c| ident(*c)).count();
+            rest = rest[n..].strip_prefix("::").filter(|_| n > 0)?;
+        }
+        t.len() - rest.len() + "Rat::from_int(0)".len()
+    };
+    (!t[n..].starts_with(|c: char| ident(c))).then_some(n)
+}
+
+/// The comparison operators, longest first so `<=` is not read as `<`.
+const COMPARISONS: [&str; 6] = [" == ", " != ", " <= ", " >= ", " < ", " > "];
+
+/// `t` starts with a comparison of the value just read against zero: ` == Z` (or `!=`, `<`, `>`,
+/// `<=`, `>=`), `.cmp(&Z)`, `.numer()` against `0` by any of those, or a component walk
+/// `.iter().all/any(|x| *x == Z)`.
+fn compared_with_zero(t: &str) -> bool {
+    for op in COMPARISONS {
+        if let Some(rest) = t.strip_prefix(op) {
+            return zero_at(rest).is_some();
+        }
+    }
+    if let Some(rest) = t.strip_prefix(".cmp(&") {
+        return zero_at(rest).is_some_and(|n| rest[n..].starts_with(')'));
+    }
+    if let Some(rest) = t.strip_prefix(".numer()") {
+        return COMPARISONS.iter().any(|op| {
+            rest.strip_prefix(op)
+                .and_then(|r| r.strip_prefix('0'))
+                .is_some_and(|r| !r.starts_with(|c: char| ident(c)))
+        });
+    }
+    for walk in [".iter().all(|", ".iter().any(|"] {
+        if let Some(rest) = t.strip_prefix(walk)
+            && let Some((x, body)) = rest.split_once('|')
+        {
+            let x = x.trim().trim_start_matches('&');
+            let body = body.trim_start();
+            let body = body.strip_prefix('*').unwrap_or(body);
+            return body.strip_prefix(x).is_some_and(compared_with_zero);
+        }
+    }
+    false
+}
+
+/// `pre` ends with zero compared against what follows: `Z == ` (or another of [`COMPARISONS`]),
+/// `Z` one of the spellings [`zero_at`] reads.
+fn zero_before(pre: &str) -> bool {
+    COMPARISONS.iter().any(|op| {
+        pre.strip_suffix(op).is_some_and(|z| {
+            [
+                "zero",
+                "[zero; 3]",
+                "Rat::from_int(0)",
+                "Some(zero)",
+                "Some(Rat::from_int(0))",
+            ]
+            .iter()
+            .any(|w| {
+                z.strip_suffix(w)
+                    .is_some_and(|b| !b.ends_with(|c: char| ident(c)))
+            })
+        })
+    })
+}
+
+/// `t` starts where the operand just read ends — a closing bracket, `;`, `,`, a block, `&&`, `||`,
+/// `=>`, a line end, or the end of the text — so `zero == d` compares `d` itself, not `d * k`.
+fn operand_ends(t: &str) -> bool {
+    t.is_empty()
+        || [")", "]", "}", ";", ",", "\n", " {", " &&", " ||", " =>"]
+            .iter()
+            .any(|e| t.starts_with(e))
+}
+
+/// Past the steps a checked value is carried through before it is read: `?`, `.ok_or(…)`,
+/// `.ok_or_else(…)`, and the residual's `.checked_add(…)` or `.and_then(|v| v.checked_add(…))`. The rest of `s` from
+/// char index `k`.
+fn past_carriers(s: &[char], mut k: usize) -> usize {
+    loop {
+        let t: String = s[k..s.len().min(k + 48)].iter().collect();
+        if t.starts_with('?') {
+            k += 1;
+            continue;
+        }
+        let step = [".ok_or(", ".ok_or_else(", ".and_then(", ".checked_add("]
+            .into_iter()
+            .find(|p| t.starts_with(p));
+        let Some(step) = step else {
+            return k;
+        };
+        let open = k + step.len() - 1;
+        if step == ".and_then(" {
+            let inner: String = s[open + 1..s.len().min(open + 64)].iter().collect();
+            let summed = inner
+                .strip_prefix('|')
+                .and_then(|r| r.split_once('|'))
+                .is_some_and(|(v, r)| {
+                    r.trim_start()
+                        .strip_prefix(v.trim())
+                        .is_some_and(|r| r.starts_with(".checked_add("))
+                });
+            if !summed {
+                return k;
+            }
+        }
+        match closer(s, open) {
+            Some(c) => k = c + 1,
+            None => return k,
+        }
+    }
+}
+
+/// The closure `|d| body` (its text, without the call's brackets) does nothing but compare `d`
+/// with zero.
+fn closure_tests_zero(closure: &str) -> bool {
+    let Some((head, body)) = closure.strip_prefix('|').and_then(|c| c.split_once('|')) else {
+        return false;
+    };
+    let d = head.trim().trim_start_matches('&');
+    let body = body.trim();
+    let body = body
+        .strip_prefix('{')
+        .and_then(|b| b.strip_suffix('}'))
+        .map_or(body, str::trim);
+    !d.is_empty()
+        && d.chars().all(ident)
+        && !body.contains("&&")
+        && !body.contains("||")
+        && body.strip_prefix(d).is_some_and(compared_with_zero)
+}
+
+/// How many places in `text` compute a checked `dot_rat` or `cross3_rat` only to compare it with
+/// zero — a question the sign functions answer at any width:
+///
+/// - **read on the spot** — the call, carried through `?`, `ok_or`, `ok_or_else` and the
+///   residual's `.checked_add(…)` (or through `and_then`), then compared with zero
+///   ([`compared_with_zero`]), or tested by `.is_some_and`/`.is_none_or` with a closure that
+///   compares its argument with zero and does nothing else, or handed whole to `is_zero3(&…)`, or
+///   with zero on the left ([`zero_before`]);
+/// - **bound to a name** — `let d = …;` with the call carried the same way, where every later use
+///   of `d` in its block is such a comparison (or `is_zero3(&d)`) and there is at least one.
+fn sign_reads_in(text: &str) -> usize {
+    let code = code_of(text);
+    let s: Vec<char> = code.chars().collect();
+    let mut count = 0;
+    for name in ["dot_rat(", "cross3_rat("] {
+        let mut from = 0;
+        while let Some(at) = code[from..].find(name) {
+            let byte = from + at;
+            from = byte + name.len();
+            let before = &code[..byte];
+            if before.ends_with(|c: char| ident(c)) || before.ends_with("fn ") {
+                continue;
+            }
+            let lead = before.trim_end_matches(|c: char| ident(c) || c == ':');
+            let start = lead.chars().count();
+            let open = code[..from].chars().count() - 1;
+            let Some(close) = closer(&s, open) else {
+                continue;
+            };
+            let end = past_carriers(&s, close + 1);
+            let rest: String = s[end..].iter().collect();
+            let lead_text: String = s[..start].iter().collect();
+            let on_the_spot = compared_with_zero(&rest)
+                || (zero_before(&lead_text) && operand_ends(&rest))
+                || (lead_text.ends_with("is_zero3(&") && rest.starts_with(')'))
+                || [".is_some_and(", ".is_none_or("].iter().any(|p| {
+                    rest.starts_with(p) && {
+                        let open = end + p.len() - 1;
+                        closer(&s, open).is_some_and(|c| {
+                            closure_tests_zero(&s[open + 1..c].iter().collect::<String>())
+                        })
+                    }
+                });
+            if on_the_spot {
+                count += 1;
+                continue;
+            }
+            // Bound to a name: `let d = <call>;`.
+            let Some(binding) = lead_text.trim_end().strip_suffix('=') else {
+                continue;
+            };
+            let Some(d) = trailing_name(binding.trim_end()) else {
+                continue;
+            };
+            if !binding.trim_end()[..binding.trim_end().len() - d.len()].ends_with("let ")
+                || !rest.starts_with(';')
+            {
+                continue;
+            }
+            let block_end = enclosing(&s, start)
+                .and_then(|o| closer(&s, o))
+                .unwrap_or(s.len());
+            let after: String = s[end..block_end].iter().collect();
+            let mut uses = 0;
+            let mut all = true;
+            let mut k = 0;
+            while let Some(at) = after[k..].find(d) {
+                let b = k + at;
+                k = b + d.len();
+                let pre = &after[..b];
+                if pre.ends_with(|c: char| ident(c) || c == '.')
+                    || after[k..].starts_with(|c: char| ident(c))
+                {
+                    continue;
+                }
+                uses += 1;
+                let zero_test = compared_with_zero(&after[k..])
+                    || (pre.ends_with("is_zero3(&") && after[k..].starts_with(')'))
+                    || (zero_before(pre) && operand_ends(&after[k..]));
+                all &= zero_test;
+            }
+            if uses > 0 && all {
+                count += 1;
+            }
+        }
+    }
+    count
+}
+
 #[test]
 fn rat_array_arithmetic_calls_its_one_home() {
     let mut found: BTreeMap<String, usize> = BTreeMap::new();
@@ -1111,4 +1352,190 @@ fn the_dot_scan_reads_what_it_should() {
         0,
         "a comment"
     );
+}
+
+#[test]
+fn a_sign_is_asked_of_the_sign_functions() {
+    let mut found: BTreeMap<String, usize> = BTreeMap::new();
+    for (rel, path) in crate::comparators::product_sources() {
+        let text = std::fs::read_to_string(&path).expect("read");
+        let n = sign_reads_in(&text);
+        if n > 0 {
+            found.insert(rel, n);
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "a checked `dot_rat` or `cross3_rat` is compared with zero -- ask \
+         `nacre_exact::dot_sign_rat`, `plane_side_rat`, `turn_sign_rat`, `parallel_rat` or \
+         `orient2d_rat`, which answer at any width: {found:?}"
+    );
+}
+
+/// The sign rules on strings, as [`the_scan_reads_what_it_should`] is for the components'.
+#[test]
+fn the_sign_scan_reads_what_it_should() {
+    let one = |t: &str| sign_reads_in(t);
+    // Read on the spot.
+    assert_eq!(
+        one("if nacre_exact::dot_rat(&n1, &n2).ok_or_else(wide)? != zero {}"),
+        1
+    );
+    assert_eq!(
+        one("let convex = nacre_exact::dot_rat(&n1, &d2).ok_or_else(wide)? < zero;"),
+        1
+    );
+    assert_eq!(one("if dot_rat(&d, r)? > Rat::from_int(0) {}"), 1);
+    assert_eq!(
+        one("dot_rat(&[c[0], c[1], c[2]], offset) == Some(Rat::from_int(0))"),
+        1,
+        "against `Some(0)`"
+    );
+    assert_eq!(
+        one("nacre_exact::dot_rat(&[c[0], c[1], c[2]], &m).is_some_and(|d| d.numer() == 0)"),
+        1,
+        "a closure reading the numerator"
+    );
+    assert_eq!(
+        one(
+            "nacre_exact::dot_rat(&n, &p)\n    .and_then(|v| v.checked_add(c[3]))\n    .is_none_or(|v| v == nacre_exact::Rat::from_int(0))"
+        ),
+        1,
+        "a residual through `and_then`"
+    );
+    assert_eq!(
+        one("match dot_rat(&q3, &centre)?.checked_add(q[3])?.cmp(&zero) {}"),
+        1,
+        "a residual added on the spot, then `cmp`"
+    );
+    assert_eq!(
+        one("nacre_exact::cross3_rat(&n, &t).ok_or_else(wide)? == [zero; 3]"),
+        1,
+        "a cross against the zero vector"
+    );
+    assert_eq!(one("if !is_zero3(&cross3_rat(m1, m2)?) {}"), 1);
+    assert_eq!(
+        one("nacre_exact::cross3_rat(&v, &d).is_some_and(|c| c.iter().all(|x| *x == zero))"),
+        1,
+        "a component walk in a closure"
+    );
+    assert_eq!(
+        one(
+            "let along = nacre_exact::cross3_rat(&d, &m)?\n    .iter()\n    .all(|v| *v == nacre_exact::Rat::from_int(0));"
+        ),
+        1,
+        "a component walk on the spot"
+    );
+    assert_eq!(
+        one("if nacre_exact::dot_rat(&a, &b)?.numer() > 0 {}"),
+        1,
+        "the numerator against zero"
+    );
+    assert_eq!(one("if zero == dot_rat(&a, &b)? {}"), 1, "zero on the left");
+    assert_eq!(
+        one(
+            "let up = nacre_exact::Rat::from_int(0) < nacre_exact::dot_rat(&n, &m).ok_or_else(wide)?;"
+        ),
+        1,
+        "zero on the left under a path"
+    );
+    // Bound to a name.
+    assert_eq!(
+        one("let d = dot_rat(&a, &b)?;\nif Rat::from_int(0) == d {}"),
+        1,
+        "zero on the left of a name"
+    );
+    assert_eq!(
+        one("let nm = crate::dot_rat(n, m)?;\nlet tilt = match nm.cmp(&Rat::from_int(0)) {};"),
+        1
+    );
+    assert_eq!(
+        one(
+            "let along = dot_rat(&run, &t).ok_or_else(wide)?;\nif along == zero {}\nlet k = if he.forward == (along > zero) { 1 } else { -1 };"
+        ),
+        1,
+        "every use a comparison"
+    );
+    assert_eq!(
+        one(
+            "let v = dot_rat(&n_h, &q)\n    .and_then(|v| v.checked_add(h[3]))\n    .ok_or_else(width)?;\nmatch v.cmp(&zero) {}"
+        ),
+        1,
+        "a residual bound to a name"
+    );
+    // Values that are used, and spellings that are not this question.
+    assert_eq!(
+        one("if zero == dot_rat(&a, &b)? * k {}"),
+        0,
+        "zero against a product of the value"
+    );
+    assert_eq!(
+        one("if dot_rat(&a, &b)?.numer() > 1 {}"),
+        0,
+        "the numerator against one"
+    );
+    assert_eq!(
+        one("let d = dot_rat(&a, &b)?;\nif nonzero == d {}"),
+        0,
+        "a name that ends in zero"
+    );
+    assert_eq!(
+        one(
+            "let dw = dot_rat(&d, &w).ok_or(width)?;\nif dw == zero {\n    return None;\n}\nlet k = Rat::new(dw.denom(), dw.numer())?;"
+        ),
+        0,
+        "asked whether it is zero, then used"
+    );
+    assert_eq!(
+        one(
+            "let ne = nacre_exact::dot_rat(&n, e1)?;\nif ne.numer() == 0 {}\nlet t = ne.checked_mul(x)?;"
+        ),
+        0
+    );
+    assert_eq!(
+        one("let l = cross3_rat(&n1, &n2)?;\nif is_zero3(&l) {}\nlet det = dot_rat(&l, &l)?;"),
+        0
+    );
+    assert_eq!(
+        one(
+            "let s = nacre_exact::dot_rat(&run, &w).ok_or_else(wide)?;\nlet o = if s > zero { (p0, s) } else { (p1, zero) };"
+        ),
+        0
+    );
+    assert_eq!(
+        one("(nacre_exact::dot_rat(&x, &x)? == one"),
+        0,
+        "against one"
+    );
+    assert_eq!(
+        one(
+            "match nacre_exact::cross3_rat(&e, m) {\n    Some(w) if nonzero(&w) => {}\n    _ => {}\n}"
+        ),
+        0
+    );
+    assert_eq!(
+        one("nacre_exact::dot_rat(&n, e).is_none_or(|v| v == zero && f(v))"),
+        0,
+        "a closure that asks more than the sign"
+    );
+    assert_eq!(
+        one(
+            "match cross3_rat(a, b) {\n    Some(c) => c.iter().all(|v| v.numer() == 0),\n    None => f(a, b),\n}"
+        ),
+        0,
+        "the home's own checked road"
+    );
+    assert_eq!(
+        one(
+            "let (Some(dot), Some(c)) = (dot_rat(&a, &b), x) else {\n    return;\n};\nif dot == zero {}"
+        ),
+        0,
+        "a value unpacked from a tuple is talked around"
+    );
+    assert_eq!(
+        one("pub fn dot_rat<const N: usize>(x: &[Rat; N], y: &[Rat; N]) -> Option<Rat> {}"),
+        0
+    );
+    assert_eq!(one("dot_sign_rat(&a, &b) == Orient::Zero"), 0);
+    assert_eq!(one("// dot_rat(&a, &b)? == zero"), 0, "a comment");
 }
