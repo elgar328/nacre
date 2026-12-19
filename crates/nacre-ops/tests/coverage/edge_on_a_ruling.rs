@@ -451,8 +451,8 @@ fn cusp() -> Profile2d {
         vec![
             nacre_ops::Edge2d::Line,
             nacre_ops::Edge2d::Arc {
-                center: [r(1), r(1)],
-                r2: r(1),
+                center: [r(1), r(1)].map(Into::into),
+                r2: r(1).into(),
                 ccw: false,
             },
             nacre_ops::Edge2d::Line,
@@ -480,8 +480,8 @@ fn rounded_corner() -> Profile2d {
             nacre_ops::Edge2d::Line,
             nacre_ops::Edge2d::Line,
             nacre_ops::Edge2d::Arc {
-                center: [r(1), r(1)],
-                r2: r(1),
+                center: [r(1), r(1)].map(Into::into),
+                r2: r(1).into(),
                 ccw: true,
             },
             nacre_ops::Edge2d::Line,
@@ -643,8 +643,8 @@ fn half_bored_box() -> Profile2d {
         vec![
             nacre_ops::Edge2d::Line,
             nacre_ops::Edge2d::Arc {
-                center: [r(0), r(0)],
-                r2: r(1),
+                center: [r(0), r(0)].map(Into::into),
+                r2: r(1).into(),
                 ccw: false,
             },
             nacre_ops::Edge2d::Line,

@@ -652,8 +652,8 @@ fn a_cylinder_with_a_lost_origin_is_unstated_for_its_seam() {
         let ring = crate::Ring2d::new(
             vec![[r(3, 5), r(4, 5)]],
             vec![nacre_geom::mixed::Edge2d::Arc {
-                center: [r(0, 1), r(0, 1)],
-                r2: r(1, 1),
+                center: [r(0, 1), r(0, 1)].map(Into::into),
+                r2: r(1, 1).into(),
                 ccw: true,
             }],
         )

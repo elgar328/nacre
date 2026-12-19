@@ -215,7 +215,6 @@ impl StructuralPartialEq for ops::Refined
 impl StructuralPartialEq for ops::RejectClass
 impl StructuralPartialEq for ops::RejectReason
 impl StructuralPartialEq for ops::RejectWhere
-impl StructuralPartialEq for ops::Ring2d
 impl StructuralPartialEq for ops::Site
 impl StructuralPartialEq for ops::SketchError
 impl StructuralPartialEq for ops::SketchFrame
@@ -270,6 +269,8 @@ struct_field ops::OpError::ProfileOutsideDecimalWindow::point
 struct_field ops::OpError::ProfileOutsideDecimalWindow::ring
 struct_field ops::OpError::ProfileRingsMeet::a
 struct_field ops::OpError::ProfileRingsMeet::b
+struct_field ops::OpError::ProfileStepNotRational::ring
+struct_field ops::OpError::ProfileStepNotRational::step
 struct_field ops::OpError::SelfIntersectingProfile::edges
 struct_field ops::OpError::SelfIntersectingProfile::ring
 struct_field ops::OpError::ZeroLengthProfileEdge::edge
@@ -423,7 +424,7 @@ variant ops::OpError::OriginNotOnSolid
 variant ops::OpError::PlaneWithoutExactForm
 variant ops::OpError::ProfileOutsideDecimalWindow
 variant ops::OpError::ProfileRingsMeet
-variant ops::OpError::ProfileUndecidable
+variant ops::OpError::ProfileStepNotRational
 variant ops::OpError::RefDirParallelToNormal
 variant ops::OpError::SelfIntersectingProfile
 variant ops::OpError::SolidNotLive

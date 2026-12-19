@@ -88,37 +88,44 @@ fn statement_pairs() -> impl Iterator<Item = (Says, Says)> {
 fn mapped(profile: &Profile2d, at: impl Fn([Rat; 2]) -> [Rat; 2], mirrored: bool) -> Profile2d {
     let ring = |r: &Ring2d| {
         let n = r.len();
-        let arc = |e: &Edge2d| match *e {
-            Edge2d::Line => Edge2d::Line,
-            Edge2d::Arc { center, r2, ccw } => Edge2d::Arc {
-                center: at(center),
-                r2,
+        let (vertices, steps) = r.in_rat().expect("a ring stated in rationals");
+        let arc = |e: &crate::ops::RatStep| match *e {
+            crate::ops::RatStep::Line => Edge2d::Line,
+            crate::ops::RatStep::Arc { center, r2, ccw } => Edge2d::Arc {
+                center: nacre_geom::mixed::stated_point(at(center)),
+                r2: r2.into(),
                 ccw,
             },
         };
         if n == 1 {
-            let Edge2d::Arc { center, .. } = r.edges()[0] else {
+            let crate::ops::RatStep::Arc { center, .. } = steps[0] else {
                 unreachable!("a one-vertex ring is a circle")
             };
-            let (v, c) = (r.vertices()[0], at(center));
+            let (v, c) = (vertices[0], at(center));
             let seam = [
                 c[0].checked_add(v[0].checked_sub(center[0]).unwrap())
                     .unwrap(),
                 c[1].checked_add(v[1].checked_sub(center[1]).unwrap())
                     .unwrap(),
             ];
-            return Ring2d::normalized(vec![seam], vec![arc(&r.edges()[0])]);
+            return Ring2d::normalized(
+                vec![nacre_geom::mixed::stated_point(seam)],
+                vec![arc(&steps[0])],
+            );
         }
-        let vs: Vec<[Rat; 2]> = r.vertices().iter().map(|&v| at(v)).collect();
+        let vs: Vec<_> = vertices
+            .iter()
+            .map(|&v| nacre_geom::mixed::stated_point(at(v)))
+            .collect();
         if !mirrored {
-            return Ring2d::normalized(vs, r.edges().iter().map(arc).collect());
+            return Ring2d::normalized(vs, steps.iter().map(arc).collect());
         }
         // The ring the other way round from its first vertex: step `j` is the mirrored step
         // `n − j − 1` walked backwards, which turns the way the original did.
         let order = |j: usize| (n - j) % n;
         Ring2d::normalized(
-            (0..n).map(|j| vs[order(j)]).collect(),
-            (0..n).map(|j| arc(&r.edges()[n - j - 1])).collect(),
+            (0..n).map(|j| vs[order(j)].clone()).collect(),
+            (0..n).map(|j| arc(&steps[n - j - 1])).collect(),
         )
     };
     Profile2d::from_normalized_rings(

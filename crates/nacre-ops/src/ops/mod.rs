@@ -7,11 +7,12 @@ use crate::BoolKind;
 use crate::boolean::boolean;
 use crate::construct::{Seg3, Swept};
 use crate::transform::transform;
-use nacre_exact::{Axis, Isometry, Rat};
+use nacre_exact::{Axis, Isometry, NumDef, Rat};
 use nacre_geom::Plane;
-use nacre_geom::intersect::{RingSide, flat_corner};
+use nacre_geom::intersect::RingSide;
 use nacre_geom::mixed::{
-    Edge2d, mixed_ring_self_intersection, mixed_rings_cross, point_in_mixed_ring,
+    Edge2d, MixedRing, flat_corner_stated, mixed_ring_self_intersection, mixed_rings_cross,
+    point_in_mixed_ring, same_point, stated_point,
 };
 use nacre_math::{Point2, Point3, Vector3};
 use nacre_store::Handle;
@@ -200,9 +201,16 @@ pub enum OpError {
         /// The contained hole's index.
         inner: usize,
     },
-    /// Checked arithmetic overflowed while classifying the profile — `SketchError::Undecidable`'s
-    /// twin. Refused by name; nothing guesses.
-    ProfileUndecidable,
+    /// A step of the profile is stated in numbers that are not rationals an extrude can place:
+    /// a vertex, an arc's centre or its squared radius is a radical, or a rational too wide. The
+    /// sketch reads such a ring exactly ([`Profile2d::check`] passes it); it is the solid's walls
+    /// that are stated through rational points.
+    ProfileStepNotRational {
+        /// The ring the step belongs to.
+        ring: ProfileRing,
+        /// The step's index in that ring — the vertex it leaves.
+        step: usize,
+    },
     /// An arc in the profile that is not a whole number of quarter turns. Such an arc is stated
     /// exactly (a `3-4-5` lens is a valid region), but an extrude builds only arcs whose angle is a
     /// multiple of `π/2`, as [`arc_turns`](crate::arc_turns) and [`Ring2d::circle`] make them.
@@ -359,9 +367,11 @@ impl std::fmt::Display for OpError {
                 write!(f, "hole {hole} lies outside the outer ring")
             }
             Self::NestedHole { outer, inner } => write!(f, "hole {inner} lies inside hole {outer}"),
-            Self::ProfileUndecidable => {
-                f.write_str("checked arithmetic overflowed while classifying the profile")
-            }
+            Self::ProfileStepNotRational { ring: id, step } => write!(
+                f,
+                "step {step} of {} is stated in numbers an extrude cannot place",
+                ring(id)
+            ),
             Self::ArcSweepNotQuarterTurn => {
                 f.write_str("an arc is not a whole number of quarter turns")
             }

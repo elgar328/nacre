@@ -27,11 +27,10 @@
 //! returns `Option` for that reason, and for i128 overflow, which is the same answer for
 //! the same reason.
 
-use crate::ops::Profile2d;
 #[cfg(test)]
 use crate::ops::SketchPlane;
+use crate::ops::{OpError, Profile2d, ProfileRing, RatStep};
 use nacre_exact::{Orient, Rat, vec_add_rat, vec_neg_rat, vec_scale_rat, vec_sub_rat};
-use nacre_geom::mixed::Edge2d;
 use nacre_math::{Point3, Vector3};
 use nacre_store::Handle;
 use nacre_topo::{Model, MotionNode};
@@ -446,6 +445,45 @@ pub(crate) fn prism_rings_in(
     profile: &Profile2d,
     dist: Rat,
     frame: Option<Handle<MotionNode>>,
+) -> Result<(Swept, Vec<Swept>), OpError> {
+    // A wall is stated through rational points, so a ring is placed from its reading in `Rat`;
+    // the step that has none is named.
+    let read = |ring: ProfileRing, r: &crate::Ring2d| -> Result<RatRing, OpError> {
+        let (vertices, steps) = r
+            .in_rat()
+            .map_err(|step| OpError::ProfileStepNotRational { ring, step })?;
+        Ok(RatRing {
+            vertices,
+            steps,
+            winding: r.winding_sign(),
+        })
+    };
+    let outer = read(ProfileRing::Outer, profile.outer())?;
+    let holes = profile
+        .holes()
+        .iter()
+        .enumerate()
+        .map(|(h, r)| read(ProfileRing::Hole(h), r))
+        .collect::<Result<Vec<_>, _>>()?;
+    placed_rings(model, f, &outer, &holes, dist, frame).ok_or(OpError::PlaneWithoutExactForm)
+}
+
+/// A ring read in `Rat`, with the way it runs.
+struct RatRing {
+    vertices: Vec<[Rat; 2]>,
+    steps: Vec<RatStep>,
+    winding: Option<Orient>,
+}
+
+/// [`prism_rings_in`] on rings read in `Rat` — `None` on `i128` overflow in the placement
+/// arithmetic, and for a ring whose winding has no answer.
+fn placed_rings(
+    model: &Model,
+    f: RatFrame,
+    outer: &RatRing,
+    holes: &[RatRing],
+    dist: Rat,
+    frame: Option<Handle<MotionNode>>,
 ) -> Option<(Swept, Vec<Swept>)> {
     let sweep = f.sweep(dist)?;
     // **These rings are figures, not the truth.** The prism's vertices are defined by their
@@ -486,20 +524,20 @@ pub(crate) fn prism_rings_in(
     let parity = chain
         .as_deref()
         .map_or(f.parity(), nacre_judge::chain_parity);
-    let ring = |r: &crate::Ring2d| -> Option<Swept> {
-        let base = f.ring(r.vertices())?;
+    let ring = |r: &RatRing| -> Option<Swept> {
+        let base = f.ring(&r.vertices)?;
         let top = swept(&base, &sweep)?;
         let base_f64 = out(&base)?;
         let normal_world = out(&[vec_add_rat(&base[0], &normal)?])?.pop()? - base_f64[0];
-        let w = r.winding_sign()?;
+        let w = r.winding?;
         let winding = if parity == 1 { w } else { -w };
         let segs = r
-            .edges()
+            .steps
             .iter()
             .enumerate()
             .map(|(i, seg)| match seg {
-                Edge2d::Line => Some(Seg3::Line),
-                Edge2d::Arc { center, r2, ccw } => {
+                RatStep::Line => Some(Seg3::Line),
+                RatStep::Arc { center, r2, ccw } => {
                     let c = f.ring(&[*center])?.pop()?;
                     // The seam reference: a whole circle seams at its one vertex, an arc's wall
                     // is stated with the frame's `x̂` so every arc of one circle interns to one
@@ -507,7 +545,7 @@ pub(crate) fn prism_rings_in(
                     // when there is a rational one (the unit-length statement the cylinder
                     // primitive makes, so the two roads intern alike); otherwise it stands raw —
                     // `ref_dir` is a direction, and the truth does not ask for its length.
-                    let ref_dir = if r.len() == 1 {
+                    let ref_dir = if r.vertices.len() == 1 {
                         let chord = vec_sub_rat(&base[i], &c)?;
                         match nacre_exact::sqrt_rat(*r2) {
                             Some(radius) => {
@@ -554,12 +592,8 @@ pub(crate) fn prism_rings_in(
             },
         })
     };
-    let outer = ring(profile.outer())?;
-    let holes = profile
-        .holes()
-        .iter()
-        .map(ring)
-        .collect::<Option<Vec<_>>>()?;
+    let outer = ring(outer)?;
+    let holes = holes.iter().map(ring).collect::<Option<Vec<_>>>()?;
     Some((outer, holes))
 }
 

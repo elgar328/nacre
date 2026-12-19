@@ -29,6 +29,11 @@ fn a_ring_inside_a_ring_is_a_hole_either_way() {
     }
 }
 
+/// A ring's first `x`, read in `Rat` — which a drawn ring's numbers all are.
+fn x0(r: &Ring2d) -> Rat {
+    r.in_rat().expect("a ring stated in rationals").0[0][0]
+}
+
 /// Depth 2 is material again — the island is its own body, and it does *not* become a hole of
 /// the outer ring.
 #[test]
@@ -37,11 +42,11 @@ fn a_ring_inside_a_hole_is_an_island() {
     assert_eq!(p.len(), 2, "outer body + island");
     let outer = p
         .iter()
-        .find(|q| q.outer().vertices()[0][0] == Rat::from_int(0))
+        .find(|q| x0(q.outer()) == Rat::from_int(0))
         .unwrap();
     let island = p
         .iter()
-        .find(|q| q.outer().vertices()[0][0] == Rat::from_int(2))
+        .find(|q| x0(q.outer()) == Rat::from_int(2))
         .unwrap();
     assert_eq!(outer.holes().len(), 1, "the depth-1 ring is its hole");
     assert!(island.holes().is_empty(), "nothing inside the island");
@@ -55,10 +60,10 @@ fn a_hole_attaches_to_its_immediate_container() {
     assert_eq!(p.len(), 2);
     let island = p
         .iter()
-        .find(|q| q.outer().vertices()[0][0] == Rat::from_int(2))
+        .find(|q| x0(q.outer()) == Rat::from_int(2))
         .unwrap();
     assert_eq!(island.holes().len(), 1, "the depth-3 ring is the island's");
-    assert_eq!(island.holes()[0].vertices()[0][0], Rat::from_int(3));
+    assert_eq!(x0(&island.holes()[0]), Rat::from_int(3));
 }
 
 /// Two separate bodies, neither inside the other.
@@ -139,8 +144,8 @@ fn a_stated_ring_is_checked_at_the_door() {
     );
     // An arc step whose stated r² is not |start − centre|².
     let bad_radius = Edge2d::Arc {
-        center: [r(0), r(0)],
-        r2: r(3),
+        center: [r(0), r(0)].map(Into::into),
+        r2: r(3).into(),
         ccw: true,
     };
     assert!(matches!(
@@ -168,7 +173,7 @@ fn a_circle_is_a_ring_of_one_vertex_at_its_seam() {
     let outer = p[0].outer();
     assert_eq!(outer.len(), 1);
     assert_eq!(
-        outer.vertices()[0],
+        outer.in_rat().unwrap().0[0],
         [Rat::from_int(4), Rat::from_int(2)],
         "seam at +x"
     );
@@ -184,13 +189,13 @@ fn concentric_circles_nest_like_squares() {
     assert_eq!(p.len(), 2, "a ring and an island");
     let ring = p
         .iter()
-        .find(|q| q.outer().vertices()[0][0] == Rat::from_int(20))
+        .find(|q| x0(q.outer()) == Rat::from_int(20))
         .unwrap();
     assert_eq!(ring.holes().len(), 1);
-    assert_eq!(ring.holes()[0].vertices()[0][0], Rat::from_int(12));
+    assert_eq!(x0(&ring.holes()[0]), Rat::from_int(12));
     let island = p
         .iter()
-        .find(|q| q.outer().vertices()[0][0] == Rat::from_int(4))
+        .find(|q| x0(q.outer()) == Rat::from_int(4))
         .unwrap();
     assert!(island.holes().is_empty());
 }
@@ -232,7 +237,7 @@ fn two_half_circles_are_one_circle_in_normal_form() {
     let p = from_paths(vec![ring]).unwrap();
     assert_eq!(p[0].outer().len(), 1, "merged into a whole circle");
     assert_eq!(
-        p[0].outer().vertices()[0],
+        p[0].outer().in_rat().unwrap().0[0],
         [Rat::from_int(5), Rat::from_int(0)]
     );
     let c = from_paths(vec![Ring2d::circle(pt(0.0, 0.0), 5.0).unwrap()]).unwrap();
@@ -277,7 +282,7 @@ fn arcs_that_cannot_be_stated_are_refused_by_name() {
     // quarter turn about (1, 1) from the origin lands on (2, 0).
     let (arc, end) = arc_turns(pt(1.0, 1.0), pt(0.0, 0.0), 1).expect("r² = 2 is a circle");
     assert_eq!(end, [r(2), r(0)]);
-    assert!(matches!(arc, Edge2d::Arc { r2, .. } if r2 == r(2)));
+    assert!(matches!(&arc, Edge2d::Arc { r2, .. } if r2.cmp_value(&r(2).into()).is_eq()));
     assert!(matches!(
         arc_turns(pt(0.0, 0.0), pt(5.0, 0.0), 0),
         Err(SketchError::ArcTurnsOutOfRange { turns: 0 })
@@ -351,8 +356,8 @@ fn hole_containment_reads_arcs_on_either_side() {
 fn an_arc_and_its_retrace_are_a_self_intersecting_ring() {
     use crate::{OpError, Operation, SketchFrame, apply};
     let arc = |ccw| Edge2d::Arc {
-        center: [r(0), r(0)],
-        r2: r(25),
+        center: [r(0), r(0)].map(Into::into),
+        r2: r(25).into(),
         ccw,
     };
     let ring = || {
@@ -389,7 +394,7 @@ fn an_arc_and_its_retrace_are_a_self_intersecting_ring() {
 fn the_normal_form_dissolves_flat_corners_and_keeps_every_reportable_defect() {
     let ring =
         |pts: &[[i128; 2]]| -> Vec<[Rat; 2]> { pts.iter().map(|p| [r(p[0]), r(p[1])]).collect() };
-    let normal = |pts: &[[i128; 2]]| Ring2d::polygon(ring(pts)).vertices().to_vec();
+    let normal = |pts: &[[i128; 2]]| Ring2d::polygon(ring(pts)).in_rat().unwrap().0;
     let square = ring(&[[0, 0], [3, 0], [3, 3], [0, 3]]);
     assert_eq!(
         normal(&[[0, 0], [1, 0], [2, 0], [3, 0], [3, 3], [0, 3]]),
@@ -439,4 +444,193 @@ fn measure_profile_check_wall_clock() {
         profile.check().expect("a convex ring is clean");
         println!("  check {n:>5} points : {:>10.2?}", t.elapsed());
     }
+}
+
+fn num(k: i128) -> NumDef {
+    NumDef::from(Rat::from_int(k))
+}
+fn root(k: i128) -> NumDef {
+    num(k).sqrt().expect("a positive number")
+}
+/// The whole circle about `center` with squared radius `r2`, seam at `+x`.
+fn stated_circle(center: [NumDef; 2], r2: NumDef) -> Ring2d {
+    let seam = [
+        center[0].add(&r2.sqrt().expect("positive")),
+        center[1].clone(),
+    ];
+    let arc = Edge2d::Arc {
+        center,
+        r2,
+        ccw: true,
+    };
+    Ring2d::new(vec![seam], vec![arc]).expect("a circle through its seam")
+}
+
+/// **A ring stated in radicals is a ring like any other**: the door checks it by value, the
+/// court nests it, and the contract reads it — none of which a rational could say of a circle
+/// about `(√2, √3)`.
+#[test]
+fn a_ring_stated_in_radicals_is_read_exactly() {
+    let centre = || [root(2), root(3)];
+    let big = stated_circle(centre(), num(2));
+    let small = stated_circle(centre(), NumDef::from(Rat::new(1, 4).unwrap()));
+    assert!(big.in_rat().is_err(), "no rational reading");
+    assert_eq!(big.winding_sign(), Some(nacre_exact::Orient::Positive));
+    let p = from_paths(vec![small.clone(), big.clone()]).unwrap();
+    assert_eq!(p.len(), 1, "one body");
+    assert_eq!(p[0].holes().len(), 1, "the small circle is its hole");
+    p[0].check().unwrap();
+    // The door's checks are of values: a vertex off the circle is named, and a squared radius
+    // written another way (`√2·√2`) is the same radius.
+    let arc = |r2: NumDef| Edge2d::Arc {
+        center: centre(),
+        r2,
+        ccw: true,
+    };
+    assert!(matches!(
+        Ring2d::new(vec![[num(3), root(3)]], vec![arc(num(2))]),
+        Err(SketchError::ArcRadiusMismatch { .. })
+    ));
+    let seam = [num(2).mul(&root(2)), root(3)];
+    let respelled = Ring2d::new(vec![seam], vec![arc(root(2).mul(&root(2)))]).unwrap();
+    from_paths(vec![respelled.clone()]).unwrap()[0]
+        .check()
+        .unwrap();
+    // …and it is another statement: `==` compares how a ring is written.
+    assert_ne!(respelled, big);
+    assert_eq!(big, stated_circle(centre(), num(2)));
+    // Two circles that touch at `(√2, 0)` — a point no rational circle beside them has — meet.
+    let a = stated_circle([num(0), num(0)], num(2));
+    let b = stated_circle([num(2).mul(&root(2)), num(0)], num(2));
+    assert_eq!(
+        from_paths(vec![a, b]),
+        Err(SketchError::RingsMeet { a: 0, b: 1 })
+    );
+}
+
+/// **The normal form is a fact about values.** Two half circles of one circle merge though the
+/// second writes the centre and the radius another way, and a corner mid-run between radical
+/// ends dissolves.
+#[test]
+fn the_normal_form_reads_values_not_spellings() {
+    let half = |center: [NumDef; 2], r2: NumDef| Edge2d::Arc {
+        center,
+        r2,
+        ccw: true,
+    };
+    let ring = Ring2d::new(
+        vec![[num(2).mul(&root(2)), num(0)], [num(0), num(0)]],
+        vec![
+            half([root(2), num(0)], num(2)),
+            half(
+                [root(8).mul(&NumDef::from(Rat::new(1, 2).unwrap())), num(0)],
+                root(2).mul(&root(2)),
+            ),
+        ],
+    )
+    .unwrap();
+    assert_eq!(ring.len(), 1, "two halves of one circle are the circle");
+    let square = Ring2d::new(
+        vec![
+            [num(0), num(0)],
+            [root(2), num(0)],
+            [root(8), num(0)],
+            [root(8), num(1)],
+            [num(0), num(1)],
+        ],
+        vec![Edge2d::Line; 5],
+    )
+    .unwrap();
+    assert_eq!(square.len(), 4, "`(√2, 0)` is mid-run between `0` and `√8`");
+}
+
+/// **A decimal radius whose square leaves `i128` is a circle the sketch reads.** The door, the
+/// court and the contract all pass it; the square is a wider rational, not a refusal.
+#[test]
+fn a_radius_whose_square_is_wider_than_rat_is_a_circle() {
+    for radius in [8.333333333333334e-6, 5.000000000000001e-8] {
+        let ring = Ring2d::circle(pt(0.0, 0.0), radius).unwrap();
+        assert_eq!(ring.in_rat().err(), Some(0), "r² does not fit a `Rat`");
+        assert_eq!(ring.winding_sign(), Some(nacre_exact::Orient::Positive));
+        let inner = Ring2d::circle(pt(0.0, 0.0), radius / 2.0).unwrap();
+        let p = from_paths(vec![ring, inner]).unwrap();
+        assert_eq!(p[0].holes().len(), 1);
+        p[0].check().unwrap();
+    }
+}
+
+/// **An extrude names the step it cannot place.** A wall is stated through rational points, so a
+/// ring is placed from its reading in `Rat` — and the ring that has none is refused by the step,
+/// not as an overflow.
+#[test]
+fn an_extrude_names_the_step_that_is_not_in_rationals() {
+    use crate::{DatumDef, OpError, OpOutput, Operation, ProfileRing, SketchPlane, apply};
+    use nacre_math::{Point3, Vector3};
+    use nacre_topo::Model;
+    let refused = |outer: Ring2d, holes: Vec<Ring2d>| {
+        let mut m = Model::new();
+        let Ok(OpOutput::DatumPlane { frame, .. }) = apply(
+            &mut m,
+            &Operation::DatumPlane {
+                def: DatumDef::Stated(SketchPlane::from_axes(
+                    Point3::from_array([0.0; 3]),
+                    Vector3::from_array([1.0, 0.0, 0.0]),
+                    Vector3::from_array([0.0, 1.0, 0.0]),
+                )),
+            },
+        ) else {
+            panic!("a stated plane")
+        };
+        let profile = Profile2d::from_normalized_rings(outer, holes);
+        let out = apply(
+            &mut m,
+            &Operation::Extrude {
+                frame,
+                profile,
+                dist: 1.0,
+            },
+        );
+        assert_eq!(m.solid_count(), 0, "nothing was built");
+        out.expect_err("a ring with no rational reading")
+    };
+    let step = |ring, step| OpError::ProfileStepNotRational { ring, step };
+    assert_eq!(
+        refused(stated_circle([root(2), num(1)], num(2)), vec![]),
+        step(ProfileRing::Outer, 0)
+    );
+    assert_eq!(
+        refused(
+            Ring2d::circle(pt(0.0, 0.0), 8.333333333333334e-6).unwrap(),
+            vec![]
+        ),
+        step(ProfileRing::Outer, 0)
+    );
+    // A triangle whose third corner is the radical: the step that leaves it.
+    let triangle = Ring2d::new(
+        vec![[num(0), num(0)], [num(4), num(0)], [num(0), root(3)]],
+        vec![Edge2d::Line; 3],
+    )
+    .unwrap();
+    assert_eq!(refused(triangle, vec![]), step(ProfileRing::Outer, 2));
+    // A rational square with a radical hole: the hole's step.
+    let square = Ring2d::polygon_decimal(sq(-9.0, 9.0)).unwrap();
+    assert_eq!(
+        refused(square, vec![stated_circle([root(2), num(1)], num(2))]),
+        step(ProfileRing::Hole(0), 0)
+    );
+    // An arc of the radical circle that is no quarter turn keeps its own name.
+    let eighth = Ring2d::new(
+        vec![[root(2), num(0)], [num(1), num(1)], [num(0), num(0)]],
+        vec![
+            Edge2d::Arc {
+                center: [num(0), num(0)],
+                r2: num(2),
+                ccw: true,
+            },
+            Edge2d::Line,
+            Edge2d::Line,
+        ],
+    )
+    .unwrap();
+    assert_eq!(refused(eighth, vec![]), OpError::ArcSweepNotQuarterTurn);
 }

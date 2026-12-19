@@ -1,13 +1,14 @@
 use super::*;
-/// One closed ring of a [`Profile2d`], stored as its rational truth: its vertices and the step
+/// One closed ring of a [`Profile2d`], stored as its truth: its vertices and the step
 /// leaving each — straight to the next vertex, or an arc around a stated centre ([`Edge2d`]).
 /// `edges[i]` runs `vertices[i] → vertices[(i + 1) % n]`. Built by `Ring2d::new` (a stated ring,
 /// checked), by `Ring2d::circle`, or by the polygon doors; the fields are private so nothing
 /// bypasses them.
 ///
-/// The coordinates are what the author's decimals *spelled* (`Rat::from_decimal`), not the f64s
-/// that carried them — the same truth/cache split every dimension in the kernel gets.
-/// A computed coordinate (an arc's far end) is computed in `Rat` and
+/// The coordinates are stated numbers ([`NumDef`]). A drawn ring's are what the author's decimals
+/// *spelled* (`Rat::from_decimal`), not the f64s that carried them — the same truth/cache split
+/// every dimension in the kernel gets — and a ring may state radicals: a circle about `(√2, 1)`
+/// is a ring like any other. A computed coordinate (an arc's far end) is computed exactly and
 /// never rounds through f64.
 ///
 /// **Normal form.** A vertex strictly mid-run on a straight edge is
@@ -17,23 +18,55 @@ use super::*;
 /// their whole edge is a half circle, two half circles are the circle. One vertex with one arc is a
 /// whole circle, and that vertex is its seam.
 // `Edge2d` is `nacre-geom`'s vocabulary, which is also what its predicates read.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct Ring2d {
-    vertices: Vec<[Rat; 2]>,
+    vertices: Vec<[NumDef; 2]>,
     edges: Vec<Edge2d>,
+}
+
+/// The equality of statements: the same steps, with every number written alike. A ring that
+/// draws the same curve from other spellings (`√8` for `2√2`) is another ring — what a recorded
+/// operation is compared by.
+impl PartialEq for Ring2d {
+    fn eq(&self, o: &Ring2d) -> bool {
+        self.vertices.len() == o.vertices.len()
+            && self.edges == o.edges
+            && self
+                .vertices
+                .iter()
+                .zip(&o.vertices)
+                .all(|(a, b)| a[0].same_statement(&b[0]) && a[1].same_statement(&b[1]))
+    }
+}
+
+/// One step of a ring read in `Rat` — [`Ring2d::in_rat`].
+#[derive(Clone, Copy, Debug)]
+pub(crate) enum RatStep {
+    Line,
+    Arc {
+        center: [Rat; 2],
+        r2: Rat,
+        ccw: bool,
+    },
 }
 
 impl Ring2d {
     /// A polygon ring, in normal form.
     pub(crate) fn polygon(points: Vec<[Rat; 2]>) -> Ring2d {
         let n = points.len();
-        Ring2d::normalized(points, vec![Edge2d::Line; n])
+        Ring2d::normalized(
+            points.into_iter().map(stated_point).collect(),
+            vec![Edge2d::Line; n],
+        )
     }
 
     /// The normal form of `edges[i]: vertices[i] → vertices[i + 1]` — see the type doc. Runs to a
     /// fixpoint; each pass removes at most one vertex, and a ring of one or two vertices is left
     /// for [`Profile2d::check`] to judge (one vertex with an arc is a whole circle).
-    pub(crate) fn normalized(mut vertices: Vec<[Rat; 2]>, mut edges: Vec<Edge2d>) -> Ring2d {
+    ///
+    /// What makes a vertex flat is a fact about values: three collinear points, or two arcs of
+    /// one circle however its centre and radius are written.
+    pub(crate) fn normalized(mut vertices: Vec<[NumDef; 2]>, mut edges: Vec<Edge2d>) -> Ring2d {
         debug_assert_eq!(vertices.len(), edges.len(), "one step leaves each vertex");
         loop {
             let n = vertices.len();
@@ -46,9 +79,9 @@ impl Ring2d {
             for k in (1..n).chain(std::iter::once(0)) {
                 let prev = (k + n - 1) % n;
                 let next = (k + 1) % n;
-                let flat = match (edges[prev], edges[k]) {
+                let flat = match (&edges[prev], &edges[k]) {
                     (Edge2d::Line, Edge2d::Line) => {
-                        n >= 3 && flat_corner(vertices[prev], vertices[k], vertices[next])
+                        n >= 3 && flat_corner_stated(&vertices[prev], &vertices[k], &vertices[next])
                     }
                     (
                         Edge2d::Arc {
@@ -61,7 +94,7 @@ impl Ring2d {
                             r2,
                             ccw: w2,
                         },
-                    ) => c1 == c2 && r1 == r2 && w1 == w2,
+                    ) => w1 == w2 && r1.cmp_value(r2).is_eq() && same_point(c1, c2),
                     _ => false,
                 };
                 if flat {
@@ -80,8 +113,31 @@ impl Ring2d {
         Ring2d { vertices, edges }
     }
 
-    pub fn vertices(&self) -> &[[Rat; 2]] {
+    /// The ring's vertices as stated: a number of a drawn ring is a rational
+    /// ([`NumDef::as_rat`]), and a ring may state radicals.
+    pub fn vertices(&self) -> &[[NumDef; 2]] {
         &self.vertices
+    }
+
+    /// The ring in `Rat` — its vertices and steps — or the first step that states a number `Rat`
+    /// does not hold (its own vertex, or its arc's centre or squared radius).
+    pub(crate) fn in_rat(&self) -> Result<(Vec<[Rat; 2]>, Vec<RatStep>), usize> {
+        let point = |p: &[NumDef; 2]| Some([p[0].as_rat()?.narrow()?, p[1].as_rat()?.narrow()?]);
+        let step = |i: usize| -> Option<([Rat; 2], RatStep)> {
+            let seg = match &self.edges[i] {
+                Edge2d::Line => RatStep::Line,
+                Edge2d::Arc { center, r2, ccw } => RatStep::Arc {
+                    center: point(center)?,
+                    r2: r2.as_rat()?.narrow()?,
+                    ccw: *ccw,
+                },
+            };
+            Some((point(&self.vertices[i])?, seg))
+        };
+        (0..self.len())
+            .map(|i| step(i).ok_or(i))
+            .collect::<Result<Vec<_>, _>>()
+            .map(|v| v.into_iter().unzip())
     }
 
     pub fn edges(&self) -> &[Edge2d] {
@@ -102,30 +158,29 @@ impl Ring2d {
     }
 
     /// **Which way the ring runs**, exactly: `Positive` is counter-clockwise (`+x → +y`) — the
-    /// signed-area question over straight steps and quarter-turn arcs, answered in integers by
-    /// [`nacre_exact::winding_sign_quarter_arcs`] on the profile's own coordinates (the author's
-    /// decimals, not a lifted frame's widths). `None` for an arc that is not a quarter-turn
-    /// multiple. Reachable by type, unreached by any producer today: `sketch::arc_to_rat` accepts any
-    /// angle, but its one production caller (the kit's fillet) only rounds axis-aligned corners,
-    /// so every arc a profile brings here is a quarter-turn multiple. A `None` reaches
-    /// `prism_rings_in` and is refused as `PlaneWithoutExactForm` — a wall with no one at it.
+    /// signed-area question over straight steps and quarter-turn arcs, answered by
+    /// [`nacre_exact::winding_sign_quarter_arcs_stated`] on the profile's own coordinates (the
+    /// author's numbers, not a lifted frame's widths). `None` for an arc that is not a
+    /// quarter-turn multiple — which [`refuse_non_quarter_arcs`] names before the builder asks —
+    /// and for that function's cost alarm. A `None` reaches `prism_rings_in` and is refused as
+    /// `PlaneWithoutExactForm`.
     pub(crate) fn winding_sign(&self) -> Option<nacre_exact::Orient> {
         let n = self.vertices.len();
         let (mut lines, mut arcs) = (Vec::new(), Vec::new());
         for i in 0..n {
-            let (s0, e0) = (self.vertices[i], self.vertices[(i + 1) % n]);
-            match self.edges[i] {
-                Edge2d::Line => lines.push([s0, e0]),
-                Edge2d::Arc { center, r2, ccw } => arcs.push(nacre_exact::QuarterArc {
-                    center,
-                    r2,
-                    start: s0,
-                    end: e0,
-                    ccw,
+            let (s0, e0) = (&self.vertices[i], &self.vertices[(i + 1) % n]);
+            match &self.edges[i] {
+                Edge2d::Line => lines.push([s0.clone(), e0.clone()]),
+                Edge2d::Arc { center, r2, ccw } => arcs.push(nacre_exact::QuarterArcDef {
+                    center: center.clone(),
+                    r2: r2.clone(),
+                    start: s0.clone(),
+                    end: e0.clone(),
+                    ccw: *ccw,
                 }),
             }
         }
-        nacre_exact::winding_sign_quarter_arcs(&lines, &arcs)
+        nacre_exact::winding_sign_quarter_arcs_stated(&lines, &arcs)
     }
 }
 
@@ -219,8 +274,9 @@ impl Profile2d {
         !self.outer.is_polygon() || self.holes.iter().any(|h| !h.is_polygon())
     }
 
-    /// Verify the contract: every ring is a **simple polygon** of at least three points, the rings
-    /// are pairwise disjoint, and each hole lies inside the outer ring and inside no other hole.
+    /// Verify the contract: every ring is **simple** — its steps, straight or arcs, meet only at
+    /// their shared ends — the rings are pairwise disjoint, and each hole lies inside the outer
+    /// ring and inside no other hole.
     ///
     /// Every operation that consumes a profile calls this first, so an unverified profile never
     /// reaches the topology. A caller can also run it before it builds.
@@ -229,10 +285,10 @@ impl Profile2d {
     /// ring's inside is *defined* by even-odd, which needs simplicity to mean anything; the
     /// contours a boolean produces may legitimately be non-simple (a figure-8 pinch).
     ///
-    /// Exact — on the truth: every decision is an `orient2d` sign on the rationals the author's
-    /// decimals spelled, not on their f64 carriers. The two can disagree (three points collinear
-    /// in decimal sit a hair off the line in binary), and it is the decimal that is the author's
-    /// meaning. Edge indices in the errors refer to the normalized rings [`outer`](Profile2d::outer)
+    /// Exact — on the truth: every decision is a sign read on the numbers the rings state (the
+    /// rationals an author's decimals spelled, or expressions), not on their f64 carriers. The two
+    /// can disagree (three points collinear in decimal sit a hair off the line in binary), and it
+    /// is the stated number that is the author's meaning. Edge indices in the errors refer to the normalized rings [`outer`](Profile2d::outer)
     /// returns — construction dissolved flat corners first.
     ///
     /// `O(n²)` in the ring size, and it runs on every extrude and every replay of one: a ring of a
@@ -257,44 +313,43 @@ impl Profile2d {
                     .map(|(i, r)| (ProfileRing::Hole(i), r)),
             )
         };
-        let undecidable = |_| OpError::ProfileUndecidable;
-        for (id, r) in rings() {
+        for (_, r) in rings() {
             if r.is_empty() || (r.is_polygon() && r.len() < 3) {
                 return Err(OpError::DegenerateProfile);
             }
+        }
+        // Each ring is read for the predicates once.
+        let all: Vec<(ProfileRing, MixedRing<'_>)> =
+            rings().map(|(id, r)| (id, r.mixed())).collect();
+        for (id, r) in &all {
             // Simplicity first: the parity below is only meaningful on a simple ring. The
             // predicate reports a zero-length edge as a pair with itself.
-            if let Some((a, b)) = mixed_ring_self_intersection(r.mixed()).map_err(undecidable)? {
+            if let Some((a, b)) = mixed_ring_self_intersection(r) {
                 return Err(if a == b {
-                    OpError::ZeroLengthProfileEdge { ring: id, edge: a }
+                    OpError::ZeroLengthProfileEdge { ring: *id, edge: a }
                 } else {
                     OpError::SelfIntersectingProfile {
-                        ring: id,
+                        ring: *id,
                         edges: (a, b),
                     }
                 });
             }
         }
-        let all: Vec<(ProfileRing, &Ring2d)> = rings().collect();
         for (i, (ida, a)) in all.iter().enumerate() {
             for (idb, b) in &all[i + 1..] {
-                if mixed_rings_cross(a.mixed(), b.mixed()).map_err(undecidable)? {
+                if mixed_rings_cross(a, b) {
                     return Err(OpError::ProfileRingsMeet { a: *ida, b: *idb });
                 }
             }
         }
+        let (outer, holes) = (&all[0].1, &all[1..]);
         for (h, hole) in self.holes.iter().enumerate() {
-            let probe = hole.vertices()[0];
-            if point_in_mixed_ring(probe, self.outer.mixed()).map_err(undecidable)?
-                != RingSide::Inside
-            {
+            let probe = &hole.vertices()[0];
+            if point_in_mixed_ring(probe, outer) != RingSide::Inside {
                 return Err(OpError::HoleNotInsideOuter { hole: h });
             }
-            for (k, other) in self.holes.iter().enumerate() {
-                if k != h
-                    && point_in_mixed_ring(probe, other.mixed()).map_err(undecidable)?
-                        == RingSide::Inside
-                {
+            for (k, (_, other)) in holes.iter().enumerate() {
+                if k != h && point_in_mixed_ring(probe, other) == RingSide::Inside {
                     return Err(OpError::NestedHole { outer: k, inner: h });
                 }
             }
@@ -302,12 +357,12 @@ impl Profile2d {
         Ok(())
     }
 
-    /// The outer ring — the normalized rational truth.
+    /// The outer ring — the normalized truth.
     pub fn outer(&self) -> &Ring2d {
         &self.outer
     }
 
-    /// The hole rings — the normalized rational truth.
+    /// The hole rings — the normalized truth.
     pub fn holes(&self) -> &[Ring2d] {
         &self.holes
     }

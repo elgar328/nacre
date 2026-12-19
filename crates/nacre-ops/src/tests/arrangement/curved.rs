@@ -2937,8 +2937,8 @@ fn an_arc_crossing_once_into_its_end_on_the_line_leaves_the_chord() {
         vec![[r(1), r(0)], [r(-1), r(0)]],
         vec![
             crate::Edge2d::Arc {
-                center: [r(0), r(0)],
-                r2: r(1),
+                center: [r(0), r(0)].map(Into::into),
+                r2: r(1).into(),
                 ccw: true,
             },
             crate::Edge2d::Line,

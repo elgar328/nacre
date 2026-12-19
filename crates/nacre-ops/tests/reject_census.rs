@@ -242,8 +242,8 @@ fn cylinder_notyet(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
 /// fixture would answer `CylinderGateUndecided`: the arithmetic would run out, and the reject would
 /// name the symptom instead of the geometry (measured).
 ///
-/// The **radius** is a short decimal: a sketched circle carries `r²` as a `Rat`, so a full-digit
-/// sub-micron radius is refused before any solid exists (`SketchError::Undecidable`). The
+/// The **radius** is a short decimal: an extrude places a circle's `r²` as a `Rat`, so a full-digit
+/// sub-micron radius is refused before any solid exists (`OpError::ProfileStepNotRational`). The
 /// width this fixture needs comes from the centre and the box, which square past `i128` alone.
 fn cylinder_wide_axis(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
     let a = cuboid(
@@ -341,13 +341,13 @@ fn cylinder_pair_edge(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
         vec![[r(0), r(0)], [r(5), r(5)]],
         vec![
             nacre_ops::Edge2d::Arc {
-                center: [r(5), r(0)],
-                r2: r(25),
+                center: [r(5), r(0)].map(Into::into),
+                r2: r(25).into(),
                 ccw: false,
             },
             nacre_ops::Edge2d::Arc {
-                center: [r(0), r(5)],
-                r2: r(25),
+                center: [r(0), r(5)].map(Into::into),
+                r2: r(25).into(),
                 ccw: false,
             },
         ],

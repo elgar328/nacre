@@ -440,7 +440,10 @@ fn every_error_line_follows_the_std_convention() {
             OpError::ProfileRingsMeet { a: outer, b: hole },
             OpError::HoleNotInsideOuter { hole: 0 },
             OpError::NestedHole { outer: 0, inner: 1 },
-            OpError::ProfileUndecidable,
+            OpError::ProfileStepNotRational {
+                ring: ProfileRing::Outer,
+                step: 0,
+            },
             OpError::ArcSweepNotQuarterTurn,
             OpError::ZeroDistance,
             OpError::DistOutsideDecimalWindow,

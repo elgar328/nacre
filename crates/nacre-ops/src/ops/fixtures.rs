@@ -81,8 +81,8 @@ pub fn cylinder_through(
     let sq = |v: Rat| v.checked_mul(v).expect("a square inside `Rat`");
     let r2 = sq(d[0]).checked_add(sq(d[1])).expect("r² inside `Rat`");
     let arc = Edge2d::Arc {
-        center,
-        r2,
+        center: stated_point(center),
+        r2: r2.into(),
         ccw: true,
     };
     let ring = Ring2d::new(vec![seam], vec![arc]).expect("a whole circle through its seam");

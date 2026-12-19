@@ -313,8 +313,7 @@ fn wedge(
 fn prism(model: &mut Model, w: &Wedge, profile: &Profile2d) -> Result<Handle<Solid>, OpError> {
     let frame = RatFrame::orthonormal(w.origin, w.d1, w.d2).ok_or_else(wide)?;
     let normal = frame.normal().ok_or_else(wide)?;
-    let (outer, holes) =
-        crate::construct::prism_rings_in(model, frame, profile, w.length, None).ok_or_else(wide)?;
+    let (outer, holes) = crate::construct::prism_rings_in(model, frame, profile, w.length, None)?;
     let normal = Vector3::from_array(normal.map(Rat::to_f64));
     build_prism(model, outer, holes, normal, None, None).map(|(s, _)| s)
 }
@@ -332,12 +331,14 @@ fn tool(r: Rat, r2: Rat) -> Profile2d {
     let zero = Rat::from_int(0);
     Profile2d::from_normalized_rings(
         Ring2d::normalized(
-            vec![[zero, zero], [r, zero], [zero, r]],
+            [[zero, zero], [r, zero], [zero, r]]
+                .map(stated_point)
+                .to_vec(),
             vec![
                 Edge2d::Line,
                 Edge2d::Arc {
-                    center: [r, r],
-                    r2,
+                    center: stated_point([r, r]),
+                    r2: r2.into(),
                     ccw: false,
                 },
                 Edge2d::Line,

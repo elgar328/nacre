@@ -1478,8 +1478,8 @@ fn a_straight_edge_between_rational_corners_names_its_own_midpoint() {
 /// is `s³ − πr²s`.
 ///
 /// The **radius** is `s/4` where the sketch can state it and a short decimal below that: a sketched
-/// circle carries `r²` as a `Rat`, and a full-digit radius under `1e-4` squares past `i128`
-/// (`SketchError::Undecidable` — the application's road refuses the circle before any solid
+/// circle's `r²` is placed as a `Rat`, and a full-digit radius under `1e-4` squares past `i128`
+/// (`OpError::ProfileStepNotRational` — the extrude refuses the circle before any solid
 /// exists). The widths this test is about are the cube's and the centre's, which stay full-digit.
 ///
 /// **The tolerance is relative and it belongs to the oracle, not to the kernel.** At `s = 2e-7`

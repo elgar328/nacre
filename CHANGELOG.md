@@ -14,10 +14,14 @@ While the version is `0.0.z`, every release may break anything.
 - `exact::NumDef` is a real number stated as an expression over rationals with `+ − × ÷ √`: forming one never overflows or rounds, and it answers its exact sign (`sign`), the exact order of two values (`cmp_value`), whether two are written alike (`same_statement`), and its `f64`s (`nearest_f64`, `lower_f64`, `upper_f64`).
 - `exact::CylinderDef` is a cylinder's statement with its axis point, seam direction and squared radius as `exact::NumDef`s — a cylinder about a line through `(√2, 1, 0)` is stated, not rounded or refused. Its `==` is the statement's; `same_surface` compares the surfaces.
 - `ops::OpError::CylinderWithoutRationalForm`: a corner a prism names on an arc wall stands on a cylinder whose statement is not in rationals.
+- A sketch ring states its numbers as `exact::NumDef`s: `ops::Ring2d::new` takes vertices of anything that becomes one (`exact::Rat` as before), and an `ops::Edge2d::Arc` states its centre and squared radius so. A ring about `(√2, √3)` is read exactly by `ops::from_paths` and `ops::Profile2d::check`, and so is a circle whose decimal radius squares past `i128` (`ops::Ring2d::circle(…, 8.333333333333334e-6)`), which was refused.
+- `ops::OpError::ProfileStepNotRational { ring, step }`: an extrude places only steps stated in rationals `exact::Rat` holds, and names the first that is not.
 - `nacre::prelude` holds `topo::Edge`, which `ops::Operation::Fillet` carries, and `ops::FilletRefusal`.
 
 ### Changed
 
+- **Breaking:** `ops::Edge2d::Arc`'s `center` and `r2` are `exact::NumDef`s where they were `exact::Rat`s, and `ops::Ring2d::vertices` returns `&[[exact::NumDef; 2]]`; read one as a rational with `NumDef::as_rat`. `ops::Edge2d` is no longer `Copy`, and its `==` — with `ops::Ring2d`'s, `ops::Profile2d`'s and `ops::Operation`'s — compares how the numbers are written.
+- **Breaking:** `ops::OpError::ProfileUndecidable` is gone: no profile check overflows. `ops::SketchError::Undecidable` remains for `ops::arc_turns_rat`, whose computed end is an `exact::Rat`.
 - **Breaking:** `topo::Surface::Cylinder`'s `def` is an `exact::CylinderDef`, where it was the rational statement (`exact::CylinderRat`, which `topo::Model::world_cylinder_rat` still returns).
 - **Breaking:** `exact::CylinderDef` is renamed `exact::CylinderRat` (and `topo::CylinderDef` `topo::CylinderRat`), and `topo::Model::world_cylinder_def` `topo::Model::world_cylinder_rat`: the name says the statement is in rationals.
 - **Breaking:** `ops::Operation`, `ops::OpOutput` and `ops::OpError` have a variant `Fillet`, and `ops::LogCell` a variant `Edge` (a log naming an edge this model does not have). An exhaustive `match` on any of them needs the new arm.

@@ -114,6 +114,159 @@ fn the_sign_of_a_plus_b_pi_is_read_off_pis_bracket() {
         ccw: true,
     };
     assert_eq!(winding_sign_quarter_arcs(&[], &[sixty]), None);
+
+    // The same rings asked of the stated numbers: one answer on both roads.
+    let lift = |p: &[Rat; 2]| [NumDef::from(p[0]), NumDef::from(p[1])];
+    let lift_arc = |a: &QuarterArc| QuarterArcDef {
+        center: lift(&a.center),
+        r2: NumDef::from(a.r2),
+        start: lift(&a.start),
+        end: lift(&a.end),
+        ccw: a.ccw,
+    };
+    type Step = [[Rat; 2]; 2];
+    let fixtures: [(&[Step], &[QuarterArc]); 5] = [
+        (&[], &[circle]),
+        (&[], &[cw]),
+        (&sq, &[]),
+        (&slot_lines, &slot_arcs),
+        (&[], &[sixty]),
+    ];
+    for (lines, arcs) in fixtures {
+        let l: Vec<_> = lines.iter().map(|[p, q]| [lift(p), lift(q)]).collect();
+        let a: Vec<_> = arcs.iter().map(lift_arc).collect();
+        let want = winding_sign_quarter_arcs(lines, arcs);
+        assert_eq!(crate::winding::winding_sign_in_stated_numbers(&l, &a), want);
+        assert_eq!(winding_sign_quarter_arcs_stated(&l, &a), want);
+    }
+}
+
+/// **A ring stated in radicals runs one way or the other, and the sum says which.** The whole
+/// circle has no straight term (`a = 0`), the triangle no π term (`b = 0`), and the pie has both.
+#[test]
+fn a_stated_rings_winding_is_the_sign_of_its_sum() {
+    let n = |k: i128| NumDef::from(Rat::from_int(k));
+    let root = |k: i128| n(k).sqrt().expect("positive");
+    let centre = [root(2), root(3)];
+    let seam = [n(2).mul(&root(2)), root(3)];
+    let circle = |ccw: bool| QuarterArcDef {
+        center: centre.clone(),
+        r2: n(2),
+        start: seam.clone(),
+        end: seam.clone(),
+        ccw,
+    };
+    let turn = |lines: &[[[NumDef; 2]; 2]], arcs: &[QuarterArcDef]| {
+        winding_sign_quarter_arcs_stated(lines, arcs)
+    };
+    assert_eq!(turn(&[], &[circle(true)]), Some(Orient::Positive));
+    assert_eq!(turn(&[], &[circle(false)]), Some(Orient::Negative));
+    let (o, x, y) = ([n(0), n(0)], [root(2), n(0)], [n(0), root(3)]);
+    let ccw = [
+        [o.clone(), x.clone()],
+        [x.clone(), y.clone()],
+        [y.clone(), o.clone()],
+    ];
+    let cw = [
+        [o.clone(), y.clone()],
+        [y.clone(), x.clone()],
+        [x.clone(), o.clone()],
+    ];
+    assert_eq!(turn(&ccw, &[]), Some(Orient::Positive));
+    assert_eq!(turn(&cw, &[]), Some(Orient::Negative));
+    // A quarter pie about `(√2, √3)`, radius `√2`: centre → `+x` end, the arc, back.
+    let top = [root(2), root(3).add(&root(2))];
+    let pie_arc = |start: &[NumDef; 2], end: &[NumDef; 2], ccw: bool| QuarterArcDef {
+        center: centre.clone(),
+        r2: n(2),
+        start: start.clone(),
+        end: end.clone(),
+        ccw,
+    };
+    assert_eq!(
+        turn(
+            &[
+                [centre.clone(), seam.clone()],
+                [top.clone(), centre.clone()]
+            ],
+            &[pie_arc(&seam, &top, true)]
+        ),
+        Some(Orient::Positive)
+    );
+    assert_eq!(
+        turn(
+            &[
+                [centre.clone(), top.clone()],
+                [seam.clone(), centre.clone()]
+            ],
+            &[pie_arc(&top, &seam, false)]
+        ),
+        Some(Orient::Negative)
+    );
+    // The arc's end written another way (`√8` for `2√2`) is the same whole circle.
+    let respelled = QuarterArcDef {
+        end: [root(8), root(3)],
+        ..circle(true)
+    };
+    assert_eq!(turn(&[], &[respelled]), Some(Orient::Positive));
+    // An arc that is no quarter-turn multiple has no answer here.
+    let sixth = pie_arc(&seam, &[root(2).add(&n(1)), root(3).add(&n(1))], true);
+    assert_eq!(turn(&[], &[sixth]), None);
+}
+
+/// **`a + b·π` is signed however near `−a/b` comes to π.** The integer road brackets π at 37
+/// places and has no answer inside the bracket; the stated road climbs until the interval clears
+/// zero. Both ends here agree with π to 46 places.
+#[test]
+fn a_sum_inside_the_fixed_bracket_around_pi_is_still_signed() {
+    let n = |k: i128| NumDef::from(Rat::from_int(k));
+    // π = 3.14159265358979323846264 33832795028841971693993 751…
+    let unit = NumDef::from(Rat::new(1, 100_000_000_000_000_000_000_000).expect("10⁻²³"));
+    let below = n(314_159_265_358_979_323_846_264)
+        .mul(&unit)
+        .add(&n(33_832_795_028_841_971_693_993).mul(&unit).mul(&unit));
+    let above = below.add(&unit.mul(&unit));
+    assert_eq!(
+        sign_a_plus_b_pi_stated(&below.neg(), &n(1)),
+        Some(Orient::Positive)
+    );
+    assert_eq!(
+        sign_a_plus_b_pi_stated(&above.neg(), &n(1)),
+        Some(Orient::Negative)
+    );
+    assert_eq!(
+        sign_a_plus_b_pi_stated(&above, &n(-1)),
+        Some(Orient::Positive)
+    );
+    // The same question in integers is the one the fixed bracket cannot answer.
+    let big = |s: &str| s.parse::<num_bigint::BigInt>().expect("an integer");
+    assert_eq!(
+        sign_a_plus_b_pi_int(
+            &big("-31415926535897932384626433832795028841971693993"),
+            &big("10000000000000000000000000000000000000000000000")
+        ),
+        None
+    );
+    // Where one term is zero — stated as a difference that cancels — the other decides.
+    let root = |k: i128| n(k).sqrt().expect("positive");
+    let nothing = root(8).sub(&n(2).mul(&root(2)));
+    assert_eq!(sign_a_plus_b_pi_stated(&nothing, &n(0)), Some(Orient::Zero));
+    assert_eq!(
+        sign_a_plus_b_pi_stated(&nothing, &root(2).neg()),
+        Some(Orient::Negative)
+    );
+    assert_eq!(
+        sign_a_plus_b_pi_stated(&root(2), &nothing),
+        Some(Orient::Positive)
+    );
+    assert_eq!(
+        sign_a_plus_b_pi_stated(&n(-3), &n(1)),
+        Some(Orient::Positive)
+    );
+    assert_eq!(
+        sign_a_plus_b_pi_stated(&n(-4), &n(1)),
+        Some(Orient::Negative)
+    );
 }
 
 fn ints(v: [i128; 4]) -> [Rat; 4] {

@@ -82,7 +82,6 @@ impl Copy for geom::Line
 impl Copy for geom::Plane
 impl Copy for geom::Written
 impl Copy for geom::intersect::RingSide
-impl Copy for geom::mixed::Edge2d
 impl Debug for geom::AxisMirror
 impl Debug for geom::Curve
 impl Debug for geom::Cylinder
@@ -114,7 +113,6 @@ impl StructuralPartialEq for geom::Plane
 impl StructuralPartialEq for geom::Surface
 impl StructuralPartialEq for geom::Written
 impl StructuralPartialEq for geom::intersect::RingSide
-impl StructuralPartialEq for geom::mixed::Edge2d
 module geom::intersect
 module geom::mixed
 struct geom::AxisMirror

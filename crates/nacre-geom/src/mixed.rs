@@ -14,7 +14,8 @@
 // circles meet where their radical line (rational) meets one of them, so every meeting point here
 // is `a + b√c` with **one radical per question** — exactly what `nacre_exact::quad::QuadVal`
 // carries and signs exactly. Nothing is realized in f64, and nothing is snapped: an endpoint
-// either is a point or is not.
+// either is a point or is not. A ring that states a number `Rat` does not hold is asked the same
+// questions of its numbers as stated (`stated`), by the same rule.
 //
 // **The half-open ray rule is the one `crate::intersect::ray_straddle` states**, read on a curve. A
 // point on the ray is "not above"; the parity toggles at every transition between *strictly above*
@@ -31,23 +32,187 @@ use crate::intersect::{
     RingSide, on_segment_2d_rat, orient2d_rat, ray_step_crossing, segments_meet_2d_rat, spike_rat,
 };
 use nacre_exact::quad::QuadVal;
-use nacre_exact::{Orient, Rat, dot_rat, vec_add_rat, vec_scale_rat, vec_sub_rat};
+use nacre_exact::{NumDef, Orient, Rat, dot_rat, vec_add_rat, vec_scale_rat, vec_sub_rat};
+
+mod stated;
 
 /// The step leaving a ring vertex: straight to the next vertex, or an arc around `center`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+///
+/// `==` is the equality of *statements*: two arcs are equal where their centres and squared radii
+/// are written alike ([`NumDef::same_statement`]), which is what a recorded sketch is compared
+/// by. Whether two arcs lie on one circle is a question about values, and the ring predicates
+/// ask it of the numbers.
+#[derive(Clone, Debug)]
 pub enum Edge2d {
     Line,
     /// The arc from this step's vertex to the next, around `center`, counter-clockwise when
-    /// `ccw`. `r2` is the **squared** radius `|start − center|²`, rational for every circle through
-    /// rational points, so no radius is refused for being irrational; the radius as a number is
-    /// `√r2`. `ops::Ring2d::new` checks that `r2` is that square and that the next vertex lies on
-    /// the circle. A step whose two vertices are one point is the whole circle (its vertex is the
-    /// seam).
+    /// `ccw`. `r2` is the **squared** radius `|start − center|²`; the radius as a number is
+    /// `√r2`. The centre and the squared radius are stated numbers, so a circle about `(√2, 1)`
+    /// is an arc like any other. `ops::Ring2d::new` checks that `r2` is that square and that the
+    /// next vertex lies on the circle. A step whose two vertices are one point is the whole
+    /// circle (its vertex is the seam).
     // `r2` is derived once at the door and stored — `nacre-ops`'s step doors and `Ring2d::new`
     // compute `|start − center|²` and check the next vertex against it (`ArcEndOffCircle`). It is
     // the square because that is what every exact predicate compares against and what the
     // cylinder truth carries; a radius wanted as a number is a realization. `Ring2d`'s private
     // `edges` is what keeps a hand-built `Arc` from bypassing the door.
+    Arc {
+        center: [NumDef; 2],
+        r2: NumDef,
+        ccw: bool,
+    },
+}
+
+impl PartialEq for Edge2d {
+    fn eq(&self, o: &Edge2d) -> bool {
+        match (self, o) {
+            (Edge2d::Line, Edge2d::Line) => true,
+            (
+                Edge2d::Arc { center, r2, ccw },
+                Edge2d::Arc {
+                    center: c,
+                    r2: r,
+                    ccw: w,
+                },
+            ) => {
+                ccw == w
+                    && r2.same_statement(r)
+                    && center[0].same_statement(&c[0])
+                    && center[1].same_statement(&c[1])
+            }
+            _ => false,
+        }
+    }
+}
+
+impl Eq for Edge2d {}
+
+/// A ring as its vertices and the step leaving each: `segs[i]` runs
+/// `vertices[i] → vertices[(i + 1) % n]`. `vertices.len() == segs.len()`.
+///
+/// Built once per ring ([`MixedRing::new`]): it reads the ring in rationals where every number of
+/// it is one `Rat` holds, and the predicates ask that reading first.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub struct MixedRing<'a> {
+    vertices: &'a [[NumDef; 2]],
+    segs: &'a [Edge2d],
+    /// The ring in `Rat`, where it is stated in it.
+    rat: Option<(Vec<[Rat; 2]>, Vec<RatEdge>)>,
+}
+
+/// A stated point in `Rat`, where both its numbers are leaves `Rat` holds.
+fn narrow_point(p: &[NumDef; 2]) -> Option<[Rat; 2]> {
+    Some([p[0].as_rat()?.narrow()?, p[1].as_rat()?.narrow()?])
+}
+
+impl<'a> MixedRing<'a> {
+    pub fn new(vertices: &'a [[NumDef; 2]], segs: &'a [Edge2d]) -> Self {
+        debug_assert_eq!(
+            vertices.len(),
+            segs.len(),
+            "a ring's vertices and steps pair up"
+        );
+        let rat = (|| {
+            let points = vertices
+                .iter()
+                .map(narrow_point)
+                .collect::<Option<Vec<_>>>()?;
+            let steps = segs
+                .iter()
+                .map(|s| match s {
+                    Edge2d::Line => Some(RatEdge::Line),
+                    Edge2d::Arc { center, r2, ccw } => Some(RatEdge::Arc {
+                        center: narrow_point(center)?,
+                        r2: r2.as_rat()?.narrow()?,
+                        ccw: *ccw,
+                    }),
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some((points, steps))
+        })();
+        MixedRing {
+            vertices,
+            segs,
+            rat,
+        }
+    }
+
+    fn in_rat(&self) -> Option<RatRing<'_>> {
+        let (vertices, segs) = self.rat.as_ref()?;
+        Some(RatRing { vertices, segs })
+    }
+}
+
+// ─── the three predicates ─────────────────────────────────────────────────────────────────────
+//
+// **Two roads, one answer.** A ring stated in rationals is read in `Rat` and `QuadVal` first —
+// checked arithmetic, one radical per question — which is the cheap road: a sign there costs a
+// sixth of the same sign asked of a `NumDef` leaf (measured on 17-digit coordinates). Where that
+// arithmetic overflows, or the ring states a number `Rat` does not hold, the question is asked of
+// the stated numbers themselves ([`stated`]), whose signs are total. So no ring is undecided, and
+// the rings a hand draws keep their cost.
+
+/// Where a point sits relative to a mixed ring — [`crate::intersect::point_in_ring_2d_rat`] for
+/// rings with arcs. Even-odd parity of the rightward ray, half-open as documented on
+/// [`crate::intersect::ray_straddle`]; only meaningful on a simple ring.
+#[doc(hidden)]
+pub fn point_in_mixed_ring(p: &[NumDef; 2], ring: &MixedRing<'_>) -> RingSide {
+    let cheap = narrow_point(p)
+        .zip(ring.in_rat())
+        .and_then(|(p, r)| rat_point_in_ring(p, r));
+    cheap.unwrap_or_else(|| stated::point_in_ring(p, ring.vertices, ring.segs))
+}
+
+/// Do two mixed rings touch or cross — [`crate::intersect::rings_cross_rat`] for rings with arcs.
+#[doc(hidden)]
+pub fn mixed_rings_cross(a: &MixedRing<'_>, b: &MixedRing<'_>) -> bool {
+    let cheap = a
+        .in_rat()
+        .zip(b.in_rat())
+        .and_then(|(a, b)| rat_rings_cross(a, b));
+    cheap.unwrap_or_else(|| stated::rings_cross((a.vertices, a.segs), (b.vertices, b.segs)))
+}
+
+/// Does a mixed ring meet itself — [`crate::intersect::ring_self_intersection_rat`] for rings
+/// with arcs. Two steps that share a vertex may meet there and nowhere else; a straight step of
+/// zero length, or a whole-circle step in a ring of more than one step, is reported against
+/// itself. Returns the two offending step indices.
+#[doc(hidden)]
+pub fn mixed_ring_self_intersection(ring: &MixedRing<'_>) -> Option<(usize, usize)> {
+    let cheap = ring.in_rat().and_then(rat_ring_self_intersection);
+    cheap.unwrap_or_else(|| stated::ring_self_intersection(ring.vertices, ring.segs))
+}
+
+/// [`crate::intersect::flat_corner`] for stated points: is `p` strictly inside the straight run
+/// `prev → next`? The same two roads as the ring predicates.
+#[doc(hidden)]
+pub fn flat_corner_stated(prev: &[NumDef; 2], p: &[NumDef; 2], next: &[NumDef; 2]) -> bool {
+    match (narrow_point(prev), narrow_point(p), narrow_point(next)) {
+        (Some(a), Some(b), Some(c)) => crate::intersect::flat_corner(a, b, c),
+        _ => stated::flat_corner(prev, p, next),
+    }
+}
+
+/// A rational point as a stated one: each number a leaf.
+#[doc(hidden)]
+pub fn stated_point(p: [Rat; 2]) -> [NumDef; 2] {
+    [NumDef::from(p[0]), NumDef::from(p[1])]
+}
+
+/// Are two stated points one point? The equality of values — `(√8, 0)` is `(2√2, 0)` — where
+/// [`Edge2d`]'s `==` is the equality of statements.
+#[doc(hidden)]
+pub fn same_point(a: &[NumDef; 2], b: &[NumDef; 2]) -> bool {
+    stated::same_point(a, b)
+}
+
+// ─── the rational road ────────────────────────────────────────────────────────────────────────
+
+/// [`Edge2d`] in `Rat`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum RatEdge {
+    Line,
     Arc {
         center: [Rat; 2],
         r2: Rat,
@@ -55,28 +220,12 @@ pub enum Edge2d {
     },
 }
 
-/// A ring as its vertices and the step leaving each: `segs[i]` runs
-/// `vertices[i] → vertices[(i + 1) % n]`. `vertices.len() == segs.len()`.
+/// [`MixedRing`] in `Rat`.
 #[derive(Clone, Copy, Debug)]
-#[doc(hidden)]
-pub struct MixedRing<'a> {
-    pub vertices: &'a [[Rat; 2]],
-    pub segs: &'a [Edge2d],
+struct RatRing<'a> {
+    vertices: &'a [[Rat; 2]],
+    segs: &'a [RatEdge],
 }
-
-/// Checked `Rat`/`QuadVal` arithmetic overflowed: the question has an answer this arithmetic
-/// cannot state. Callers refuse by name; nothing here guesses.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-#[doc(hidden)]
-pub struct Undecidable;
-
-impl std::fmt::Display for Undecidable {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("checked rational arithmetic overflowed")
-    }
-}
-
-impl std::error::Error for Undecidable {}
 
 type QPt = [QuadVal; 2];
 
@@ -85,10 +234,10 @@ type QPt = [QuadVal; 2];
 struct Step {
     from: [Rat; 2],
     to: [Rat; 2],
-    seg: Edge2d,
+    seg: RatEdge,
 }
 
-impl MixedRing<'_> {
+impl RatRing<'_> {
     fn len(&self) -> usize {
         debug_assert_eq!(
             self.vertices.len(),
@@ -174,7 +323,7 @@ struct Arc {
 impl Arc {
     fn of(step: &Step) -> Option<Arc> {
         match step.seg {
-            Edge2d::Arc { center, r2, ccw } => {
+            RatEdge::Arc { center, r2, ccw } => {
                 debug_assert!(r2 > Rat::from_int(0), "an arc's squared radius is positive");
                 debug_assert!(
                     [step.from, step.to]
@@ -194,7 +343,7 @@ impl Arc {
                     e,
                 })
             }
-            Edge2d::Line => None,
+            RatEdge::Line => None,
         }
     }
 
@@ -410,17 +559,8 @@ fn steps_meet(a: &Step, b: &Step, skip: &[[Rat; 2]]) -> Option<bool> {
     }
 }
 
-// ─── the three predicates ─────────────────────────────────────────────────────────────────────
-
-/// Where a point sits relative to a mixed ring — [`crate::intersect::point_in_ring_2d_rat`] for
-/// rings with arcs. Even-odd parity of the rightward ray, half-open as documented on
-/// [`crate::intersect::ray_straddle`]; only meaningful on a simple ring.
-#[doc(hidden)]
-pub fn point_in_mixed_ring(p: [Rat; 2], ring: MixedRing<'_>) -> Result<RingSide, Undecidable> {
-    point_in_mixed_ring_opt(p, ring).ok_or(Undecidable)
-}
-
-fn point_in_mixed_ring_opt(p: [Rat; 2], ring: MixedRing<'_>) -> Option<RingSide> {
+/// [`point_in_mixed_ring`] on rationals — `None` where the checked arithmetic overflows.
+fn rat_point_in_ring(p: [Rat; 2], ring: RatRing<'_>) -> Option<RingSide> {
     let n = ring.len();
     if n == 0 {
         return Some(RingSide::Outside);
@@ -479,7 +619,7 @@ fn point_in_mixed_ring_opt(p: [Rat; 2], ring: MixedRing<'_>) -> Option<RingSide>
                     // `st.from → st.to`; the arc's ccw reading may have swapped them.
                     let at_from = eq_q(&pt, st.from)?;
                     let at_to = eq_q(&pt, st.to)?;
-                    let ccw = matches!(st.seg, Edge2d::Arc { ccw: true, .. });
+                    let ccw = matches!(st.seg, RatEdge::Arc { ccw: true, .. });
                     let mut toggles = 0u8;
                     if at_from {
                         // Leaves `from` upward?
@@ -510,37 +650,30 @@ fn point_in_mixed_ring_opt(p: [Rat; 2], ring: MixedRing<'_>) -> Option<RingSide>
     })
 }
 
-/// Do two mixed rings touch or cross — [`crate::intersect::rings_cross_rat`] for rings with arcs.
-#[doc(hidden)]
-pub fn mixed_rings_cross(a: MixedRing<'_>, b: MixedRing<'_>) -> Result<bool, Undecidable> {
+/// [`mixed_rings_cross`] on rationals — `None` where the checked arithmetic overflows.
+fn rat_rings_cross(a: RatRing<'_>, b: RatRing<'_>) -> Option<bool> {
     let (n, m) = (a.len(), b.len());
     for i in 0..n {
         for j in 0..m {
-            if steps_meet(&a.step(i), &b.step(j), &[]).ok_or(Undecidable)? {
-                return Ok(true);
+            if steps_meet(&a.step(i), &b.step(j), &[])? {
+                return Some(true);
             }
         }
     }
-    Ok(false)
+    Some(false)
 }
 
-/// Does a mixed ring meet itself — [`crate::intersect::ring_self_intersection_rat`] for rings
-/// with arcs. Two steps that share a vertex may meet there and nowhere else; a straight step of
-/// zero length, or a whole-circle step in a ring of more than one step, is reported against
-/// itself. Returns the two offending step indices.
-#[doc(hidden)]
-pub fn mixed_ring_self_intersection(
-    ring: MixedRing<'_>,
-) -> Result<Option<(usize, usize)>, Undecidable> {
+/// [`mixed_ring_self_intersection`] on rationals — `None` where the checked arithmetic overflows.
+fn rat_ring_self_intersection(ring: RatRing<'_>) -> Option<Option<(usize, usize)>> {
     let n = ring.len();
     if n == 0 {
-        return Ok(None);
+        return Some(None);
     }
     for i in 0..n {
         let st = ring.step(i);
-        let whole_circle = st.is_closed() && matches!(st.seg, Edge2d::Arc { .. });
+        let whole_circle = st.is_closed() && matches!(st.seg, RatEdge::Arc { .. });
         if st.is_closed() && !(whole_circle && n == 1) {
-            return Ok(Some((i, i)));
+            return Some(Some((i, i)));
         }
     }
     let pt = |i: usize| ring.vertices[i % n];
@@ -570,15 +703,15 @@ pub fn mixed_ring_self_intersection(
                     if i == 0 && j == n - 1 && !shared.contains(&pt(0)) {
                         shared.push(pt(0));
                     }
-                    steps_meet(&a, &b, &shared).ok_or(Undecidable)?
+                    steps_meet(&a, &b, &shared)?
                 }
             };
             if hit {
-                return Ok(Some((i, j)));
+                return Some(Some((i, j)));
             }
         }
     }
-    Ok(None)
+    Some(None)
 }
 
 #[cfg(test)]

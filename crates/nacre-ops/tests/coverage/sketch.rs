@@ -674,7 +674,7 @@ fn a_non_pythagorean_arc_is_stated_and_extruded() {
     let stated =
         arc_to_rat([r(0), r(0)], [r(1), r(1)], [r(-1), r(1)], true).expect("on the circle");
     assert_eq!(turned, stated);
-    assert!(matches!(stated, Edge2d::Arc { r2, .. } if r2 == r(2)));
+    assert!(matches!(&stated, Edge2d::Arc { r2, .. } if r2.cmp_value(&r(2).into()).is_eq()));
     // The segment: the arc over the top, the chord back along `y = 1` — counter-clockwise.
     let ring = Ring2d::new(
         vec![[r(1), r(1)], [r(-1), r(1)]],

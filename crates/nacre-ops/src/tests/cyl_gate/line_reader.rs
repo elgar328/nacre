@@ -188,8 +188,8 @@ fn rounded_ring(lo: [Rat; 2], hi: [Rat; 2], radii: [Rat; 4]) -> crate::Ring2d {
     let add = |a: Rat, b: Rat| a.checked_add(b).unwrap();
     let sub = |a: Rat, b: Rat| a.checked_sub(b).unwrap();
     let arc = |c: [Rat; 2], r: Rat| crate::Edge2d::Arc {
-        center: c,
-        r2: r.checked_mul(r).unwrap(),
+        center: c.map(Into::into),
+        r2: r.checked_mul(r).unwrap().into(),
         ccw: true,
     };
     crate::Ring2d::new(
@@ -318,8 +318,8 @@ fn a_tangent_line_meets_a_filleted_face_where_each_piece_crosses() {
                     crate::Edge2d::Line,
                     crate::Edge2d::Line,
                     crate::Edge2d::Arc {
-                        center: [z(0), z(0)],
-                        r2: z(1),
+                        center: [z(0), z(0)].map(Into::into),
+                        r2: z(1).into(),
                         ccw: false,
                     },
                 ],
@@ -372,8 +372,8 @@ fn a_tangent_line_meets_a_filleted_face_where_each_piece_crosses() {
         ],
         vec![
             crate::Edge2d::Arc {
-                center: [z(0), z(0)],
-                r2: z(1),
+                center: [z(0), z(0)].map(Into::into),
+                r2: z(1).into(),
                 ccw: true,
             },
             crate::Edge2d::Line,

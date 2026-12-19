@@ -24,26 +24,26 @@ pub(super) fn exact_frame(
 /// The builder's exact winding needs quarter-turn arcs (`Ring2d::winding_sign`); an arc of any
 /// other angle is refused by name here, before the builder reads the ring.
 pub(super) fn refuse_non_quarter_arcs(profile: &Profile2d) -> Result<(), OpError> {
-    let zero = Rat::from_int(0);
     let quarter = |r: &Ring2d| -> Result<(), OpError> {
         let n = r.len();
         for i in 0..n {
-            let Edge2d::Arc { center, .. } = r.edges()[i] else {
+            let Edge2d::Arc { center, .. } = &r.edges()[i] else {
                 continue;
             };
-            let (s0, e0) = (r.vertices()[i], r.vertices()[(i + 1) % n]);
-            if s0 == e0 {
+            let (s0, e0) = (&r.vertices()[i], &r.vertices()[(i + 1) % n]);
+            if same_point(s0, e0) {
                 continue; // a whole circle
             }
-            let v = |p: [Rat; 2]| nacre_exact::vec_sub_rat(&p, &center);
-            let (a, b) = (
-                v(s0).ok_or(OpError::ProfileUndecidable)?,
-                v(e0).ok_or(OpError::ProfileUndecidable)?,
-            );
-            let dot = nacre_exact::dot_sign_rat(&a, &b);
-            let cross = nacre_exact::orient2d_rat([zero; 2], a, b);
+            let v = |p: &[NumDef; 2]| [p[0].sub(&center[0]), p[1].sub(&center[1])];
+            let (a, b) = (v(s0), v(e0));
+            let dot = a[0].mul(&b[0]).add(&a[1].mul(&b[1])).sign();
+            let cross = a[0].mul(&b[1]).sub(&a[1].mul(&b[0])).sign();
             // A quarter, a half, three quarters: perpendicular radii, or opposite ones.
-            let quarter = matches!((dot, cross), (Orient::Zero, 1 | -1) | (Orient::Negative, 0));
+            let quarter = match (dot, cross) {
+                (Orient::Zero, c) => c != Orient::Zero,
+                (Orient::Negative, c) => c == Orient::Zero,
+                _ => false,
+            };
             if !quarter {
                 return Err(OpError::ArcSweepNotQuarterTurn);
             }
@@ -85,7 +85,6 @@ pub(super) fn frame_rings(
         ),
     };
     crate::construct::prism_rings_in(model, rat, profile, dist, node)
-        .ok_or(OpError::PlaneWithoutExactForm)
 }
 
 /// **Extrude a profile on a frame the model already holds** — the handle vocabulary of

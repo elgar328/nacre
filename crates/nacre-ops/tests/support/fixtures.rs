@@ -295,8 +295,8 @@ pub fn notched_block() -> Profile2d {
             nacre_ops::Edge2d::Line,
             nacre_ops::Edge2d::Line,
             nacre_ops::Edge2d::Arc {
-                center: [r(0), r(0)],
-                r2: r(1),
+                center: [r(0), r(0)].map(Into::into),
+                r2: r(1).into(),
                 ccw: false,
             },
             nacre_ops::Edge2d::Line,
@@ -326,8 +326,8 @@ pub fn mirrored_notched_block() -> Profile2d {
             nacre_ops::Edge2d::Line,
             nacre_ops::Edge2d::Line,
             nacre_ops::Edge2d::Arc {
-                center: [r(0), r(0)],
-                r2: r(1),
+                center: [r(0), r(0)].map(Into::into),
+                r2: r(1).into(),
                 ccw: false,
             },
             nacre_ops::Edge2d::Line,
@@ -351,8 +351,8 @@ pub fn upper_half_disk() -> Profile2d {
         vec![[r(1), r(0)], [r(-1), r(0)]],
         vec![
             nacre_ops::Edge2d::Arc {
-                center: [r(0), r(0)],
-                r2: r(1),
+                center: [r(0), r(0)].map(Into::into),
+                r2: r(1).into(),
                 ccw: true,
             },
             nacre_ops::Edge2d::Line,
@@ -382,8 +382,8 @@ pub fn plate_with_a_fillet() -> Profile2d {
         vec![
             nacre_ops::Edge2d::Line,
             nacre_ops::Edge2d::Arc {
-                center: v(1.5, -2.0),
-                r2: d(4.0),
+                center: v(1.5, -2.0).map(Into::into),
+                r2: d(4.0).into(),
                 ccw: true,
             },
             nacre_ops::Edge2d::Line,

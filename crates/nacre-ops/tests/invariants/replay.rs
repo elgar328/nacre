@@ -1184,8 +1184,8 @@ fn a_log_using_every_variant_replays() {
 fn a_leaf_moved_twice_replays() {
     let r = |n: i128| Rat::from_int(n);
     let arc = |c: [i128; 2]| nacre_ops::Edge2d::Arc {
-        center: c.map(r),
-        r2: r(25),
+        center: c.map(r).map(Into::into),
+        r2: r(25).into(),
         ccw: false,
     };
     let ring = nacre_ops::Ring2d::new(

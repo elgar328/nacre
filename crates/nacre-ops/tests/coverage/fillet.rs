@@ -635,8 +635,8 @@ fn every_refusal_names_its_cause_and_keeps_the_live_set() {
         vec![
             Edge2d::Line,
             Edge2d::Arc {
-                center: [q(0), q(0)],
-                r2: q(16),
+                center: [q(0), q(0)].map(Into::into),
+                r2: q(16).into(),
                 ccw: true,
             },
             Edge2d::Line,

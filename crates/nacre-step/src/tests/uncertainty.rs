@@ -100,8 +100,8 @@ fn fixtures() -> Vec<(&'static str, Model, Handle<Solid>)> {
     });
     build("turned slot", &|m| {
         let arc = |c: [i128; 2]| Edge2d::Arc {
-            center: c.map(r),
-            r2: r(4),
+            center: c.map(r).map(Into::into),
+            r2: r(4).into(),
             ccw: true,
         };
         let ring = Ring2d::new(
@@ -114,8 +114,8 @@ fn fixtures() -> Vec<(&'static str, Model, Handle<Solid>)> {
     });
     build("leaf", &|m| {
         let arc = |c: [i128; 2]| Edge2d::Arc {
-            center: c.map(r),
-            r2: r(25),
+            center: c.map(r).map(Into::into),
+            r2: r(25).into(),
             ccw: false,
         };
         let ring = Ring2d::new(

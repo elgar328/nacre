@@ -459,8 +459,8 @@ fn cylinder_round_trips_through_step_io_reader() {
 fn a_leaf_with_two_cylinders_on_one_edge_round_trips() {
     let r = nacre_exact::Rat::from_int;
     let arc = |c: [i128; 2]| nacre_ops::Edge2d::Arc {
-        center: c.map(r),
-        r2: r(25),
+        center: c.map(r).map(Into::into),
+        r2: r(25).into(),
         ccw: false,
     };
     let ring = nacre_ops::Ring2d::new(

@@ -101,8 +101,8 @@ fn half_cylinder_and_box(lo: [f64; 2], hi: [f64; 2]) -> Result<Vec<Tangency>, Bo
         vec![[r(1), r(0)], [r(-1), r(0)]],
         vec![
             crate::Edge2d::Arc {
-                center: [r(0), r(0)],
-                r2: r(1),
+                center: [r(0), r(0)].map(Into::into),
+                r2: r(1).into(),
                 ccw: true,
             },
             crate::Edge2d::Line,
