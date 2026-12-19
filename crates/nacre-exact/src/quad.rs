@@ -23,6 +23,7 @@
 //! two spellings — subtracting two of them is the same-radical arithmetic below, and refuses);
 //! structural equality is deliberately not offered until a consumer needs it by name.
 
+use crate::num::tower::sign_in;
 use crate::{
     BigRat, HpBounded, MeetPoint, Orient, Rat, big_orient, big_sign, cross3_rat, dot_rat,
     off_axis_scaled_rat, vec_add_rat, vec_scale_rat, vec_sub_rat,
@@ -362,40 +363,14 @@ pub fn cmp_coord_branch(
     biquad_sign_int(&a, &b, &c, &BigInt::from(0), &p.c, &q.c)
 }
 
-fn orient_mul(x: Orient, y: Orient) -> Orient {
-    match (x, y) {
-        (Orient::Zero, _) | (_, Orient::Zero) => Orient::Zero,
-        (Orient::Positive, Orient::Positive) | (Orient::Negative, Orient::Negative) => {
-            Orient::Positive
-        }
-        _ => Orient::Negative,
-    }
-}
-
-/// `sign(A + B·√C)` for integers, `C ≥ 0` — the base of the tower.
-///
-/// Case ladder (each case *first* — the order is load-bearing):
-/// - `C = 0` → `sign(A)` (`B·√0 = 0` whatever `B` is — answering `sign(B)` here would be
-///   wrong).
-/// - `B = 0` → `sign(A)`; `A = 0` → `sign(B)` (√C > 0 here).
-/// - same sign → that sign.
-/// - opposite signs → `sign(A) · sign(A² − B²·C)`: the comparison alone does not carry the
-///   answer's sign (A < 0, B > 0, A² < B²C is a *positive* value while A² − B²C is negative —
-///   the product is what points the right way).
+/// `sign(A + B·√C)` for integers, `C ≥ 0` — one storey of the tower ([`sign_in`]), whose ladder it is: a zero
+/// radicand first (`B·√0 = 0` whatever `B` is), and on opposite signs `sign(A) · sign(A² − B²·C)`
+/// — the comparison alone does not carry the answer's sign (`A < 0`, `B > 0`, `A² < B²C` is a
+/// *positive* value while `A² − B²C` is negative).
 pub(crate) fn sign1_int(a: &BigInt, b: &BigInt, c: &BigInt) -> Orient {
-    use num_bigint::Sign::NoSign;
+    use num_traits::Zero;
     debug_assert!(c.sign() != num_bigint::Sign::Minus, "radicand must be ≥ 0");
-    if c.sign() == NoSign || b.sign() == NoSign {
-        return big_orient(a);
-    }
-    if a.sign() == NoSign {
-        return big_orient(b);
-    }
-    let (sa, sb) = (big_orient(a), big_orient(b));
-    if sa == sb {
-        return sa;
-    }
-    orient_mul(sa, big_orient(&(a * a - b * b * c)))
+    sign_in(&[core::slice::from_ref(c)], &[c.is_zero()], &[a, b])
 }
 
 /// `sign(A + B√u + C√v + D√(u·v))` for rationals with `u, v ≥ 0` — the second storey of the
@@ -405,11 +380,8 @@ pub(crate) fn sign1_int(a: &BigInt, b: &BigInt, c: &BigInt) -> Orient {
 /// `None` iff a radicand is negative (no such real value — the caller asked about a point
 /// that does not exist). Otherwise total: the recursion runs in `BigInt`.
 ///
-/// Recursion: write the element as `P + √v·Q` with `P = A + B√u`, `Q = C + D√u` — then
-/// - `sign(Q) = 0` → `sign(P)`; `sign(P) = 0` → `sign(Q)` (√v > 0 when it matters);
-/// - same sign → that sign;
-/// - opposite → `sign(P) · sign(P² − v·Q²)`, where `P² − vQ² ∈ ℚ(√u)` exactly:
-///   `(A²+B²u − v(C²+D²u)) + (2AB − 2vCD)·√u` — one more [`sign1_int`] call.
+/// The element is `P + √v·Q` with `P = A + B√u`, `Q = C + D√u` — two storeys of the tower
+/// ([`sign_in`]), `√u` below `√v`.
 #[doc(hidden)]
 pub fn biquad_sign(a: Rat, b: Rat, c: Rat, d: Rat, u: Rat, v: Rat) -> Option<Orient> {
     let zero = Rat::from_int(0);
@@ -441,8 +413,8 @@ pub fn biquad_sign(a: Rat, b: Rat, c: Rat, d: Rat, u: Rat, v: Rat) -> Option<Ori
 /// **`√a > √b + √c`** for non-negative integers — the one comparison the strip decomposition and
 /// the reach comparison both reduce to, in the scale their caller already works in.
 ///
-/// `√a > √b + √c  ⟺  a − b − c > 0  ∧  (a − b − c)² > 4bc` — one subtraction and one squaring,
-/// no radical ever formed. A zero radicand falls out of the same line (`c = 0` leaves `a > b`).
+/// It is the sign of `√a − √b − √c`, three generators of the tower ([`sign_in`]); a zero radicand
+/// is that generator silenced (`c = 0` leaves `a > b`).
 ///
 /// **It takes the first term squared** because that is how both callers hold it: the strip's
 /// `U` is known through `U²` and a separate sign, and a rational `g` squares exactly. Taking
@@ -454,21 +426,25 @@ pub(crate) fn sqrt_exceeds_root_sum(a: &BigInt, b: &BigInt, c: &BigInt) -> bool 
 /// [`sqrt_exceeds_root_sum`] with the boundary **named** — `√a > √b + √c` when `strict`,
 /// `√a ≥ √b + √c` when not.
 ///
-/// Both readings come from the one identity, and a caller that needs the non-strict form is
+/// Both readings come from the one sign, and a caller that needs the non-strict form is
 /// asking the negation of a strict one somewhere else (`√x + √y > √z` is `!(√z ≥ √x + √y)`).
 /// Writing the boundary as an argument keeps that pair from drifting into two spellings.
 pub(crate) fn sqrt_root_sum_cmp(a: &BigInt, b: &BigInt, c: &BigInt, strict: bool) -> bool {
-    use num_bigint::Sign;
-    debug_assert!(a.sign() != Sign::Minus, "a radicand is not negative");
-    debug_assert!(b.sign() != Sign::Minus, "a radicand is not negative");
-    debug_assert!(c.sign() != Sign::Minus, "a radicand is not negative");
-    let t = a - b - c;
-    let rhs = BigInt::from(4) * b * c;
-    let sq = &t * &t;
-    if strict {
-        t.sign() == Sign::Plus && sq > rhs
-    } else {
-        t.sign() != Sign::Minus && sq >= rhs
+    // sign(√a − √b − √c): three generators, the coefficients of g₀, g₁ and g₂.
+    use num_traits::Zero;
+    debug_assert!(
+        [a, b, c]
+            .iter()
+            .all(|r| r.sign() != num_bigint::Sign::Minus),
+        "a radicand is not negative"
+    );
+    let (o, p, m) = (BigInt::from(0), BigInt::from(1), BigInt::from(-1));
+    let rad = [a, b, c].map(core::slice::from_ref);
+    let zero = [a, b, c].map(Zero::is_zero);
+    match sign_in(&rad, &zero, &[&o, &p, &m, &o, &m, &o, &o, &o]) {
+        Orient::Positive => true,
+        Orient::Zero => !strict,
+        Orient::Negative => false,
     }
 }
 
@@ -514,28 +490,10 @@ fn biquad_sign_int(
     u: &BigInt,
     v: &BigInt,
 ) -> Orient {
-    use num_bigint::Sign::NoSign;
-    // √v degenerate: the element is P = A + B√u.
-    if v.sign() == NoSign {
-        return sign1_int(a, b, u);
-    }
-    // P = A + B√u, Q = C + D√u.
-    let sp = sign1_int(a, b, u);
-    let sq = sign1_int(c, d, u);
-    if sq == Orient::Zero {
-        return sp;
-    }
-    if sp == Orient::Zero {
-        return sq;
-    }
-    if sp == sq {
-        return sp;
-    }
-    // Opposite signs: compare P² against v·Q² inside ℚ(√u).
-    // P² − vQ² = (A² + B²u − v(C² + D²u)) + (2AB − 2vCD)√u.
-    let r_rat = a * a + b * b * u - v * (c * c + d * d * u);
-    let r_rad = BigInt::from(2) * (a * b - v * c * d);
-    orient_mul(sp, sign1_int(&r_rat, &r_rad, u))
+    // (A + B√u) + √v·(C + D√u): two generators, √u below √v.
+    use num_traits::Zero;
+    let rad = [u, v].map(core::slice::from_ref);
+    sign_in(&rad, &[u.is_zero(), v.is_zero()], &[a, b, c, d])
 }
 
 // ──────────────────── plane · plane · cylinder ────────────────────

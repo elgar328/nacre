@@ -1,0 +1,140 @@
+//! **The sign of an element of a square-root tower** — integers extended by `√r₀`, then by
+//! `√r₁` whose radicand may hold `√r₀`, and so on. One recursion answers for any number of
+//! radicals and any nesting; nothing is approximated and nothing overflows.
+//!
+//! An element over `k` generators is `2ᵏ` integers, the coefficients of the multilinear monomials
+//! in `g₀ … g₍ₖ₋₁₎`: index `i` is the product of the generators whose bit is set in `i`. So the
+//! upper half of a slice is what multiplies the top generator — `x = P + g·Q` is
+//! `x.split_at(len / 2)` — and a shorter slice is an element of a lower storey, read as it stands.
+//!
+//! **The recursion** (conjugation): with `g = √r`, `r ≥ 0`,
+//! - `r = 0` → `sign(P)` (`g·Q` is zero whatever `Q` is);
+//! - `sign(Q) = 0` → `sign(P)`; `sign(P) = 0` → `sign(Q)` (`g > 0` here);
+//! - the same sign → that sign;
+//! - opposite signs → `sign(P) · sign(P² − r·Q²)`, an element one storey down.
+//!
+//! The branches read the **values'** signs, not the coefficients: an element of a lower storey can
+//! be zero with no zero coefficient (`√8 − 2√2`). It leans on `(P + gQ)(P − gQ) = P² − rQ²` alone,
+//! an identity of real numbers — so generators that are dependent (`√2` and `√8`) give the right
+//! answer too, at the cost of a storey that a cleverer spelling would not have needed.
+
+use crate::{Orient, big_orient};
+use core::borrow::Borrow;
+use num_bigint::BigInt;
+use num_traits::Zero;
+
+/// An element: `2ʲ` coefficients, `j` at most the tower's height.
+type El = Vec<BigInt>;
+
+fn orient_mul(x: Orient, y: Orient) -> Orient {
+    match (x, y) {
+        (Orient::Zero, _) | (_, Orient::Zero) => Orient::Zero,
+        (Orient::Positive, Orient::Positive) | (Orient::Negative, Orient::Negative) => {
+            Orient::Positive
+        }
+        _ => Orient::Negative,
+    }
+}
+
+/// `x` without the storeys it does not use: the shortest prefix whose length is a power of two
+/// and beyond which every coefficient is zero.
+fn trim<T: Borrow<BigInt>>(x: &[T]) -> &[T] {
+    let mut n = x.len();
+    while n > 1 && x[n / 2..n].iter().all(|c| c.borrow().is_zero()) {
+        n /= 2;
+    }
+    &x[..n]
+}
+
+fn sub(x: &[BigInt], y: &[BigInt]) -> El {
+    let mut out = x.to_vec();
+    if out.len() < y.len() {
+        out.resize(y.len(), BigInt::zero());
+    }
+    for (o, s) in out.iter_mut().zip(y) {
+        *o -= s;
+    }
+    out
+}
+
+/// The product of two elements of the tower whose radicands are `rad` — borrowed, so a caller
+/// with a fixed few radicals builds nothing to ask.
+fn mul_in<R, X, Y>(rad: &[R], zero: &[bool], x: &[X], y: &[Y]) -> El
+where
+    R: AsRef<[BigInt]>,
+    X: Borrow<BigInt>,
+    Y: Borrow<BigInt>,
+{
+    let (x, y) = (trim(x), trim(y));
+    let n = x.len().max(y.len());
+    if n == 1 {
+        return vec![x[0].borrow() * y[0].borrow()];
+    }
+    let h = n / 2;
+    let k = n.trailing_zeros() as usize - 1;
+    let (x0, x1) = if x.len() == n {
+        x.split_at(h)
+    } else {
+        (x, &x[..0])
+    };
+    let (y0, y1) = if y.len() == n {
+        y.split_at(h)
+    } else {
+        (y, &y[..0])
+    };
+    // (x0 + g·x1)(y0 + g·y1) = (x0·y0 + r·x1·y1) + g·(x0·y1 + x1·y0)
+    let mut lo = mul_in(rad, zero, x0, y0);
+    lo.resize(h, BigInt::zero());
+    let mut hi = vec![BigInt::zero(); h];
+    if !x1.is_empty() && !y1.is_empty() && !zero[k] {
+        let t = mul_in(rad, zero, rad[k].as_ref(), &mul_in(rad, zero, x1, y1));
+        for (a, b) in lo.iter_mut().zip(&t) {
+            *a += b;
+        }
+    }
+    if !y1.is_empty() {
+        for (a, b) in hi.iter_mut().zip(&mul_in(rad, zero, x0, y1)) {
+            *a += b;
+        }
+    }
+    if !x1.is_empty() {
+        for (a, b) in hi.iter_mut().zip(&mul_in(rad, zero, x1, y0)) {
+            *a += b;
+        }
+    }
+    lo.extend(hi);
+    lo
+}
+
+/// The sign of an element of the tower whose radicands are `rad`, `zero[k]` saying whether
+/// `rad[k]` is zero — the recursion of the module's head.
+pub(crate) fn sign_in<R, X>(rad: &[R], zero: &[bool], x: &[X]) -> Orient
+where
+    R: AsRef<[BigInt]>,
+    X: Borrow<BigInt>,
+{
+    let x = trim(x);
+    let n = x.len();
+    if n == 1 {
+        return big_orient(x[0].borrow());
+    }
+    let k = n.trailing_zeros() as usize - 1;
+    let (p, q) = x.split_at(n / 2);
+    if zero[k] {
+        return sign_in(rad, zero, p);
+    }
+    let sq = sign_in(rad, zero, q);
+    let sp = sign_in(rad, zero, p);
+    if sq == Orient::Zero {
+        return sp;
+    }
+    if sp == Orient::Zero || sp == sq {
+        return sq;
+    }
+    let rq2 = mul_in(rad, zero, rad[k].as_ref(), &mul_in(rad, zero, q, q));
+    orient_mul(sp, sign_in(rad, zero, &sub(&mul_in(rad, zero, p, p), &rq2)))
+}
+
+#[cfg(test)]
+#[path = "../tests/num/tower.rs"]
+mod tests;
