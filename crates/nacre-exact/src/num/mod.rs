@@ -6,7 +6,9 @@
 //! the rounding is then somebody's problem. `NumDef` stores the *definition* instead, the way
 //! [`crate::CylinderDef`] stores an axis and a radius rather than a mesh: forming one cannot
 //! overflow, and what a reader needs is derived from it when the reader asks — an exact sign
-//! ([`NumDef::sign`], by the square-root [`tower`]), an order ([`NumDef::cmp_value`]).
+//! ([`NumDef::sign`], by the square-root [`tower`]), an order ([`NumDef::cmp_value`]), an interval
+//! at any precision ([`NumDef::hp`]) or an `f64` on a named side of it ([`NumDef::lower_f64`],
+//! [`NumDef::upper_f64`]).
 //!
 //! **Which root.** `√` is the non-negative root. Which of two solutions a number is, is the `+`
 //! or `−` written in front of it — part of the definition.
@@ -25,6 +27,7 @@
 //! operations nest radicals, not by how much arithmetic is piled on them.
 
 mod compile;
+mod realize;
 pub(crate) mod tower;
 
 use crate::{BigRat, Orient, QuadVal, Rat};
