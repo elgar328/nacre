@@ -31,7 +31,7 @@ fn face_circle<'a>(
     jd: &Judge<'_, WorkingPlane>,
     plane: usize,
     ring: &'a [RingEdge],
-) -> Option<&'a nacre_topo::CylinderDef> {
+) -> Option<&'a nacre_topo::CylinderRat> {
     let mut arcs = ring.iter().filter_map(|e| match &e.carrier {
         Carrier::Arc(a) => Some(&**a),
         _ => None,
@@ -73,7 +73,7 @@ fn face_circle<'a>(
 fn ring_interior_candidates(
     jd: &Judge<'_, WorkingPlane>,
     plane: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     centre: &[nacre_exact::Rat; 3],
     ring: &[RingEdge],
 ) -> Option<Vec<[nacre_exact::Rat; 3]>> {
@@ -360,7 +360,7 @@ pub(crate) fn corner_probes(
 /// passes the face over. A candidate whose arithmetic overflows ends the list there: those before
 /// it are still asked.
 fn holed_cap_candidates(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     centre: &[nacre_exact::Rat; 3],
     f: &CompFace,
 ) -> Option<Vec<[nacre_exact::Rat; 3]>> {

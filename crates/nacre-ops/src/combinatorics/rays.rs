@@ -279,7 +279,7 @@ pub(crate) fn segment_meets_face(
     // Every place the line touches a curved bound without crossing it — a point of the face's
     // closed region that no vertex names.
     let mut touches: Vec<PointOn> = Vec::new();
-    let mut circles: Vec<&nacre_topo::CylinderDef> = Vec::new();
+    let mut circles: Vec<&nacre_topo::CylinderRat> = Vec::new();
     for bound in core::iter::once(&face.outer).chain(&face.inner) {
         let ring = match bound {
             BoundEdges::Ring(ring) => ring,

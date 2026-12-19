@@ -36,7 +36,7 @@ pub(crate) static HITS: Ledger<Hit> = Ledger::new();
 
 pub(crate) fn record(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     cyl: usize,
     wc: usize,
     fc: usize,

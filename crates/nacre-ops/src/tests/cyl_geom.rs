@@ -159,7 +159,7 @@ fn an_arc_with_two_radicals_reads_like_its_angles() {
 fn a_traces_band_is_its_axis_meet_widened_by_the_ellipses_reach() {
     let z = |v: i128| Rat::from_int(v);
     let cylinder = |dir: [Rat; 3], r2: Rat| {
-        nacre_topo::CylinderDef::new(
+        nacre_topo::CylinderRat::new(
             [z(0); 3],
             dir,
             [z(1), z(0), z(0)],
@@ -194,7 +194,7 @@ fn a_traces_band_is_its_axis_meet_widened_by_the_ellipses_reach() {
 /// with the cylinder's world statement.
 fn slanted_lateral(
     body: fn(&mut Model) -> Handle<nacre_topo::Solid>,
-) -> (Model, Handle<nacre_topo::Face>, nacre_topo::CylinderDef) {
+) -> (Model, Handle<nacre_topo::Face>, nacre_topo::CylinderRat) {
     let mut m = Model::new();
     let b = body(&mut m);
     let p = crate::tests::slant_prism(&mut m, 0.5);
@@ -212,7 +212,7 @@ fn slanted_lateral(
         .collect();
     assert_eq!(laterals.len(), 1, "one lateral face");
     let def = m
-        .world_cylinder_def(m.face(laterals[0]).surface)
+        .world_cylinder_rat(m.face(laterals[0]).surface)
         .expect("a world statement");
     (m, laterals[0], def)
 }

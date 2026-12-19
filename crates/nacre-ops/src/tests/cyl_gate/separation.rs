@@ -14,20 +14,20 @@ fn each_separating_direction_is_the_only_one_for_some_pair() {
     let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
     let z = |v: i128| Rat::from_int(v);
     let cyl = |o: [Rat; 3], m: [Rat; 3], e: [Rat; 3]| {
-        nacre_topo::CylinderDef::new(o, m, e, nacre_exact::BigRat::from(q(1, 25))).unwrap() // radius 1/5, as r²
+        nacre_topo::CylinderRat::new(o, m, e, nacre_exact::BigRat::from(q(1, 25))).unwrap() // radius 1/5, as r²
     };
     let a = cyl([z(0); 3], [z(0), z(0), z(1)], [z(1), z(0), z(0)]);
     let fp = |span: [i128; 2]| Footprint {
         span: Some([z(span[0]), z(span[1])]),
         theta: Theta::Whole,
     };
-    let (x, dirs_of) = (fp([0, 2]), |b: &nacre_topo::CylinderDef| {
+    let (x, dirs_of) = (fp([0, 2]), |b: &nacre_topo::CylinderRat| {
         separating_dirs(&a, &fp([0, 2]), b, &fp([0, 2]))
     });
     // `B` along `x`: its origin's `y`/`z` and its own span place it.
     let along_x =
         |y: i128, zz: i128| cyl([z(0), z(y), z(zz)], [z(1), z(0), z(0)], [z(0), z(0), z(1)]);
-    let cases: [(nacre_topo::CylinderDef, [i128; 2], [bool; 3]); 4] = [
+    let cases: [(nacre_topo::CylinderRat, [i128; 2], [bool; 3]); 4] = [
         // Clear of `A`'s span along `A`'s own axis, and nothing else.
         (along_x(0, 5), [-10, 10], [true, false, false]),
         // Off the end of `B`'s own span, and nothing else.
@@ -75,7 +75,7 @@ fn each_witness_of_pieces_clear_is_the_only_one_for_some_pair() {
     let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
     let z = |v: i128| Rat::from_int(v);
     let cyl = |o: [Rat; 3], m: [Rat; 3], e: [Rat; 3], r2: Rat| {
-        nacre_topo::CylinderDef::new(o, m, e, nacre_exact::BigRat::from(r2)).unwrap()
+        nacre_topo::CylinderRat::new(o, m, e, nacre_exact::BigRat::from(r2)).unwrap()
     };
     let (zx, xz) = (
         ([z(0), z(0), z(1)], [z(1), z(0), z(0)]),
@@ -93,7 +93,7 @@ fn each_witness_of_pieces_clear_is_the_only_one_for_some_pair() {
         }),
     };
     let witnesses =
-        |a: &nacre_topo::CylinderDef, x: &Footprint, b: &nacre_topo::CylinderDef, y: &Footprint| {
+        |a: &nacre_topo::CylinderRat, x: &Footprint, b: &nacre_topo::CylinderRat, y: &Footprint| {
             [
                 separating_dirs(a, x, b, y)
                     .iter()
@@ -149,7 +149,7 @@ fn the_common_perpendicular_degenerates_to_the_surface_rule() {
     let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
     let z = |v: i128| Rat::from_int(v);
     let cyl = |o: [Rat; 3], m: [Rat; 3], e: [Rat; 3]| {
-        nacre_topo::CylinderDef::new(o, m, e, nacre_exact::BigRat::from(q(1, 25))).unwrap() // radius 1/5, as r²
+        nacre_topo::CylinderRat::new(o, m, e, nacre_exact::BigRat::from(q(1, 25))).unwrap() // radius 1/5, as r²
     };
     let a = cyl([z(0); 3], [z(0), z(0), z(1)], [z(1), z(0), z(0)]);
     let unbounded = Footprint {
@@ -191,7 +191,7 @@ fn a_plane_stands_clear_of_reaching_or_touching_a_faces_boundary() {
     let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
     let z = |v: i128| Rat::from_int(v);
     let def = |dz: i128| {
-        nacre_topo::CylinderDef::new(
+        nacre_topo::CylinderRat::new(
             [z(0); 3],
             [z(0), z(0), z(dz)],
             [z(1), z(0), z(0)],

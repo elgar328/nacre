@@ -13,7 +13,7 @@ use super::*;
 fn a_lateral_faces_reach_and_what_clears_it() {
     let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
     let z = |v: i128| Rat::from_int(v);
-    let def = nacre_topo::CylinderDef::new(
+    let def = nacre_topo::CylinderRat::new(
         [z(0); 3],
         [z(0), z(0), z(1)],
         [z(1), z(0), z(0)],
@@ -161,7 +161,7 @@ fn a_lateral_faces_box_is_stated_at_any_radius() {
         (z(2), false),
         (q(3, 10), false),
     ] {
-        let def = nacre_topo::CylinderDef::new(
+        let def = nacre_topo::CylinderRat::new(
             [z(0); 3],
             [z(0), z(0), z(1)],
             [z(1), z(0), z(0)],
@@ -226,7 +226,7 @@ fn a_box_end_wider_than_a_rat_is_stated() {
     let z = |v: i128| Rat::from_int(v);
     let h = Rat::from_decimal(1.0000000000000001e-7).expect("a decimal");
     let r = q(1, 50_031_545_098_999_707);
-    let def = nacre_topo::CylinderDef::new(
+    let def = nacre_topo::CylinderRat::new(
         [h, h, z(0)],
         [z(0), z(0), z(1)],
         [z(1), z(0), z(0)],
@@ -255,7 +255,7 @@ fn a_box_with_roots_in_its_ends_is_read_by_each_reader() {
     use nacre_exact::{BigRat, NumDef, Orient};
     use std::cmp::Ordering;
     let z = |v: i128| Rat::from_int(v);
-    let def = nacre_topo::CylinderDef::new(
+    let def = nacre_topo::CylinderRat::new(
         [z(0); 3],
         [z(1), z(1), z(1)],
         [z(1), z(-1), z(0)],
@@ -317,7 +317,7 @@ fn a_box_with_roots_in_its_ends_is_read_by_each_reader() {
     );
     let far2 = b.hi[0].mul(&b.hi[0]).add(&b.hi[1].mul(&b.hi[1]));
     let about_z = |r2: f64| {
-        nacre_topo::CylinderDef::new(
+        nacre_topo::CylinderRat::new(
             [z(0); 3],
             [z(0), z(0), z(1)],
             [z(1), z(0), z(0)],
@@ -341,7 +341,7 @@ fn a_line_off_a_faces_angular_extent_is_apart_from_it_ends_excluded() {
     let z = Rat::from_int;
     let (o, m) = ([z(0); 3], [z(0), z(0), z(1)]);
     let def =
-        nacre_topo::CylinderDef::new(o, m, [z(1), z(0), z(0)], nacre_exact::BigRat::from(z(1)))
+        nacre_topo::CylinderRat::new(o, m, [z(1), z(0), z(0)], nacre_exact::BigRat::from(z(1)))
             .unwrap();
     let upper = Footprint {
         span: None,
@@ -379,7 +379,7 @@ fn a_line_off_a_faces_angular_extent_is_apart_from_it_ends_excluded() {
         &def,
         &whole
     ));
-    let flipped = nacre_topo::CylinderDef::new(
+    let flipped = nacre_topo::CylinderRat::new(
         o,
         [z(0), z(0), z(-1)],
         [z(1), z(0), z(0)],
@@ -426,7 +426,7 @@ fn an_unusable_face_list_is_one_unbounded_piece() {
     );
     let (o, axis) = ([z(0); 3], [z(0), z(0), z(1)]);
     let def =
-        nacre_topo::CylinderDef::new(o, axis, [z(1), z(0), z(0)], nacre_exact::BigRat::from(z(1)))
+        nacre_topo::CylinderRat::new(o, axis, [z(1), z(0), z(0)], nacre_exact::BigRat::from(z(1)))
             .unwrap();
     let line = Footprint {
         span: None,

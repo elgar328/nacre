@@ -241,7 +241,7 @@ fn the_pipeline_runs_one_way() {
     }
     // Four modules live under the engine: the names and the class table it reads
     // (`combinatorics`, `planes`), and the two helpers it calls (`bands`, `nesting`), which
-    // speak their own vocabulary back -- a `CylinderDef`, a `CylRow` -- rather than the
+    // speak their own vocabulary back -- a `CylinderRat`, a `CylRow` -- rather than the
     // engine's. The engine reads all four; none of them knows it exists. A name pointing up
     // here means something below has started taking the caller's words again.
     //

@@ -195,7 +195,7 @@ fn ray_misses_face(
 /// circle bound being `cylinder ∩ plane`, so "inside the disk" is "inside the cylinder's radius";
 /// a named point asks the judge's radial side ([`named_point_in_disk`]), which reads the same rule
 /// at the name's exact point.
-pub(crate) fn point_in_disk(p: &[nacre_exact::Rat; 3], def: &nacre_topo::CylinderDef) -> RingSide {
+pub(crate) fn point_in_disk(p: &[nacre_exact::Rat; 3], def: &nacre_topo::CylinderRat) -> RingSide {
     match nacre_exact::cylinder_radial_side(p, &def.origin(), &def.dir(), def.r2()) {
         nacre_exact::Orient::Negative => RingSide::Inside,
         nacre_exact::Orient::Positive => RingSide::Outside,
@@ -390,7 +390,7 @@ pub(crate) fn named_point_in_disk(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     n: NodeId,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<RingSide> {
     let planes = name_planes(n);
     if cyls
@@ -427,7 +427,7 @@ fn named_point_on_lateral(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     n: NodeId,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     loops: &[LateralLoop],
 ) -> Result<RingSide, RejectReason> {
     match named_point_in_disk(jd, cyls, n, def)
@@ -451,7 +451,7 @@ fn point_on_cylinder(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     n: NodeId,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Result<ChartPoint<'static>, RejectReason> {
     use nacre_exact::Rat;
     let width = RejectReason::WitnessNotRational;
@@ -519,7 +519,7 @@ fn name_undecided(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> RejectReason {
 /// cylinder at its own height ([`point_on_cylinder`]), a ruling piece's middle
 /// ([`ruling_meets_lateral`]). `None` where the arithmetic runs out or `at` is off the cylinder.
 fn ruling_point_at(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     at: &[nacre_exact::Rat; 3],
     t: nacre_exact::Rat,
 ) -> Option<(
@@ -546,7 +546,7 @@ pub(crate) fn axis_param_on_cylinder(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     n: NodeId,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<nacre_exact::quad::QuadVal> {
     use nacre_exact::quad::QuadVal;
     use nacre_exact::{Rat, dot_rat};
@@ -573,7 +573,7 @@ fn curved_count(
     a: usize,
     b: usize,
     c: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     loops: &[LateralLoop],
 ) -> Result<usize, Said> {
     // **A ray on a plane the gate proved the whole cylinder beside crosses none of it.** The ray
@@ -618,7 +618,7 @@ fn curved_count(
 /// A rim's plane restated with the **axis** as its normal — `[m, −m·(o + t·m)]`, so
 /// [`nacre_exact::quad::plane_side`] at a point of the cylinder is the sign of `z − t` along
 /// the axis. The loops road builds it for every ⊥ class it meets.
-fn rim_plane(def: &nacre_topo::CylinderDef, t: nacre_exact::Rat) -> Option<[nacre_exact::Rat; 4]> {
+fn rim_plane(def: &nacre_topo::CylinderRat, t: nacre_exact::Rat) -> Option<[nacre_exact::Rat; 4]> {
     let (o, m) = (def.origin(), def.dir());
     let at = nacre_exact::vec_add_rat(&o, &nacre_exact::vec_scale_rat(&m, t)?)?;
     nacre_exact::plane_coeffs_at_rat(&m, &at)
@@ -723,7 +723,7 @@ impl<'a> ChartPoint<'a> {
     pub(crate) fn order(
         &self,
         curve: &[nacre_exact::Rat; 4],
-        def: &nacre_topo::CylinderDef,
+        def: &nacre_topo::CylinderRat,
     ) -> Option<core::cmp::Ordering> {
         use nacre_exact::quad::{
             SectionMeet, SectionOrder, Toward, section_height_order, section_meet,
@@ -785,7 +785,7 @@ impl<'a> ChartPoint<'a> {
 /// carrier on a lateral loop (`CylinderStagesDisagree`).
 pub(crate) fn loop_parity(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     loops: &[LateralLoop],
     x: &ChartPoint<'_>,
 ) -> Result<RingSide, RejectReason> {
@@ -805,7 +805,7 @@ pub(crate) fn loop_parity(
     // crosses it — `Equal` on it.
     let against = |c: usize| order(&stated(c)?);
     // The pierce point an arc end or a named point stands for, exactly or as its box.
-    let meet_of = |cyl: usize, d: &nacre_topo::CylinderDef, n: NodeId| {
+    let meet_of = |cyl: usize, d: &nacre_topo::CylinderRat, n: NodeId| {
         pierce_meet(jd, cyl, d, n).ok_or_else(|| name_undecided(jd, n))
     };
     // A named point's box, where the generator is wanted.
@@ -945,7 +945,7 @@ pub(crate) fn loop_parity(
 pub(crate) fn lateral_face_crossings(
     jd: &Judge<'_, WorkingPlane>,
     line: [&[nacre_exact::Rat; 4]; 2],
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     loops: &[LateralLoop],
     half: &[nacre_exact::Rat; 4],
 ) -> Option<CurvedHit> {
@@ -1033,7 +1033,7 @@ pub(crate) fn lateral_face_crossings(
 /// (`RingNaming`), a piece [`loop_parity`] cannot place, checked arithmetic running out.
 pub(crate) fn ruling_meets_lateral(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     loops: &[LateralLoop],
     at: [nacre_exact::Rat; 3],
     ends: [NodeId; 2],

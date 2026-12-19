@@ -284,10 +284,10 @@ fn transport_points(motion: &Xform<'_>, p: [[Rat; 3]; 3]) -> Option<[[Rat; 3]; 3
 /// must refuse quietly rather than panic.
 fn transport_cylinder(
     motion: &Xform<'_>,
-    def: &nacre_topo::CylinderDef,
-) -> Option<nacre_topo::CylinderDef> {
+    def: &nacre_topo::CylinderRat,
+) -> Option<nacre_topo::CylinderRat> {
     match motion {
-        Xform::Rigid(iso) => nacre_topo::CylinderDef::new(
+        Xform::Rigid(iso) => nacre_topo::CylinderRat::new(
             iso.point_rat(def.origin())?,
             iso.dir_rat(def.dir())?,
             iso.dir_rat(def.ref_dir())?,

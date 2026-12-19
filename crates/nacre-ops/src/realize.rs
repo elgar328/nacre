@@ -695,7 +695,7 @@ pub(crate) fn push_plane_through_realized(
 pub(crate) fn push_cylinder_realized(
     model: &mut Model,
     figure: nacre_geom::Cylinder,
-    def: nacre_topo::CylinderDef,
+    def: nacre_topo::CylinderRat,
     motion: Option<Handle<nacre_topo::MotionNode>>,
 ) -> Handle<Surface> {
     let h = model.push_cylinder(figure, def, motion);
@@ -923,7 +923,7 @@ struct CylinderRead {
 /// The cache [`push_cylinder_realized`] describes, on `budget`'s rungs.
 fn cylinder_realization(
     model: &Model,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     motion: Option<Handle<nacre_topo::MotionNode>>,
     budget: Budget,
 ) -> Road<CylinderRead> {
@@ -1008,7 +1008,7 @@ pub(crate) struct CylinderHp {
 /// chain cannot be read — the caller keeps what it had.
 fn world_cylinder_hp(
     model: &Model,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     statement: &CylinderStatement,
     motion: Option<Handle<nacre_topo::MotionNode>>,
     bits: usize,
@@ -1051,7 +1051,7 @@ struct CylinderStatement {
 impl CylinderStatement {
     /// `def`'s rationals — `None` where `e₁`, its square, `r² / e₁·e₁` or a tip leaves `Rat`, or
     /// `r²` is wider than `Rat`.
-    fn read(def: &nacre_topo::CylinderDef) -> Option<Self> {
+    fn read(def: &nacre_topo::CylinderRat) -> Option<Self> {
         let e1 = nacre_exact::off_axis_scaled_rat(&def.ref_dir(), &def.dir())?;
         let ee = nacre_exact::dot_rat(&e1, &e1)?;
         let q = def
@@ -1068,12 +1068,12 @@ impl CylinderStatement {
 
 /// `o + dir` — the tip [`axis_hp`] replays, `None` where it leaves `Rat`. The part of
 /// [`CylinderStatement`] a road that reads only the axis asks before its cost.
-fn axis_tip(def: &nacre_topo::CylinderDef) -> Option<[nacre_exact::Rat; 3]> {
+fn axis_tip(def: &nacre_topo::CylinderRat) -> Option<[nacre_exact::Rat; 3]> {
     tip(def, &def.dir())
 }
 
 /// `o + v` for the statement's origin `o`.
-fn tip(def: &nacre_topo::CylinderDef, v: &[nacre_exact::Rat; 3]) -> Option<[nacre_exact::Rat; 3]> {
+fn tip(def: &nacre_topo::CylinderRat, v: &[nacre_exact::Rat; 3]) -> Option<[nacre_exact::Rat; 3]> {
     nacre_exact::vec_add_rat(&def.origin(), v)
 }
 
@@ -1081,7 +1081,7 @@ fn tip(def: &nacre_topo::CylinderDef, v: &[nacre_exact::Rat; 3]) -> Option<[nacr
 /// and the axis as replayed, `R(o + dir) − R(o)` ([`world_cylinder_hp`]'s rule for a direction),
 /// `axis_tip` being `o + dir` ([`axis_tip`]).
 fn axis_hp(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     axis_tip: &[nacre_exact::Rat; 3],
     chain: &[nacre_judge::MoveNode],
     bits: usize,
@@ -2098,7 +2098,7 @@ fn seam_point_stated(
     cap: Handle<Surface>,
     bits: usize,
 ) -> Option<[HpBounded; 3]> {
-    let def = model.world_cylinder_def(cyl).ok()?;
+    let def = model.world_cylinder_rat(cyl).ok()?;
     let coeffs = crate::planes::world_narrow(model, cap).ok()?;
     let (o, m, r2, e) = (def.origin(), def.dir(), def.r2(), def.ref_dir());
     let centre = nacre_exact::axis_plane_meet(&coeffs, &o, &m)?;
@@ -2168,8 +2168,8 @@ fn seam_point_met(
 /// ([`nacre_exact::quad::seam_ranked`]). Empty where the two share no ruling (axes not
 /// parallel, concentric, apart); `None` on overflow.
 pub(crate) fn pair_rulings(
-    c0: &nacre_topo::CylinderDef,
-    c1: &nacre_topo::CylinderDef,
+    c0: &nacre_topo::CylinderRat,
+    c1: &nacre_topo::CylinderRat,
 ) -> Option<Vec<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)>> {
     use nacre_exact::quad::RadicalPlane;
     let (o, m) = (c0.origin(), c0.dir());
@@ -2189,7 +2189,7 @@ pub(crate) fn pair_rulings(
 
 /// The plane [`pair_rulings`] gives each ruling's foot on: across `c`'s axis, through its origin.
 /// `None` on overflow.
-pub(crate) fn pair_feet_plane(c: &nacre_topo::CylinderDef) -> Option<[nacre_exact::Rat; 4]> {
+pub(crate) fn pair_feet_plane(c: &nacre_topo::CylinderRat) -> Option<[nacre_exact::Rat; 4]> {
     nacre_exact::plane_coeffs_at_rat(&c.dir(), &c.origin())
 }
 
@@ -2222,7 +2222,7 @@ pub(crate) fn ruling_rank(
 /// crossing of a line on the wall with the cylinder lies on one of them, so a pierce point's place
 /// about the axis is its ruling's. `None` on overflow.
 pub(crate) fn wall_rulings(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wall: &[nacre_exact::Rat; 4],
 ) -> Option<Vec<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)>> {
     let (o, m) = (def.origin(), def.dir());
@@ -2295,7 +2295,7 @@ fn plane_in_cylinder_frame(
 /// `bits`) and met in the world, which answers for itself.
 fn ruling_point(
     model: &Model,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     chain: Option<Handle<nacre_topo::MotionNode>>,
     plane: Handle<Surface>,
     (line, s): &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
@@ -2414,7 +2414,7 @@ fn pierce_point(
             _ => None,
         }
     };
-    let world = model.world_cylinder_def(cylinder).ok().and_then(|w| {
+    let world = model.world_cylinder_rat(cylinder).ok().and_then(|w| {
         let read = planes.map(|h| crate::planes::world_narrow(model, h).ok());
         Some((wall_of(read, w.dir())?, w))
     });

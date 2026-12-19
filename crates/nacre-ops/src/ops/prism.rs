@@ -557,7 +557,7 @@ fn wall_surfaces(model: &mut Model, ring: &Swept) -> Result<Vec<(Handle<Surface>
                     cache,
                     ..
                 } => {
-                    let def = CylinderDef::new(
+                    let def = CylinderRat::new(
                         *center,
                         ring.exact.normal,
                         *ref_dir,

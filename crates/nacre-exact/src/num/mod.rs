@@ -4,7 +4,7 @@
 //! A value with a radical in it has no finite spelling in a rational, so a type that stores the
 //! *value* has to refuse somewhere — a coefficient outgrows its width, or a root is rounded and
 //! the rounding is then somebody's problem. `NumDef` stores the *definition* instead, the way
-//! [`crate::CylinderDef`] stores an axis and a radius rather than a mesh: forming one cannot
+//! [`crate::CylinderRat`] stores an axis and a radius rather than a mesh: forming one cannot
 //! overflow, and what a reader needs is derived from it when the reader asks — an exact sign
 //! ([`NumDef::sign`], by the square-root [`tower`]), an order ([`NumDef::cmp_value`]), an interval
 //! at any precision ([`NumDef::hp`]) or an `f64` on a named side of it ([`NumDef::lower_f64`],

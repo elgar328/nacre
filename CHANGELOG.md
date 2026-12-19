@@ -15,6 +15,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Changed
 
+- **Breaking:** `exact::CylinderDef` is renamed `exact::CylinderRat` (and `topo::CylinderDef` `topo::CylinderRat`), and `topo::Model::world_cylinder_def` `topo::Model::world_cylinder_rat`: the name says the statement is in rationals.
 - **Breaking:** `ops::Operation`, `ops::OpOutput` and `ops::OpError` have a variant `Fillet`, and `ops::LogCell` a variant `Edge` (a log naming an edge this model does not have). An exhaustive `match` on any of them needs the new arm.
 
 ## [0.0.2] - 2026-12-16

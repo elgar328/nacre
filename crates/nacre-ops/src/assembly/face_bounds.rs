@@ -685,7 +685,7 @@ fn node_inside(
 fn ruling_place(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     n: NodeId,
     [u, v]: [NodeId; 2],
 ) -> Option<combinatorics::ThetaPlace> {

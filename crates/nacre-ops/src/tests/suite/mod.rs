@@ -579,7 +579,7 @@ fn pinned_ends_ordered(at: [f64; 3], dir: [f64; 3], kind: BoolKind) -> usize {
     let cyls: Vec<crate::planes::WorkingCyl> = cyl_surfs
         .iter()
         .map(|&surf| {
-            let def = m.world_cylinder_def(surf).expect("a world cylinder");
+            let def = m.world_cylinder_rat(surf).expect("a world cylinder");
             let Some(cache) = m.surface_cache(surf).cylinder() else {
                 unreachable!()
             };
@@ -766,7 +766,7 @@ fn prism_with_a_slanted_wall() -> (Model, Handle<Face>) {
 // `+u`. The extrude's faces come in push order: bottom cap, top cap, then the lateral.
 
 /// The lateral surface's exact truth in a model holding exactly one cylinder.
-fn lone_cylinder_def(m: &Model) -> nacre_topo::CylinderDef {
+fn lone_cylinder_def(m: &Model) -> nacre_topo::CylinderRat {
     let mut found = None;
     let mut i = 0u32;
     while let Some(h) = m.face_handle_at(i) {
@@ -1064,7 +1064,7 @@ fn wall_and_gusset_operand() -> (Model, Handle<Solid>, Handle<Solid>) {
 /// A class table for hand-stated cylinders: a test's hand-made pieces index it for their
 /// statement. Its surfaces live in a scratch model — only `def` is read on the roads these tests
 /// walk. Reached from the arrangement's and `per_class`' tests.
-pub(crate) fn hand_stated_cyls(defs: &[nacre_topo::CylinderDef]) -> Vec<crate::planes::WorkingCyl> {
+pub(crate) fn hand_stated_cyls(defs: &[nacre_topo::CylinderRat]) -> Vec<crate::planes::WorkingCyl> {
     let mut scratch = Model::new();
     defs.iter()
         .map(|d| {

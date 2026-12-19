@@ -682,7 +682,7 @@ impl QuadRoot {
 #[doc(hidden)]
 pub fn ruling_side_signed(
     w: &[Rat; 4],
-    def: &crate::CylinderDef,
+    def: &crate::CylinderRat,
     at: (&MeetLine, &QuadVal),
 ) -> Option<i8> {
     let (o, m) = (def.origin(), def.dir());
@@ -806,7 +806,7 @@ pub enum SectionOrder {
 pub fn section_height_order(
     p: &[Rat; 4],
     q: &[Rat; 4],
-    def: &crate::CylinderDef,
+    def: &crate::CylinderRat,
     at: Option<(&MeetLine, &QuadVal)>,
     toward: Toward,
 ) -> Option<SectionOrder> {
@@ -882,7 +882,7 @@ pub enum SectionMeet {
 /// the axis, whose section is no graph over θ — the section readers lean on that `None`, and the
 /// shape of the line of any two planes is [`line_meet_shape`]'s.
 #[doc(hidden)]
-pub fn section_meet(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderDef) -> Option<SectionMeet> {
+pub fn section_meet(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderRat) -> Option<SectionMeet> {
     let sp = SectionPair::of(p, q, def)?;
     Some(meet_of(&sp.nr, &sp.r_o, &sp.o_den, def))
 }
@@ -906,7 +906,7 @@ struct SectionPair {
 }
 
 impl SectionPair {
-    fn of(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderDef) -> Option<Self> {
+    fn of(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderRat) -> Option<Self> {
         let zero = BigInt::from(0);
         let (pi, qi, mi) = (int_scaled(p), int_scaled(q), int_scaled(&def.dir()));
         let (o, o_den) = int_scaled_with(&def.origin());
@@ -943,7 +943,7 @@ fn meet_of(
     nr: &[BigInt; 3],
     r_o: &BigInt,
     o_den: &BigInt,
-    def: &crate::CylinderDef,
+    def: &crate::CylinderRat,
 ) -> SectionMeet {
     let zero = BigInt::from(0);
     if nr.iter().all(|c| *c == zero) {
@@ -1011,7 +1011,7 @@ impl LineShape {
 /// `BigInt` — [`plane_plane_cylinder`] is the checked filter in front of it
 /// ([`line_meet_exact`]).
 #[doc(hidden)]
-pub fn line_meet_shape(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderDef) -> LineShape {
+pub fn line_meet_shape(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderRat) -> LineShape {
     let zero = BigInt::from(0);
     let (pi, qi, mi) = (int_scaled(p), int_scaled(q), int_scaled(&def.dir()));
     let (o, o_den) = int_scaled_with(&def.origin());
@@ -1079,7 +1079,7 @@ pub fn line_meet_shape(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderDef) -> 
 pub fn line_meet_exact(
     p: &[Rat; 4],
     q: &[Rat; 4],
-    def: &crate::CylinderDef,
+    def: &crate::CylinderRat,
 ) -> Result<CylinderMeet, LineShape> {
     match plane_plane_cylinder(p, q, &def.origin(), &def.dir(), def.r2()) {
         Some(meet) => {
@@ -1111,9 +1111,9 @@ fn int_scaled_with<const N: usize>(v: &[Rat; N]) -> ([BigInt; N], BigInt) {
 /// The exact meet of two planes and a cylinder's lateral surface.
 ///
 /// `dir`/`r2` are the cylinder's **raw** rational axis direction and **squared** radius
-/// (`CylinderDef`'s fields — the truth holds `r²`, which is rational for every circle through
+/// (`CylinderRat`'s fields — the truth holds `r²`, which is rational for every circle through
 /// rational points); preconditions `dir ≠ 0`, `r2 > 0` are the caller's (doc + debug_assert —
-/// this pure-numeric door is outside `CylinderDef::new`'s guard).
+/// this pure-numeric door is outside `CylinderRat::new`'s guard).
 ///
 /// `None` means checked-`Rat` overflow — an honest decline, never a wrong variant.
 #[doc(hidden)]
@@ -1232,7 +1232,7 @@ fn line_cylinder_quadratic(
 /// `None` means checked-`Rat` overflow, or a squared radius too wide for `Rat`.
 #[doc(hidden)]
 pub fn radial_side_signed(
-    def: &crate::CylinderDef,
+    def: &crate::CylinderRat,
     (line, s): (&MeetLine, &QuadVal),
 ) -> Option<Orient> {
     let [a, b, c] = line_cylinder_quadratic(line, &def.origin(), &def.dir(), def.r2())?;
@@ -1827,7 +1827,7 @@ impl SeamOrder {
 /// Compare two points of the cylinder's surface by their angle θ ∈ (0, 2π) about the seam.
 ///
 /// Each point is a line-parameter pair from [`plane_plane_cylinder`] against the **same**
-/// cylinder (`origin`/`dir`/`ref_dir` raw rational — the caller's `CylinderDef` fields;
+/// cylinder (`origin`/`dir`/`ref_dir` raw rational — the caller's `CylinderRat` fields;
 /// points on the surface are a precondition, debug-asserted).
 ///
 /// The two predicates (no chart-`t` arithmetic — its value drags norm radicals in):
@@ -1848,7 +1848,7 @@ pub fn circular_order_about_seam(
     let m = dir;
     // e₁ = (m·m)·ref − (ref·m)·m: rational, ⊥ m, positively proportional to the unit e₁.
     let e1 = off_axis_scaled_rat(ref_dir, m)?;
-    // `ref_dir ∥ axis` pins no seam — `CylinderDef::new` forbids it, but this pure-numeric
+    // `ref_dir ∥ axis` pins no seam — `CylinderRat::new` forbids it, but this pure-numeric
     // door sits outside that guard, and without the check it would fall through to the
     // off-surface assert with the wrong diagnosis.
     if is_zero3(&e1) {

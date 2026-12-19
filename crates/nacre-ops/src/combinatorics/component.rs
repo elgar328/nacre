@@ -34,7 +34,7 @@ pub(crate) enum BoundEdges {
     Ring(Vec<RingEdge>),
     /// A whole circle, by the cylinder whose surface it rides — a disk face's outer bound, or a
     /// bored face's hole. Boxed for the same reason [`CompSurf::Cylinder`] is.
-    Circle(Box<nacre_topo::CylinderDef>),
+    Circle(Box<nacre_topo::CylinderRat>),
     /// A lateral face's **whole** boundary as loops on the cylinder's chart — a band's two rims,
     /// a panel's ring, a chain rim, the holes — outer and holes alike in one list.
     ///
@@ -63,9 +63,9 @@ pub(crate) enum LateralLoop {
 #[derive(Clone, Debug)]
 pub(crate) enum CompSurf {
     Plane(usize),
-    /// Boxed because a `CylinderDef` is four rationals wide and every *planar* face would
+    /// Boxed because a `CylinderRat` is four rationals wide and every *planar* face would
     /// otherwise carry that much dead space — and planar faces are nearly all of them.
-    Cylinder(Box<nacre_topo::CylinderDef>),
+    Cylinder(Box<nacre_topo::CylinderRat>),
 }
 
 /// One face of a component — its surface, and its boundaries.

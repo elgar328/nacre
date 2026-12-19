@@ -775,7 +775,7 @@ fn a_lateral_ruling_is_asked_against_its_own_plane() {
         4.0,
     );
     let surf = m.face(boss.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let Some(realized) = m.surface_cache(surf).cylinder() else {
         panic!("a cylinder")
     };
@@ -903,7 +903,7 @@ fn a_lateral_face_is_asked_for_points_and_edges_as_a_plane_face_is() {
         5.0,
     );
     let surf = m.face(boss.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let Some(realized) = m.surface_cache(surf).cylinder() else {
         panic!("a cylinder")
     };
@@ -1085,7 +1085,7 @@ fn an_arc_on_a_slanted_plane_is_read_on_its_own_plane() {
         4.0,
     );
     let surf = m.face(boss.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let rows = crate::planes::collect_planes(&m, wedge).expect("the wedge's face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
@@ -3062,7 +3062,7 @@ fn a_pencil_names_one_crossing_by_any_pair_and_a_split_keeps_it() {
         4.0,
     );
     let surf = m.face(bar.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let Some(realized) = m.surface_cache(surf).cylinder() else {
         panic!("a cylinder")
     };
@@ -3186,7 +3186,7 @@ fn a_point_on_a_cylinder_has_the_names_its_planes_give_it() {
         3.0,
     );
     let surf = m.face(bar.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let Some(realized) = m.surface_cache(surf).cylinder() else {
         panic!("a cylinder")
     };
@@ -3406,7 +3406,7 @@ fn a_restatement_reads_a_cutting_plane_with_no_world_statement() {
         4.0,
     );
     let surf = m.face(bar.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let Some(realized) = m.surface_cache(surf).cylinder() else {
         panic!("a cylinder")
     };
@@ -3531,7 +3531,7 @@ fn a_ray_past_rat_counts_a_miss_and_declines_a_crossing() {
     let s = 2.0000000000000003e-7;
     let h = s / 2.0;
     let rr = d(5e-8);
-    let def = nacre_topo::CylinderDef::new(
+    let def = nacre_topo::CylinderRat::new(
         [d(h), d(h), d(-h)],
         [ri(0), ri(0), ri(1)],
         [ri(0), ri(-1), ri(0)],
@@ -3600,7 +3600,7 @@ fn a_named_point_is_placed_by_its_box_where_the_generator_is_wanted() {
         4.0,
     );
     let surf = m.face(boss.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let rows = crate::planes::collect_planes(&m, bx).expect("the box's face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (mut planes, _, _) = crate::planes::dense_planes(&rows, &canon);

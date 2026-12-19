@@ -165,7 +165,7 @@ pub(crate) fn pierce_name(n: NodeId) -> Option<([usize; 2], usize, QuadRoot)> {
 pub(crate) fn root_through(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     [a, b]: [usize; 2],
     at: nacre_judge::cylinder::CylPoint<'_>,
 ) -> Option<NodeId> {
@@ -726,7 +726,7 @@ pub(crate) struct ArcCarrier {
     /// The cylinder class — the arc's **identity**, so "two arcs of one circle" is an index
     /// comparison and not a geometric one.
     pub cyl: usize,
-    pub def: nacre_topo::CylinderDef,
+    pub def: nacre_topo::CylinderRat,
     /// The plane class the arc lies on — the `Wall::Arc`'s `plane`. Where on a generator the arc
     /// stands is that plane's section — a circle across the axis, an ellipse oblique to it — read
     /// by the one height order of two sections ([`ChartPoint::order`]).
@@ -743,7 +743,7 @@ pub(crate) struct ArcCarrier {
 pub(crate) struct RulingCarrier {
     /// The cylinder class — the ruling's identity, with `plane` and `side`.
     pub cyl: usize,
-    pub def: nacre_topo::CylinderDef,
+    pub def: nacre_topo::CylinderRat,
     /// Which of the two parallel rulings — what [`ruling_side_signed`] answers of any point on
     /// the ruling, whose convention is stated there — or `0`, the single ruling of a **tangent**
     /// wall: an identity key like the other two values, never a sign to multiply by (the sign
@@ -849,7 +849,7 @@ pub(crate) fn ring_edges(
             }
         }
     };
-    let def_of = |cyl: usize| -> Result<nacre_topo::CylinderDef, BoolError> {
+    let def_of = |cyl: usize| -> Result<nacre_topo::CylinderRat, BoolError> {
         Ok(cyls
             .get(cyl)
             .ok_or_else(|| reject(RejectReason::PierceVertexUnnamed))?

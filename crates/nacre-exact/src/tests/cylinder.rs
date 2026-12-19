@@ -6,8 +6,8 @@ fn r(n: i128) -> Rat {
 }
 
 /// The cylinder on the z axis, its seam along x, of squared radius `r2`.
-fn rod(r2: BigRat) -> CylinderDef {
-    CylinderDef::new([r(0); 3], [r(0), r(0), r(1)], [r(1), r(0), r(0)], r2).expect("a statement")
+fn rod(r2: BigRat) -> CylinderRat {
+    CylinderRat::new([r(0); 3], [r(0), r(0), r(1)], [r(1), r(0), r(0)], r2).expect("a statement")
 }
 
 /// The plane `x + k·z = 0`.

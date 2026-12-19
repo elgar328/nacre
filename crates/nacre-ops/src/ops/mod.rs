@@ -15,7 +15,7 @@ use nacre_geom::mixed::{
 };
 use nacre_math::{Point2, Point3, Vector3};
 use nacre_store::Handle;
-use nacre_topo::CylinderDef;
+use nacre_topo::CylinderRat;
 use nacre_topo::PointCache;
 use nacre_topo::{Edge, Face, HalfEdge, Loop, Model, Orientation, Shell, Solid, Surface, Vertex};
 use std::borrow::Cow;

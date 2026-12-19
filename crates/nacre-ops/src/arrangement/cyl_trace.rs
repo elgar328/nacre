@@ -133,7 +133,7 @@ fn trace_on_face(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wc: usize,
     cyl: usize,
     world: &crate::planes::WorldName,
@@ -291,7 +291,7 @@ fn lateral_loops(
 /// not at all.
 fn outer_by_witness(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     cyl: usize,
     coeffs: &[Rat; 4],
     loops: &[combinatorics::LateralLoop],
@@ -393,7 +393,7 @@ fn order_decline(f: combinatorics::CircleOrderFail) -> DeclineKind {
 
 /// The seam's direction off the axis, `(m·m)·ref − (ref·m)·m` — rational and perpendicular to `m`,
 /// as its smallest integer vector ([`primitive`]).
-fn seam_direction(def: &nacre_topo::CylinderDef) -> Option<[Rat; 3]> {
+fn seam_direction(def: &nacre_topo::CylinderRat) -> Option<[Rat; 3]> {
     primitive(nacre_exact::off_axis_scaled_rat(
         &def.ref_dir(),
         &def.dir(),
@@ -433,7 +433,7 @@ fn primitive(v: [Rat; 3]) -> Option<[Rat; 3]> {
 /// the planes built on it (taken exactly as the `f64` it is, the plane overflowed `i128` on 8,726
 /// of the lib suite's traces).
 fn middle_direction(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     a: &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
     b: &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
     whole: bool,
@@ -492,7 +492,7 @@ fn middle_direction(
 pub(super) fn lateral_shape(
     jd: &Judge<'_, WorkingPlane>,
     fl: &combinatorics::FaceLoops,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     cyl: usize,
 ) -> Result<LateralShape, DeclineKind> {
     use combinatorics::LoopRing;
@@ -576,7 +576,7 @@ pub(super) fn lateral_shape(
 fn rim_side(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     c: usize,
     rims: &[usize],
     rest: &[(bool, combinatorics::LoopRing)],
@@ -654,7 +654,7 @@ fn arcs_on_one_class(walls: &[crate::combinatorics::Wall]) -> Option<usize> {
 fn assemble_spans(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     carved: &[Carved],
     outer: Option<CylOnClass>,
     ties: &mut Vec<(NodeId, NodeId)>,
@@ -871,7 +871,7 @@ fn cycle_on_class(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wc: usize,
     cyl: usize,
     up: bool,
@@ -1142,7 +1142,7 @@ fn cycle_on_class(
 fn carve_between(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     cuts: &[(NodeId, bool)],
     out: &mut Vec<Carved>,
 ) -> Result<(), DeclineKind> {
@@ -1181,7 +1181,7 @@ fn carve_between(
 fn climb_over(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     trace: &[Rat; 4],
     curve: &[Rat; 4],
     node: NodeId,

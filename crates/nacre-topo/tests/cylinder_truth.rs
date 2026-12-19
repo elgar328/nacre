@@ -1,4 +1,4 @@
-//! Gates for the cylinder's exact truth (`CylinderDef`) at the kernel's own door: what a
+//! Gates for the cylinder's exact truth (`CylinderRat`) at the kernel's own door: what a
 //! statement is (the checked constructor refuses what names no cylinder, and only that — however
 //! wide the decimals), and what one statement is in the arena (`push_cylinder` interns by the
 //! whole statement, `ref_dir` included).
@@ -8,7 +8,7 @@
 
 use nacre_exact::Rat;
 use nacre_math::{Point3, Vector3};
-use nacre_topo::{CylinderDef, Model};
+use nacre_topo::{CylinderRat, Model};
 
 fn pt(x: f64, y: f64, z: f64) -> Point3 {
     Point3::from_array([x, y, z])
@@ -33,7 +33,7 @@ fn the_same_statement_interns_and_a_different_ref_dir_does_not() {
     )
     .expect("non-degenerate");
     let zero = || rat(0.0);
-    let def = CylinderDef::new(
+    let def = CylinderRat::new(
         [zero(), zero(), zero()],
         [zero(), zero(), rat(1.0)],
         [zero(), rat(-1.0), zero()],
@@ -46,7 +46,7 @@ fn the_same_statement_interns_and_a_different_ref_dir_does_not() {
     // Same axis and radius, different ref_dir: a merge would split the seam, so the
     // conservative key deliberately keeps two handles (geometric identity is decided
     // per predicate, not by the key).
-    let other = CylinderDef::new(
+    let other = CylinderRat::new(
         [zero(), zero(), zero()],
         [zero(), zero(), rat(1.0)],
         [rat(1.0), zero(), zero()],
@@ -72,19 +72,19 @@ fn the_checked_constructor_refuses_what_means_no_cylinder() {
     let z = [zero(), zero(), rat(1.0)];
     let r = [rat(1.0), zero(), zero()];
     assert!(
-        CylinderDef::new(o, o, r, nacre_exact::BigRat::from(rat(1.0))).is_none(),
+        CylinderRat::new(o, o, r, nacre_exact::BigRat::from(rat(1.0))).is_none(),
         "zero axis"
     );
     assert!(
-        CylinderDef::new(o, z, r, nacre_exact::BigRat::from(zero())).is_none(),
+        CylinderRat::new(o, z, r, nacre_exact::BigRat::from(zero())).is_none(),
         "zero radius"
     );
     assert!(
-        CylinderDef::new(o, z, r, nacre_exact::BigRat::from(rat(-1.0))).is_none(),
+        CylinderRat::new(o, z, r, nacre_exact::BigRat::from(rat(-1.0))).is_none(),
         "negative radius"
     );
     assert!(
-        CylinderDef::new(
+        CylinderRat::new(
             o,
             z,
             [zero(), zero(), rat(2.0)],
@@ -94,7 +94,7 @@ fn the_checked_constructor_refuses_what_means_no_cylinder() {
         "ref_dir parallel to the axis pins no seam"
     );
     assert!(
-        CylinderDef::new(o, z, r, nacre_exact::BigRat::from(rat(1.0))).is_some(),
+        CylinderRat::new(o, z, r, nacre_exact::BigRat::from(rat(1.0))).is_some(),
         "the sane statement stands"
     );
 }
@@ -129,7 +129,7 @@ fn a_wide_decimal_axis_is_a_cylinder_not_a_refusal() {
         };
         let ref_dir = [zero(), neg(axis[2]), axis[1]];
         assert!(
-            CylinderDef::new(o, axis, ref_dir, nacre_exact::BigRat::from(r)).is_some(),
+            CylinderRat::new(o, axis, ref_dir, nacre_exact::BigRat::from(r)).is_some(),
             "a wide-decimal axis states a cylinder: {axis:?}"
         );
     }
@@ -149,11 +149,11 @@ fn a_wide_parallel_ref_dir_is_still_refused() {
         axis[2].checked_add(axis[2]).expect("small doubling"),
     ];
     assert!(
-        CylinderDef::new(o, axis, doubled, nacre_exact::BigRat::from(rat(1.0))).is_none(),
+        CylinderRat::new(o, axis, doubled, nacre_exact::BigRat::from(rat(1.0))).is_none(),
         "a parallel ref_dir pins no seam, however wide its spelling"
     );
     assert!(
-        CylinderDef::new(
+        CylinderRat::new(
             o,
             axis,
             [zero(), zero(), zero()],
@@ -177,7 +177,7 @@ fn the_door_realizes_a_cylinder_cache_from_its_statement() {
     let dir = [q(1, 1), q(1, 1), q(1, 1)];
     let ref_dir = [q(1, 1), q(-1, 1), q(0, 1)];
     let origin = [q(1, 3), q(2, 7), q(5, 11)];
-    let def = CylinderDef::new(origin, dir, ref_dir, nacre_exact::BigRat::from(q(9, 4))).unwrap();
+    let def = CylinderRat::new(origin, dir, ref_dir, nacre_exact::BigRat::from(q(9, 4))).unwrap();
     // The producer's figure: every part computed in `f64`, and the origin a step away from the
     // statement's rounding, as an `f64` transport leaves it.
     let figure = nacre_geom::Cylinder::from_axis(

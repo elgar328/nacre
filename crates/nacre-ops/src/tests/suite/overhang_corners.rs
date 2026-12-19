@@ -536,7 +536,7 @@ fn vertex_names(
     let cyls: Vec<crate::planes::WorkingCyl> = cyl_surfs
         .iter()
         .map(|&surf| {
-            let def = m.world_cylinder_def(surf).expect("a world cylinder");
+            let def = m.world_cylinder_rat(surf).expect("a world cylinder");
             let Some(cache) = m.surface_cache(surf).cylinder() else {
                 unreachable!()
             };

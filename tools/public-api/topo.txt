@@ -57,7 +57,7 @@ function topo::Model::vertex_cache
 function topo::Model::vertex_count
 function topo::Model::vertex_handle_at
 function topo::Model::vertex_point
-function topo::Model::world_cylinder_def
+function topo::Model::world_cylinder_rat
 function topo::Model::world_plane_name
 function topo::Orientation::flipped
 function topo::Orientation::sign
@@ -283,7 +283,7 @@ type_alias topo::EllipseCache
 type_alias topo::LineCache
 type_alias topo::PlaneCache
 type_alias topo::PointCache
-use topo::CylinderDef = exact::CylinderDef
+use topo::CylinderRat = exact::CylinderRat
 variant topo::Cache::Ceiling
 variant topo::Cache::Realized
 variant topo::Cache::Unrealized

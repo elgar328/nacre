@@ -684,7 +684,7 @@ fn a_circle_meeting_a_ruling_is_refused_by_name() {
                e: [nacre_exact::Rat; 3],
                r: nacre_exact::Rat| {
         // `r` is the radius; the truth takes its square.
-        nacre_topo::CylinderDef::new(o, dir, e, nacre_exact::BigRat::square_of(r)).unwrap()
+        nacre_topo::CylinderRat::new(o, dir, e, nacre_exact::BigRat::square_of(r)).unwrap()
     };
     // ⊥ the shared cap: a circle of radius 6/5 about `(3/2, 3/2)` on that plane.
     //

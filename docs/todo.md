@@ -116,7 +116,7 @@ validate 는 `rank` 를 재지 않는다 — 다른 교점도 담체 셋 위에 
 한 점이 여러 이름을 받고 별칭 표가 나중에 합치는 것은 평면과 원통이 같은 길이다(design 「점의 이름」). 이름을 태어날 때
 하나로 짓게 바꿔도 줄어드는 것이 작고 평면 쪽 발견 도로까지 다시 짜야 하므로, 정리 항목이 아니다.
 
-원통의 **정체**도 같은 자리다. 열쇠가 진술 그대로라(design 「원통의 진실」 3; `CylinderDef::new` 는 정준화하지 않는다)
+원통의 **정체**도 같은 자리다. 열쇠가 진술 그대로라(design 「원통의 진실」 3; `CylinderRat::new` 는 정준화하지 않는다)
 같은 무한 원통이 원점·축 벡터의 크기와 부호·seam 만 달라도 두 핸들이고, 불리언은 클래스 발견에서 그 둘을 한 클래스로
 묶는다(design 「차트와 셀 방출」). seam
 만으로 막히는 배치는 원통을 자기 축 둘레로 사분각 밖 각도로 돌리는 것 하나다(「세계 진술 없는 클래스가 낀 원통 불리언」).
@@ -129,7 +129,7 @@ validate 는 `rank` 를 재지 않는다 — 다른 교점도 담체 셋 위에 
 ### 원·원호의 진실: 무리수 중심
 
 **지금 참인 것.** 반지름의 진실은 r² 다(`Edge2d::Arc` 의 doc, design 「원통의 진실」 1). r 은 실현(`radius_f64`)이거나
-제곱근이 유리수일 때만 `radius_rat()` 다. `CylinderDef::radius_rat` 의 제품 호출처가 아래 단계의 방문 목록이다.
+제곱근이 유리수일 때만 `radius_rat()` 다. `CylinderRat::radius_rat` 의 제품 호출처가 아래 단계의 방문 목록이다.
 
 **남은 문제 — 중심.** 기울어진 코너의 필렛은 **중심 자체가 무리수**다(모서리에서 이등분선 방향으로 r —
 단위 이등분선이 무리수). kit 이 «축정렬 직각 코너가 아니면 거절»하는 진짜 이유다. 기울어진 평면이 무리수
@@ -150,7 +150,7 @@ validate 는 `rank` 를 재지 않는다 — 다른 교점도 담체 셋 위에 
 - **저장 타입.** 원은 끝까지 `{ center: [N; 2], r2: N }` 이고 `N` 이 `Rat` 에서 «작도된 수의 정의»로
   넓어진다. 그 타입이 `nacre_exact::NumDef` 다 — 값이 아니라 **정의(식)**: 유리수 잎과 `+ − × ÷ √` 의 DAG. `a + b√c` 는
   깊이 1 이고 필렛 위의 필렛은 깊이 2 — 저장 타입은 같다. «쪽»(두 교점 중 어느 것)은 정의의 일부다 — `√` 는 음이 아닌
-  근이고 어느 교점인가는 식의 `±` 가 적는다. 원과 원통이 아직 `Rat` 을 든다(`Edge2d::Arc`·`CylinderDef`) — 드는 쪽을
+  근이고 어느 교점인가는 식의 `±` 가 적는다. 원과 원통이 아직 `Rat` 을 든다(`Edge2d::Arc`·`CylinderRat`) — 드는 쪽을
   넓히는 것이 남은 일이다.
 - **경우의 수는 라이브러리에 있다.** 두 직선 접 = `meet(offset(l₁,r), offset(l₂,r))` · 직선 접 + 점 통과 =
   `meet(offset(l,r), circle(p,r²), 쪽)` · 두 원 접 = `meet(circle(c₁,(r₁±r)²), circle(c₂,(r₂±r)²), 쪽)` ·
@@ -321,7 +321,7 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
   거절하는 자리는 잠기지 않았다 — 표 편집으로는 닿지 않고(끝이 큰 분모인 구간은 증인의 가운데가 먼저 넘친다), 기본값으로 접는
   심기는 조용한 무죄다.
 - topo 의 `EdgeDecline::Unstated`(`plane_cylinder_relation` 의 `None` — 넘침 포함)가 `reconstruct.rs` 에서
-  `ObliqueCircleClass` 백스톱으로 나간다(잰 인구 0). 세계 서술의 문(`world_cylinder_def`·`chain_point_rat`·`world_plane_name`)은
+  `ObliqueCircleClass` 백스톱으로 나간다(잰 인구 0). 세계 서술의 문(`world_cylinder_rat`·`chain_point_rat`·`world_plane_name`)은
   원인을 돌려주지만(`WorldFail`) `plane_cylinder_relation` 은 그것을 `None` 하나로 접는다.
 - 배열의 룰링 분할에서 `lateral_crossings` 의 `plane_plane_cylinder`(checked `i128`)가 넘치면 불리언을
   `WitnessNotRational` 로 거절한다(잰 인구: 스위트·무시 스윕·census·kit 0). 재현한 배치는 이동량을 f64 의 정확한

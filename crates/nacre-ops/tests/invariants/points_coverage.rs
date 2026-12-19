@@ -5,7 +5,7 @@
 //! variant, so the type guarantees it; this battery is the producer-path smoke test — one model
 //! per producer path — and the cache/truth agreement sweep.
 //!
-//! Cylinder *lateral* surfaces are not planes: their truth is a `CylinderDef`, so the sweep only
+//! Cylinder *lateral* surfaces are not planes: their truth is a `CylinderRat`, so the sweep only
 //! checks that their cache and truth agree on the kind.
 
 use nacre_exact::{Angle, Axis, Isometry, Rat, Rotation};
@@ -52,7 +52,7 @@ fn assert_all_planes_record_points(m: &Model, what: &str) {
                         nacre_topo::SurfaceCache::Cylinder { .. },
                         nacre_topo::Surface::Cylinder { .. },
                     ) => {
-                        // a lateral: its truth is a `CylinderDef`, not three points
+                        // a lateral: its truth is a `CylinderRat`, not three points
                     }
                     (cache, truth) => panic!(
                         "{what}: cache and truth disagree about what this surface is: \

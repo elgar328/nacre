@@ -31,7 +31,7 @@ impl From<ThetaUndecided> for CircleOrderFail {
 pub(crate) fn exact_point(
     jd: &Judge<'_, WorkingPlane>,
     k: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     n: NodeId,
 ) -> Result<ExactPoint, RejectReason> {
     pierce_meet(jd, k, def, n)
@@ -46,7 +46,7 @@ pub(crate) fn exact_point(
 /// two are one plane or one runs along the axis — no two lines of a chart.
 pub(crate) fn section_meets(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     k: usize,
     a: usize,
     b: usize,
@@ -74,7 +74,7 @@ pub(crate) type ExactPoint = (nacre_exact::quad::MeetLine, nacre_exact::quad::Qu
 /// along the axis is no line, and two lines that cross were asked at no generator.
 pub(crate) fn line_order(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     p: usize,
     q: usize,
     at: Option<&ExactPoint>,
@@ -103,7 +103,7 @@ pub(crate) fn line_order(
 pub(crate) fn theta_groups(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     nodes: &[NodeId],
 ) -> Result<Vec<Vec<usize>>, ThetaUndecided> {
     use nacre_exact::quad::{SeamOrder, circular_order_about_seam};
@@ -157,7 +157,7 @@ pub(crate) fn theta_groups(
 pub(crate) fn circular_order(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     nodes: &[NodeId],
 ) -> Result<Vec<usize>, CircleOrderFail> {
     let groups = theta_groups(jd, cyl, def, nodes)?;
@@ -180,7 +180,7 @@ pub(crate) fn circular_order(
 pub(crate) fn theta_place(
     jd: &Judge<'_, WorkingPlane>,
     k: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     lo: NodeId,
     hi: NodeId,
     node: NodeId,
@@ -274,7 +274,7 @@ pub(crate) enum ThetaPlace {
 pub(crate) fn theta_between(
     jd: &Judge<'_, WorkingPlane>,
     k: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     lo: NodeId,
     hi: NodeId,
     node: NodeId,
@@ -318,7 +318,7 @@ pub(crate) fn theta_between(
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn arc_crossings(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wc: usize,
     fc: usize,
     cyl: usize,
@@ -372,7 +372,7 @@ pub(crate) fn arc_crossings(
 pub(crate) fn met_first(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     ccw: bool,
     a: NodeId,
     r: NodeId,
@@ -394,7 +394,7 @@ pub(crate) fn met_first(
 /// absent, while the section's tracer asks only of a rim it has read as crossed.
 pub(crate) fn rim_crossings(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wc: usize,
     plane: usize,
     cyl: usize,
@@ -512,7 +512,7 @@ pub(crate) fn arc_touch(
 /// about the plane through the axis with normal `m × n̂`, so `ruling_side` tells them apart).
 pub(crate) fn crossing_on_ruling(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wc: usize,
     fc: usize,
     cyl: usize,
@@ -606,7 +606,7 @@ impl From<nacre_topo::WorldFail> for RulingNameFail {
 /// [`ruling_side_signed`] for why the two do not agree.
 pub(crate) fn node_ruling_side(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wall: usize,
     n: NodeId,
 ) -> Option<i8> {

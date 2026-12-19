@@ -1082,7 +1082,7 @@ fn a_lying_cylinder_def_is_caught() {
         _ => unreachable!(),
     };
     let r = |x: f64| nacre_exact::Rat::from_decimal(x).expect("decimal");
-    let lying = nacre_topo::CylinderDef::new(
+    let lying = nacre_topo::CylinderRat::new(
         [r(0.0), r(0.0), r(0.0)],
         [r(0.0), r(0.0), r(1.0)],
         [r(0.0), r(-1.0), r(0.0)],

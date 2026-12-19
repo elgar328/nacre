@@ -131,7 +131,7 @@ fn a_pair_too_wide_to_measure_is_refused_by_its_cause() {
         })
         .expect("the shared cap class");
     let def = |o: [Rat; 3], dir: [Rat; 3], e: [Rat; 3], r: Rat| {
-        nacre_topo::CylinderDef::new(o, dir, e, nacre_exact::BigRat::square_of(r)).unwrap()
+        nacre_topo::CylinderRat::new(o, dir, e, nacre_exact::BigRat::square_of(r)).unwrap()
     };
     let ruling_def = def(
         [z(0), q(3, 2), q(1, 2)],

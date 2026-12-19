@@ -242,7 +242,7 @@ fn pierce_corner(
 pub(super) fn pierce_on(
     model: &Model,
     planes: [Handle<Surface>; 2],
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     rank: u8,
 ) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), CornerFail> {
     let p1 = world_narrow(model, planes[0])?;
@@ -327,8 +327,8 @@ pub(crate) fn world_narrow(
 pub(super) fn world_cylinder(
     model: &Model,
     cylinder: Handle<Surface>,
-) -> Result<nacre_topo::CylinderDef, CornerFail> {
-    Ok(model.world_cylinder_def(cylinder)?)
+) -> Result<nacre_topo::CylinderRat, CornerFail> {
+    Ok(model.world_cylinder_rat(cylinder)?)
 }
 
 /// Per axis, the low and high ends of where a vertex's truth can be.

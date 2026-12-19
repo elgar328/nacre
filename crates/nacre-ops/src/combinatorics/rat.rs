@@ -141,7 +141,7 @@ pub(crate) fn pierce_name_from_def(
 pub(crate) fn circle_centre_rat(
     jd: &Judge<'_, WorkingPlane>,
     wc: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Result<[nacre_exact::Rat; 3], CentreFail> {
     let plane = jd
         .world_rat(wc)
@@ -216,7 +216,7 @@ pub(crate) fn class_line_meets_cylinder(
     jd: &Judge<'_, WorkingPlane>,
     a: usize,
     b: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<nacre_exact::quad::CylinderMeet> {
     let (ca, cb) = (jd.world_rat(a)?, jd.world_rat(b)?);
     nacre_exact::quad::plane_plane_cylinder(&ca, &cb, &def.origin(), &def.dir(), def.r2())
@@ -271,7 +271,7 @@ pub(crate) fn names_a_silent_class(cyls: &[crate::planes::WorkingCyl], rb: &[Rin
 pub(crate) fn arc_box(
     jd: &Judge<'_, WorkingPlane>,
     wc: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     theta: crate::planes::Theta,
 ) -> Option<crate::planes::LateralBox> {
     let band = crate::planes::trace_band(&jd.world_rat(wc)?, def)?;
@@ -329,7 +329,7 @@ pub(crate) fn arc_edge_box(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     wc: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     ends: [NodeId; 2],
 ) -> Option<crate::planes::LateralBox> {
     let theta = circle_centre_rat(jd, wc, def)
@@ -529,7 +529,7 @@ pub(crate) fn node_point_approx(
 pub(crate) fn pierce_point(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     n: NodeId,
 ) -> Option<[f64; 3]> {
     let (line, s) = pierce_meet(jd, cyl, def, n)?.into_exact()?;
@@ -822,7 +822,7 @@ fn rational_ends_midpoint(
 pub(crate) fn pierce_meet(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     n: NodeId,
 ) -> Option<PiercePoint> {
     let (planes, root) = match n.kind() {
@@ -868,7 +868,7 @@ impl NodePoint {
     pub(crate) fn on(
         jd: &Judge<'_, WorkingPlane>,
         cyl: usize,
-        def: &nacre_topo::CylinderDef,
+        def: &nacre_topo::CylinderRat,
         n: NodeId,
     ) -> Option<NodePoint> {
         match n.kind() {
@@ -901,7 +901,7 @@ impl NodePoint {
 /// on that ruling too when the wall contains it, and is placed the same way: by its cap.
 pub(crate) fn section_of(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     n: NodeId,
 ) -> Option<[nacre_exact::Rat; 4]> {
     let (planes, _, _) = pierce_name(n)?;
@@ -916,7 +916,7 @@ pub(crate) fn section_of(
 pub(crate) fn height_order_on_generator(
     jd: &Judge<'_, WorkingPlane>,
     k: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     a: NodeId,
     b: NodeId,
 ) -> Option<core::cmp::Ordering> {
@@ -943,7 +943,7 @@ pub(crate) fn names_a_nameless_plane(jd: &Judge<'_, WorkingPlane>, n: NodeId) ->
 pub(crate) fn between_on_circle_hp(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     lo: NodeId,
     hi: NodeId,
     n: NodeId,

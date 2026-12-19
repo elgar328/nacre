@@ -40,7 +40,7 @@ pub(crate) struct Mid {
 pub(super) fn record(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     inner: bool,
     this_call: &[Carved],
 ) {

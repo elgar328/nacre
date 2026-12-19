@@ -363,7 +363,7 @@ impl ChainFold {
     /// One statement, three carries: every one's geometry is asked before any width, so a
     /// cylinder whose seam reference the chain puts off the rationals is `Irrational` even where
     /// its origin needs an offset lost to overflow.
-    pub fn cylinder(&self, def: &CylinderDef) -> Result<CylinderDef, Carry> {
+    pub fn cylinder(&self, def: &CylinderRat) -> Result<CylinderRat, Carry> {
         let carried = [
             self.point_rat(def.origin()),
             self.dir_along(def.dir()),
@@ -373,7 +373,7 @@ impl ChainFold {
             return Err(Carry::Irrational);
         }
         let [origin, dir, ref_dir] = carried;
-        CylinderDef::new(origin?, dir?, ref_dir?, def.r2().clone()).ok_or(Carry::Width)
+        CylinderRat::new(origin?, dir?, ref_dir?, def.r2().clone()).ok_or(Carry::Width)
     }
 
     /// **The image of the plane `c·(x, 1) = 0` as a name, and which way that name faces** — the

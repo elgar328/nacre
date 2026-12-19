@@ -39,7 +39,7 @@ fn hold(m: &Model, solid: Handle<Solid>) -> [usize; 4] {
         );
         let (kind, unstated) = match m.surface(h) {
             Surface::Plane { .. } => (0, m.world_plane_name(h).is_err()),
-            Surface::Cylinder { .. } => (1, m.world_cylinder_def(h).is_err()),
+            Surface::Cylinder { .. } => (1, m.world_cylinder_rat(h).is_err()),
         };
         held[kind] += 1;
         held[2 + kind] += usize::from(unstated);

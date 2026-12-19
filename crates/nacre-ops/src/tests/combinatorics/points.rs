@@ -100,7 +100,7 @@ fn an_arc_span_reads_the_seam_point_as_any_other() {
     }
     let r2 = BigRat::from(ri(25));
     for seam in [[1, 0], [0, -1], [3, 4], [1, 2]] {
-        let def = nacre_topo::CylinderDef::new(
+        let def = nacre_topo::CylinderRat::new(
             [ri(0); 3],
             [ri(0), ri(0), ri(1)],
             [ri(seam[0]), ri(seam[1]), ri(0)],
@@ -286,7 +286,7 @@ fn a_nodes_interval_holds_it_for_either_kind_of_name() {
 /// (`n = (cos 37°, sin 37°, 0)`) and `top` the cap `z = 11`.
 fn nameless_walls_through_a_cylinder() -> (
     crate::arrangement::PlaneSetup,
-    nacre_topo::CylinderDef,
+    nacre_topo::CylinderRat,
     impl Fn(&crate::arrangement::PlaneSetup, f64) -> usize,
     impl Fn(&crate::arrangement::PlaneSetup) -> usize,
 ) {
@@ -511,7 +511,7 @@ fn a_pierce_point_is_placed_by_its_cap_else_by_its_oblique_plane() {
     } else {
         (py, px, [ri(0), ri(1), ri(0)], [ri(5), ri(-3), ri(7)])
     };
-    let def = nacre_topo::CylinderDef::new(origin, dir, [ri(0), ri(0), ri(1)], BigRat::from(ri(1)))
+    let def = nacre_topo::CylinderRat::new(origin, dir, [ri(0), ri(0), ri(1)], BigRat::from(ri(1)))
         .expect("a cylinder");
     let pierce = |a: usize, b: usize| NodeId::pierce(a, b, 0, QuadRoot::Lo);
     let msg = format!("classes: cap {cap}, along {along}, slanted {slant}");
@@ -607,7 +607,7 @@ fn two_points_on_a_ruling_stand_as_their_sections_do_there() {
         class([0, 0, 1], [ri(2), ri(0), Rat::new(11, 2).expect("11/2")]),
         class([1, 0, 1], at),
     );
-    let def = nacre_topo::CylinderDef::new(
+    let def = nacre_topo::CylinderRat::new(
         [ri(0), ri(3), ri(0)],
         [ri(0), ri(0), ri(1)],
         [ri(1), ri(0), ri(0)],
@@ -640,7 +640,7 @@ fn a_chart_point_realizes_its_generator_only_where_the_sections_meet() {
     use std::cell::Cell;
     use std::cmp::Ordering::{Equal, Greater, Less};
     let z = Rat::from_int;
-    let def = nacre_topo::CylinderDef::new(
+    let def = nacre_topo::CylinderRat::new(
         [z(0); 3],
         [z(0), z(0), z(1)],
         [z(1), z(0), z(0)],

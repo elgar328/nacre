@@ -389,7 +389,7 @@ fn a_segment_and_a_ruling_with_the_same_ends_meet() {
 struct Rod {
     jd: Judge<'static, WorkingPlane>,
     cyls: Vec<crate::planes::WorkingCyl>,
-    def: nacre_topo::CylinderDef,
+    def: nacre_topo::CylinderRat,
     z: [usize; 3],
     x3: usize,
     x6: usize,
@@ -430,7 +430,7 @@ fn rod() -> Rod {
         &[(-6.0, -6.0), (6.0, 6.0), (12.0, 6.0), (12.0, -6.0)],
     );
     let surf = m.face(rod.lateral).surface;
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let Some(realized) = m.surface_cache(surf).cylinder() else {
         panic!("a cylinder")
     };

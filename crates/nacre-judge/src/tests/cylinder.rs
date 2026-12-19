@@ -2,9 +2,9 @@ use super::*;
 use crate::predicate::tests::{RW, jd};
 
 /// `r = 2` about the `z` axis, its seam at `+x`.
-fn cylinder() -> CylinderDef {
+fn cylinder() -> CylinderRat {
     let r = |n| Rat::from_int(n);
-    CylinderDef::new(
+    CylinderRat::new(
         [r(0), r(0), r(0)],
         [r(0), r(0), r(1)],
         [r(1), r(0), r(0)],
@@ -96,7 +96,7 @@ fn the_side_of_a_cylinders_surface_is_one_sign_on_either_road() {
     use Orient::{Negative, Positive, Zero};
     let r = |n| Rat::from_int(n);
     let about = |o: [i128; 3], r2: i128| {
-        CylinderDef::new(
+        CylinderRat::new(
             o.map(r),
             [r(0), r(0), r(1)],
             [r(1), r(0), r(0)],
@@ -364,7 +364,7 @@ fn the_line_meets_the_cylinder_in_one_vocabulary() {
 #[test]
 fn a_meet_past_rat_answers_its_shape_and_declines_its_values() {
     let r = |n| Rat::from_int(n);
-    let def = CylinderDef::new(
+    let def = CylinderRat::new(
         [Rat::new(1, 10i128.pow(30)).expect("fits"), r(0), r(0)],
         [r(0), r(0), r(1)],
         [r(1), r(0), r(0)],

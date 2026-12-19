@@ -2327,7 +2327,7 @@ mod name_integer_road {
                     .is_ok_and(|w| w.name.narrow().is_none())
             })
             .expect("premise: the tool's cap is named in the world, past `Rat`");
-        let def = nacre_topo::CylinderDef::new(
+        let def = nacre_topo::CylinderRat::new(
             [ri(5), ri(2), ri(0)],
             [ri(0), ri(0), ri(1)],
             [ri(1), ri(0), ri(0)],

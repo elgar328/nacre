@@ -44,7 +44,7 @@ impl Model {
     pub fn push_cylinder_unregistered(
         &mut self,
         figure: nacre_geom::Cylinder,
-        def: CylinderDef,
+        def: CylinderRat,
         motion: Option<Handle<MotionNode>>,
     ) -> Handle<Surface> {
         self.push_cylinder_raw(def, motion, figure, false)

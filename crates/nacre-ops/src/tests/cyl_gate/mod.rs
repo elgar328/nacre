@@ -22,7 +22,7 @@ fn rod_against(
     usize,
     usize,
     Handle<Surface>,
-    nacre_topo::CylinderDef,
+    nacre_topo::CylinderRat,
 ) {
     let z = Rat::from_int;
     let (setup, cyl_surfs) =
@@ -44,7 +44,7 @@ fn rod_against(
         .iter()
         .enumerate()
         .find_map(|(i, &s)| {
-            let d = m.world_cylinder_def(s).ok()?;
+            let d = m.world_cylinder_rat(s).ok()?;
             (d.dir()[0] == z(0) && d.dir()[1] == z(0)).then_some((i, s, d))
         })
         .expect("the rod's cylinder");

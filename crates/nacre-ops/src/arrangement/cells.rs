@@ -207,7 +207,7 @@ pub(super) fn nest_cells(
     let circle_ix: Vec<Option<usize>> = cells.iter().map(circle_of).collect();
     // The nesting engine asks a circle for its exact statement and nothing else, so it is
     // handed the defs rather than this pass's merged circles.
-    let circle_defs: Vec<&nacre_topo::CylinderDef> =
+    let circle_defs: Vec<&nacre_topo::CylinderRat> =
         circles.iter().map(|c| &cyls[c.cyl].def).collect();
     let mut holes: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut roots: Vec<usize> = Vec::new();
@@ -269,7 +269,7 @@ fn innermost_host(
     cyls: &[crate::planes::WorkingCyl],
     wc: usize,
     rings: &[Vec<combinatorics::RingEdge>],
-    circle_defs: &[&nacre_topo::CylinderDef],
+    circle_defs: &[&nacre_topo::CylinderRat],
     circle_ix: &[Option<usize>],
     hosts: &[usize],
 ) -> Result<usize, BoolError> {

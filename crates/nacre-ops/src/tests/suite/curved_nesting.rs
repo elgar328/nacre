@@ -20,7 +20,7 @@ fn lateral_cycle_census(m: &Model, r: Handle<Solid>) -> [usize; 3] {
     let cyls: Vec<crate::planes::WorkingCyl> = cyl_surfs
         .iter()
         .map(|&surf| {
-            let def = m.world_cylinder_def(surf).expect("a world cylinder");
+            let def = m.world_cylinder_rat(surf).expect("a world cylinder");
             let Some(cache) = m.surface_cache(surf).cylinder() else {
                 unreachable!()
             };
@@ -1240,7 +1240,7 @@ fn a_disk_inside_a_disk_is_decided_by_its_rim() {
         .expect("a cap class");
     let disk = |r: i128| {
         let q = nacre_exact::Rat::from_int;
-        nacre_topo::CylinderDef::new(
+        nacre_topo::CylinderRat::new(
             [zero, zero, zero],
             [zero, zero, q(1)],
             [q(1), zero, zero],
@@ -1307,7 +1307,7 @@ fn an_oblique_class_carries_no_circle_and_so_offers_no_rim() {
     let cap = class(&|k: &[nacre_exact::Rat; 4]| k[0] == zero && k[1] == zero && k[2] != zero);
     let def =
         |o: [nacre_exact::Rat; 3], d: [nacre_exact::Rat; 3], e: [nacre_exact::Rat; 3], r: i128| {
-            nacre_topo::CylinderDef::new(o, d, e, nacre_exact::BigRat::from(q(r * r)))
+            nacre_topo::CylinderRat::new(o, d, e, nacre_exact::BigRat::from(q(r * r)))
                 .expect("a statable cylinder")
         };
 
@@ -1361,9 +1361,9 @@ fn an_oblique_class_nests_sections_of_parallel_cylinders_by_their_axes() {
     let axis = [q(3), q(4), zero];
     let seam = [zero, zero, q(1)];
     let small =
-        nacre_topo::CylinderDef::new([zero; 3], axis, seam, nacre_exact::BigRat::from(q(1)))
+        nacre_topo::CylinderRat::new([zero; 3], axis, seam, nacre_exact::BigRat::from(q(1)))
             .expect("small");
-    let big = nacre_topo::CylinderDef::new(
+    let big = nacre_topo::CylinderRat::new(
         [zero, nacre_exact::Rat::new(4, 3).unwrap(), zero],
         axis,
         seam,
@@ -1390,7 +1390,7 @@ fn an_oblique_class_nests_sections_of_parallel_cylinders_by_their_axes() {
         !crate::nesting::disk_in_disk(&jd, wall, &big, &small).expect("parallel axes decide"),
         "and not the other way round"
     );
-    let across = nacre_topo::CylinderDef::new(
+    let across = nacre_topo::CylinderRat::new(
         [zero; 3],
         [q(1), zero, zero],
         seam,

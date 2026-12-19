@@ -16,7 +16,7 @@
 nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre` 크레이트는 파사드(재수출 전용)
 ├── nacre-store      # typed-index 저장소: Store<T>/Handle<T> (기하·위상 무지, nacre-* 의존 없음)
 ├── nacre-math       # 자체 선형대수: Point<D>·Vector<D> (nacre-* 의존 없음)
-├── nacre-exact      # 유리수·정수로 정확히 답할 수 있는 모든 것: Rat·Angle·Isometry·PlaneName·CylinderDef·QuadVal·QuadRoot·NumDef·정확 술어 (nacre-* 의존 없음)
+├── nacre-exact      # 유리수·정수로 정확히 답할 수 있는 모든 것: Rat·Angle·Isometry·PlaneName·CylinderRat·QuadVal·QuadRoot·NumDef·정확 술어 (nacre-* 의존 없음)
 ├── nacre-predicates # f64 입력의 exact 부호 술어(indirect predicates); geometry-predicates 위·standalone (nacre-* 의존 없음)
 ├── nacre-judge      # 정확히 답할 수 없는 회전 좌표의 부호 판정(CIP): f64 필터→상승→«증명 또는 미결»
 │                    #   kernel(WitnessPoint) + predicate(질의를 이름 경로나 kernel 로 보내는 라우터)
@@ -49,7 +49,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 - **외부 의존.** exact 유리수는 손수 짓지 않는다 — 손수 지은 유리수의 버그는 exactness 목표를 훼손한다. `nacre-exact` 는 `num-rational`(+`num-traits`·`num-bigint`·`num-integer`)과 `astro-float` 를 쓴다(MIT/Apache·순수 Rust; 그 매니페스트의 주석).
 - **라이선스.** 커널은 MIT/Apache-2.0 듀얼이다(Manifold(Apache-2.0) 알고리즘 차용과 호환). indirect predicates 의 참고처는 논문(Attene 2020, arXiv 2105.09772; Shewchuk 1997; Lévy PCK)과 `geometry-predicates` 소스로 한정하고, LGPL 인 참조 구현(Attene·CGAL 대수 커널·libpoly)의 소스는 **작성 중 열람 금지 / 완성 후 실행 대조만 허용**이고, 곡면 참고처(QI·CGAL Spherical Kernel)는 소스를 열람조차 하지 않는다 — 「마일스톤 사다리」의 indirect predicates 문단, 「참고 논문과 라이선스 규율」. OCCT 는 overview 「OCCT / 외부 코드 규칙」.
 
-**어느 크레이트에 두나 — 축은 «주제»가 아니라 «정확성»이다.** 「유도된 값 + 그 산술」(유리수·정수로 정확히 답하는 값·이름·술어, 그리고 ℚ 밖이되 정확한 `QuadVal = a + b√c` 와 식으로 진술한 수 `NumDef`) → `nacre-exact`, 그 f64 실현 → `nacre-geom`, 「아레나 항목의 진실」 → `nacre-topo`. 주제로 그린 지도(「숫자·기하·위상」)는 경계를 설명하지 못한다 — `nacre-exact` 에는 기하의 이름과 술어(`cylinders_nested`·`SeamOrder`·`PlaneName`·`CylinderDef`)가 든다. 이것을 강제하는 것은 취향이 아니라 의존 그래프다 — **`nacre-judge` 는 `nacre-topo` 에 의존하지 않으므로** 판정이 쓰는 타입은 topo 아래에 있어야 한다(`PlaneName`·`CylinderDef`·`QuadRoot` 가 topo·ops 가 아니라 exact 에 사는 이유 — topo 는 `CylinderDef` 를 재수출한다).
+**어느 크레이트에 두나 — 축은 «주제»가 아니라 «정확성»이다.** 「유도된 값 + 그 산술」(유리수·정수로 정확히 답하는 값·이름·술어, 그리고 ℚ 밖이되 정확한 `QuadVal = a + b√c` 와 식으로 진술한 수 `NumDef`) → `nacre-exact`, 그 f64 실현 → `nacre-geom`, 「아레나 항목의 진실」 → `nacre-topo`. 주제로 그린 지도(「숫자·기하·위상」)는 경계를 설명하지 못한다 — `nacre-exact` 에는 기하의 이름과 술어(`cylinders_nested`·`SeamOrder`·`PlaneName`·`CylinderRat`)가 든다. 이것을 강제하는 것은 취향이 아니라 의존 그래프다 — **`nacre-judge` 는 `nacre-topo` 에 의존하지 않으므로** 판정이 쓰는 타입은 topo 아래에 있어야 한다(`PlaneName`·`CylinderRat`·`QuadRoot` 가 topo·ops 가 아니라 exact 에 사는 이유 — topo 는 `CylinderRat` 를 재수출한다).
 - `nacre-exact` 와 `nacre-predicates` 는 입력의 수로 갈린다: 유리수·정수 위의 값과 술어는 exact, f64 좌표 위의 적응 부호 술어는 predicates 다(exact 의 정수 부호 술어는 predicates 의 f64 쌍둥이와 dev 에서 차등 시험된다). 정확히 답할 수 없는 회전 좌표의 부호는 `nacre-judge` — predicates 의 toleranced 쌍둥이다(「CIP — 허용오차 부호 술어」).
 - 견고성이 첨예한 코드는 한 모듈에 있지 않다: f64 닫힌 꼴 교차와 직선 링 술어는 `nacre-geom::intersect`, 호가 낀 링은 `nacre-geom::mixed`, 부호는 위 셋, 셀의 내/외는 `nacre-ops::nesting` 이다. 어디서든 판정(부호)은 좌표가 아니라 정의로 한다(overview 「정밀도 인프라」).
 - 크레이트를 나눌지는 「한쪽만 쓰는 소비자가 있는가」로 잰다.
@@ -242,7 +242,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 - **캐시** — `surface_cache(h) -> &SurfaceCache`(종류마다 팔; 조각은 체이닝 — `.plane()`·`.cylinder()`·`.name()`·
   `.standing()`·`.to_geom()`), `edge_cache(e) -> &EdgeCache`(같은 꼴), `vertex_cache(v) -> &PointCache`(`Realized | Ceiling | Unrealized`; `.value()`·`.bound()`).
   조각의 지름길: `surface_cache_standing`·`surface_name`·`vertex_point`·`edge_curve`.
-- **세계 진술** — 진술된 프레임에서 세계로, 모션 사슬을 접어 정확히: `world_plane_name`·`world_cylinder_def`·`chain_plane_coeffs`·
+- **세계 진술** — 진술된 프레임에서 세계로, 모션 사슬을 접어 정확히: `world_plane_name`·`world_cylinder_rat`·`chain_plane_coeffs`·
   `chain_point_rat`·`chain_dir_rat`. 없으면 원인을 돌려준다(`WorldFail` — 기하가 먼저, 폭은 그다음).
 - **쓰기 문** — `push_*`(곡면은 진실을 진술하며 들어온다 — 생산자의 그림은 «아직 묻지 않음»으로 곁에; `push_motion` 은 intern),
   캐시의 둘째 쓰기 문 `refine_vertex_cache`·`refine_surface_cache`(오르기만 한다 — 정점은 `Ceiling` 을 `Realized` 로),
@@ -379,7 +379,7 @@ live 모델은 어느 쪽이든 **거절 전 상태로 복원된다** — 커밋
 
 이 크레이트는 **해석적**이지만 **정확하지 않다** — 계수가 f64 다. 곡면의 진실은
 `nacre_topo::Surface` 이고(평면은 `PlanePoints` — **유리수 세 점**(`Known`) 또는 **모델 정점 셋을
-지난다**(`Through`, datum 평면 — 좌표로는 그 평면을 말할 수 없다) — 원통은 `CylinderDef`, 둘 다 모션
+지난다**(`Through`, datum 평면 — 좌표로는 그 평면을 말할 수 없다) — 원통은 `CylinderRat`, 둘 다 모션
 슬롯을 곁에 둔다), 여기 있는 `Surface`·`Curve` 는 그 **실현**이다. 산술이 닫힌 형태라는 것과 값이
 정확하다는 것은 다른 말이다. 모든 포함 질의는 호출자의 epsilon 을 받고, 이 층은 tolerance 를 저장하지
 않는다.
@@ -437,7 +437,7 @@ b-rep 의 셀이 사는 층이다. **모든 셀은 정확 기하를 `Handle` 로
 셀은 모든 필드가 핸들이거나 플래그일 때만 `Eq`/`Hash` 를 유도한다 — 셀이 f64 를 들 수 있는가에 대한
 규칙이고, 좌표를 드는 셀은 없다.
 
-진실 타입의 상세 모양 — 곡면(`Surface`·`PlanePoints`·`CylinderDef`)·정점(`Vertex` 의 변종들)·간선,
+진실 타입의 상세 모양 — 곡면(`Surface`·`PlanePoints`·`CylinderRat`)·정점(`Vertex` 의 변종들)·간선,
 그리고 **모션 삼종**(`Motion`·`FramePlacement`·`MotionNode`) — 은 「타입 구조」 부가 그린다. 여기는 그
 위에 선 **규칙**과, **규칙의 주어가 되는 셀**을 적는다. 그래서 `Edge` 는 거기서도 여기서도 그려진다:
 rim 이 `[v, v]` 라는 것과 담체를 유도할 수 없다는 것은 **필드 값에 대한 문장**이라, 필드를 안 그리면
@@ -801,7 +801,7 @@ pub enum Surface {
     },
     /// 성분형이 옳은 이유·`ref_dir` 원시 규칙은 원통 절이 상세히 적는다.
     Cylinder {
-        def: CylinderDef,                     // { origin, dir, ref_dir }: Rat + r2: BigRat — 반지름은 «제곱», 폭은 임의정밀
+        def: CylinderRat,                     // { origin, dir, ref_dir }: Rat + r2: BigRat — 반지름은 «제곱», 폭은 임의정밀
         motion: Option<Handle<MotionNode>>,
     },
 }
@@ -841,7 +841,7 @@ pub enum Vertex {
     /// 4.0%)은 묻지 않는다.
     ThreePlane([Handle<Surface>; 3]),
     /// 두 곡면의 교차 «곡선» 위의 점 — 원통 seam(테두리의 θ=0). 쌍은 곡선을 박고, 그 위의
-    /// 점을 고르는 것은 원통 진실의 `ref_dir`(`CylinderDef`)이다 — 그래서
+    /// 점을 고르는 것은 원통 진실의 `ref_dir`(`CylinderRat`)이다 — 그래서
     /// `OnSeam([cylinder, cap])` 은 「rim ∩ `origin + r·ê` 를 지나는 생성선」으로 **정확히 지정된 한 점**이다.
     /// 정의에서 좌표를 재생하는 기계는 `realize_vertex`(`seam_point`)이고, push 깔때기가 같은 도로로
     /// 실현해 캐시에 넣는다.
@@ -1067,7 +1067,7 @@ pub enum SurfaceKey {
     Through([Handle<Vertex>; 3], Option<Handle<MotionNode>>),
     /// 원통 — 진술 전체(`ref_dir` 포함). **일부러 보수적**이다(아래). 드물고 큰 쪽이라 상자에 든다
     /// (안 그러면 표의 모든 이름 열쇠가 그 크기를 차지한다).
-    Cylinder(Box<CylinderDef>, Option<Handle<MotionNode>>),
+    Cylinder(Box<CylinderRat>, Option<Handle<MotionNode>>),
 }
 ```
 
@@ -1077,7 +1077,7 @@ pub enum SurfaceKey {
 |---|---|---|
 | `SurfaceKey::Name` | `(PlaneName, motion)` | **유도된 것** — 합친다 |
 | `SurfaceKey::Through` | `([Handle<Vertex>;3], motion)` | `Surface::Plane{points: Through(vs), motion}` **그대로**(향 빼고) |
-| `SurfaceKey::Cylinder` | `(CylinderDef, motion)` | `Surface::Cylinder{def, motion}` **그대로** |
+| `SurfaceKey::Cylinder` | `(CylinderRat, motion)` | `Surface::Cylinder{def, motion}` **그대로** |
 
 뒤의 둘은 «어느 종류냐»로 갈려 있을 뿐 같은 관계다 — 열쇠 필드가 **진실의 필드와 같다**, 평면의 향만 빼고.
 구분의 뜻은 «어느 종류»가 아니라 **«합치는가 아닌가»** 다. 향을 빼는 것은 평면의 정체에 방향이 없기
@@ -1126,7 +1126,7 @@ push 는 `pub(super)` 라 `model/` 안 어디서나 불릴 수 있다(test-only 
 - 유리수 점 셋으로 말한 평면은 계수가 **반드시** 유리수라 항상 이름이 있고(⇒ `SurfaceKey::Name`), 진술 키로는
   이름이 계산 안 되는 진술만 간다 — 그러나 **한 평면이 두 표에 걸칠 수는 있다**: 혼합 프레임 `Through` 가 이름
   있는 평면(예: `z = 0`)을 다시 진술하면 그 진술은 진술 키로 간다(아래 «핸들 `!=`», 규칙 6).
-- 진실 안에 `f64` 는 **0개**(전부 유리수·핸들)다. `CylinderDef`·`MotionNode`·`PlaneName` 은 `Eq, Hash` 를
+- 진실 안에 `f64` 는 **0개**(전부 유리수·핸들)다. `CylinderRat`·`MotionNode`·`PlaneName` 은 `Eq, Hash` 를
   파생하고, `Surface`·`PlanePoints` 는 `PartialEq` 만 파생한다.
 - **정준화**: 분모 털기(lcm) → 내용(gcd) 나누기 → 부호 규약(첫 0 아닌 성분 양수). 정준 여부는
   플래그가 아니라 **값이 말한다**(정수인가·서로소인가·부호 규약인가).
@@ -1382,7 +1382,7 @@ pub(crate) struct WorkingPlane {
 // 판정용 원통 클래스 — 결정은 전부 `def`(정확)를 읽고, `realized` 는 «측정»만 읽는다.
 pub(crate) struct WorkingCyl {
     pub(crate) surf: Handle<Surface>,
-    pub(crate) def: nacre_topo::CylinderDef,
+    pub(crate) def: nacre_topo::CylinderRat,
     pub(crate) realized: nacre_geom::Cylinder,        // 모델의 캐시가 아니다 — 연산 하나를 산다
     pub(crate) solids: [bool; 2],                     // 옆면을 가진 솔리드 [A, B] — class_presence, 건너는가는 across
     pub(crate) shared: Vec<SharedRuling>,             // 옆면 위에 놓인 두 클래스의 교선 — 게이트의 기록
@@ -2138,12 +2138,12 @@ A 를 받치던 다섯 근거가 이 커널에서 서지 않는 까닭:
 
 ### 원통의 진실
 
-1. **진실 형태.** `nacre_topo::Surface::Cylinder { def: CylinderDef, motion }`, `CylinderDef { origin, dir, ref_dir, r2 }` — 전부 유리수다. 반지름은 **제곱** `r2` 로 들고 그 타입은 **넓은** `BigRat` 이다: 축에서 곡면 위 유리수 점까지 거리의 제곱은 유리수지만 반지름 자체는 아닐 수 있고, 어떤 정확 술어도 제곱하지 않은 반지름을 묻지 않는다. 넓은 이유는 진술된 `Rat` 의 제곱이 `i128` 에 안 들어갈 수 있고(16자리 십진 반지름), 진술은 그 제곱의 폭 때문에 거절되지 않기 때문이다. 수로서의 반지름은 실현이다(`radius_f64`, 제곱근이 유리수면 `radius_rat`).
+1. **진실 형태.** `nacre_topo::Surface::Cylinder { def: CylinderRat, motion }`, `CylinderRat { origin, dir, ref_dir, r2 }` — 전부 유리수다. 반지름은 **제곱** `r2` 로 들고 그 타입은 **넓은** `BigRat` 이다: 축에서 곡면 위 유리수 점까지 거리의 제곱은 유리수지만 반지름 자체는 아닐 수 있고, 어떤 정확 술어도 제곱하지 않은 반지름을 묻지 않는다. 넓은 이유는 진술된 `Rat` 의 제곱이 `i128` 에 안 들어갈 수 있고(16자리 십진 반지름), 진술은 그 제곱의 폭 때문에 거절되지 않기 때문이다. 수로서의 반지름은 실현이다(`radius_f64`, 제곱근이 유리수면 `radius_rat`).
    - `dir`·`ref_dir` 은 **정규화하지 않은 원시**다 — normalize 는 정확형을 파괴한다(`normal_def` 와 같은 규칙). 캐시는 실현이다 — 세계에 진술되면 문이 진술에서 원점·단위 축·단위 `ref_dir`(축에 수직인 부분)·반지름을 각각 정확 반올림하고(`push_cylinder_raw`, `nacre_exact::cyl_unit_frame_f64`), 진술이 없으면(사분각 밖 회전·프레임 노드) ops 깔때기가 사슬을 고정밀로 재생해 같은 넷을 반올림한다(`push_cylinder_realized`; 방향은 재생한 두 점의 차). 원통 위 seam 정점도 같은 재생으로 세계에서 캡과 만나 실현된다(`seam_point_met`).
    - 성분형이 옳은 이유: 사용자 어휘의 직접 리프트이고 곱이 없는 셔플이다. 「유도된 곱(계수)」 모양이 아니라 평면의 *점* 정의에 대응하는 원통판이다.
    - `ref_dir` 은 프리즘이 스케치에서 진술한다(`construct.rs`): 온전한 원은 자기 한 정점 쪽(중심 → 정점, 반지름이 유리수면 그것으로 나눈 단위 길이 — `Ring2d::circle` 의 정점은 프레임 `(r, 0)` 이라 프레임 `+x̂`), 호의 벽은 프레임의 `x̂`. 열쇠가 진술 그대로라(아래 3) 한 원의 호들이 한 곡면으로 intern 되려면 같은 철자여야 한다 — 호가 자기 끝점이 아니라 프레임에서 seam 을 읽는 이유다.
 2. **seam 은 모델 기하이고 영구 고정이다**(+`ref_dir` 방향, θ=0). 차트가 자기 배제점을 seam 위에 놓도록 맞춘다 — 차트가 seam 에 적응하지, 그 역은 없다.
-3. **interning 은 보수적이다.** 원통의 열쇠(`SurfaceKey::Cylinder`)는 def **문자 동일**(`ref_dir` 포함) + motion 동일만 합친다. 같은 축·반지름·다른 `ref_dir` 을 합치면 seam 이 갈라지므로, 잘못 합칠 위험이 0 인 키다. 기하 동일성은 술어의 몫이다(`CylinderDef::same_surface`). 평면의 `flipped` 대응물은 필요 없다(문자-동일 키면 캐시 구성도 동일).
+3. **interning 은 보수적이다.** 원통의 열쇠(`SurfaceKey::Cylinder`)는 def **문자 동일**(`ref_dir` 포함) + motion 동일만 합친다. 같은 축·반지름·다른 `ref_dir` 을 합치면 seam 이 갈라지므로, 잘못 합칠 위험이 0 인 키다. 기하 동일성은 술어의 몫이다(`CylinderRat::same_surface`). 평면의 `flipped` 대응물은 필요 없다(문자-동일 키면 캐시 구성도 동일).
 4. **`Vertex::OnSeam([원통, 캡])` 의 정의** = 「rim ∩ θ = 0 생성선」(`origin + r·ê` 를 지나는 룰링, `ê` 는 `ref_dir` 의 축에 수직인 단위 부분). `ref_dir` 이 진실에 있으므로 유일점을 정확히 지시하고, 좌표 캐시는 load-bearing 이 아니다. 캡이 축에 수직이든 비스듬하든 한 식이다 — 축과 캡의 만남(유리수 중심)에서 `ê` 를 축 방향으로 캡 위에 올린 걸음(`realize::seam_lift`, 수직 캡에선 `ê` 그대로)만큼.
 5. **seam 은 간선이 아니다.** 옆면은 위·아래 림 두 루프로 닫히고(「seam 엣지 방식」 B), `[s, s]` 는 어떤 곡면에도 담체 쌍이 아니다 — `push_edge` 가 한 원통 둘을 거절하고 validate 가 모든 self-pair 를 `EdgeCarrierMismatch` 로 잡는다.
 6. **branch 방향.** 평면∩평면∩원통 = 최대 2점이고, `Vertex::Pierce { planes, cylinder, rank }` 변종이 받는다 — 변종이 자기 진실을 말한다(슬롯 재활용 금지). `rank` 는 원통 둘레 순위라(`seam_ranked`) 평면의 순서와 향이 이름에 닿지 않고, 접점은 교점이 하나라 `rank: 0` 이다 — 다시 적을 일이 없으니 접점을 따로 저장하지 않는다. 배열 안의 class 이름은 교선 위 순서 `QuadRoot`(`Lo | Hi | Double`)로 남고, 그 재정렬 규칙은 `QuadRoot` **한 곳**에 산다 — 쌍을 뒤집으면 `canonical`, 같은 선의 다른 쌍이면 `along`(접점 예외는
@@ -2600,7 +2600,7 @@ pub fn validate(model: &Model) -> Vec<Violation>;   // 빈 벡터 = 유효
 | `EulerParity` · `NegativeGenus` | 오일러–푸앵카레: `V − E + F = 2(S − G) + L_i`. `χ = V − E + F − L_i` 가 홀수면 정수 해가 없고(`EulerParity`), 짝수인데 `G = S − χ/2 < 0` 이면 위상적으로 불가능하다(`NegativeGenus`). |
 | `ShellMisoriented` | 셸의 부호 있는 자기 부피가 제 역할(`ShellRole`)의 부호다 — 바깥 셸은 양, 공동(내부 void)은 음. 통째로 뒤집힌 셸은 엣지 대향도 V/E/F/S 도 그대로라 다른 검사가 전부 놓친다. 평면 셸만 검사한다. |
 | `FaceMisoriented` | 평면 면의 루프 감김과 진술한 방향의 정합. 루프의 증인(다각형의 뉴웰 면적 벡터, 또는 닫힌 림의 원)과 면이 진술한 바깥 법선(`plane.normal()` × `orientation`)의 단위 내적 `cos` 를 잰다: **외곽 루프는 일치**(`cos ≈ +1`), **내부 루프는 반대**(`cos ≈ −1`). `≈ 0` 은 자기 평면을 펴지 못하는 루프. 불리언의 `collect_planes` 가 `debug_assert` 로 지키는 불변식의 release 쪽 그물이다 — 틀린 플래그·감김은 엣지 대향과 오일러를 모두 통과해 «어느 쪽이 재료인가»로 곧장 흘러든다. |
-| `CylinderTruthCacheMismatch` | 원통의 정확한 진실(`CylinderDef`)과 f64 캐시가 같은 원통을 말한다. `field`(`"radius"`·`"origin"`·`"dir"`·`"ref_dir"`)의 성분별로 `\|def − cache\| ≤ CYL_TRUTH_EPS · max(1, \|def\|, \|cache\|)`, `CYL_TRUTH_EPS = 8ε`. 한 곡면의 두 서술은 어긋날 수 있고, 치료는 생산자를 믿는 것이 아니라 소비자 쪽 사후조건이다. 건강한 경로는 절대 1e−17 이내이고, 이 그물이 노리는 결함(seam 타이브레이크 오류로 `ref_dir` 이 ~90° 도는 것, 단위화 누락으로 `dir` 이 길이만큼 커지는 것)은 성분을 ~10¹⁵·ε 움직인다. |
+| `CylinderTruthCacheMismatch` | 원통의 정확한 진실(`CylinderRat`)과 f64 캐시가 같은 원통을 말한다. `field`(`"radius"`·`"origin"`·`"dir"`·`"ref_dir"`)의 성분별로 `\|def − cache\| ≤ CYL_TRUTH_EPS · max(1, \|def\|, \|cache\|)`, `CYL_TRUTH_EPS = 8ε`. 한 곡면의 두 서술은 어긋날 수 있고, 치료는 생산자를 믿는 것이 아니라 소비자 쪽 사후조건이다. 건강한 경로는 절대 1e−17 이내이고, 이 그물이 노리는 결함(seam 타이브레이크 오류로 `ref_dir` 이 ~90° 도는 것, 단위화 누락으로 `dir` 이 길이만큼 커지는 것)은 성분을 ~10¹⁵·ε 움직인다. |
 | `VertexNoPoint` | 세 평면 정의의 이름이 한 프레임을 말하는 곳에서 세 평면이 한 점에서 만난다(`Model::vertex_named_meet` 가 `NoPoint` 가 아니다). |
 | `DuplicateSurface` | 아레나의 두 핸들이 한 interning 열쇠를 유도하지 않는다 — 열쇠를 진실에서 다시 매긴다(「열쇠는 진실이 고른다」). |
 | `SurfaceNameMismatch` | 곡면마다 저장된 이름이 다시 매긴 열쇠의 이름이다(열쇠가 이름이 아니면 없음) — 빠진 이름·남는 이름·틀린 이름. |

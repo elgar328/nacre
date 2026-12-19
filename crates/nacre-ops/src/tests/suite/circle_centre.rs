@@ -12,7 +12,7 @@ use super::*;
 ///
 /// Returns the table, `[wall, side, floor]` — an `x`-normal wall, `y = 10`, `z = 0` — and the
 /// cylinder.
-fn a_cylinder_along_a_wall() -> (Vec<WorkingPlane>, [usize; 3], nacre_topo::CylinderDef) {
+fn a_cylinder_along_a_wall() -> (Vec<WorkingPlane>, [usize; 3], nacre_topo::CylinderRat) {
     let q = nacre_exact::Rat::from_int;
     let zero = q(0);
     let mut m = Model::new();
@@ -37,7 +37,7 @@ fn a_cylinder_along_a_wall() -> (Vec<WorkingPlane>, [usize; 3], nacre_topo::Cyli
             class(&|k| k[0] == zero && k[1] == zero && k[3] == zero),
         ]
     };
-    let along = nacre_topo::CylinderDef::new(
+    let along = nacre_topo::CylinderRat::new(
         [zero, q(10), zero],
         [zero, zero, q(1)],
         [q(1), zero, zero],
@@ -152,7 +152,7 @@ fn a_circles_centre_says_why_it_could_not_be_formed() {
         Err(CentreFail::Along)
     );
     let wide = 1i128 << 64;
-    let steep = nacre_topo::CylinderDef::new(
+    let steep = nacre_topo::CylinderRat::new(
         [
             nacre_exact::Rat::new(1, wide + 1).expect("a narrow origin"),
             zero,
@@ -210,7 +210,7 @@ fn a_disk_along_its_class_is_two_stages_disagreeing_to_the_disk_nesting() {
     let (planes, [wall, ..], along) = a_cylinder_along_a_wall();
     let jd = crate::planes::test_judge(&planes);
     let q = nacre_exact::Rat::from_int;
-    let across = nacre_topo::CylinderDef::new(
+    let across = nacre_topo::CylinderRat::new(
         [q(0); 3],
         [q(1), q(0), q(0)],
         [q(0), q(0), q(1)],

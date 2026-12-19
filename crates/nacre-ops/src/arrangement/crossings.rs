@@ -522,7 +522,7 @@ fn circle_crossings(
     jd: &Judge<'_, WorkingPlane>,
     wc: usize,
     circ: &MergedCircle,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     sg: &MergedSeg,
 ) -> Result<Option<Vec<combinatorics::NodeId>>, BoolError> {
     use crate::combinatorics::QuadRoot;
@@ -703,7 +703,7 @@ impl AxisCoord {
     /// The coordinate of pierce point `n` already solved as `meet`.
     fn of_meet(
         jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderDef,
+        def: &nacre_topo::CylinderRat,
         n: combinatorics::NodeId,
         meet: &combinatorics::PiercePoint,
     ) -> Option<Self> {
@@ -723,7 +723,7 @@ impl AxisCoord {
     /// overflow.
     fn across_axis(
         jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderDef,
+        def: &nacre_topo::CylinderRat,
         planes: &[usize],
     ) -> Option<Option<Self>> {
         let m = def.dir();
@@ -752,7 +752,7 @@ impl AxisCoord {
         &self,
         other: &Self,
         jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderDef,
+        def: &nacre_topo::CylinderRat,
     ) -> Option<core::cmp::Ordering> {
         jd.axis_order(def, self.value(), other.value())
     }
@@ -1139,7 +1139,7 @@ enum OnPiece {
 /// crossings' placement (`split_rulings`). `None` is a comparison that could not answer.
 fn place_on_rulings(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     c: &AxisCoord,
     cyl: usize,
     side: i8,
@@ -1164,7 +1164,7 @@ fn place_on_rulings(
 /// that end by this comparison. The upper end is asked only of a point past the lower.
 fn on_extent(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     c: &AxisCoord,
     [lo, hi]: &[AxisCoord; 2],
 ) -> Option<Option<OnPiece>> {

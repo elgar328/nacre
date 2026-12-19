@@ -245,8 +245,8 @@ impl Model {
     pub fn cylinder_before_chain(
         &self,
         plane: Handle<Surface>,
-        def: &CylinderDef,
-    ) -> Option<CylinderDef> {
+        def: &CylinderRat,
+    ) -> Option<CylinderRat> {
         use nacre_exact::Rat;
         let zero = Rat::from_int(0);
         let mut out = def.clone();
@@ -256,7 +256,7 @@ impl Model {
             match node.motion.exact_affine() {
                 Some(a) => {
                     let back = a.inverse();
-                    out = CylinderDef::new(
+                    out = CylinderRat::new(
                         back.point_rat(out.origin())?,
                         back.dir_rat(out.dir())?,
                         back.dir_rat(out.ref_dir())?,
@@ -302,7 +302,7 @@ impl Model {
     /// verbatim: it is already world.
     ///
     /// **Planes only.** A cylinder has no name ([`Model::surface_name`]), so it answers
-    /// `Unstated`; its own world statement is [`Model::world_cylinder_def`].
+    /// `Unstated`; its own world statement is [`Model::world_cylinder_rat`].
     // Refusing an unmoved `Wide` name would switch off a capability that is locked elsewhere.
     pub fn world_plane_name(
         &self,
@@ -390,7 +390,7 @@ impl Model {
     ///
     /// Unmoved: the statement itself. Moved: carried by the chain's fold — the origin as a point,
     /// the axis and the seam reference as lines (they are raw directions), the squared radius
-    /// unchanged — a rigid map keeps every invariant [`CylinderDef::new`] checks. Where the fold
+    /// unchanged — a rigid map keeps every invariant [`CylinderRat::new`] checks. Where the fold
     /// carries a part off the rationals (a turn off the quarters, a circle off a frame's origin
     /// along an irrational axis length) or past `Rat`: the cause ([`WorldFail`]), every part's
     /// geometry asked before any width, and the caller refuses rather than measuring across two
@@ -405,8 +405,8 @@ impl Model {
     // because a rim circle's edge curve is parameterized about the cache's axis while the loops
     // that walk it are decided on this statement's. A fold in the wrong order disagrees on the
     // origin or the direction.
-    pub fn world_cylinder_def(&self, surf: Handle<Surface>) -> Result<CylinderDef, WorldFail> {
-        let out = self.world_cylinder_def_unchecked(surf)?;
+    pub fn world_cylinder_rat(&self, surf: Handle<Surface>) -> Result<CylinderRat, WorldFail> {
+        let out = self.world_cylinder_rat_unchecked(surf)?;
         debug_assert!(
             {
                 let Some(cache) = self.surface_cache(surf).cylinder() else {
@@ -427,13 +427,13 @@ impl Model {
         Ok(out)
     }
 
-    /// [`Model::world_cylinder_def`] without its postcondition — for the one reader whose job is
+    /// [`Model::world_cylinder_rat`] without its postcondition — for the one reader whose job is
     /// to **measure** how far the cache stands from the truth (the derived cache), where a
     /// disagreement is the measurement, not a defect: a planted lie must reach `validate`.
-    pub(super) fn world_cylinder_def_unchecked(
+    pub(super) fn world_cylinder_rat_unchecked(
         &self,
         surf: Handle<Surface>,
-    ) -> Result<CylinderDef, WorldFail> {
+    ) -> Result<CylinderRat, WorldFail> {
         let Surface::Cylinder { def, motion } = self.surface(surf) else {
             unreachable!("a cylinder surface carries a cylinder truth")
         };
@@ -615,7 +615,7 @@ impl Model {
         }
         if let (Ok(name), Ok(world)) = (
             self.world_plane_name(plane),
-            self.world_cylinder_def_unchecked(cyl),
+            self.world_cylinder_rat_unchecked(cyl),
         ) {
             return Some(LineDir::normal_of(&name).relation_to(&LineDir::of_rat(&world.dir())));
         }
@@ -684,8 +684,8 @@ impl Model {
             return Some(nacre_exact::parallel_rat(&da.dir(), &db.dir()));
         }
         let (wa, wb) = (
-            self.world_cylinder_def(a).ok()?,
-            self.world_cylinder_def(b).ok()?,
+            self.world_cylinder_rat(a).ok()?,
+            self.world_cylinder_rat(b).ok()?,
         );
         Some(nacre_exact::parallel_rat(&wa.dir(), &wb.dir()))
     }

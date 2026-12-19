@@ -28,7 +28,7 @@ fn the_tangent_wall_states_itself_exactly() {
     let (setup, cyl_surfs) =
         crate::arrangement::plane_index_setup_inner(&m, cube, cyl).expect("setup");
     let surf = cyl_surfs[0];
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let (o, r2) = (def.origin(), def.r2());
     // The tangent class, found the gate's own way: one clearance call per class.
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
@@ -314,7 +314,7 @@ fn an_unread_wall_face_rides_its_tangency_row() {
             .iter()
             .enumerate()
             .find_map(|(i, &s)| {
-                let d = m.world_cylinder_def(s).ok()?;
+                let d = m.world_cylinder_rat(s).ok()?;
                 (d.dir()[0] == z(0) && d.dir()[1] == z(0)).then_some((i, s, d))
             })
             .expect("the rod's cylinder");
@@ -488,7 +488,7 @@ fn fillet_against_block(
     usize,
     usize,
     Handle<Surface>,
-    nacre_topo::CylinderDef,
+    nacre_topo::CylinderRat,
 ) {
     let z = Rat::from_int;
     let mut m = Model::new();
@@ -514,7 +514,7 @@ fn fillet_against_block(
         .iter()
         .enumerate()
         .find_map(|(i, &s)| {
-            let d = m.world_cylinder_def(s).ok()?;
+            let d = m.world_cylinder_rat(s).ok()?;
             (nacre_exact::point_plane_clearance_rat(&coeffs, &d.origin(), d.r2())
                 == nacre_exact::Orient::Zero)
                 .then_some((i, s, d))
@@ -569,7 +569,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
         .expect("another plane");
     let big = (1i128 << 64) + 1;
     let scaled = |by: i128| {
-        nacre_topo::CylinderDef::new(
+        nacre_topo::CylinderRat::new(
             def.origin(),
             def.dir().map(|v| v.checked_mul(z(by)).expect("fits")),
             def.ref_dir(),
@@ -581,7 +581,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
     // edits below turn its direction only.
     let at = tangent_point(&coeffs, &def).expect("rational");
     // The rows of an edited setup: the first `steps` edits of the stack, and the axis `dir`.
-    let rows = |steps: usize, dir: &nacre_topo::CylinderDef| {
+    let rows = |steps: usize, dir: &nacre_topo::CylinderRat| {
         let mut faces = setup.planes.clone();
         // The lateral's statement is `dir` in the row as in the class: its corners are read in
         // the row's own.
@@ -891,7 +891,7 @@ fn a_tangent_point_leaving_rat_is_refused_by_the_gate() {
         .map(|v| v.checked_mul(z(1 << 64)).expect("fits"));
     let def = cyl_surfs
         .iter()
-        .filter_map(|&s| m.world_cylinder_def(s).ok())
+        .filter_map(|&s| m.world_cylinder_rat(s).ok())
         .find(|d| {
             nacre_exact::point_plane_clearance_rat(&scaled, &d.origin(), d.r2())
                 == nacre_exact::Orient::Zero
@@ -926,7 +926,7 @@ fn a_lateral_read_stops_for_its_width() {
     );
     let lateral = cyl.lateral;
     let def = m
-        .world_cylinder_def(m.face(lateral).surface)
+        .world_cylinder_rat(m.face(lateral).surface)
         .expect("a world cylinder");
     let z = Rat::from_int;
     let foot = [Rat::new(i128::MAX, 3).expect("a value"), z(1), z(0)];

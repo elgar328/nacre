@@ -128,7 +128,7 @@ fn split_disagrees() -> BoolError {
 pub(crate) fn walk(
     jd: &Judge<'_, WorkingPlane>,
     k: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     kind: crate::BoolKind,
     chart: &Chart,
     cells: &[Cell],

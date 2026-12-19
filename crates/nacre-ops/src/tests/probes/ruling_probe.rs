@@ -74,7 +74,7 @@ pub(crate) struct GrazeSide {
 /// section places. The fixtures' own identity, read beside the entries above.
 pub(crate) fn height(
     jd: &crate::tolerant::Judge<'_, crate::planes::WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     n: crate::combinatorics::NodeId,
 ) -> f64 {
     crate::combinatorics::section_of(jd, def, n)

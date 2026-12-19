@@ -52,7 +52,7 @@ pub(crate) enum ArcEnds<'a> {
 /// seam's two names for one point included — upstream refuses it) and for checked arithmetic
 /// running out.
 pub(crate) fn arc_span(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     ends: ArcEnds<'_>,
     root: &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
 ) -> Option<ArcSpan> {

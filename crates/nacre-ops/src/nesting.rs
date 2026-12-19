@@ -50,7 +50,7 @@ use crate::tolerant::Judge;
 /// renamed, the rest being the other road's (`boolean`). Counted as *cells*, not as raises — a
 /// traced boolean runs twice in `debug`, and `reject_census`'s own note forbids reading raise
 /// counts as populations.
-fn ring_own_circle<'a>(ring: &'a [combinatorics::RingEdge]) -> Option<&'a nacre_topo::CylinderDef> {
+fn ring_own_circle<'a>(ring: &'a [combinatorics::RingEdge]) -> Option<&'a nacre_topo::CylinderRat> {
     let n = ring.len();
     if n < 2 {
         return None;
@@ -83,10 +83,10 @@ fn ring_own_circle<'a>(ring: &'a [combinatorics::RingEdge]) -> Option<&'a nacre_
 pub(crate) fn disk_in_disk(
     jd: &Judge<'_, WorkingPlane>,
     wc: usize,
-    a: &nacre_topo::CylinderDef,
-    b: &nacre_topo::CylinderDef,
+    a: &nacre_topo::CylinderRat,
+    b: &nacre_topo::CylinderRat,
 ) -> Result<bool, BoolError> {
-    let centre = |def: &nacre_topo::CylinderDef| {
+    let centre = |def: &nacre_topo::CylinderRat| {
         combinatorics::circle_centre_rat(jd, wc, def).map_err(|f| reject(f.reason()))
     };
     let (pa, pb) = (centre(a)?, centre(b)?);
@@ -122,7 +122,7 @@ pub(crate) fn disk_in_disk(
 #[derive(Clone, Copy)]
 pub(crate) enum Cell<'a> {
     Ring(&'a [combinatorics::RingEdge]),
-    Disk(&'a nacre_topo::CylinderDef),
+    Disk(&'a nacre_topo::CylinderRat),
 }
 
 /// **Where a witness is, and in what vocabulary** — the 2D sibling of [`combinatorics::Probe`],
@@ -238,7 +238,7 @@ impl Said {
 fn rim_and_centre<'a>(
     jd: &Judge<'a, WorkingPlane>,
     wc: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Vec<Witness> {
     let centre = match combinatorics::circle_centre_rat(jd, wc, def) {
         Ok(c) => c,
@@ -298,7 +298,7 @@ fn rim_and_centre<'a>(
 pub(crate) fn rim_witness_count(
     jd: &Judge<'_, WorkingPlane>,
     wc: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> usize {
     rim_and_centre(jd, wc, def)
         .iter()
@@ -320,7 +320,7 @@ pub(crate) fn rim_witness_count(
 ///
 /// **A circle has no corner, yet it has boundary points that can be named.** Every supply above
 /// reads the *arrangement* — names, nodes, chords, edge interiors — and an uncut circle carries
-/// none of those: it arrives here as a `CylinderDef` and nothing else, and the contributions
+/// none of those: it arrives here as a `CylinderRat` and nothing else, and the contributions
 /// merged onto it upstream state no `NodeId`. Its boundary points are **geometric**, and exactly
 /// rational: [`rim_and_centre`].
 ///
@@ -335,7 +335,7 @@ fn witnesses<'a>(
 ) -> Box<dyn Iterator<Item = Witness> + 'a> {
     // The interior witness of a ring that turned out to be a whole circle: its centre. (A
     // `Cell::Disk` goes through `rim_and_centre`.)
-    let centre_of = |def: &nacre_topo::CylinderDef| {
+    let centre_of = |def: &nacre_topo::CylinderRat| {
         Witness::centre(combinatorics::circle_centre_rat(jd, wc, def))
     };
     match cell {
@@ -537,7 +537,7 @@ pub(crate) fn cell_in_cell(
     cyls: &[crate::planes::WorkingCyl],
     wc: usize,
     rings: &[Vec<combinatorics::RingEdge>],
-    circle_defs: &[&nacre_topo::CylinderDef],
+    circle_defs: &[&nacre_topo::CylinderRat],
     circle_ix: &[Option<usize>],
     a: usize,
     b: usize,

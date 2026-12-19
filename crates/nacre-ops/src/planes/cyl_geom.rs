@@ -15,7 +15,7 @@ use super::*;
 /// One sign for the whole section, also oblique: along every generator the height grows toward
 /// the side `n·m` points to, so the sign is the normal's against the axis. This is only asked of
 /// a class not along the axis, so the product never vanishes.
-pub(crate) fn plus_t_is_above(world: &WorldName, def: &nacre_topo::CylinderDef) -> bool {
+pub(crate) fn plus_t_is_above(world: &WorldName, def: &nacre_topo::CylinderRat) -> bool {
     let [a, b, c, _] = world.name.coeff_ints();
     let along = nacre_exact::normal_sense(&[a, b, c], def.dir());
     debug_assert_ne!(
@@ -33,7 +33,7 @@ pub(crate) fn plus_t_is_above(world: &WorldName, def: &nacre_topo::CylinderDef) 
 /// this differs from its `flip`. `None` for a class with no world statement.
 pub(crate) fn frame_faces_up_the_axis(
     plane: &WorkingPlane,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<bool> {
     Some(plus_t_is_above(plane.world.as_ref().ok()?, def) == (plane.frame_sign > 0))
 }
@@ -49,7 +49,7 @@ pub(crate) fn arc_ccw_in_frame(faces_up: bool, ccw: bool) -> bool {
 
 /// **The statement a handle gives of a class's surface** — `class`'s own for its representative
 /// handle, else the handle's world statement where that states the same surface
-/// ([`nacre_exact::CylinderDef::same_surface`]); `None` for a handle of another surface, or one
+/// ([`nacre_exact::CylinderRat::same_surface`]); `None` for a handle of another surface, or one
 /// with no world statement. A class is a surface and may be stated under several handles; the
 /// model writes a corner's `rank` and an arc's vertex order in the statement of the handle they
 /// name, so a reader that meets a handle asks here for the statement to read them in.
@@ -57,7 +57,7 @@ pub(crate) fn stated_in_class(
     model: &Model,
     class: &WorkingCyl,
     cylinder: Handle<Surface>,
-) -> Option<nacre_topo::CylinderDef> {
+) -> Option<nacre_topo::CylinderRat> {
     if cylinder == class.surf {
         return Some(class.def.clone());
     }
@@ -67,7 +67,7 @@ pub(crate) fn stated_in_class(
     ) {
         return None;
     }
-    let own = model.world_cylinder_def(cylinder).ok()?;
+    let own = model.world_cylinder_rat(cylinder).ok()?;
     own.same_surface(&class.def).then_some(own)
 }
 
@@ -82,7 +82,7 @@ pub(crate) fn stated_in_class(
 /// this.
 pub(crate) fn axis_param_of_plane(
     coeffs: &[nacre_exact::Rat; 4],
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<nacre_exact::Rat> {
     nacre_exact::axis_param_of_plane(coeffs, &def.origin(), &def.dir())
 }
@@ -96,7 +96,7 @@ pub(crate) fn axis_param_of_plane(
 /// plane along the axis, `Rat` overflow, or a radius wider than `Rat` on an oblique plane.
 pub(crate) fn trace_band(
     coeffs: &[nacre_exact::Rat; 4],
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<[nacre_exact::Rat; 2]> {
     let n = [coeffs[0], coeffs[1], coeffs[2]];
     let m = def.dir();
@@ -150,7 +150,7 @@ pub(crate) fn trace_band(
 /// which is why a consumer that would answer *silently wrong* asks instead of assuming.
 /// The relation calls a **zero** vector parallel to everything (`Across`), so a zero normal or
 /// axis answers `true` here — "carries" is the positive reading and a guard spelled `!` fails **open**.
-/// Unreachable ([`nacre_topo::CylinderDef::new`] refuses a zero `dir`; the gate refuses a class
+/// Unreachable ([`nacre_topo::CylinderRat::new`] refuses a zero `dir`; the gate refuses a class
 /// with no rational description), and the gate asks the same `axis_relation`, so it shares the
 /// convention — but the name reads the convention backwards, so it is written down here.
 pub(crate) fn class_carries_circle(n: &[nacre_exact::Rat; 3], dir: &[nacre_exact::Rat; 3]) -> bool {
@@ -169,7 +169,7 @@ pub(crate) fn class_carries_circle(n: &[nacre_exact::Rat; 3], dir: &[nacre_exact
 /// class's world statement, or a model vertex's plane names.
 pub(crate) fn across_axis_plane(
     planes: impl IntoIterator<Item = [nacre_exact::Rat; 4]>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<[nacre_exact::Rat; 4]> {
     let m = def.dir();
     planes
@@ -184,7 +184,7 @@ pub(crate) fn across_axis_plane(
 /// name runs along the axis.
 pub(crate) fn section_plane(
     planes: impl IntoIterator<Item = [nacre_exact::Rat; 4]>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<[nacre_exact::Rat; 4]> {
     let m = def.dir();
     let planes: Vec<[nacre_exact::Rat; 4]> = planes.into_iter().collect();
@@ -212,7 +212,7 @@ pub(crate) fn section_plane(
 pub(super) fn lateral_axial_reach(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<[nacre_exact::Rat; 2]> {
     let mut hull: Option<[nacre_exact::Rat; 2]> = None;
     for w in lateral_boundary_sections(model, face, def)? {
@@ -232,7 +232,7 @@ pub(super) fn lateral_axial_reach(
 pub(crate) fn lateral_boundary_sections(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<Vec<[nacre_exact::Rat; 4]>> {
     let m = def.dir();
     let mut out: Vec<[nacre_exact::Rat; 4]> = Vec::new();
@@ -268,7 +268,7 @@ fn boundary_plane(
 pub(super) fn lateral_t_range(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<[nacre_exact::Rat; 2]> {
     let ts = lateral_circle_heights(model, face, def)?;
     let (lo, hi) = (ts.iter().min()?, ts.iter().max()?);
@@ -287,7 +287,7 @@ pub(super) fn lateral_t_range(
 pub(super) fn lateral_circle_heights(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<Vec<nacre_exact::Rat>> {
     use nacre_exact::Rat;
     let m = def.dir();
@@ -341,7 +341,7 @@ pub(super) fn lateral_circle_heights(
 pub(super) fn lateral_theta_extent(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Theta {
     rim_arc_union(model, face, def).map_or(Theta::Whole, Theta::Arc)
 }
@@ -350,7 +350,7 @@ pub(super) fn lateral_theta_extent(
 fn rim_arc_union(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<RimArc> {
     use nacre_exact::Rat;
     use nacre_topo::Vertex;
@@ -483,7 +483,7 @@ impl QuadVec {
 pub(super) fn rim_radial(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     vh: Handle<nacre_topo::Vertex>,
     cap: &[nacre_exact::Rat; 4],
 ) -> Result<QuadVec, CornerFail> {
@@ -587,8 +587,8 @@ pub(crate) type Station = (nacre_exact::Rat, Handle<Surface>);
 pub(super) fn lateral_cover_on_ruling(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
-    stated: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
+    stated: &nacre_topo::CylinderRat,
     foot: &[nacre_exact::Rat; 3],
 ) -> Option<Vec<[nacre_exact::Rat; 2]>> {
     let read = lateral_stations_on_ruling(model, face, def, stated, foot, None).ok()?;
@@ -607,8 +607,8 @@ pub(super) fn lateral_cover_on_ruling(
 pub(super) fn lateral_sides_on_ruling(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
-    stated: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
+    stated: &nacre_topo::CylinderRat,
     foot: &[nacre_exact::Rat; 3],
 ) -> Result<[Vec<[Station; 2]>; 2], RejectReason> {
     Ok([
@@ -639,8 +639,8 @@ pub(super) fn lateral_sides_on_ruling(
 fn lateral_stations_on_ruling(
     model: &Model,
     face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderDef,
-    stated: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
+    stated: &nacre_topo::CylinderRat,
     foot: &[nacre_exact::Rat; 3],
     beside: Option<bool>,
 ) -> Result<Vec<[Station; 2]>, RejectReason> {
@@ -812,7 +812,7 @@ pub(crate) fn plus_theta_is_above(
 /// broken premise rather than a tie.
 pub(crate) fn chord_before(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     r: &[nacre_exact::Rat; 3],
     a: usize,
     b: usize,
@@ -846,7 +846,7 @@ pub(crate) fn chord_before(
 pub(crate) fn axis_above(
     jd: &Judge<'_, WorkingPlane>,
     wc: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<bool> {
     let w = jd.planes[wc].world.as_ref().ok()?;
     Some(w.sense.sign() * nacre_exact::plane_residual_sign(&w.name, def.origin()) > 0)

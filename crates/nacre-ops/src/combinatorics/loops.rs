@@ -520,7 +520,7 @@ pub(crate) fn arc_departure(
 pub(crate) fn arc_leaving_side(
     p: Option<&[nacre_exact::Rat; 4]>,
     q: &[nacre_exact::Rat; 4],
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     at: (&nacre_exact::quad::MeetLine, &nacre_exact::QuadVal),
     ccw: bool,
 ) -> Option<(i8, bool)> {

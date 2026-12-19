@@ -49,7 +49,7 @@ pub enum Vertex {
     /// it) at parameter `θ = 0`.
     ///
     /// The pair pins a curve; what picks the point on it is the cylinder's `ref_dir`, which
-    /// sits in the cylinder's truth ([`CylinderDef`]): `OnSeam([cylinder, cap])`
+    /// sits in the cylinder's truth ([`CylinderRat`]): `OnSeam([cylinder, cap])`
     /// **is** "the rim ∩ the generator through `origin + r·ê`" (`ê` the unit part of `ref_dir`
     /// across the axis) — a unique point, exactly designated. The
     /// definition is complete and `nacre::ops::realize_vertex` regenerates the coordinate from it.
@@ -231,7 +231,7 @@ impl Motion {
 }
 
 /// **Why a surface or a point has no exact statement in the world** — what the world-statement
-/// doors ([`Model::world_plane_name`], [`Model::world_cylinder_def`], [`Model::chain_point_rat`]
+/// doors ([`Model::world_plane_name`], [`Model::world_cylinder_rat`], [`Model::chain_point_rat`]
 /// and their kin) answer instead of one.
 ///
 /// Geometry is asked first: a statement the truth does not put on the rationals is `Unstated`
@@ -363,10 +363,10 @@ pub enum SurfaceKey {
     /// across different statements is the predicates' to answer per question. No `flipped`
     /// report either — a literal-identical statement realizes to a literal-identical cache.
     ///
-    /// Boxed because it is the **rare** kind and the large one (`CylinderDef` is ~2× a plane's
+    /// Boxed because it is the **rare** kind and the large one (`CylinderRat` is ~2× a plane's
     /// name): unboxed, every name key in the table would be sized for it. The [`Surface`]
     /// precedent inverted — there the large variant is the common one, so it stays inline.
-    Cylinder(Box<CylinderDef>, Option<Handle<MotionNode>>),
+    Cylinder(Box<CylinderRat>, Option<Handle<MotionNode>>),
 }
 
 /// How many planes were named **`Wide`** — the canonical answer exceeded `i128` and took the
@@ -583,7 +583,7 @@ pub enum Surface {
     /// the same motion slot a plane carries — a *moved* cylinder records its history.
     Cylinder {
         /// The exact statement, in the frame `motion` names (the world when `None`).
-        def: CylinderDef,
+        def: CylinderRat,
         /// See [`Surface::Plane::motion`].
         motion: Option<Handle<MotionNode>>,
     },
@@ -620,7 +620,7 @@ pub enum PlanePoints {
     Through([nacre_store::Handle<Vertex>; 3]),
 }
 
-pub use nacre_exact::CylinderDef;
+pub use nacre_exact::CylinderRat;
 
 /// The truth and what derives from it: exact geometry and topology stores, each surface's, edge's
 /// and vertex's realization and the interning tables. No mesh, no operation log.

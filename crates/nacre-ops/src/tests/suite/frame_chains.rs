@@ -115,7 +115,7 @@ fn a_cylinder_at_a_rational_normal_datums_origin_booleans_in_the_world() {
         let mut m = Model::new();
         let c = datum_cylinder(&mut m, origin, NORMAL_SEVEN, [0.0, 0.0]);
         let world = m
-            .world_cylinder_def(lateral(&m, c))
+            .world_cylinder_rat(lateral(&m, c))
             .expect("a world statement");
         let r = |x: i128| Rat::from_int(x);
         let along = [r(2), r(3), r(6)];
@@ -167,7 +167,7 @@ fn a_frame_cylinder_moved_afterwards_keeps_its_world_statement() {
         let c = datum_cylinder(&mut m, [1.0, 2.0, 3.0], NORMAL_SEVEN, [0.0, 0.0]);
         let c = moved(&mut m, c);
         assert!(
-            m.world_cylinder_def(lateral(&m, c)).is_ok(),
+            m.world_cylinder_rat(lateral(&m, c)).is_ok(),
             "{what}: a world statement"
         );
         against_a_far_box(what, |m| {
@@ -434,7 +434,7 @@ fn a_cylinder_in_a_faces_world_frame_stands_across_its_plane() {
             );
             let cyl = lateral(&m, c);
             assert!(
-                m.world_cylinder_def(cyl).is_err(),
+                m.world_cylinder_rat(cyl).is_err(),
                 "{what}: premise — no world statement to read the relation from"
             );
             assert_eq!(
@@ -533,13 +533,13 @@ fn an_irrational_statement_behind_a_frame_is_refused_by_its_cause() {
         let c = datum_cylinder(&mut m, origin, axes, centre);
         if what == "off the origin" {
             assert_eq!(
-                m.world_cylinder_def(lateral(&m, c)),
+                m.world_cylinder_rat(lateral(&m, c)),
                 Err(nacre_topo::WorldFail::Unstated),
                 "{what}: the axis is off the rationals"
             );
         } else {
             assert!(
-                m.world_cylinder_def(lateral(&m, c)).is_ok(),
+                m.world_cylinder_rat(lateral(&m, c)).is_ok(),
                 "{what}: the cylinder itself is rational"
             );
             let unstated = m
@@ -674,7 +674,7 @@ fn a_cylinder_with_a_lost_origin_is_unstated_for_its_seam() {
         let mut m = Model::new();
         let c = make(&mut m, &steps);
         assert_eq!(
-            m.world_cylinder_def(lateral(&m, c)),
+            m.world_cylinder_rat(lateral(&m, c)),
             Err(nacre_topo::WorldFail::Unstated),
             "{} steps",
             steps.len()

@@ -104,7 +104,7 @@ fn z_cylinder_table(radii: &[f64]) -> Vec<crate::planes::WorkingCyl> {
                 3.0,
             );
             let surf = m.face(boss.lateral).surface;
-            let def = m.world_cylinder_def(surf).expect("a world cylinder");
+            let def = m.world_cylinder_rat(surf).expect("a world cylinder");
             let Some(realized) = m.surface_cache(surf).cylinder() else {
                 panic!("a cylinder")
             };

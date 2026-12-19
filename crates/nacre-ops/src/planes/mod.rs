@@ -140,13 +140,13 @@ pub(crate) struct CylFaceInfo {
     /// The motion-history leaf of the cylinder's truth, `None` for a constructed one.
     pub(crate) motion: Option<Handle<nacre_topo::MotionNode>>,
     /// **This row's own statement of its cylinder, in the world** — what `surf` states, carried out
-    /// by its chain ([`nacre_topo::Model::world_cylinder_def`]). The model writes this face's
+    /// by its chain ([`nacre_topo::Model::world_cylinder_rat`]). The model writes this face's
     /// corners and arcs in it: a pierce corner's `rank` counts from its seam, an arc's vertices
     /// run counter-clockwise about its axis. A reader of those reads them here, and restates
     /// what it read about the class's axis ([`RimArc::about`]). `None` when the truth is written
     /// in a frame its chain's fold does not carry out exactly (a turn off the quarters, a circle
     /// off a frame's origin along an irrational axis length, or overflow).
-    pub(crate) stated: Option<nacre_topo::CylinderDef>,
+    pub(crate) stated: Option<nacre_topo::CylinderRat>,
     /// **The class's statement of this row's surface, in the world** — the class representative's,
     /// which is `stated` unless another handle states the same surface on a lower row
     /// ([`CylFaceInfo::restated_in`]). Every reading below it is in this statement, and so is every
@@ -154,7 +154,7 @@ pub(crate) struct CylFaceInfo {
     /// never the `Model`) asks ⊥-ness and axis parameters of it. `None` where `stated` is;
     /// consumers decline by their own names, and the population gate refuses such a boolean before
     /// the arrangement runs.
-    pub(crate) def: Option<nacre_topo::CylinderDef>,
+    pub(crate) def: Option<nacre_topo::CylinderRat>,
     /// This lateral **face**'s range in the axis parameter `t` (of the raw `def.dir()`) **where every
     /// boundary section is a circle** — the least and greatest height of its rims, `t = −(n·o + d)/(n·m)`
     /// per cap plane (`cyl_geom::lateral_t_range`). `None` when a cap has no narrow rational name, the
@@ -188,7 +188,7 @@ impl CylFaceInfo {
     /// class's axis ([`RimArc::about`]), and `def` becomes `class`. Arithmetic that runs out
     /// leaves a reading unstated (`None`, the whole circle is never narrower), as a face whose
     /// reading could not be made has it.
-    pub(crate) fn restated_in(&mut self, class: &nacre_topo::CylinderDef) {
+    pub(crate) fn restated_in(&mut self, class: &nacre_topo::CylinderRat) {
         use nacre_exact::dot_rat;
         let Some(own) = self.stated.clone() else {
             return;
@@ -663,7 +663,7 @@ pub(crate) struct WorkingCyl {
     pub(crate) surf: Handle<Surface>,
     /// The representative's world statement, which every row of the class is read in
     /// ([`CylFaceInfo::def`]).
-    pub(crate) def: nacre_topo::CylinderDef,
+    pub(crate) def: nacre_topo::CylinderRat,
     /// The f64 twin of `def` — its realization, what a construction figure reads (the rim table
     /// solves a seam vertex's figure on it), while every decision reads `def`. Not a cache of the
     /// model: it lives for one operation, like `WitnessPoint::coord_iv`.

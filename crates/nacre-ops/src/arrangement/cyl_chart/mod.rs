@@ -286,7 +286,7 @@ type RulingName = (usize, i8);
 fn ruling_side_of(
     jd: &Judge<'_, WorkingPlane>,
     k: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wall: usize,
     n: combinatorics::NodeId,
 ) -> Result<i8, RejectReason> {
@@ -387,7 +387,7 @@ impl Chart {
         &self,
         jd: &Judge<'_, WorkingPlane>,
         k: usize,
-        def: &nacre_topo::CylinderDef,
+        def: &nacre_topo::CylinderRat,
         i: usize,
     ) -> Result<RulingName, RejectReason> {
         let t = &self.theta[i];
@@ -549,7 +549,7 @@ fn line_at(
 fn events_of(
     jd: &Judge<'_, WorkingPlane>,
     k: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     theta: &[ThetaSeg],
     curved: &Curved,
     lines: &[usize],

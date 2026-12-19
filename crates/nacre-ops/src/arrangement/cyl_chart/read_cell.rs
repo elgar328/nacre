@@ -182,7 +182,7 @@ impl Chart {
     pub(crate) fn slit_at(
         &self,
         jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderDef,
+        def: &nacre_topo::CylinderRat,
         i: usize,
         kind: BoolKind,
     ) -> Result<bool, RejectReason> {
@@ -300,7 +300,7 @@ impl Chart {
         &self,
         jd: &Judge<'_, WorkingPlane>,
         k: usize,
-        def: &nacre_topo::CylinderDef,
+        def: &nacre_topo::CylinderRat,
         kind: BoolKind,
         cell: &Cell,
         curved: &'a Curved,
@@ -665,7 +665,7 @@ fn chord_side(near: bool, outward: bool, ccw: bool) -> bool {
 /// read on. `CylinderStagesDisagree` where either is missing.
 fn wall_beside(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wall: usize,
     beside: Option<[Label; 2]>,
 ) -> Result<([Label; 2], bool), RejectReason> {

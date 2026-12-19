@@ -242,7 +242,7 @@ pub enum Violation {
     // every producer; the debug net is `collect_planes`'.
     FaceMisoriented { face: Handle<Face>, cos: f64 },
 
-    /// A cylinder's exact truth (`CylinderDef`) and its f64 cache describe **different
+    /// A cylinder's exact truth (`CylinderRat`) and its f64 cache describe **different
     /// cylinders**. `field` names the disagreeing quantity (`"radius"`, `"origin"`, `"dir"`,
     /// `"ref_dir"`), the two values are the def's realization and the cache's, one component at a
     /// time.

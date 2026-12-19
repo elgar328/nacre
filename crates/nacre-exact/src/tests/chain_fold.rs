@@ -459,7 +459,7 @@ fn a_frame_inside_a_frame_carries_as_the_two_in_turn() {
 #[test]
 fn a_cylinder_carries_its_geometry_before_its_width() {
     let cylinder = |reference: [Rat; 3]| {
-        CylinderDef::new(
+        CylinderRat::new(
             [z(0); 3],
             [z(0), z(0), z(1)],
             reference,

@@ -219,7 +219,7 @@ pub(crate) fn uf_find(parent: &mut [usize], x: usize) -> usize {
 /// they vouched for put one solid's wall on another's plane. O(n²) over distinct surfaces.
 ///
 /// Cylinder rows class the same way: a shared handle, then one surface under two statements
-/// ([`nacre_exact::CylinderDef::same_surface`] on the rows' own world statements) — the origin's
+/// ([`nacre_exact::CylinderRat::same_surface`] on the rows' own world statements) — the origin's
 /// place on the axis, the axis's sign and length and the seam are the statement's, not the
 /// surface's. A row with no world statement classes with its own handle alone.
 pub(crate) fn plane_classes(jd: &Judge<'_, FaceRow>) -> Vec<usize> {
@@ -263,7 +263,7 @@ pub(crate) fn plane_classes(jd: &Judge<'_, FaceRow>) -> Vec<usize> {
 
     // Cylinders: the same two steps. A plane and a cylinder never share a handle, so one map
     // serves both kinds; the pairs asked are cylinder against cylinder.
-    let mut cyl_reps: Vec<(usize, &nacre_topo::CylinderDef)> = Vec::new();
+    let mut cyl_reps: Vec<(usize, &nacre_topo::CylinderRat)> = Vec::new();
     for (i, row) in planes.iter().enumerate() {
         let FaceRow::Cylinder(cf) = row else { continue };
         match rep.get(&cf.surf) {

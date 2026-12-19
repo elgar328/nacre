@@ -158,11 +158,11 @@ impl Model {
     /// **The producer's cache is still checked, before it is replaced.** It is the one value the
     /// statement did not produce — the producer moved it in `f64` beside the exact transport of
     /// the statement — so holding the two together is what catches a statement carried wrong (a
-    /// fold in the wrong order). Overwritten unchecked, the check `world_cylinder_def` and
+    /// fold in the wrong order). Overwritten unchecked, the check `world_cylinder_rat` and
     /// `validate` make afterwards would compare the statement with itself.
     pub(super) fn push_cylinder_raw(
         &mut self,
-        def: CylinderDef,
+        def: CylinderRat,
         motion: Option<Handle<MotionNode>>,
         figure: nacre_geom::Cylinder,
         derive: bool,
@@ -206,7 +206,7 @@ impl Model {
     ///   `Through` statement's first meet when the meets are rational
     ///   ([`Model::through_points_rat`]). Where neither stands (an overflow, a moved `Through`)
     ///   the producer's anchor is kept beside the derived normal.
-    /// * **Cylinder** — the world statement ([`Model::world_cylinder_def`]'s, without its
+    /// * **Cylinder** — the world statement ([`Model::world_cylinder_rat`]'s, without its
     ///   postcondition — this reader measures the disagreement it would assert away) realized,
     ///   each part correctly rounded: the origin and the radius from the statement, the unit
     ///   axis and the unit `ref_dir` across it from [`nacre_exact::cyl_unit_frame_f64`], stored
@@ -269,7 +269,7 @@ impl Model {
                 }))
             }
             Surface::Cylinder { .. } => {
-                let def = self.world_cylinder_def_unchecked(h).ok()?;
+                let def = self.world_cylinder_rat_unchecked(h).ok()?;
                 let (axis, ref_dir) = nacre_exact::cyl_unit_frame_f64(&def.dir(), &def.ref_dir())?;
                 let origin = rat3(def.origin());
                 let radius = def.radius_f64()?;

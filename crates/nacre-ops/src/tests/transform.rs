@@ -743,7 +743,7 @@ fn a_turn_about_the_axis_carries_the_cylinder_back() {
     };
     let x10 = [r(1), r(0), r(0), r(-10)];
     let cyl = |o: [Rat; 3], d: [Rat; 3], e: [Rat; 3]| {
-        nacre_topo::CylinderDef::new(o, d, e, nacre_exact::BigRat::from(r(4))).unwrap()
+        nacre_topo::CylinderRat::new(o, d, e, nacre_exact::BigRat::from(r(4))).unwrap()
     };
     let before = cyl([r(10), r(12), r(0)], [r(0), r(0), r(1)], [r(1), r(0), r(0)]);
     // The cylinder carried back before the moved face's chain, from where the same chain puts it.

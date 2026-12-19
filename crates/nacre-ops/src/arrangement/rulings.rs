@@ -185,7 +185,7 @@ pub(super) fn rulings_on_class(
 /// tangent class (`side = 0`) they are vertices of its one ruling.
 fn rim_points(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     rims: &[(usize, bool)],
     wc: usize,
     k: usize,
@@ -207,7 +207,7 @@ fn rim_points(
 #[allow(clippy::too_many_arguments)]
 fn sweep_ruling(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     k: usize,
     stations: &mut [(LineEvent, NodeId)],
     mat: SegKind,
@@ -259,7 +259,7 @@ fn sweep_ruling(
 fn tangent_knife(
     jd: &Judge<'_, WorkingPlane>,
     cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     fp: usize,
     wc: usize,
     k: usize,
@@ -391,7 +391,7 @@ struct ArcMeet {
 fn cycle_on_wall(
     jd: &Judge<'_, WorkingPlane>,
     cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wc: usize,
     k: usize,
     tangent: bool,
@@ -663,7 +663,7 @@ fn cycle_on_wall(
 fn body_side(
     jd: &Judge<'_, WorkingPlane>,
     cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     wc: usize,
     k: usize,
     side: i8,

@@ -43,7 +43,7 @@ fn recorded_block_and_box() -> (Model, Handle<Solid>, Handle<Solid>) {
 
 /// [`recorded_block_and_box`] with a bore through the block — the family where the group's
 /// motions put a **cylinder** on a chain that folds, so the gate reads it through the fold
-/// (`world_cylinder_def`). The box crosses the bore, and a quarter turn about `y` puts two
+/// (`world_cylinder_rat`). The box crosses the bore, and a quarter turn about `y` puts two
 /// spellings of the bore's radical on one step of a mixed ring.
 fn recorded_bore_and_box() -> (Model, Handle<Solid>, Handle<Solid>) {
     let mut m = Model::new();
@@ -557,7 +557,7 @@ fn a_rigid_motion_behaves_as_its_two_operations() {
     let bb = transform(&mut b, bb, &tr).unwrap();
     // Both carry the whole motion: every statement moves exactly.
     assert!(!carries_motion(&a, ba) && !carries_motion(&b, bb));
-    let lateral = |m: &Model, s: Handle<Solid>| -> nacre_topo::CylinderDef {
+    let lateral = |m: &Model, s: Handle<Solid>| -> nacre_topo::CylinderRat {
         let sol = m.solid(s);
         let surf = m
             .shell(sol.outer)
@@ -566,7 +566,7 @@ fn a_rigid_motion_behaves_as_its_two_operations() {
             .map(|&fh| m.face(fh).surface)
             .find(|&h| matches!(m.surface(h), nacre_topo::Surface::Cylinder { .. }))
             .expect("the boss has a lateral");
-        m.world_cylinder_def(surf).expect("a world cylinder")
+        m.world_cylinder_rat(surf).expect("a world cylinder")
     };
     let (da, db) = (lateral(&a, ba), lateral(&b, bb));
     assert_eq!(da.origin(), db.origin());
@@ -636,7 +636,7 @@ fn a_rigid_motion_behaves_as_its_two_operations() {
 
 /// **The offset boss under `rz90 + t(5, −3, 2)`, carried**: every statement moves exactly, so
 /// nothing is recorded and the boss is a world cylinder where the motion put it —
-/// `world_cylinder_def`'s postcondition (truth == cache) holds — and the cut against the plate
+/// `world_cylinder_rat`'s postcondition (truth == cache) holds — and the cut against the plate
 /// moved the same way leaves the plate less the boss's share.
 #[test]
 fn the_offset_boss_under_a_rigid_motion_keeps_one_cylinder() {
@@ -656,7 +656,7 @@ fn the_offset_boss_under_a_rigid_motion_keeps_one_cylinder() {
         .map(|&fh| m.face(fh).surface)
         .find(|&h| matches!(m.surface(h), nacre_topo::Surface::Cylinder { .. }))
         .expect("the boss has a lateral");
-    let def = m.world_cylinder_def(surf).expect("a world cylinder");
+    let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     assert_eq!(def.origin().map(|x| x.to_f64()), [3.0, 1.3, 1.0]);
     let out = boolean(&mut m, BoolKind::Cut, plate, boss).expect("the moved boss cuts");
     assert_eq!(out.len(), 1);

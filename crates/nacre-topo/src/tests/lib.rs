@@ -611,7 +611,7 @@ fn a_derived_cylinder_restates_its_own_axis_and_radius() {
             2.0,
         )
         .expect("a cylinder"),
-        CylinderDef::new(
+        CylinderRat::new(
             [r(0), r(0), r(0)],
             [r(0), r(0), r(1)],
             [r(1), r(0), r(0)],
@@ -1287,7 +1287,7 @@ fn a_plane_a_hair_off_either_relation_is_oblique() {
             1.0,
         )
         .expect("a cylinder"),
-        CylinderDef::new(
+        CylinderRat::new(
             [r(0), r(0), r(0)],
             [r(0), r(0), r(1)],
             [r(1), r(0), r(0)],
@@ -1357,7 +1357,7 @@ fn a_plane_the_turn_fixes_meets_a_turned_cylinder_along_a_ruling() {
             1.0,
         )
         .expect("a cylinder"),
-        CylinderDef::new(
+        CylinderRat::new(
             [r(0), r(0), r(0)],
             [r(1), r(0), r(0)],
             [r(0), r(0), r(1)],
@@ -1570,10 +1570,10 @@ fn a_distance_that_overflows_has_no_allowance_to_be_past() {
 /// decide: planting the bound without them (`plane_normal_eps` alone) turns it red.
 #[test]
 fn a_tilted_rims_normal_is_within_its_bound() {
-    use nacre_exact::{BigRat, CylinderDef, HpBounded, PlaneName, Rat, dot3_hp, rim_tilt_f64};
+    use nacre_exact::{BigRat, CylinderRat, HpBounded, PlaneName, Rat, dot3_hp, rim_tilt_f64};
     const BITS: usize = 256;
     let third = |a: i128, b: i128, c: i128| [a, b, c].map(|n| Rat::new(n, 3).unwrap());
-    let def = CylinderDef::new(
+    let def = CylinderRat::new(
         [Rat::from_int(0); 3],
         third(1, 2, 2),
         third(2, 1, -2),

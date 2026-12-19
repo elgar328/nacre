@@ -985,7 +985,7 @@ fn the_scaled_twin_writes_one_axis_at_two_lengths() {
         let [h] = lateral_surfaces(&m, s)[..] else {
             panic!("one cylinder a solid")
         };
-        m.world_cylinder_def(h).expect("a world statement")
+        m.world_cylinder_rat(h).expect("a world statement")
     };
     let (da, db) = (def(a), def(b));
     let q = |n: i128, d: i128| Rat::new(n, d).expect("a rational");
@@ -1167,7 +1167,7 @@ fn each_restated_family_states_the_same_solids_under_two_handles() {
             let [h] = lateral_surfaces(&m, s)[..] else {
                 panic!("{label}: one cylinder a solid")
             };
-            m.world_cylinder_def(h).expect("a world statement")
+            m.world_cylinder_rat(h).expect("a world statement")
         };
         for says in STATEMENTS.into_iter().skip(1) {
             for side in 0..2 {

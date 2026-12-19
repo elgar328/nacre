@@ -623,7 +623,7 @@ fn named_in_class_space(at: [f64; 3]) -> (Vec<bool>, Vec<i8>) {
     let cyls: Vec<crate::planes::WorkingCyl> = cyl_surfs
         .iter()
         .map(|&surf| {
-            let def = m.world_cylinder_def(surf).expect("a world cylinder");
+            let def = m.world_cylinder_rat(surf).expect("a world cylinder");
             let Some(cache) = m.surface_cache(surf).cylinder() else {
                 unreachable!("a cylinder class names a cylinder")
             };
@@ -1033,7 +1033,7 @@ fn a_disk_merges_into_the_face_it_lies_in() {
 /// statement and carried: the moved cell is world-stated and its corners and axis share the world.
 /// Notched (`fixtures::through_notched` — a `Through` face), the move is recorded: the wall's
 /// corners are stated before the chain and the gate carries them out through its fold to meet the
-/// axis, and the moved bore is a world cylinder only through the fold (`world_cylinder_def`).
+/// axis, and the moved bore is a world cylinder only through the fold (`world_cylinder_rat`).
 #[test]
 fn a_moved_face_answers_the_clearance_test() {
     for recorded in [false, true] {
@@ -1091,7 +1091,7 @@ fn moved_face_answers_the_clearance_test(recorded: bool) {
             "the bore records the move"
         );
         assert!(
-            m.world_cylinder_def(lateral).is_ok(),
+            m.world_cylinder_rat(lateral).is_ok(),
             "the bore's chain carries it to a world statement"
         );
         let corners = |f: Handle<Face>| -> Vec<Handle<nacre_topo::Vertex>> {

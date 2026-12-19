@@ -55,7 +55,7 @@ pub(crate) fn cylinder_gate(
     for (k, &surf) in cyl_surfs.iter().enumerate() {
         // **The world statement or nothing.** A moved cylinder's def is written before its
         // motion, and every test below compares it against world planes. The chain's fold
-        // carries it out exactly where it can (`Model::world_cylinder_def` — the same door the
+        // carries it out exactly where it can (`Model::world_cylinder_rat` — the same door the
         // face rows take); one it carries off the rationals has no world description here and is
         // refused rather than measured across two frames, and an overflow carrying it is refused
         // for its width (the door names which).
@@ -783,7 +783,7 @@ pub(crate) struct SharedRuling {
 impl SharedRuling {
     /// The vector from the axis of `def` out to the line, square to the axis — the line's
     /// direction across the cylinder, read off [`SharedRuling::at`]. `None` is overflow.
-    pub(crate) fn radial(&self, def: &nacre_topo::CylinderDef) -> Option<[nacre_exact::Rat; 3]> {
+    pub(crate) fn radial(&self, def: &nacre_topo::CylinderRat) -> Option<[nacre_exact::Rat; 3]> {
         let w = nacre_exact::vec_sub_rat(&self.at, &def.origin())?;
         nacre_exact::off_axis_rat(&w, &def.dir())
     }
@@ -832,7 +832,7 @@ pub(crate) struct GrazeLine {
 /// coordinate leaving `i128`.
 fn tangent_point(
     coeffs: &[nacre_exact::Rat; 4],
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<[nacre_exact::Rat; 3]> {
     debug_assert!(
         nacre_exact::axis_relation(&[coeffs[0], coeffs[1], coeffs[2]], &def.dir())
@@ -959,7 +959,7 @@ fn shared_rulings(
 /// Whether the line through `p` along the axis of `def` lies on one of the lateral faces `fps`
 /// ([`line_apart`]); `None` is arithmetic that could not say.
 fn ruling_on_a_face(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     fps: &[Footprint],
     p: &[nacre_exact::Rat; 3],
 ) -> Option<bool> {
@@ -998,7 +998,7 @@ fn hinge_ruling(
     jd: &Judge<'_, WorkingPlane>,
     c: usize,
     x: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> Option<[nacre_exact::Rat; 3]> {
     use nacre_exact::Orient::Zero;
     let (p, d) = model.plane_hinge(jd.planes[c].surf)?;
@@ -1245,7 +1245,7 @@ fn tangency_rows(
     ci: usize,
     coeffs: &[nacre_exact::Rat; 4],
     at: &[nacre_exact::Rat; 3],
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     cyl_solids: [bool; 2],
     jd: &Judge<'_, WorkingPlane>,
     through: &mut Vec<LateralThrough>,
@@ -1254,7 +1254,7 @@ fn tangency_rows(
     let side_of = |i: usize| SolidSide::of_row(i, n_a);
     // Which side of the wall plane the cylinder is on — the lens' side. A tangency puts the
     // whole cylinder on one side, and `0` would mean the axis lies *in* the plane, which needs
-    // `r = 0`; `CylinderDef` refuses that at construction (`NonPositiveRadius`, "positive by
+    // `r = 0`; `CylinderRat` refuses that at construction (`NonPositiveRadius`, "positive by
     // construction"). Filtered anyway rather than assumed: a `Some(0)` here would compare unequal
     // to every material side and hand the verdict a silent `false`, and this file's own rule is
     // that an answer it cannot state refuses the row, never a default. The sign is the
@@ -2751,7 +2751,7 @@ fn footprints_of<'a>(cfs: impl Iterator<Item = &'a CylFaceInfo>) -> Vec<Footprin
 }
 
 fn lateral_reach(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     fp: &Footprint,
     d: &[nacre_exact::Rat; 3],
 ) -> Option<Reach> {
@@ -2900,7 +2900,7 @@ fn line_off_lateral(
     jd: &Judge<'_, WorkingPlane>,
     p: usize,
     x: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     pieces: &[Footprint],
 ) -> bool {
     if jd.planes[x].world.is_ok() {
@@ -2927,7 +2927,7 @@ fn graze_ruling(
     jd: &Judge<'_, WorkingPlane>,
     s: usize,
     g: usize,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
 ) -> bool {
     let (ss, sg) = (jd.planes[s].surf, jd.planes[g].surf);
     if model.surface_motion(ss) != model.surface_motion(sg) {
@@ -3076,7 +3076,7 @@ impl LateralBox {
 /// the rib's wall plane where the quarter's box cleared it by 1.6). A reach end carries one radical,
 /// `lo − √ρ²` or `hi + √ρ²`, and the box's end is that expression. `None` is a face with no span,
 /// or an overflow forming its reach.
-pub(crate) fn lateral_box(def: &nacre_topo::CylinderDef, fp: &Footprint) -> Option<LateralBox> {
+pub(crate) fn lateral_box(def: &nacre_topo::CylinderRat, fp: &Footprint) -> Option<LateralBox> {
     use nacre_exact::{NumDef, Rat};
     let zero = Rat::from_int(0);
     let end = |k: usize| -> Option<(NumDef, NumDef)> {
@@ -3161,7 +3161,7 @@ fn reach_clears(reach: &Reach, lo: nacre_exact::Rat, hi: nacre_exact::Rat) -> Op
 /// ([`lateral_reach`], which reads the face's arc) is disjoint from that one point. An empty span
 /// list is "unusable" ([`lateral_spans`]'s doc), never clear; so is overflow.
 fn laterals_clear_plane(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     footprints: &[Footprint],
     coeffs: &[nacre_exact::Rat; 4],
 ) -> bool {
@@ -3222,7 +3222,7 @@ pub(crate) enum BoundaryStand {
 /// touch it refuses across the axis too) and the tracer's (`arrangement::trace_on_face`), so the
 /// two cannot part. `None` is a plane along the axis among them.
 pub(crate) fn boundary_stand(
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     boundary: &[[nacre_exact::Rat; 4]],
     coeffs: &[nacre_exact::Rat; 4],
 ) -> Option<BoundaryStand> {
@@ -3405,7 +3405,7 @@ fn pieces_of(v: Vec<Footprint>) -> Vec<Footprint> {
 /// [`AxisLine`]: nacre_judge::cylinder::AxisLine
 pub(crate) fn line_off_faces(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderDef,
+    def: &nacre_topo::CylinderRat,
     line: Option<&nacre_exact::quad::MeetLine>,
     interval_line: Option<nacre_judge::cylinder::AxisLine<'_>>,
     pieces: &[Footprint],
@@ -3472,9 +3472,9 @@ pub(crate) fn line_off_faces(
 /// wider than the piece, never narrower. `None` along a direction, a box that cannot be stated, a
 /// corner on the surface — each is "not shown", never clear.
 pub(crate) fn pieces_clear(
-    a: &nacre_topo::CylinderDef,
+    a: &nacre_topo::CylinderRat,
     x: &Footprint,
-    b: &nacre_topo::CylinderDef,
+    b: &nacre_topo::CylinderRat,
     y: &Footprint,
 ) -> bool {
     separating_dirs(a, x, b, y)
@@ -3494,7 +3494,7 @@ pub(crate) fn pieces_clear(
 /// that must tell «on the face» from «could not say» (the [`SharedRuling`] record, the tangency
 /// rows) ask it here, where [`pieces_clear`] keeps only its `Some(true)`. `None` too for a line
 /// with no single direction.
-fn line_apart(def: &nacre_topo::CylinderDef, line: &Footprint, face: &Footprint) -> Option<bool> {
+fn line_apart(def: &nacre_topo::CylinderRat, line: &Footprint, face: &Footprint) -> Option<bool> {
     let Theta::At(v) = line.theta else {
         return None;
     };
@@ -3504,7 +3504,7 @@ fn line_apart(def: &nacre_topo::CylinderDef, line: &Footprint, face: &Footprint)
 /// **Is piece `fp` of cylinder `p`'s lateral strictly inside cylinder `q`'s open solid?** —
 /// [`pieces_clear`]'s second witness: every corner of the piece's box ([`lateral_box`]) strictly
 /// within `q`'s radius. `false` when the box cannot be stated.
-fn piece_inside(p: &nacre_topo::CylinderDef, fp: &Footprint, q: &nacre_topo::CylinderDef) -> bool {
+fn piece_inside(p: &nacre_topo::CylinderRat, fp: &Footprint, q: &nacre_topo::CylinderRat) -> bool {
     lateral_box(p, fp).is_some_and(|b| {
         (0..8usize).all(|bits| {
             nacre_exact::num::cylinder_radial_side(&b.corner(bits), &q.origin(), &q.dir(), q.r2())
@@ -3543,9 +3543,9 @@ fn piece_inside(p: &nacre_topo::CylinderDef, fp: &Footprint, q: &nacre_topo::Cyl
 /// shows a line off a face's arc apart from the face, and a line on an end ruling (`v = from`)
 /// touching it — each reach read about its own statement's axis, whichever way that runs.
 fn separating_dirs(
-    a: &nacre_topo::CylinderDef,
+    a: &nacre_topo::CylinderRat,
     x: &Footprint,
-    b: &nacre_topo::CylinderDef,
+    b: &nacre_topo::CylinderRat,
     y: &Footprint,
 ) -> Vec<[nacre_exact::Rat; 3]> {
     let (ma, mb) = (a.dir(), b.dir());
@@ -3569,9 +3569,9 @@ fn separating_dirs(
 /// projections miss cannot share a point. `None` is "not proved" — an unstatable span, or
 /// overflow.
 fn separated(
-    a: &nacre_topo::CylinderDef,
+    a: &nacre_topo::CylinderRat,
     x: &Footprint,
-    b: &nacre_topo::CylinderDef,
+    b: &nacre_topo::CylinderRat,
     y: &Footprint,
     d: &[nacre_exact::Rat; 3],
 ) -> Option<bool> {
@@ -3587,9 +3587,9 @@ fn separated(
 /// bounding arc: wider than a notched face, never narrower. `b`'s arc runs about `b`'s axis, which
 /// may be written the other way along the common direction ([`RimArc::about`]).
 fn cross_sections_clear(
-    a: &nacre_topo::CylinderDef,
+    a: &nacre_topo::CylinderRat,
     x: &Footprint,
-    b: &nacre_topo::CylinderDef,
+    b: &nacre_topo::CylinderRat,
     y: &Footprint,
 ) -> Option<bool> {
     use nacre_exact::Rat;
@@ -3612,7 +3612,7 @@ fn cross_sections_clear(
             nacre_exact::dot_rat(&v, &u2)?,
         ])
     };
-    let spec = |c: &nacre_topo::CylinderDef, fp: &Footprint| -> Option<ArcSpec> {
+    let spec = |c: &nacre_topo::CylinderRat, fp: &Footprint| -> Option<ArcSpec> {
         let centre = chart(&c.origin())?;
         // The 2-D arc court works in `Rat`; a wide square is not judged here (`None`).
         let r2 = c.r2().narrow()?;

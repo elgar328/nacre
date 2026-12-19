@@ -73,7 +73,7 @@ struct SectionFrame {
 }
 
 impl SectionFrame {
-    fn of(def: &nacre_topo::CylinderDef, plane: [f64; 4]) -> Self {
+    fn of(def: &nacre_topo::CylinderRat, plane: [f64; 4]) -> Self {
         let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let unit = |v: [f64; 3]| {
             let l = dot(v, v).sqrt();

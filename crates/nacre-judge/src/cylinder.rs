@@ -17,7 +17,7 @@
 use crate::kernel::frame3::{lines_agree_judge, meet_hp, plane_hp};
 use crate::predicate::{Judge, PlaneWitness, Site};
 use nacre_exact::quad::{MeetLine, QuadRoot, QuadVal};
-use nacre_exact::{CylinderDef, HpBounded, Orient, Rat};
+use nacre_exact::{CylinderRat, HpBounded, Orient, Rat};
 
 /// **Where a pierce point is** — what [`Judge::pierce`] solves a pierce name to, and the one vessel
 /// every question about the point reads.
@@ -44,7 +44,7 @@ pub enum PiercePoint {
         planes: [usize; 2],
         root: QuadRoot,
         cyl: usize,
-        def: Box<CylinderDef>,
+        def: Box<CylinderRat>,
     },
 }
 
@@ -67,7 +67,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
         &self,
         planes: [usize; 2],
         cyl: usize,
-        def: &CylinderDef,
+        def: &CylinderRat,
         root: QuadRoot,
     ) -> Option<PiercePoint> {
         let (o, m, r2) = (def.origin(), def.dir(), def.r2());
@@ -104,7 +104,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     fn pierce_box(
         &self,
         planes: [usize; 2],
-        def: &CylinderDef,
+        def: &CylinderRat,
         root: QuadRoot,
         prec: usize,
     ) -> Option<[HpBounded; 3]> {
@@ -133,7 +133,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     fn debug_assert_bounded_holds_exact(
         &self,
         planes: [usize; 2],
-        def: &CylinderDef,
+        def: &CylinderRat,
         root: QuadRoot,
         line: &MeetLine,
         s: &QuadVal,
@@ -424,7 +424,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// cannot be separated.
     pub fn axis_order(
         &self,
-        def: &CylinderDef,
+        def: &CylinderRat,
         a: AxisValue<'_>,
         b: AxisValue<'_>,
     ) -> Option<core::cmp::Ordering> {
@@ -438,7 +438,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// `m · (x_a − x_b)` at `prec`, a stated value realized.
     fn axis_diff(
         &self,
-        def: &CylinderDef,
+        def: &CylinderRat,
         a: AxisValue<'_>,
         b: AxisValue<'_>,
         prec: usize,
@@ -462,7 +462,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
         &self,
         p: usize,
         q: usize,
-        def: &CylinderDef,
+        def: &CylinderRat,
         prec: usize,
     ) -> Option<nacre_exact::quad::LineQuadHp> {
         nacre_exact::quad::plane_plane_cylinder_hp(
@@ -479,7 +479,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// `Some(false)` a miss, both read off the discriminant's sign once the line is proved not
     /// parallel to the axis (`A > 0`). `None` where the intervals cannot say: a tangency or an
     /// axis-parallel line is a statement an interval cannot make.
-    pub(crate) fn line_crosses(&self, p: usize, q: usize, def: &CylinderDef) -> Option<bool> {
+    pub(crate) fn line_crosses(&self, p: usize, q: usize, def: &CylinderRat) -> Option<bool> {
         let line = self.meet_line_hp(p, q, def, self.standard.prec)?;
         if line.a.sign() != Some(true) {
             return None;
@@ -490,7 +490,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// **Is the line `p ∩ q`, exactly parallel to the axis, off cylinder `def`'s surface?** — its
     /// constant term `C ≠ 0` proved (inside the solid or outside it, never on the surface). `false`
     /// where it is not proved; the caller states the parallelism.
-    pub(crate) fn parallel_line_off(&self, p: usize, q: usize, def: &CylinderDef) -> bool {
+    pub(crate) fn parallel_line_off(&self, p: usize, q: usize, def: &CylinderRat) -> bool {
         self.meet_line_hp(p, q, def, self.standard.prec)
             .is_some_and(|line| line.c.sign().is_some())
     }
@@ -499,12 +499,12 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// the plane `n·o + d`, squared, against `r²|n|²`, on the plane's outward interval
     /// ([`Self::outward_hp`]). `Some(true)` within the radius (two rulings), `Some(false)` beyond it
     /// (the whole cylinder on one side), `None` where the intervals cannot say.
-    pub fn plane_cuts(&self, k: usize, def: &CylinderDef) -> Option<bool> {
+    pub fn plane_cuts(&self, k: usize, def: &CylinderRat) -> Option<bool> {
         Some(!self.cut_value(k, def, self.standard.prec)?.sign()?)
     }
 
     /// `(n·o + d)² − r²|n|²` on plane `k`'s outward interval at `prec`.
-    fn cut_value(&self, k: usize, def: &CylinderDef, prec: usize) -> Option<HpBounded> {
+    fn cut_value(&self, k: usize, def: &CylinderRat, prec: usize) -> Option<HpBounded> {
         let pl = self.outward_hp(k, prec);
         let o = def.origin().map(|x| HpBounded::of_rat(x, prec));
         let [n @ .., d] = &pl;
@@ -518,7 +518,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// **Which of plane `wall`'s two rulings of `def` the line along the axis through the rational
     /// point `p` is** — [`PiercePoint::ruling_side`]'s sign, asked of a point given by value, at
     /// the standard precision; `None` where the interval straddles zero.
-    pub fn ruling_side_at(&self, wall: usize, def: &CylinderDef, p: &[Rat; 3]) -> Option<i8> {
+    pub fn ruling_side_at(&self, wall: usize, def: &CylinderRat, p: &[Rat; 3]) -> Option<i8> {
         let prec = self.standard.prec;
         sign_i8(&self.ruling_value(wall, def, &p.map(|x| HpBounded::of_rat(x, prec)), prec))
     }
@@ -528,7 +528,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     fn ruling_value(
         &self,
         wall: usize,
-        def: &CylinderDef,
+        def: &CylinderRat,
         at: &[HpBounded; 3],
         prec: usize,
     ) -> HpBounded {
@@ -564,7 +564,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// outside and never «on». `None` where the box straddles the surface, and — as
     /// [`PiercePoint::ruling_side`] rules — for a name with no narrow rational description (a `Wide`
     /// name, the exact road's population) or an overflow.
-    pub fn radial_side(&self, p: CylPoint<'_>, def: &CylinderDef) -> Option<Orient> {
+    pub fn radial_side(&self, p: CylPoint<'_>, def: &CylinderRat) -> Option<Orient> {
         let (o, m, r2) = (def.origin(), def.dir(), def.r2());
         let side = match p {
             CylPoint::Three(t) => {
@@ -603,7 +603,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// `|w|²|m|² − (w·m)² − r²|m|²` at `p`'s interval box, `w` its offset from the axis origin and
     /// `m` the axis — negative inside the radius, positive outside — as a sign; `None` where it
     /// straddles zero or the box cannot be formed.
-    fn radial_box(&self, p: CylPoint<'_>, def: &CylinderDef, prec: usize) -> Option<Orient> {
+    fn radial_box(&self, p: CylPoint<'_>, def: &CylinderRat, prec: usize) -> Option<Orient> {
         let x = self.point_box(p, prec)?;
         let (o, m) = (def.origin(), def.dir());
         let w: [HpBounded; 3] =
@@ -637,7 +637,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// overflows.
     pub fn axis_line_off_arcs(
         &self,
-        def: &CylinderDef,
+        def: &CylinderRat,
         line: AxisLine<'_>,
         arcs: &[[[Rat; 3]; 2]],
     ) -> bool {
@@ -655,7 +655,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     }
 
     /// [`Self::axis_line_off_arcs`] at a point's interval box.
-    fn box_off_arcs(&self, def: &CylinderDef, b: &[HpBounded; 3], arcs: &[[[Rat; 3]; 2]]) -> bool {
+    fn box_off_arcs(&self, def: &CylinderRat, b: &[HpBounded; 3], arcs: &[[[Rat; 3]; 2]]) -> bool {
         let prec = self.standard.prec;
         let hp = |v: &[Rat; 3]| v.map(|x| HpBounded::of_rat(x, prec));
         let (o, m) = (hp(&def.origin()), hp(&def.dir()));
@@ -695,7 +695,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// end, or too little precision).
     pub fn circle_turn(
         &self,
-        def: &CylinderDef,
+        def: &CylinderRat,
         lo: CylPoint<'_>,
         n: CylPoint<'_>,
         hi: CylPoint<'_>,
@@ -706,7 +706,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// `m · ((n − lo) × (hi − lo))` at `prec`.
     fn turn_value(
         &self,
-        def: &CylinderDef,
+        def: &CylinderRat,
         lo: CylPoint<'_>,
         n: CylPoint<'_>,
         hi: CylPoint<'_>,
@@ -786,7 +786,7 @@ impl Roots {
         &self,
         jd: &Judge<'_, W>,
         cyl: usize,
-        def: &CylinderDef,
+        def: &CylinderRat,
         root: QuadRoot,
     ) -> Option<PiercePoint> {
         match self {
@@ -817,7 +817,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     /// statement proved by the gate's section), and then the line is off the surface or not said;
     /// otherwise the discriminant's sign once the line is proved off the axis direction. Both roads
     /// check the statement in debug builds.
-    pub fn line_meet(&self, p: usize, q: usize, def: &CylinderDef, along_axis: bool) -> LineMeet {
+    pub fn line_meet(&self, p: usize, q: usize, def: &CylinderRat, along_axis: bool) -> LineMeet {
         use nacre_exact::quad::CylinderMeet;
         if self.planes[p].world_name().is_none() || self.planes[q].world_name().is_none() {
             // A false `along_axis` would read a line crossing the cylinder as a miss: the line runs
@@ -923,7 +923,7 @@ impl PiercePoint {
 
     /// **The coordinate along cylinder `def`'s axis** (`m · x`) of a point with an exact meet,
     /// exactly — `m·base + s·(m·dir)`. `None` for a point with no exact meet, or on overflow.
-    pub fn stated_axis(&self, def: &CylinderDef) -> Option<QuadVal> {
+    pub fn stated_axis(&self, def: &CylinderRat) -> Option<QuadVal> {
         let (line, s) = self.exact()?;
         let m = def.dir();
         QuadVal::from_rat(nacre_exact::dot_rat(&line.base(), &m)?)
@@ -1038,7 +1038,7 @@ impl PiercePoint {
         &self,
         jd: &Judge<'_, W>,
         wall: usize,
-        def: &CylinderDef,
+        def: &CylinderRat,
     ) -> Option<i8> {
         if let Some((line, s)) = self.exact()
             && jd.planes[wall].world_name().is_some()
@@ -1063,7 +1063,7 @@ impl PiercePoint {
         &self,
         jd: &Judge<'_, W>,
         wall: usize,
-        def: &CylinderDef,
+        def: &CylinderRat,
         prec: usize,
     ) -> Option<HpBounded> {
         Some(jd.ruling_value(wall, def, &self.point_hp_at(jd, prec)?, prec))

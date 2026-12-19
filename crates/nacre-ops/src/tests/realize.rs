@@ -44,7 +44,7 @@ fn the_funnels_tilt_is_the_truths() {
         ([1, 2, 2], [2, 1, -2]),
         ([1, 1, 3], [1, -1, 0]),
     ] {
-        let def = nacre_topo::CylinderDef::new(
+        let def = nacre_topo::CylinderRat::new(
             [q(1, 4), q(-3, 2), r(2)],
             dir.map(r),
             seam.map(r),
@@ -98,7 +98,7 @@ fn a_tilt_under_the_coincidence_limit_is_read_at_its_own_size() {
         )
         .0;
     let radius = Rat::new(1, 10i128.pow(18)).unwrap();
-    let def = nacre_topo::CylinderDef::new(
+    let def = nacre_topo::CylinderRat::new(
         [r(0); 3],
         [r(0), r(0), r(1)],
         [r(1), r(0), r(0)],
@@ -247,7 +247,7 @@ fn a_turned_cylinder_cache_is_its_chain_rounded_once() {
             unreachable!()
         };
         assert!(
-            motion.is_some() && m.world_cylinder_def(lateral).is_err(),
+            motion.is_some() && m.world_cylinder_rat(lateral).is_err(),
             "{axis:?}"
         );
         let statement = CylinderStatement::read(&def).expect("the statement");
@@ -353,7 +353,7 @@ fn the_seam_met_in_the_world_is_the_stated_seam() {
                 unreachable!()
             };
             assert!(
-                m.world_cylinder_def(cyl).is_ok(),
+                m.world_cylinder_rat(cyl).is_ok(),
                 "{axis:?}: a stated cylinder"
             );
             let stated = seam_point_stated(&m, cyl, cap, 512).expect("the stated road");
@@ -472,7 +472,7 @@ fn a_turned_cylinder_seam_is_realized_where_it_meets_its_cap() {
                 unreachable!()
             };
             assert!(
-                m.world_cylinder_def(cyl).is_err(),
+                m.world_cylinder_rat(cyl).is_err(),
                 "{what}: no world statement"
             );
             let PointCache::Realized { value: coord, .. } = m.vertex_cache(vh) else {
@@ -542,7 +542,7 @@ fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
         ("o + dir", [r(0), r(0), r(i128::MAX)], [r(1), r(0), r(0)]),
     ] {
         let wide =
-            nacre_topo::CylinderDef::new(origin, z, ref_dir, nacre_exact::BigRat::from(r(1)))
+            nacre_topo::CylinderRat::new(origin, z, ref_dir, nacre_exact::BigRat::from(r(1)))
                 .unwrap();
         assert!(CylinderStatement::read(&wide).is_none(), "{what}");
         assert!(
@@ -561,7 +561,7 @@ fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
         .map(|&f| m.face(f).surface)
         .find(|&h| matches!(m.surface(h), Surface::Plane { .. }))
         .expect("a cap");
-    let tipless = nacre_topo::CylinderDef::new(
+    let tipless = nacre_topo::CylinderRat::new(
         [r(0), r(0), r(i128::MAX)],
         z,
         [r(1), r(0), r(0)],
@@ -600,7 +600,7 @@ fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
         ),
     ] {
         let def =
-            nacre_topo::CylinderDef::new(origin, slant, ref_dir, nacre_exact::BigRat::from(r(1)))
+            nacre_topo::CylinderRat::new(origin, slant, ref_dir, nacre_exact::BigRat::from(r(1)))
                 .unwrap();
         let cyl = push_cylinder_realized(&mut m, figure, def, motion);
         assert_eq!(
@@ -678,7 +678,7 @@ fn a_seam_past_the_replay_budget_waits_for_the_paid_door() {
     else {
         panic!("a lateral face")
     };
-    let wider = nacre_topo::CylinderDef::new(
+    let wider = nacre_topo::CylinderRat::new(
         def.origin(),
         def.dir(),
         def.ref_dir(),
@@ -723,7 +723,7 @@ fn a_seam_past_the_replay_budget_waits_for_the_paid_door() {
 #[test]
 fn the_rank_runs_about_the_axis_from_the_seam() {
     let ys = |seam: [Rat; 3]| {
-        let def = nacre_topo::CylinderDef::new(
+        let def = nacre_topo::CylinderRat::new(
             [r(2), r(2), r(0)],
             [r(0), r(0), r(1)],
             seam,

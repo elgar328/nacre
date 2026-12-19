@@ -1546,8 +1546,8 @@ fn a_sections_radial_and_tangent_are_read_off_the_axis() {
 }
 
 /// The `z`-axis cylinder of radius 2 the section-order fixtures stand on.
-fn z_cylinder_r2() -> crate::CylinderDef {
-    crate::CylinderDef::new(
+fn z_cylinder_r2() -> crate::CylinderRat {
+    crate::CylinderRat::new(
         [ri(0); 3],
         [ri(0), ri(0), ri(1)],
         [ri(1), ri(0), ri(0)],
@@ -1740,14 +1740,14 @@ proptest::proptest! {
     }
 }
 
-/// **One surface, however it is stated** — [`crate::CylinderDef::same_surface`] holds through the
+/// **One surface, however it is stated** — [`crate::CylinderRat::same_surface`] holds through the
 /// origin slid along the axis, the axis scaled (and reversed), the seam turned; a step off the
 /// axis, a tilt or another radius is another surface. The last pair is one whose origins differ
 /// by more than `Rat` can state — a checked subtraction would have run out — and it is answered.
 #[test]
 fn two_statements_of_one_cylinder_are_one_surface() {
     let def = |o: [Rat; 3], m: [Rat; 3], e: [Rat; 3], r2: i128| {
-        crate::CylinderDef::new(o, m, e, big(r2)).expect("a cylinder")
+        crate::CylinderRat::new(o, m, e, big(r2)).expect("a cylinder")
     };
     let (o, m, e) = (
         [ri(1), ri(2), ri(3)],
@@ -1837,7 +1837,7 @@ fn the_shape_of_a_meet_is_one_answer_on_both_roads() {
     ] {
         for r2 in [4, 2, 25] {
             for o in [[0, 0, 0], [1, -1, 2]] {
-                let def = crate::CylinderDef::new(o.map(ri), m.map(ri), e.map(ri), big(r2))
+                let def = crate::CylinderRat::new(o.map(ri), m.map(ri), e.map(ri), big(r2))
                     .expect("a cylinder");
                 for p in &planes {
                     for q in &planes {
@@ -1866,7 +1866,7 @@ fn a_meet_past_rat_keeps_its_shape() {
     let s = 2.0000000000000003e-7;
     let h = s / 2.0;
     let rr = d(5e-8);
-    let def = crate::CylinderDef::new(
+    let def = crate::CylinderRat::new(
         [d(h), d(h), d(-h)],
         [ri(0), ri(0), ri(1)],
         [ri(0), ri(-1), ri(0)],

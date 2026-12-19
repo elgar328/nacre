@@ -7,7 +7,7 @@ use super::*;
 ///   the statement pins no cross-section at all;
 /// * `ref_dir` is **not perpendicular** to the axis ([`dot_sign_rat`], exact and total). The
 ///   general recipe would project it, and that is deliberately **not** done here: a caller who
-///   needs the frame of a `CylinderDef` gets a frame whose `û·dir = 0` is a *fact*, not a
+///   needs the frame of a `CylinderRat` gets a frame whose `û·dir = 0` is a *fact*, not a
 ///   derivation, because everything downstream (`quad::cylinder_radial_side` reduces to
 ///   `‖dir‖²·r²·(û·û − 1)`) is sound only when that holds exactly.
 /// * a norm is **irrational**, or the arithmetic left `i128` ([`inv_sqrt_rat`]).
@@ -83,9 +83,9 @@ fn dot_ints(a: &[num_bigint::BigInt; 3], b: &[num_bigint::BigInt; 3]) -> num_big
 /// `t₁ = −(n·(A×U))/(n·A)·√(r²/U·U)`, read as the nearest `f64` of `±√(q²s)` ([`sqrt_f64`]) — so
 /// a zero is `+0.0` exactly. `None` where the plane holds the axis direction (`n·A = 0`: no
 /// section), or where a component's nearest `f64` is not normal, as every `_f64` realization
-/// answers; a zero axis or a `ref_dir` along it is no statement ([`CylinderDef::new`]).
+/// answers; a zero axis or a `ref_dir` along it is no statement ([`CylinderRat::new`]).
 #[doc(hidden)]
-pub fn rim_tilt_f64(name: &PlaneName, def: &CylinderDef) -> Option<[f64; 2]> {
+pub fn rim_tilt_f64(name: &PlaneName, def: &CylinderRat) -> Option<[f64; 2]> {
     use num_bigint::BigInt;
     use num_traits::{Signed, Zero};
     let [n0, n1, n2, _] = name.coeff_ints();
@@ -175,7 +175,7 @@ pub fn off_axis_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
 /// `None` where a value leaves `i128`.
 ///
 /// For every cylinder the kit builds, `ref_dir` is already across the axis, so the corpus cannot
-/// tell this from `(m·m)·ref_dir` — the unit tests are what lock it. `CylinderDef::new` asks only
+/// tell this from `(m·m)·ref_dir` — the unit tests are what lock it. `CylinderRat::new` asks only
 /// `ref_dir × dir ≠ 0`: a slanted `ref_dir` is a representable statement, and this is the step that
 /// keeps its seam on the rim.
 #[doc(hidden)]
@@ -800,14 +800,14 @@ pub fn point_axis_side_branch(
 /// is rational, the radius need not be — [`Self::radius_rat`] gives it exactly when it is rational,
 /// [`Self::radius_f64`] as a number.
 ///
-/// Built only by [`CylinderDef::new`], which refuses a statement that names no cylinder.
+/// Built only by [`CylinderRat::new`], which refuses a statement that names no cylinder.
 // The component form is the cylinder's analogue of a plane's *points* — a direct lift of the
 // caller's vocabulary, never a derived product (the shape refused for plane coefficients). The f64
 // cache holds the realized unit frame; this holds what the cylinder *is*. The seam is model
 // geometry, not a chart choice: the rational half-angle chart puts its excluded point on it. The
 // fields are private so a literal cannot bypass the check.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct CylinderDef {
+pub struct CylinderRat {
     origin: [Rat; 3],
     dir: [Rat; 3],
     ref_dir: [Rat; 3],
@@ -820,7 +820,7 @@ pub struct CylinderDef {
     r2: BigRat,
 }
 
-impl CylinderDef {
+impl CylinderRat {
     /// The checked constructor — `None` when the statement means no cylinder, and **only then**:
     /// a zero `dir`, a non-positive squared radius `r2`, or a `ref_dir` with no component
     /// perpendicular to the axis (`ref_dir × dir = 0`, which a zero `ref_dir` satisfies too). The
@@ -839,7 +839,7 @@ impl CylinderDef {
         if parallel_rat(&ref_dir, &dir) {
             return None;
         }
-        Some(CylinderDef {
+        Some(CylinderRat {
             origin,
             dir,
             ref_dir,
@@ -872,7 +872,7 @@ impl CylinderDef {
     /// else the statements say: where the origin sits on the line, the axis's sign and length,
     /// the seam direction. Exact and total — a pair is one surface or it is proved not to be, for
     /// numbers of any width.
-    pub fn same_surface(&self, other: &CylinderDef) -> bool {
+    pub fn same_surface(&self, other: &CylinderRat) -> bool {
         self.r2 == other.r2
             && parallel_rat(&self.dir, &other.dir)
             && crate::quad::on_axis(&other.origin, &self.origin, &self.dir)

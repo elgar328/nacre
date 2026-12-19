@@ -281,7 +281,7 @@ fn circle_centre_truth(
     cyl: Handle<nacre_topo::Surface>,
     cap: Handle<nacre_topo::Surface>,
 ) -> Option<[f64; 3]> {
-    let def = m.world_cylinder_def(cyl).ok()?;
+    let def = m.world_cylinder_rat(cyl).ok()?;
     let k = *m.world_plane_name(cap).ok()?.narrow()?;
     let (o, d) = (def.origin(), def.dir());
     let dot = |v: &[Rat; 3]| -> Option<Rat> {
@@ -1322,7 +1322,7 @@ fn measure_census() {
     // z = 0), and the offset boss under a rigid motion and a non-dyadic translation, whose `f64`
     // images round while the statements move exactly. Rows stand only where **both** profiles dump
     // them: the transport row (`offset-out` under `rz90 + t(5,−3,2)`) rests on the transport law —
-    // without it, `world_cylinder_def`'s postcondition (a `debug_assert`) takes the dev census down
+    // without it, `world_cylinder_rat`'s postcondition (a `debug_assert`) takes the dev census down
     // there while release answers «disjoint» (Fuse 2 bodies, Cut the plate untouched, Common
     // empty): the silent wrong answer the law closes.
     {

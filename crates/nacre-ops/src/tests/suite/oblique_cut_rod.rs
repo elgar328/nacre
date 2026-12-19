@@ -200,7 +200,7 @@ fn a_rods_oblique_end_carries_the_truths_tilt() {
             .find(|&h| matches!(m.surface(h), Surface::Cylinder { .. }))
             .expect("a rim's cylinder");
         assert!(
-            m.world_cylinder_def(cyl).is_err(),
+            m.world_cylinder_rat(cyl).is_err(),
             "{k}: the turned rod has no world statement"
         );
         assert_eq!(tilt, [2.0 * k, 0.0], "{k}: the turned rim's tilt");

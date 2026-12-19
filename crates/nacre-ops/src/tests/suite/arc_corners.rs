@@ -185,7 +185,7 @@ fn the_rank_follows_the_seam_of_the_first_cylinder() {
     let r = Rat::from_int;
     let z = [r(0), r(0), r(1)];
     let cyl = |o: [i128; 3], e: [i128; 3]| {
-        nacre_topo::CylinderDef::new(o.map(r), z, e.map(r), nacre_exact::BigRat::from(r(25)))
+        nacre_topo::CylinderRat::new(o.map(r), z, e.map(r), nacre_exact::BigRat::from(r(25)))
             .expect("a cylinder")
     };
     let other = cyl([0, 5, 0], [1, 0, 0]);

@@ -9,7 +9,7 @@
 //!   exact cosines and sines ([`Angle::cos_sin_rat`]), and every angle realizes as `f64`
 //!   ([`Angle::cos_sin_f64`]). [`BigRat`] holds a square too wide for `Rat` (a cylinder's `r²`).
 //! - **Names and motions.** A plane's canonical name ([`PlaneName`]), a cylinder's statement
-//!   ([`CylinderDef`]), and the exact rigid motions ([`Isometry`], [`Rotation`] about an
+//!   ([`CylinderRat`]), and the exact rigid motions ([`Isometry`], [`Rotation`] about an
 //!   [`Axis`]).
 //! - **A sketch's sign.** [`orient2d_rat`] answers which side of a line a rational point is on
 //!   ([`Orient`]); [`Mag`] is the upper bound a cache or a judgement reports its width in.
