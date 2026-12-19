@@ -251,7 +251,7 @@ fn a_turned_cylinder_cache_is_its_chain_rounded_once() {
             "{axis:?}"
         );
         let statement = CylinderStatement::read(&def).expect("the statement");
-        let hp = world_cylinder_hp(&m, &def, &statement, motion, 512).expect("the chain");
+        let hp = world_cylinder_hp(&m, &statement, motion, 512).expect("the chain");
         let read = |v: [HpBounded; 3]| Realization(Arm::Approached(v)).to_f64().unwrap().0;
         let Some(cache) = m.surface_cache(lateral).cylinder() else {
             unreachable!()
@@ -487,14 +487,14 @@ fn a_turned_cylinder_seam_is_realized_where_it_meets_its_cap() {
     }
 }
 
-/// **A refusal the statement shows is no cost.** A cylinder statement whose rationals leave
-/// `Rat` — `e₁·e₁` past `i128`, or the tip `o + dir` — has no road at any depth, so on a chain
-/// one node past [`CHEAP_REPLAY_COST_CAP`] the cheap road answers `Unrealized`, not `Ceiling`
-/// (a promise that a paid realization can still answer); a rim's centre, which reads only the
-/// tip `o + dir`, and a tilted rim's tilt likewise. The fixture's own statement on that chain
-/// is the control: stopped by the cost.
+/// **A statement whose rationals leave `Rat` has a road all the same.** A cylinder statement
+/// with `e₁·e₁` past `i128`, or the tip `o + dir`, cannot be replayed on rational points; it is
+/// read in its own numbers through the chain's basis instead, so on a chain one node past
+/// [`CHEAP_REPLAY_COST_CAP`] the cheap road answers `Ceiling` — stopped by the cost, as the
+/// fixture's own statement is, and not for want of a road — and unmoved it is realized. A rim's
+/// centre and a tilted rim's tilt likewise.
 #[test]
-fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
+fn a_statement_wider_than_rat_is_stopped_by_the_cost_and_not_for_want_of_a_road() {
     use nacre_exact::{Angle, Axis, Isometry, Rotation};
     let mut m = Model::new();
     let mut solid = crate::fixtures::cylinder(
@@ -544,14 +544,31 @@ fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
         let wide =
             nacre_topo::CylinderRat::new(origin, z, ref_dir, nacre_exact::BigRat::from(r(1)))
                 .unwrap();
-        assert!(CylinderStatement::read(&wide).is_none(), "{what}");
+        assert!(CylinderStatement::of_rat(&wide).is_none(), "{what}");
+        let wide = nacre_topo::CylinderDef::from(wide);
+        assert!(CylinderStatement::read(&wide).is_some(), "{what}");
         assert!(
             matches!(
                 cylinder_realization(&m, &wide, motion, Budget::Cheap),
-                Road::Unrealized
+                Road::Ceiling
             ),
             "{what}"
         );
+        let Road::Realized(read) = cylinder_realization(&m, &wide, None, Budget::Cheap) else {
+            panic!("{what}: unmoved, the statement is realized")
+        };
+        assert_eq!(
+            read.cylinder.axis().origin().as_array(),
+            origin.map(|c| c.to_f64()),
+            "{what}"
+        );
+        assert_eq!(read.cylinder.axis().direction().as_array(), [0.0, 0.0, 1.0]);
+        assert_eq!(
+            read.cylinder.ref_dir().as_array(),
+            [1.0, 0.0, 0.0],
+            "{what}"
+        );
+        assert_eq!(read.cylinder.radius(), 1.0, "{what}");
     }
     // A rim's centre reads only the axis tip, and reads it before its cost the same way.
     let cap = m
@@ -579,7 +596,7 @@ fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
     for pair in [[cyl, cap], [cap, cyl]] {
         assert!(matches!(
             rim_centre(&m, pair, Budget::Cheap, &mut PlaneMemo::default()),
-            Road::Unrealized
+            Road::Ceiling
         ));
     }
     assert!(matches!(
@@ -589,15 +606,10 @@ fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
     // A tilted rim's tilt reads the whole statement before its cost the same way: an axis
     // `(0, 1, 1)` is oblique to the cap.
     let slant = [r(0), r(1), r(1)];
-    for (what, origin, ref_dir, ceiling) in [
-        ("control", [r(0); 3], [r(1), r(0), r(0)], true),
-        ("e₁·e₁", [r(0); 3], [r(1 << 64), r(0), r(0)], false),
-        (
-            "o + dir",
-            [r(0), r(0), r(i128::MAX)],
-            [r(1), r(0), r(0)],
-            false,
-        ),
+    for (what, origin, ref_dir) in [
+        ("control", [r(0); 3], [r(1), r(0), r(0)]),
+        ("e₁·e₁", [r(0); 3], [r(1 << 64), r(0), r(0)]),
+        ("o + dir", [r(0), r(0), r(i128::MAX)], [r(1), r(0), r(0)]),
     ] {
         let def =
             nacre_topo::CylinderRat::new(origin, slant, ref_dir, nacre_exact::BigRat::from(r(1)))
@@ -609,10 +621,7 @@ fn a_statement_with_no_road_is_refused_before_the_cost_is_weighed() {
             "{what}"
         );
         let road = rim_tilt(&m, [cyl, cap], Budget::Cheap, &mut PlaneMemo::default());
-        match ceiling {
-            true => assert!(matches!(road, Road::Ceiling), "{what}: {road:?}"),
-            false => assert!(matches!(road, Road::Unrealized), "{what}: {road:?}"),
-        }
+        assert!(matches!(road, Road::Ceiling), "{what}: {road:?}");
     }
 }
 
@@ -678,6 +687,7 @@ fn a_seam_past_the_replay_budget_waits_for_the_paid_door() {
     else {
         panic!("a lateral face")
     };
+    let def = def.rat().expect("a statement in rationals");
     let wider = nacre_topo::CylinderRat::new(
         def.origin(),
         def.dir(),
@@ -784,4 +794,112 @@ fn a_read_out_coordinate_s_error_covers_its_rounding_at_any_size() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// **A statement with radicals in it is realized through its chain as a rational one is.** A
+/// cylinder about the line through `(√2, √3, ⅓)` along `(0, 1, 2)`, its seam toward `(√5, 1, 0)`
+/// and its radius `1 + √2`, has no rational points to replay; it rides the chain's basis
+/// ([`ChainBasis`]). Three things hold it there, unmoved and behind a 37° turn about a pivot off
+/// the origin (so a missing `R(0)` or a direction carried as a point would show):
+///
+/// - against the same cylinder with each radical rounded to 40 binary places, which is in
+///   rationals and replays on points — the other road — to within what that rounding moves it;
+/// - unmoved, the origin is each number's nearest `f64` and the radius `1 + √2`'s;
+/// - the cheap rungs' `f64`s are the audit rung's, the rounding done once.
+#[test]
+fn a_statement_with_radicals_rides_the_chain_as_a_rational_one_does() {
+    use nacre_exact::{Angle, Axis, BigRat, Isometry, NumDef, Rotation};
+    let mut m = Model::new();
+    let c = crate::fixtures::cylinder(
+        &mut m,
+        Point3::from_array([1.0, 2.0, 0.5]),
+        nacre_math::Vector3::from_array([0.0, 0.0, 1.0]),
+        1.5,
+        2.0,
+    );
+    let Ok(crate::OpOutput::Transform { solid }) = crate::apply(
+        &mut m,
+        &crate::Operation::Transform {
+            solid: c.solid,
+            isometry: Isometry::rotation(Rotation {
+                axis: Axis::X,
+                pivot: [r(1), r(2), r(3)],
+                angle: Angle::from_deg(r(37)).unwrap(),
+            }),
+        },
+    ) else {
+        panic!("the turn")
+    };
+    let leaf = m
+        .shell(m.solid(solid).outer)
+        .faces
+        .iter()
+        .find_map(|&f| match m.surface(m.face(f).surface) {
+            Surface::Cylinder { motion, .. } => *motion,
+            _ => None,
+        })
+        .expect("a turn off the quarters is recorded");
+    let n = |v: i128| NumDef::from(r(v));
+    let root = |v: i128| n(v).sqrt().unwrap();
+    let third = NumDef::from(Rat::new(1, 3).unwrap());
+    let dir = [r(0), r(1), r(2)];
+    let stated = nacre_topo::CylinderDef::new(
+        [root(2), root(3), third],
+        dir,
+        [root(5), n(1), n(0)],
+        n(3).add(&n(2).mul(&root(2))),
+    )
+    .expect("a cylinder");
+    assert!(stated.rat().is_err());
+    // Each radical to 40 binary places, as a `Rat`.
+    let near = |x: &NumDef| {
+        let scaled = (x.nearest_f64().unwrap() * f64::from(1u32 << 20) * f64::from(1u32 << 20))
+            .round() as i128;
+        Rat::new(scaled, 1 << 40).unwrap()
+    };
+    let radius = near(&n(1).add(&root(2)));
+    let rounded = nacre_topo::CylinderRat::new(
+        [near(&root(2)), near(&root(3)), Rat::new(1, 3).unwrap()],
+        dir,
+        [near(&root(5)), r(1), r(0)],
+        BigRat::square_of(radius),
+    )
+    .expect("a cylinder");
+    let rounded = nacre_topo::CylinderDef::from(rounded);
+    assert!(matches!(
+        CylinderStatement::read(&rounded).expect("read").axis,
+        AxisStatement::Rat { .. }
+    ));
+    let frame = |c: &nacre_geom::Cylinder| {
+        [
+            c.axis().origin().as_array(),
+            c.axis().direction().as_array(),
+            c.ref_dir().as_array(),
+            [c.radius(), 0.0, 0.0],
+        ]
+    };
+    for motion in [None, Some(leaf)] {
+        let realized = |def: &nacre_topo::CylinderDef, budget: Budget| match cylinder_realization(
+            &m, def, motion, budget,
+        ) {
+            Road::Realized(read) => frame(&read.cylinder),
+            _ => panic!("{motion:?}: no realization"),
+        };
+        let cheap = realized(&stated, Budget::Cheap);
+        assert_eq!(cheap, realized(&stated, Budget::Audit), "{motion:?}");
+        let other = realized(&rounded, Budget::Cheap);
+        for (a, b) in cheap.iter().flatten().zip(other.iter().flatten()) {
+            assert!((a - b).abs() < 1e-11, "{motion:?}: {cheap:?} / {other:?}");
+        }
+        // The rounding is seen: the two statements are not one cylinder to the last place.
+        assert_ne!(cheap, other, "{motion:?}");
+        if motion.is_none() {
+            assert_eq!(
+                cheap[0],
+                [2f64.sqrt(), 3f64.sqrt(), 1.0 / 3.0],
+                "the origin as stated"
+            );
+            assert_eq!(cheap[3][0], n(1).add(&root(2)).nearest_f64().unwrap());
+        }
+    }
 }

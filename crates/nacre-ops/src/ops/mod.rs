@@ -228,6 +228,11 @@ pub enum OpError {
     // A prism built silently in f64 instead would record no exact points and could not survive a
     // motion — a named reject is the honest answer.
     PlaneWithoutExactForm,
+    /// A corner a prism names on an arc wall — where the arc meets a straight wall or another
+    /// arc — stands on a cylinder whose statement is not in rationals: a number of it is written
+    /// with a radical, or is wider than `Rat`. Such a cylinder is a cylinder like any other (a
+    /// whole circle of it extrudes); the corner's place about its axis is ranked on rationals.
+    CylinderWithoutRationalForm,
     /// A [`SketchFrame::named`] coordinate (origin or `ref_dir`) outside the decimal window
     /// (`Rat::from_decimal`), so the frame claim has no exact statement to check. The frame
     /// sibling of [`OpError::ProfileOutsideDecimalWindow`] and [`OpError::DistOutsideDecimalWindow`].
@@ -367,6 +372,9 @@ impl std::fmt::Display for OpError {
             Self::PlaneWithoutExactForm => {
                 f.write_str("a plane or a point on it has no exact form to build in")
             }
+            Self::CylinderWithoutRationalForm => f.write_str(
+                "a corner on an arc wall stands on a cylinder whose statement is not in rationals",
+            ),
             Self::FrameOutsideDecimalWindow => {
                 f.write_str("a sketch frame coordinate is outside the decimal window")
             }

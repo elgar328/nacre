@@ -26,6 +26,11 @@ pub(super) fn pierce_def(
         .surface_name(plane)
         .and_then(|n| n.narrow().copied())
         .ok_or(OpError::PlaneWithoutExactForm)?;
+    // The rulings are ranked on rationals; a cylinder stated off them is named for that, before
+    // any arithmetic on the corner is.
+    let def = &def
+        .rat()
+        .map_err(|_| OpError::CylinderWithoutRationalForm)?;
     // An overflow is a point with no exact form here, the name the other door gives too.
     let rulings = crate::realize::wall_rulings(def, &wall).ok_or(OpError::PlaneWithoutExactForm)?;
     let across = crate::realize::pair_feet_plane(def).ok_or(OpError::PlaneWithoutExactForm)?;
@@ -77,6 +82,11 @@ pub(super) fn pair_def(
     if m0 != m1 {
         return Err(OpError::DegenerateGeometry);
     }
+    // The rulings are ranked on rationals, as `pierce_def`'s are.
+    let (Ok(c0), Ok(c1)) = (c0.rat(), c1.rat()) else {
+        return Err(OpError::CylinderWithoutRationalForm);
+    };
+    let (c0, c1) = (&c0, &c1);
     // An overflow is a point with no exact form here, the name `pierce_def` gives the same decline.
     let rulings = crate::realize::pair_rulings(c0, c1).ok_or(OpError::PlaneWithoutExactForm)?;
     let across = crate::realize::pair_feet_plane(c0).ok_or(OpError::PlaneWithoutExactForm)?;

@@ -468,8 +468,8 @@ pub(crate) fn realize_vertex_cache_accel(
     // shared-frame road replays one point through one chain; the mixed road ([`build_meet`])
     // replays three witness points through each carrier's chain, so under the same budget it
     // counts their sum. (The plane funnel guards the chain's depth instead — `push_plane_realized`
-    // — and so does a seam met in the world, [`seam_point_met`]: three points through the
-    // cylinder's chain and, for a cap without a world name, three through the cap's; the
+    // — and so does a seam met in the world, [`seam_point_met`]: the cylinder through its own
+    // chain and, for a cap without a world name, three points through the cap's; the
     // per-carrier depth test above is its guard, `deep` sending it to `CostCap`. A pierce or
     // cylinder-pair point on its ruling, [`ruling_point`], replays the ruling's foot and the
     // axis through the cylinder's chain and the plane as a seam's cap is: the same per-carrier
@@ -695,7 +695,7 @@ pub(crate) fn push_plane_through_realized(
 pub(crate) fn push_cylinder_realized(
     model: &mut Model,
     figure: nacre_geom::Cylinder,
-    def: nacre_topo::CylinderRat,
+    def: impl Into<nacre_topo::CylinderDef>,
     motion: Option<Handle<nacre_topo::MotionNode>>,
 ) -> Handle<Surface> {
     let h = model.push_cylinder(figure, def, motion);
@@ -923,7 +923,7 @@ struct CylinderRead {
 /// The cache [`push_cylinder_realized`] describes, on `budget`'s rungs.
 fn cylinder_realization(
     model: &Model,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_topo::CylinderDef,
     motion: Option<Handle<nacre_topo::MotionNode>>,
     budget: Budget,
 ) -> Road<CylinderRead> {
@@ -940,7 +940,7 @@ fn cylinder_realization(
     }
     let read = |v: [HpBounded; 3]| Realization(Arm::Approached(v)).to_f64();
     for &bits in budget.rungs() {
-        let Some(hp) = world_cylinder_hp(model, def, &statement, motion, bits) else {
+        let Some(hp) = world_cylinder_hp(model, &statement, motion, bits) else {
             return Road::Unrealized;
         };
         let frame = (|| {
@@ -961,7 +961,7 @@ fn cylinder_realization(
             )?;
             #[cfg(any(test, feature = "test-util"))]
             let interval = {
-                let r2 = HpBounded::of_rat(def.r2().narrow()?, bits);
+                let r2 = def.r2().hp(bits)?;
                 (kept.0, kept.1, kept_seam, r2.mul(&r2.inv_sqrt(bits)?, bits))
             };
             Some(CylinderRead {
@@ -996,7 +996,7 @@ pub(crate) struct CylinderHp {
     pub(crate) seam: [HpBounded; 3],
 }
 
-/// [`CylinderHp`] for the statement `def` under `motion` (`None`: the statement is the world).
+/// [`CylinderHp`] for a statement under `motion` (`None`: the statement is the world).
 ///
 /// **A direction is the difference of two replayed points.** The chain is affine — turns,
 /// translations, reflections, frames — so the image of a direction `v` is `R(o + v) − R(o)`: the
@@ -1004,21 +1004,27 @@ pub(crate) struct CylinderHp {
 /// ([`carried_name_normal`]). Replaying `v` as if it were a point would carry the translation
 /// into the direction.
 ///
-/// `statement` is `def`'s rationals ([`CylinderStatement::read`]), so this refuses only where the
-/// chain cannot be read — the caller keeps what it had.
+/// `statement` is the cylinder's own reading ([`CylinderStatement::read`]), so this refuses only
+/// where the chain cannot be read — the caller keeps what it had.
 fn world_cylinder_hp(
     model: &Model,
-    def: &nacre_topo::CylinderRat,
     statement: &CylinderStatement,
     motion: Option<Handle<nacre_topo::MotionNode>>,
     bits: usize,
 ) -> Option<CylinderHp> {
     let chain = cylinder_chain(model, motion)?;
-    let (origin, axis) = axis_hp(def, &statement.axis_tip, &chain, bits)?;
-    let across = replayed_offset(&statement.seam_tip, &origin, &chain, bits)?;
-    // `r / |e₁|` read as `√(r² / e₁·e₁)` — one rational under one root.
-    let q = HpBounded::of_rat(statement.q, bits);
-    let k = q.mul(&q.inv_sqrt(bits)?, bits);
+    let (origin, axis) = axis_hp(&statement.axis, &chain, bits)?;
+    let (across, k) = match &statement.seam {
+        SeamStatement::Rat { tip, q } => {
+            // `r / |e₁|` read as `√(r² / e₁·e₁)` — one rational under one root.
+            let q = HpBounded::of_rat(*q, bits);
+            let k = q.mul(&q.inv_sqrt(bits)?, bits);
+            (replayed_offset(tip, &origin, &chain, bits)?, k)
+        }
+        SeamStatement::Stated { e1, k } => {
+            (ChainBasis::read(&chain, bits)?.dir(e1, bits)?, k.hp(bits)?)
+        }
+    };
     let seam = core::array::from_fn(|i| across[i].mul(&k, bits));
     Some(CylinderHp { origin, axis, seam })
 }
@@ -1035,23 +1041,99 @@ fn cylinder_chain(
     }
 }
 
-/// **What a cylinder statement says in rationals, read before any chain is walked** — the tips
-/// whose images give the axis and the seam direction, and the square of the factor that scales the
-/// seam's direction to the radius. Every road asks it before weighing a cost, so a refusal the
-/// statement alone shows is never filed as a cost, and [`world_cylinder_hp`] uses what was asked.
+/// **What a cylinder statement says, read before any chain is walked** — the axis, the seam's
+/// direction across it, and the factor that scales that direction to the radius. Every road asks
+/// it before weighing a cost, so a refusal the statement alone shows is never filed as a cost, and
+/// [`world_cylinder_hp`] uses what was asked.
 struct CylinderStatement {
-    /// `o + dir` ([`axis_tip`]).
-    axis_tip: [nacre_exact::Rat; 3],
-    /// `o + e₁`, `e₁ = (dir·dir)·ref_dir − (ref_dir·dir)·dir` the part of `ref_dir` across the axis.
-    seam_tip: [nacre_exact::Rat; 3],
-    /// `r² / (e₁·e₁)`.
-    q: nacre_exact::Rat,
+    axis: AxisStatement,
+    seam: SeamStatement,
+}
+
+/// **A statement's axis, as the replay reads it.**
+///
+/// A chain is replayed on rational points ([`WitnessPoint::at`]). A statement in rationals is read
+/// that way — its origin and the tip `o + dir`. A statement with a number `Rat` does not hold (a
+/// radical, a width) has no such points, and is read through the chain's own basis
+/// ([`ChainBasis`]) instead; that reading needs nothing of the numbers but their intervals, so it
+/// has no refusal.
+enum AxisStatement {
+    Rat {
+        origin: [nacre_exact::Rat; 3],
+        /// `o + dir`.
+        tip: [nacre_exact::Rat; 3],
+    },
+    Stated {
+        origin: [nacre_exact::NumDef; 3],
+        dir: [nacre_exact::Rat; 3],
+    },
+}
+
+impl AxisStatement {
+    fn read(def: &nacre_topo::CylinderDef) -> Self {
+        match def.rat().ok().and_then(|r| AxisStatement::of_rat(&r)) {
+            Some(axis) => axis,
+            None => AxisStatement::Stated {
+                origin: def.origin().clone(),
+                dir: def.dir(),
+            },
+        }
+    }
+
+    /// The rational reading — `None` where the tip `o + dir` leaves `Rat`.
+    fn of_rat(def: &nacre_topo::CylinderRat) -> Option<Self> {
+        Some(AxisStatement::Rat {
+            origin: def.origin(),
+            tip: nacre_exact::vec_add_rat(&def.origin(), &def.dir())?,
+        })
+    }
+}
+
+/// The seam's part of a [`CylinderStatement`], in [`AxisStatement`]'s two readings: with
+/// `e₁ = (dir·dir)·ref_dir − (ref_dir·dir)·dir` the part of `ref_dir` across the axis.
+enum SeamStatement {
+    Rat {
+        /// `o + e₁`.
+        tip: [nacre_exact::Rat; 3],
+        /// `r² / (e₁·e₁)`.
+        q: nacre_exact::Rat,
+    },
+    Stated {
+        e1: [nacre_exact::NumDef; 3],
+        /// `r / |e₁|`.
+        k: nacre_exact::NumDef,
+    },
 }
 
 impl CylinderStatement {
-    /// `def`'s rationals — `None` where `e₁`, its square, `r² / e₁·e₁` or a tip leaves `Rat`, or
-    /// `r²` is wider than `Rat`.
-    fn read(def: &nacre_topo::CylinderRat) -> Option<Self> {
+    /// The statement's reading: in rationals where every part of it stays in `Rat`, otherwise in
+    /// its own numbers. `None` only where a part cannot be formed at all, which the constructor's
+    /// guarantees (`ref_dir` off the axis) rule out.
+    fn read(def: &nacre_topo::CylinderDef) -> Option<Self> {
+        if let Some(read) = def.rat().ok().and_then(|r| Self::of_rat(&r)) {
+            return Some(read);
+        }
+        use nacre_exact::NumDef;
+        let m = def.dir().map(NumDef::from);
+        let e = def.ref_dir();
+        let dot = |a: &[NumDef; 3], b: &[NumDef; 3]| {
+            a[0].mul(&b[0]).add(&a[1].mul(&b[1])).add(&a[2].mul(&b[2]))
+        };
+        let (mm, em) = (dot(&m, &m), dot(e, &m));
+        let e1: [NumDef; 3] = core::array::from_fn(|k| mm.mul(&e[k]).sub(&em.mul(&m[k])));
+        let k = def.r2().div(&dot(&e1, &e1))?.sqrt()?;
+        Some(CylinderStatement {
+            axis: AxisStatement::Stated {
+                origin: def.origin().clone(),
+                dir: def.dir(),
+            },
+            seam: SeamStatement::Stated { e1, k },
+        })
+    }
+
+    /// The rational reading — `None` where `e₁`, its square, `r² / e₁·e₁` or a tip leaves `Rat`,
+    /// or `r²` is wider than `Rat`.
+    fn of_rat(def: &nacre_topo::CylinderRat) -> Option<Self> {
         let e1 = nacre_exact::off_axis_scaled_rat(&def.ref_dir(), &def.dir())?;
         let ee = nacre_exact::dot_rat(&e1, &e1)?;
         let q = def
@@ -1059,36 +1141,86 @@ impl CylinderStatement {
             .narrow()?
             .checked_mul(nacre_exact::Rat::new(ee.denom(), ee.numer())?)?;
         Some(CylinderStatement {
-            axis_tip: axis_tip(def)?,
-            seam_tip: tip(def, &e1)?,
-            q,
+            axis: AxisStatement::of_rat(def)?,
+            seam: SeamStatement::Rat {
+                tip: nacre_exact::vec_add_rat(&def.origin(), &e1)?,
+                q,
+            },
         })
     }
 }
 
-/// `o + dir` — the tip [`axis_hp`] replays, `None` where it leaves `Rat`. The part of
-/// [`CylinderStatement`] a road that reads only the axis asks before its cost.
-fn axis_tip(def: &nacre_topo::CylinderRat) -> Option<[nacre_exact::Rat; 3]> {
-    tip(def, &def.dir())
+/// **A chain as the affine map it is, at `bits`** — the image of the origin and of the three unit
+/// axes' directions, each the difference of two replayed points ([`world_cylinder_hp`]'s rule).
+///
+/// The image of a stated point `o` is then `R(0) + Σ oₖ·(R(eₖ) − R(0))`, and of a direction `v`
+/// the sum alone: a chain is replayed on rational points, and this is how a point that is not one
+/// rides it — its numbers enter as intervals, the chain as itself.
+struct ChainBasis {
+    at_zero: [HpBounded; 3],
+    columns: [[HpBounded; 3]; 3],
 }
 
-/// `o + v` for the statement's origin `o`.
-fn tip(def: &nacre_topo::CylinderRat, v: &[nacre_exact::Rat; 3]) -> Option<[nacre_exact::Rat; 3]> {
-    nacre_exact::vec_add_rat(&def.origin(), v)
+impl ChainBasis {
+    fn read(chain: &[nacre_judge::MoveNode], bits: usize) -> Option<Self> {
+        let rat = nacre_exact::Rat::from_int;
+        let image =
+            |p: [nacre_exact::Rat; 3]| Some(replay(WitnessPoint::at(p), chain)?.coord_hp(bits));
+        let at_zero = image([rat(0); 3])?;
+        let column = |k: usize| -> Option<[HpBounded; 3]> {
+            let mut e = [rat(0); 3];
+            e[k] = rat(1);
+            let p = image(e)?;
+            Some(core::array::from_fn(|i| p[i].sub(&at_zero[i], bits)))
+        };
+        let columns = [column(0)?, column(1)?, column(2)?];
+        Some(ChainBasis { at_zero, columns })
+    }
+
+    /// The image of the direction `v` — `None` where a number of `v` has no interval
+    /// ([`nacre_exact::NumDef::hp`]).
+    fn dir(&self, v: &[nacre_exact::NumDef; 3], bits: usize) -> Option<[HpBounded; 3]> {
+        let mut out: [HpBounded; 3] =
+            core::array::from_fn(|_| HpBounded::of_rat(nacre_exact::Rat::from_int(0), bits));
+        for (k, x) in v.iter().enumerate() {
+            // A coordinate stated as zero adds nothing, its column's radius included.
+            if x.as_rat().is_some() && x.sign() == nacre_exact::Orient::Zero {
+                continue;
+            }
+            let x = x.hp(bits)?;
+            for (o, c) in out.iter_mut().zip(&self.columns[k]) {
+                *o = o.add(&c.mul(&x, bits), bits);
+            }
+        }
+        Some(out)
+    }
+
+    /// The image of the point `o`.
+    fn point(&self, o: &[nacre_exact::NumDef; 3], bits: usize) -> Option<[HpBounded; 3]> {
+        let d = self.dir(o, bits)?;
+        Some(core::array::from_fn(|i| self.at_zero[i].add(&d[i], bits)))
+    }
 }
 
-/// **A cylinder's axis in the world at `bits`** — the statement's origin replayed through `chain`,
-/// and the axis as replayed, `R(o + dir) − R(o)` ([`world_cylinder_hp`]'s rule for a direction),
-/// `axis_tip` being `o + dir` ([`axis_tip`]).
+/// **A cylinder's axis in the world at `bits`** — the statement's origin carried through `chain`,
+/// and the axis as carried, `R(o + dir) − R(o)` ([`world_cylinder_hp`]'s rule for a direction).
 fn axis_hp(
-    def: &nacre_topo::CylinderRat,
-    axis_tip: &[nacre_exact::Rat; 3],
+    axis: &AxisStatement,
     chain: &[nacre_judge::MoveNode],
     bits: usize,
 ) -> Option<([HpBounded; 3], [HpBounded; 3])> {
-    let origin = replay(WitnessPoint::at(def.origin()), chain)?.coord_hp(bits);
-    let axis = replayed_offset(axis_tip, &origin, chain, bits)?;
-    Some((origin, axis))
+    match axis {
+        AxisStatement::Rat { origin, tip } => {
+            let origin = replay(WitnessPoint::at(*origin), chain)?.coord_hp(bits);
+            let axis = replayed_offset(tip, &origin, chain, bits)?;
+            Some((origin, axis))
+        }
+        AxisStatement::Stated { origin, dir } => {
+            let basis = ChainBasis::read(chain, bits)?;
+            let dir = dir.map(nacre_exact::NumDef::from);
+            Some((basis.point(origin, bits)?, basis.dir(&dir, bits)?))
+        }
+    }
 }
 
 /// The image of the direction `v` under `chain`, as the difference of two replayed points:
@@ -1556,9 +1688,9 @@ pub(crate) fn edge_given(
 /// ([`nacre_exact::rim_tilt_f64`]'s `[t₀, t₁]`), from the cylinder replayed through its chain and the
 /// plane's coefficients as the line arm reads them, at `bits`: with `A` the replayed axis and
 /// `e = r·ê` its seam scaled to the radius, `t₀ = −(n·e)·|A|/(n·A)` and `t₁ = −(n·(A×e))/(n·A)`.
-/// `Unrealized` where the pair is not a cylinder and a plane oblique to its axis, the statement's
-/// rationals leave `Rat` ([`CylinderStatement::read`]) or a chain cannot be read; `Ceiling` where the
-/// budget does not walk it or no rung decides.
+/// `Unrealized` where the pair is not a cylinder and a plane oblique to its axis, the statement has
+/// no reading ([`CylinderStatement::read`]) or a chain cannot be read; `Ceiling` where the budget
+/// does not walk it or no rung decides.
 fn rim_tilt(
     model: &Model,
     s: [Handle<Surface>; 2],
@@ -1588,7 +1720,7 @@ fn rim_tilt(
         return Road::Ceiling;
     }
     for &bits in budget.rungs() {
-        let Some(hp) = world_cylinder_hp(model, def, &statement, *motion, bits) else {
+        let Some(hp) = world_cylinder_hp(model, &statement, *motion, bits) else {
             return Road::Unrealized;
         };
         let Ok(plane) = plane_coeffs_hp(model, cap, bits, memo) else {
@@ -1627,7 +1759,7 @@ fn rim_tilt(
 /// [`edge_given`]'s circle arm: where the cylinder's axis, replayed through its chain, crosses the
 /// cap's plane (its coefficients as the line arm reads them), at `bits` — the meet a seam point
 /// makes with the seam's line instead ([`line_meets_plane_hp`]), with its bound. `Unrealized` where
-/// the pair is not a cylinder and a plane, the statement's axis tip leaves `Rat` ([`axis_tip`]) or
+/// the pair is not a cylinder and a plane, or
 /// a chain cannot be read; `Ceiling` where the budget does not walk it or no rung decides.
 fn rim_centre(
     model: &Model,
@@ -1643,10 +1775,7 @@ fn rim_centre(
     let Surface::Cylinder { def, motion } = model.surface(cyl) else {
         return Road::Unrealized;
     };
-    // No road, read off the statement before any cost is weighed.
-    let Some(axis_tip) = axis_tip(def) else {
-        return Road::Unrealized;
-    };
+    let axis = AxisStatement::read(def);
     let deep = |leaf: Option<Handle<nacre_topo::MotionNode>>| {
         leaf.is_some_and(|leaf| model.chain_deeper_than(leaf, CHEAP_REPLAY_COST_CAP))
     };
@@ -1661,7 +1790,7 @@ fn rim_centre(
         return Road::Unrealized;
     };
     for &bits in budget.rungs() {
-        let Some((origin, axis)) = axis_hp(def, &axis_tip, &chain, bits) else {
+        let Some((origin, axis)) = axis_hp(&axis, &chain, bits) else {
             return Road::Unrealized;
         };
         let Ok(plane) = plane_coeffs_hp(model, cap, bits, memo) else {
@@ -1921,7 +2050,7 @@ pub fn audit_rim_centre(model: &Model, e: Handle<Edge>, bits: usize) -> Option<R
         return None;
     };
     let chain = cylinder_chain(model, *motion)?;
-    let (o, a) = axis_hp(def, &axis_tip(def)?, &chain, bits)?;
+    let (o, a) = axis_hp(&AxisStatement::read(def), &chain, bits)?;
     let n = plane_coeffs_hp(model, cap, bits, &mut PlaneMemo::default()).ok()?;
     let centre = line_meets_plane_hp(&o, &a, &n, bits)
         .and_then(|c| Realization(Arm::Approached(c)).to_f64())
@@ -2149,8 +2278,8 @@ fn seam_point_met(
         return Err(RealizeError::NoCurvedPoint);
     };
     let statement = CylinderStatement::read(def).ok_or(RealizeError::NoCurvedPoint)?;
-    let hp = world_cylinder_hp(model, def, &statement, *motion, bits)
-        .ok_or(RealizeError::NoCurvedPoint)?;
+    let hp =
+        world_cylinder_hp(model, &statement, *motion, bits).ok_or(RealizeError::NoCurvedPoint)?;
     let on_rim: [HpBounded; 3] = core::array::from_fn(|k| hp.origin[k].add(&hp.seam[k], bits));
     let plane = plane_coeffs_hp(model, cap, bits, &mut PlaneMemo::default())
         .map_err(|_| RealizeError::NoCurvedPoint)?;
@@ -2334,8 +2463,8 @@ fn ruling_point(
     let s = nacre_exact::quad_hp(s, bits).ok_or(RealizeError::NoCurvedPoint)?;
     let on_ruling: [HpBounded; 3] =
         core::array::from_fn(|k| b[k].add(&t[k].sub(&b[k], bits).mul(&s, bits), bits));
-    let axis_tip = axis_tip(def).ok_or(RealizeError::NoCurvedPoint)?;
-    let (_, axis) = axis_hp(def, &axis_tip, &chain, bits).ok_or(RealizeError::NoCurvedPoint)?;
+    let axis = AxisStatement::of_rat(def).ok_or(RealizeError::NoCurvedPoint)?;
+    let (_, axis) = axis_hp(&axis, &chain, bits).ok_or(RealizeError::NoCurvedPoint)?;
     let cap = plane_coeffs_hp(model, plane, bits, &mut PlaneMemo::default())
         .map_err(|_| RealizeError::NoCurvedPoint)?;
     line_meets_plane_hp(&on_ruling, &axis, &cap, bits)
@@ -2369,11 +2498,15 @@ fn pair_point(
     if m0 != m1 {
         return Err(RealizeError::NoCurvedPoint);
     }
-    let rulings = pair_rulings(c0, c1).ok_or(RealizeError::NoCurvedPoint)?;
+    // The rulings are ranked on rationals: a pair with a statement off them names no point here.
+    let (Ok(c0), Ok(c1)) = (c0.rat(), c1.rat()) else {
+        return Err(RealizeError::NoCurvedPoint);
+    };
+    let rulings = pair_rulings(&c0, &c1).ok_or(RealizeError::NoCurvedPoint)?;
     let ruling = rulings
         .get(usize::from(rank))
         .ok_or(RealizeError::NoCurvedPoint)?;
-    ruling_point(model, c0, *m0, plane, ruling, bits)
+    ruling_point(model, &c0, *m0, plane, ruling, bits)
 }
 
 /// **A pierce vertex is a ruling's point on one of its planes.** The two planes' meet line crosses
@@ -2423,7 +2556,9 @@ fn pierce_point(
         None => {
             let read = planes.map(|h| plane_in_cylinder_frame(model, h, *motion));
             let found = wall_of(read, def.dir()).ok_or(RealizeError::NoCurvedPoint)?;
-            (found, def.clone(), *motion)
+            // The rulings are ranked on rationals, as a pair's are.
+            let frame = def.rat().map_err(|_| RealizeError::NoCurvedPoint)?;
+            (found, frame, *motion)
         }
     };
     let rulings = wall_rulings(&frame, &wall).ok_or(RealizeError::NoCurvedPoint)?;

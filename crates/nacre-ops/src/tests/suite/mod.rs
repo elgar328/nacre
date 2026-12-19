@@ -773,7 +773,7 @@ fn lone_cylinder_def(m: &Model) -> nacre_topo::CylinderRat {
         i += 1;
         let s = m.face(h).surface;
         if let nacre_topo::Surface::Cylinder { def, .. } = m.surface(s) {
-            found = Some(def.clone());
+            found = Some(def.rat().expect("a statement in rationals"));
         }
     }
     found.expect("a cylinder solid has a lateral face")

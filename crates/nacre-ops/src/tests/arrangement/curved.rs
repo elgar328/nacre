@@ -162,7 +162,7 @@ fn armed_boss_at(
         };
         setup.cyls.push(crate::planes::WorkingCyl {
             surf,
-            def: def.clone(),
+            def: def.rat().expect("a statement in rationals"),
             realized: *cache,
             solids: [true, false],
             shared: Vec::new(),

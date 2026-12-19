@@ -242,7 +242,7 @@ pub enum Violation {
     // every producer; the debug net is `collect_planes`'.
     FaceMisoriented { face: Handle<Face>, cos: f64 },
 
-    /// A cylinder's exact truth (`CylinderRat`) and its f64 cache describe **different
+    /// A cylinder's exact truth (`CylinderDef`) and its f64 cache describe **different
     /// cylinders**. `field` names the disagreeing quantity (`"radius"`, `"origin"`, `"dir"`,
     /// `"ref_dir"`), the two values are the def's realization and the cache's, one component at a
     /// time.
@@ -1059,18 +1059,32 @@ fn check_cylinder_truth(m: &Model, reach: &Reachable, out: &mut Vec<Violation>) 
             continue;
         }
         let co = cy.axis().origin().as_array();
+        // Each stated number's nearest `f64`; one no normal `f64` says is not compared.
         for (k, o) in def.origin().iter().enumerate() {
-            flag("origin", o.to_f64(), co[k]);
+            if let Some(o) = o.nearest_f64() {
+                flag("origin", o, co[k]);
+            }
         }
         // The raw exact directions are positively parallel to the cache's unit ones, so their
         // own realizations, normalized, must land beside them. (No `Rat` in a signature here —
         // scalar types flow through topo's API, and this crate deliberately never names them.)
+        let seam = def.ref_dir().each_ref().map(|c| c.nearest_f64());
         for (raw, cache_v, name) in [
-            (def.dir(), cy.axis().direction(), "dir"),
-            (def.ref_dir(), cy.ref_dir(), "ref_dir"),
+            (
+                Some(def.dir().map(|c| c.to_f64())),
+                cy.axis().direction(),
+                "dir",
+            ),
+            (
+                seam[0]
+                    .zip(seam[1])
+                    .zip(seam[2])
+                    .map(|((x, y), z)| [x, y, z]),
+                cy.ref_dir(),
+                "ref_dir",
+            ),
         ] {
-            let realized = Vector3::from_array([raw[0].to_f64(), raw[1].to_f64(), raw[2].to_f64()]);
-            if let Some(u) = realized.normalize() {
+            if let Some(u) = raw.and_then(|v| Vector3::from_array(v).normalize()) {
                 for k in 0..3 {
                     flag(name, u[k], cache_v[k]);
                 }

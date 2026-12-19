@@ -434,6 +434,7 @@ fn a_rotated_cylinder_records_its_motion() {
             motion: Some(_),
         } => {
             let z = Rat::from_int(0);
+            let def = def.rat().expect("a statement in rationals");
             assert_eq!(def.origin(), [z; 3], "pre-motion statement, verbatim");
             assert_eq!(def.dir(), [z, z, Rat::from_int(1)]);
         }
@@ -608,6 +609,7 @@ fn an_exact_turn_transports_a_cylinders_truth_instead_of_recording() {
     let d = |x: f64| Rat::from_decimal(x).expect("decimal");
     match m.surface(lateral) {
         nacre_topo::Surface::Cylinder { def, motion: None } => {
+            let def = def.rat().expect("a statement in rationals");
             assert_eq!(def.origin(), [d(1.25), d(0.5), d(2.0)]);
             assert_eq!(def.dir(), [d(0.0), d(0.0), d(1.0)]);
             assert_eq!(

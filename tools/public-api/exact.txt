@@ -19,6 +19,13 @@ function exact::BigRat::narrow
 function exact::BigRat::numer
 function exact::BigRat::square_of
 function exact::BigRat::zero
+function exact::CylinderDef::dir
+function exact::CylinderDef::new
+function exact::CylinderDef::origin
+function exact::CylinderDef::r2
+function exact::CylinderDef::radius_f64
+function exact::CylinderDef::ref_dir
+function exact::CylinderDef::same_surface
 function exact::CylinderRat::dir
 function exact::CylinderRat::new
 function exact::CylinderRat::origin
@@ -40,6 +47,20 @@ function exact::Mag::exp2
 function exact::Mag::is_zero
 function exact::Mag::lt
 function exact::Mag::upper_f64
+function exact::NumDef::add
+function exact::NumDef::as_rat
+function exact::NumDef::cmp_value
+function exact::NumDef::div
+function exact::NumDef::lower_f64
+function exact::NumDef::mul
+function exact::NumDef::nearest_f64
+function exact::NumDef::neg
+function exact::NumDef::rat
+function exact::NumDef::same_statement
+function exact::NumDef::sign
+function exact::NumDef::sqrt
+function exact::NumDef::sub
+function exact::NumDef::upper_f64
 function exact::PlaneName::coeff_ints
 function exact::PlaneName::narrow
 function exact::PlaneName::normal_zeros
@@ -59,9 +80,11 @@ function exact::orient2d_rat
 impl Clone for exact::Angle
 impl Clone for exact::Axis
 impl Clone for exact::BigRat
+impl Clone for exact::CylinderDef
 impl Clone for exact::CylinderRat
 impl Clone for exact::Isometry
 impl Clone for exact::Mag
+impl Clone for exact::NumDef
 impl Clone for exact::Orient
 impl Clone for exact::PlaneName
 impl Clone for exact::Rat
@@ -76,9 +99,11 @@ impl Copy for exact::Rotation
 impl Debug for exact::Angle
 impl Debug for exact::Axis
 impl Debug for exact::BigRat
+impl Debug for exact::CylinderDef
 impl Debug for exact::CylinderRat
 impl Debug for exact::Isometry
 impl Debug for exact::Mag
+impl Debug for exact::NumDef
 impl Debug for exact::Orient
 impl Debug for exact::PlaneName
 impl Debug for exact::Rat
@@ -86,14 +111,19 @@ impl Debug for exact::Rotation
 impl Eq for exact::Angle
 impl Eq for exact::Axis
 impl Eq for exact::BigRat
+impl Eq for exact::CylinderDef
 impl Eq for exact::CylinderRat
 impl Eq for exact::Orient
 impl Eq for exact::PlaneName
 impl Eq for exact::Rat
+impl From<&exact::CylinderRat> for exact::CylinderDef
+impl From<exact::CylinderRat> for exact::CylinderDef
 impl From<exact::Rat> for exact::BigRat
+impl From<exact::Rat> for exact::NumDef
 impl Hash for exact::Angle
 impl Hash for exact::Axis
 impl Hash for exact::BigRat
+impl Hash for exact::CylinderDef
 impl Hash for exact::CylinderRat
 impl Hash for exact::PlaneName
 impl Hash for exact::Rat
@@ -102,6 +132,7 @@ impl Ord for exact::Rat
 impl PartialEq for exact::Angle
 impl PartialEq for exact::Axis
 impl PartialEq for exact::BigRat
+impl PartialEq for exact::CylinderDef
 impl PartialEq for exact::CylinderRat
 impl PartialEq for exact::Isometry
 impl PartialEq for exact::Mag
@@ -123,9 +154,11 @@ impl StructuralPartialEq for exact::Rat
 impl StructuralPartialEq for exact::Rotation
 struct exact::Angle
 struct exact::BigRat
+struct exact::CylinderDef
 struct exact::CylinderRat
 struct exact::Isometry
 struct exact::Mag
+struct exact::NumDef
 struct exact::Rat
 struct exact::Rotation
 struct_field exact::Isometry::rotate

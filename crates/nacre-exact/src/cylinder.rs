@@ -894,6 +894,178 @@ impl CylinderRat {
     }
 }
 
+/// **A cylinder's statement** — a point on its axis, the axis direction, the seam direction and
+/// the **squared** radius. The point, the seam direction and the squared radius are stated
+/// numbers ([`NumDef`]): a circle whose centre is `(√2, 1)` is a cylinder like any other, and its
+/// statement is neither rounded nor refused for it.
+///
+/// The axis direction is rational: an axis is a sketch plane's normal, and a plane is stated
+/// through rational points.
+///
+/// The directions are kept as given, not normalized. The seam is the line of the surface on the
+/// `+ref_dir` side of the axis, where the angle about the axis is zero. The radius is held
+/// squared; [`Self::radius_f64`] gives it as a number.
+///
+/// **Two equalities.** `==` (and the hash) is the equality of *statements* — the same numbers
+/// written the same way ([`NumDef::same_statement`]) — which is what a model keys a surface by:
+/// two statements are merged only where they are spelled alike. Whether two statements are one
+/// surface is [`Self::same_surface`], which compares values.
+///
+/// Built only by [`CylinderDef::new`], which refuses a statement that names no cylinder.
+// The rational reading ([`CylinderDef::rat`]) is a projection, formed when asked and never stored
+// beside the statement: one truth, and nothing to keep in step with it.
+#[derive(Clone, Debug)]
+pub struct CylinderDef {
+    origin: [NumDef; 3],
+    dir: [Rat; 3],
+    ref_dir: [NumDef; 3],
+    r2: NumDef,
+}
+
+impl PartialEq for CylinderDef {
+    fn eq(&self, o: &CylinderDef) -> bool {
+        let same =
+            |a: &[NumDef; 3], b: &[NumDef; 3]| a.iter().zip(b).all(|(x, y)| x.same_statement(y));
+        self.dir == o.dir
+            && same(&self.origin, &o.origin)
+            && same(&self.ref_dir, &o.ref_dir)
+            && self.r2.same_statement(&o.r2)
+    }
+}
+
+impl Eq for CylinderDef {}
+
+impl core::hash::Hash for CylinderDef {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.dir.hash(state);
+        for x in self.origin.iter().chain(&self.ref_dir) {
+            x.hash_statement(state);
+        }
+        self.r2.hash_statement(state);
+    }
+}
+
+impl From<&CylinderRat> for CylinderDef {
+    fn from(c: &CylinderRat) -> CylinderDef {
+        CylinderDef {
+            origin: c.origin.map(NumDef::from),
+            dir: c.dir,
+            ref_dir: c.ref_dir.map(NumDef::from),
+            r2: NumDef::rat(c.r2.clone()),
+        }
+    }
+}
+
+impl From<CylinderRat> for CylinderDef {
+    fn from(c: CylinderRat) -> CylinderDef {
+        CylinderDef::from(&c)
+    }
+}
+
+impl CylinderDef {
+    /// The checked constructor — `None` when the statement means no cylinder, and **only then**:
+    /// a zero `dir`, a non-positive squared radius `r2`, or a `ref_dir` with no component
+    /// perpendicular to the axis (`ref_dir × dir = 0`, which a zero `ref_dir` satisfies too). Each
+    /// is decided exactly; neither the width of the numbers nor a radical in them is a cause.
+    pub fn new(
+        origin: [NumDef; 3],
+        dir: [Rat; 3],
+        ref_dir: [NumDef; 3],
+        r2: NumDef,
+    ) -> Option<Self> {
+        let zero = Rat::from_int(0);
+        if dir.iter().all(|c| *c == zero) || r2.sign() != Orient::Positive {
+            return None;
+        }
+        if cross_is_zero(&ref_dir, &dir) {
+            return None;
+        }
+        Some(CylinderDef {
+            origin,
+            dir,
+            ref_dir,
+            r2,
+        })
+    }
+
+    /// A point on the axis.
+    pub fn origin(&self) -> &[NumDef; 3] {
+        &self.origin
+    }
+
+    /// The axis direction, raw (unnormalized), exact. Nonzero by construction.
+    pub fn dir(&self) -> [Rat; 3] {
+        self.dir
+    }
+
+    /// The seam reference direction, raw — not parallel to `dir` by construction. The seam is
+    /// the lateral line on the `+ref_dir` side of the axis.
+    pub fn ref_dir(&self) -> &[NumDef; 3] {
+        &self.ref_dir
+    }
+
+    /// The squared radius. Positive by construction.
+    pub fn r2(&self) -> &NumDef {
+        &self.r2
+    }
+
+    /// **The statement in rationals, where it is written in them** — every number a rational
+    /// leaf, and the point and the seam direction ones [`Rat`] holds.
+    ///
+    /// The two causes are asked in [`Carry`]'s order: whether the statement is rational at all
+    /// (`Irrational` — some number is written with a radical, even one whose value is rational),
+    /// then whether `Rat` holds it (`Width`). So a statement with a radical in it is never named
+    /// for a width.
+    #[doc(hidden)]
+    pub fn rat(&self) -> Result<CylinderRat, Carry> {
+        fn leaves(v: &[NumDef; 3]) -> Option<[&BigRat; 3]> {
+            Some([v[0].as_rat()?, v[1].as_rat()?, v[2].as_rat()?])
+        }
+        fn narrow(v: [&BigRat; 3]) -> Option<[Rat; 3]> {
+            Some([v[0].narrow()?, v[1].narrow()?, v[2].narrow()?])
+        }
+        let stated = leaves(&self.origin)
+            .zip(leaves(&self.ref_dir))
+            .zip(self.r2.as_rat());
+        let ((origin, ref_dir), r2) = stated.ok_or(Carry::Irrational)?;
+        Ok(CylinderRat {
+            origin: narrow(origin).ok_or(Carry::Width)?,
+            dir: self.dir,
+            ref_dir: narrow(ref_dir).ok_or(Carry::Width)?,
+            r2: r2.clone(),
+        })
+    }
+
+    /// **Are these two statements one surface?** — one axis line and one squared radius, whatever
+    /// else the statements say: where the origin sits on the line, the axis's sign and length,
+    /// the seam direction, and how each number is spelled. Exact and total.
+    pub fn same_surface(&self, other: &CylinderDef) -> bool {
+        let apart: [NumDef; 3] = core::array::from_fn(|k| other.origin[k].sub(&self.origin[k]));
+        self.r2.cmp_value(&other.r2) == core::cmp::Ordering::Equal
+            && parallel_rat(&self.dir, &other.dir)
+            && cross_is_zero(&apart, &self.dir)
+    }
+
+    /// The radius realized as an `f64`, correctly rounded — `√r²`'s nearest `f64`. The cache's
+    /// number. `None` where that `f64` is not normal (a radius below `2⁻¹⁰²²` or past
+    /// `f64::MAX`): no `f64` says it.
+    pub fn radius_f64(&self) -> Option<f64> {
+        match self.r2.as_rat() {
+            Some(r2) => sqrt_f64(r2),
+            None => self.r2.sqrt()?.nearest_f64(),
+        }
+    }
+}
+
+/// Is `v × d` the zero vector — `v` along `d`, or zero? Decided exactly.
+fn cross_is_zero(v: &[NumDef; 3], d: &[Rat; 3]) -> bool {
+    let d = d.map(NumDef::from);
+    (0..3).all(|i| {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        v[j].mul(&d[k]).sub(&v[k].mul(&d[j])).sign() == Orient::Zero
+    })
+}
+
 #[cfg(test)]
 #[path = "tests/cylinder.rs"]
 mod tests;

@@ -58,7 +58,7 @@ fn centre_xy(m: &Model, cyl: Handle<Surface>) -> [f64; 2] {
     let nacre_topo::Surface::Cylinder { def, .. } = m.surface(cyl) else {
         panic!("a cylinder")
     };
-    let o = def.origin();
+    let o = def.rat().expect("a statement in rationals").origin();
     [o[0].to_f64(), o[1].to_f64()]
 }
 

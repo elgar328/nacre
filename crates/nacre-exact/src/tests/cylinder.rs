@@ -85,3 +85,147 @@ fn the_scaled_part_across_an_axis_overflows_to_none() {
     let m = [r(1), r(1), r(1)];
     assert_eq!(off_axis_scaled_rat(&[r(0), r(0), big], &m), None);
 }
+
+fn n(v: i128) -> NumDef {
+    NumDef::from(r(v))
+}
+
+fn root(v: i128) -> NumDef {
+    n(v).sqrt().expect("a non-negative radicand")
+}
+
+fn hash_of(c: &CylinderDef) -> u64 {
+    use core::hash::{Hash, Hasher};
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    c.hash(&mut h);
+    h.finish()
+}
+
+/// The cylinder about the line through `(√2, 1, 0)` along `z`, seam along `x`, `r² = 2`.
+fn off_rational() -> CylinderDef {
+    CylinderDef::new(
+        [root(2), n(1), n(0)],
+        [r(0), r(0), r(1)],
+        [n(1), n(0), n(0)],
+        n(2),
+    )
+    .expect("a cylinder")
+}
+
+/// **A statement with a radical in it is a cylinder; only what names no cylinder is refused** —
+/// a zero axis, a squared radius that is not positive (one that is zero only by value included),
+/// a seam direction along the axis (again by value).
+#[test]
+fn a_stated_cylinder_is_refused_only_where_it_names_none() {
+    let z = [r(0), r(0), r(1)];
+    let x = || [n(1), n(0), n(0)];
+    let o = || [root(2), root(3), n(0)];
+    assert!(CylinderDef::new(o(), z, x(), root(5)).is_some());
+    assert!(CylinderDef::new(o(), [r(0); 3], x(), n(1)).is_none());
+    assert!(CylinderDef::new(o(), z, x(), n(0)).is_none());
+    assert!(CylinderDef::new(o(), z, x(), n(-1)).is_none());
+    // √8 − 2√2: zero, and no leaf.
+    let zero = root(8).sub(&n(2).mul(&root(2)));
+    assert!(zero.as_rat().is_none());
+    assert!(CylinderDef::new(o(), z, x(), zero.clone()).is_none());
+    assert!(CylinderDef::new(o(), z, x(), n(1).sub(&root(2))).is_none());
+    // A seam along the axis, and one whose part across it is zero by value.
+    assert!(CylinderDef::new(o(), z, [n(0), n(0), root(2)], n(1)).is_none());
+    assert!(CylinderDef::new(o(), z, [zero.clone(), n(0), n(1)], n(1)).is_none());
+    assert!(CylinderDef::new(o(), z, [zero, root(2), n(1)], n(1)).is_some());
+}
+
+/// **`==` is the statement's, `same_surface` the surface's.** Two spellings of one squared
+/// radius, and an origin moved along the axis, are two statements of one surface; a different
+/// seam is two statements of one surface too; a different radius or an axis beside it is another
+/// surface.
+#[test]
+fn a_stated_cylinder_has_two_equalities() {
+    let z = [r(0), r(0), r(1)];
+    let make = |o: [NumDef; 3], e: [NumDef; 3], r2: NumDef| CylinderDef::new(o, z, e, r2).unwrap();
+    let x = || [n(1), n(0), n(0)];
+    let o = || [root(2), n(1), n(0)];
+    let a = make(o(), x(), root(8));
+    assert!(a == make(o(), x(), root(8)));
+    assert_eq!(hash_of(&a), hash_of(&make(o(), x(), root(8))));
+    let respelled = make(o(), x(), n(2).mul(&root(2)));
+    let slid = make([root(2), n(1), root(7)], x(), root(8));
+    let reseamed = make(o(), [n(0), root(3), n(5)], root(8));
+    for (what, b) in [("r²", &respelled), ("origin", &slid), ("seam", &reseamed)] {
+        assert!(a != *b, "{what}: another statement");
+        assert_ne!(hash_of(&a), hash_of(b), "{what}");
+        assert!(
+            a.same_surface(b) && b.same_surface(&a),
+            "{what}: one surface"
+        );
+    }
+    let wider = make(o(), x(), root(9).add(&root(2)));
+    let beside = make([root(2), root(2), n(0)], x(), root(8));
+    let tilted = CylinderDef::new(o(), [r(0), r(1), r(1)], x(), root(8)).unwrap();
+    for (what, b) in [("r²", &wider), ("origin", &beside), ("axis", &tilted)] {
+        assert!(
+            a != *b && !a.same_surface(b) && !b.same_surface(&a),
+            "{what}"
+        );
+    }
+}
+
+/// **The rational reading is the statement where it is written in rationals, and the cause where
+/// it is not** — a radical before a width, so a statement with both is `Irrational`; a radical
+/// whose value is rational is still a radical.
+#[test]
+fn the_rational_reading_names_why_it_has_none() {
+    let rat = CylinderRat::new(
+        [r(1), r(2), r(3)],
+        [r(0), r(0), r(2)],
+        [r(1), r(1), r(0)],
+        BigRat::square_of(Rat::new(i128::MAX, 3).unwrap()),
+    )
+    .unwrap();
+    let def = CylinderDef::from(&rat);
+    assert_eq!(def.rat().as_ref(), Ok(&rat));
+    assert!(def == CylinderDef::from(rat.clone()));
+    assert_eq!(def.radius_f64(), rat.radius_f64());
+    assert_eq!(off_rational().rat(), Err(Carry::Irrational));
+    let wide = NumDef::rat(BigRat::square_of(r(i128::MAX)));
+    let z = [r(0), r(0), r(1)];
+    let x = || [n(1), n(0), n(0)];
+    let at = |o: [NumDef; 3], e: [NumDef; 3], r2: NumDef| CylinderDef::new(o, z, e, r2).unwrap();
+    assert_eq!(
+        at([wide.clone(), n(0), n(0)], x(), n(1)).rat(),
+        Err(Carry::Width)
+    );
+    assert_eq!(
+        at([n(0), n(0), n(0)], [wide.clone(), n(0), n(0)], n(1)).rat(),
+        Err(Carry::Width)
+    );
+    // The squared radius is read wide, so its width is no cause.
+    assert!(at([n(0), n(0), n(0)], x(), wide.clone()).rat().is_ok());
+    // A width and a radical together: the radical is the cause, wherever each stands.
+    for def in [
+        at([wide.clone(), root(2), n(0)], x(), n(1)),
+        at([wide.clone(), n(0), n(0)], x(), root(2)),
+        at([wide.clone(), n(0), n(0)], [root(2), n(1), n(0)], n(1)),
+    ] {
+        assert_eq!(def.rat(), Err(Carry::Irrational));
+    }
+    // (√2)² is 2, written with a radical.
+    let two = root(2).mul(&root(2));
+    assert_eq!(
+        at([two, n(0), n(0)], x(), n(1)).rat(),
+        Err(Carry::Irrational)
+    );
+}
+
+/// **The radius is `√r²`'s nearest `f64`, whatever `r²` is written as.**
+#[test]
+fn a_stated_radius_is_its_nearest_f64() {
+    assert_eq!(off_rational().radius_f64(), Some(2f64.sqrt()));
+    let z = [r(0), r(0), r(1)];
+    let with =
+        |r2: NumDef| CylinderDef::new([n(0), n(0), n(0)], z, [n(1), n(0), n(0)], r2).unwrap();
+    // r² = (1 + √2)² = 3 + 2√2: the radius is 1 + √2.
+    let r2 = n(3).add(&n(2).mul(&root(2)));
+    assert_eq!(with(r2).radius_f64(), n(1).add(&root(2)).nearest_f64());
+    assert_eq!(with(root(2).mul(&root(2))).radius_f64(), Some(2f64.sqrt()));
+}

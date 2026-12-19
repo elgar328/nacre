@@ -44,10 +44,10 @@ impl Model {
     pub fn push_cylinder_unregistered(
         &mut self,
         figure: nacre_geom::Cylinder,
-        def: CylinderRat,
+        def: impl Into<CylinderDef>,
         motion: Option<Handle<MotionNode>>,
     ) -> Handle<Surface> {
-        self.push_cylinder_raw(def, motion, figure, false)
+        self.push_cylinder_raw(def.into(), motion, figure, false)
     }
 
     /// A new shell whose faces are copies of `src`'s with their outward normals

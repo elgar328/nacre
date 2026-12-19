@@ -162,7 +162,7 @@ impl Model {
     /// `validate` make afterwards would compare the statement with itself.
     pub(super) fn push_cylinder_raw(
         &mut self,
-        def: CylinderRat,
+        def: CylinderDef,
         motion: Option<Handle<MotionNode>>,
         figure: nacre_geom::Cylinder,
         derive: bool,

@@ -405,6 +405,7 @@ variant ops::LogCell::Vertex
 variant ops::OpError::ArcSweepNotQuarterTurn
 variant ops::OpError::Boolean
 variant ops::OpError::CollinearVertices
+variant ops::OpError::CylinderWithoutRationalForm
 variant ops::OpError::DegenerateGeometry
 variant ops::OpError::DegenerateProfile
 variant ops::OpError::DistOutsideDecimalWindow

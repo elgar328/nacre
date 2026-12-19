@@ -366,7 +366,7 @@ pub enum SurfaceKey {
     /// Boxed because it is the **rare** kind and the large one (`CylinderRat` is ~2× a plane's
     /// name): unboxed, every name key in the table would be sized for it. The [`Surface`]
     /// precedent inverted — there the large variant is the common one, so it stays inline.
-    Cylinder(Box<CylinderRat>, Option<Handle<MotionNode>>),
+    Cylinder(Box<CylinderDef>, Option<Handle<MotionNode>>),
 }
 
 /// How many planes were named **`Wide`** — the canonical answer exceeded `i128` and took the
@@ -583,7 +583,7 @@ pub enum Surface {
     /// the same motion slot a plane carries — a *moved* cylinder records its history.
     Cylinder {
         /// The exact statement, in the frame `motion` names (the world when `None`).
-        def: CylinderRat,
+        def: CylinderDef,
         /// See [`Surface::Plane::motion`].
         motion: Option<Handle<MotionNode>>,
     },
@@ -620,7 +620,7 @@ pub enum PlanePoints {
     Through([nacre_store::Handle<Vertex>; 3]),
 }
 
-pub use nacre_exact::CylinderRat;
+pub use nacre_exact::{CylinderDef, CylinderRat};
 
 /// The truth and what derives from it: exact geometry and topology stores, each surface's, edge's
 /// and vertex's realization and the interning tables. No mesh, no operation log.

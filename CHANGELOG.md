@@ -11,10 +11,14 @@ While the version is `0.0.z`, every release may break anything.
 ### Added
 
 - `ops::Operation::Fillet { solid, edges, radius }` rounds straight edges between two plane faces meeting at a right angle: a convex edge loses the material between its faces and a quarter cylinder tangent to both, a concave edge gains it. It builds only where each end of an edge is bounded by faces square to it, each face's band of width `radius` beside the edge lies on that face, what the rounding removes is all material (convex) or what it fills all void (concave), and the edges' radius neighbourhoods do not meet. What it cannot build it refuses by name: a reason particular to the fillet in `ops::FilletRefusal`, carried as `ops::OpError::Fillet`, a refusal of the boolean engine as `ops::OpError::Boolean`, and the refusals other operations give too. The result is `ops::OpOutput::Fillet { solid }`, superseding the input, and a refusal leaves the live solids as they were.
+- `exact::NumDef` is a real number stated as an expression over rationals with `+ − × ÷ √`: forming one never overflows or rounds, and it answers its exact sign (`sign`), the exact order of two values (`cmp_value`), whether two are written alike (`same_statement`), and its `f64`s (`nearest_f64`, `lower_f64`, `upper_f64`).
+- `exact::CylinderDef` is a cylinder's statement with its axis point, seam direction and squared radius as `exact::NumDef`s — a cylinder about a line through `(√2, 1, 0)` is stated, not rounded or refused. Its `==` is the statement's; `same_surface` compares the surfaces.
+- `ops::OpError::CylinderWithoutRationalForm`: a corner a prism names on an arc wall stands on a cylinder whose statement is not in rationals.
 - `nacre::prelude` holds `topo::Edge`, which `ops::Operation::Fillet` carries, and `ops::FilletRefusal`.
 
 ### Changed
 
+- **Breaking:** `topo::Surface::Cylinder`'s `def` is an `exact::CylinderDef`, where it was the rational statement (`exact::CylinderRat`, which `topo::Model::world_cylinder_rat` still returns).
 - **Breaking:** `exact::CylinderDef` is renamed `exact::CylinderRat` (and `topo::CylinderDef` `topo::CylinderRat`), and `topo::Model::world_cylinder_def` `topo::Model::world_cylinder_rat`: the name says the statement is in rationals.
 - **Breaking:** `ops::Operation`, `ops::OpOutput` and `ops::OpError` have a variant `Fillet`, and `ops::LogCell` a variant `Edge` (a log naming an edge this model does not have). An exhaustive `match` on any of them needs the new arm.
 

@@ -283,6 +283,7 @@ type_alias topo::EllipseCache
 type_alias topo::LineCache
 type_alias topo::PlaneCache
 type_alias topo::PointCache
+use topo::CylinderDef = exact::CylinderDef
 use topo::CylinderRat = exact::CylinderRat
 variant topo::Cache::Ceiling
 variant topo::Cache::Realized

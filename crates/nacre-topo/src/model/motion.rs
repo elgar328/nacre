@@ -438,8 +438,8 @@ impl Model {
             unreachable!("a cylinder surface carries a cylinder truth")
         };
         match motion {
-            None => Ok(def.clone()),
-            Some(leaf) => Ok(self.chain_fold(*leaf)?.cylinder(def)?),
+            None => Ok(def.rat()?),
+            Some(leaf) => Ok(self.chain_fold(*leaf)?.cylinder(&def.rat()?)?),
         }
     }
 

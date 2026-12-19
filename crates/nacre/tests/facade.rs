@@ -445,6 +445,7 @@ fn every_error_line_follows_the_std_convention() {
             OpError::ZeroDistance,
             OpError::DistOutsideDecimalWindow,
             OpError::PlaneWithoutExactForm,
+            OpError::CylinderWithoutRationalForm,
             OpError::FrameOutsideDecimalWindow,
             OpError::OriginNotOnPlane,
             OpError::RefDirParallelToNormal,

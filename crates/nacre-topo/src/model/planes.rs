@@ -559,11 +559,11 @@ impl Model {
     pub fn push_cylinder(
         &mut self,
         figure: nacre_geom::Cylinder,
-        def: CylinderRat,
+        def: impl Into<CylinderDef>,
         motion: Option<Handle<MotionNode>>,
     ) -> Handle<Surface> {
         self.intern(Stated::Cylinder {
-            def,
+            def: def.into(),
             motion,
             figure,
         })
@@ -582,7 +582,7 @@ enum Stated {
         figure: nacre_geom::Plane,
     },
     Cylinder {
-        def: CylinderRat,
+        def: CylinderDef,
         motion: Option<Handle<MotionNode>>,
         figure: nacre_geom::Cylinder,
     },

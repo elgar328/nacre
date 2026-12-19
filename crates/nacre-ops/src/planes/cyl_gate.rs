@@ -3507,7 +3507,7 @@ fn line_apart(def: &nacre_topo::CylinderRat, line: &Footprint, face: &Footprint)
 fn piece_inside(p: &nacre_topo::CylinderRat, fp: &Footprint, q: &nacre_topo::CylinderRat) -> bool {
     lateral_box(p, fp).is_some_and(|b| {
         (0..8usize).all(|bits| {
-            nacre_exact::num::cylinder_radial_side(&b.corner(bits), &q.origin(), &q.dir(), q.r2())
+            nacre_exact::cylinder_radial_side_stated(&b.corner(bits), &q.origin(), &q.dir(), q.r2())
                 == nacre_exact::Orient::Negative
         })
     })

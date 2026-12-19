@@ -282,10 +282,17 @@ fn transport_points(motion: &Xform<'_>, p: [[Rat; 3]; 3]) -> Option<[[Rat; 3]; 3
 /// Mirror: `None`, deliberately — pass 1's `MirrorNotPlanar` rejection preempts (a mirrored
 /// cylinder has no cache image, `Xform::surface`), so this arm only ever steers `carry_of` and
 /// must refuse quietly rather than panic.
+///
+/// **A statement that is not in rationals is not restated: `None`, the recorded path.** Carrying
+/// an expression through a motion writes the motion into it — `(√2 + 1) − 1` after a step out and
+/// back — so a statement would grow with every operation and one place would take a new spelling,
+/// and a new key, each time. The statement stays as written and the motion is recorded beside it,
+/// the way a turn off the quarters already is.
 fn transport_cylinder(
     motion: &Xform<'_>,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_topo::CylinderDef,
 ) -> Option<nacre_topo::CylinderRat> {
+    let def = def.rat().ok()?;
     match motion {
         Xform::Rigid(iso) => nacre_topo::CylinderRat::new(
             iso.point_rat(def.origin())?,
@@ -645,7 +652,8 @@ fn transform_solid(
                 } else {
                     match carry {
                         Carry::Full => transport_cylinder(motion, def)
-                            .expect("carry_of carries only what transports"),
+                            .expect("carry_of carries only what transports")
+                            .into(),
                         Carry::None => def.clone(),
                     }
                 };

@@ -47,8 +47,7 @@ mod cylinder;
 mod frame;
 mod isometry;
 mod meet;
-#[doc(hidden)]
-pub mod num;
+mod num;
 mod orient;
 mod plane_name;
 mod rat;
@@ -63,8 +62,9 @@ pub use cylinder::*;
 pub use frame::*;
 pub use isometry::*;
 pub use meet::*;
-#[doc(hidden)]
 pub use num::NumDef;
+#[doc(hidden)]
+pub use num::cylinder_radial_side as cylinder_radial_side_stated;
 pub use orient::*;
 pub use plane_name::*;
 pub use rat::*;

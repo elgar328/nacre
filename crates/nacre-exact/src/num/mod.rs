@@ -35,8 +35,25 @@ pub(crate) mod tower;
 use crate::{BigRat, Orient, QuadVal, Rat};
 use std::sync::Arc;
 
-/// A real number as its definition — see the module's head.
-#[doc(hidden)]
+/// **A real number as its definition** — an expression over rationals with `+ − × ÷ √`, stated
+/// and not computed.
+///
+/// A value with a radical in it has no finite spelling as a rational, so this stores the
+/// *definition*: forming one never overflows and never rounds, and a reader derives what it
+/// needs — the exact sign ([`NumDef::sign`]), the exact order of two values
+/// ([`NumDef::cmp_value`]), or an `f64` ([`NumDef::nearest_f64`], [`NumDef::lower_f64`],
+/// [`NumDef::upper_f64`]). `√` is the non-negative root; which of two solutions a number is, is
+/// the sign written in front of it.
+///
+/// There is no `==`: two expressions can spell one value (`√8` and `2√2`). The equality of
+/// values is [`NumDef::cmp_value`]; the equality of spellings is [`NumDef::same_statement`].
+///
+/// ```
+/// use nacre_exact::{NumDef, Rat};
+/// let two = NumDef::from(Rat::from_int(2));
+/// let root = two.sqrt().expect("2 is not negative");
+/// assert_eq!(root.mul(&root).cmp_value(&two), core::cmp::Ordering::Equal);
+/// ```
 #[derive(Clone, Debug)]
 pub struct NumDef(Arc<Node>);
 
@@ -57,6 +74,7 @@ impl From<Rat> for NumDef {
 }
 
 /// `a + b·√c`, the value a [`QuadVal`] spells.
+#[doc(hidden)]
 impl From<&QuadVal> for NumDef {
     fn from(q: &QuadVal) -> NumDef {
         let root = match NumDef::from(q.c()).sqrt() {

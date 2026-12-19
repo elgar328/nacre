@@ -318,7 +318,7 @@ fn nameless_walls_through_a_cylinder() -> (
     let nacre_topo::Surface::Cylinder { def, .. } = m.surface(cyl_surfs[0]) else {
         panic!("the cylinder's surface");
     };
-    let def = def.clone();
+    let def = def.rat().expect("a statement in rationals");
     let on = |setup: &crate::arrangement::PlaneSetup, wc: usize, p: [f64; 3]| {
         setup.geom[wc]
             .plane

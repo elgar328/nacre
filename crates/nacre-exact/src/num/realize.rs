@@ -96,6 +96,7 @@ impl NumDef {
     /// cannot follow the value — an exponent past its range, or a radicand or divisor within
     /// `2^-(2²⁰)` of zero. The precision tried starts at one bit at least, so doubling it always
     /// raises it.
+    #[doc(hidden)]
     pub fn hp(&self, prec: usize) -> Option<HpBounded> {
         let mut p = prec.max(1);
         loop {
@@ -135,17 +136,18 @@ impl NumDef {
         }
     }
 
-    /// **The `f64` nearest the value**, ties to even — `None` where that `f64` is not a normal
-    /// number and the value is not zero, the rule a rational's nearest `f64` follows
-    /// ([`crate::realize::nearest_normal_f64`]), so a value has one answer however it is stated.
-    ///
-    /// An interval alone cannot give it: a statement may be exactly zero (`√8 − 2√2`), exactly an
-    /// `f64` (`(√2)²`) or exactly halfway between two, and no precision separates those from
-    /// their neighbours. So the interval only names the two candidates, and the exact order
-    /// ([`NumDef::cmp_value`]) against the point between them decides — the midpoint of two
-    /// adjacent `f64`s, or the edge of the normal range's rounding (`(2⁵³ − 1)·2⁻¹⁰⁷⁵` below,
-    /// `(2⁵⁴ − 1)·2⁹⁷⁰` above). `None` too where the interval machine cannot follow the value
-    /// ([`NumDef::hp`]).
+    /// **The `f64` nearest the value**, ties to even — `None` where the value is not zero and
+    /// that `f64` is not a normal number: no `f64` says it. A value has one answer however it is
+    /// stated; a rational's is its own nearest `f64`.
+    // The rule is a leaf's (`crate::realize::nearest_normal_f64`).
+    //
+    // An interval alone cannot give it: a statement may be exactly zero (`√8 − 2√2`), exactly an
+    // `f64` (`(√2)²`) or exactly halfway between two, and no precision separates those from
+    // their neighbours. So the interval only names the two candidates, and the exact order
+    // (`cmp_value`) against the point between them decides — the midpoint of two adjacent
+    // `f64`s, or the edge of the normal range's rounding (`(2⁵³ − 1)·2⁻¹⁰⁷⁵` below,
+    // `(2⁵⁴ − 1)·2⁹⁷⁰` above). `None` too where the interval machine cannot follow the value
+    // (`hp`).
     pub fn nearest_f64(&self) -> Option<f64> {
         use crate::realize::bigfloat_to_f64;
         use core::cmp::Ordering;
