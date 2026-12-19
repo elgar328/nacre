@@ -7,14 +7,16 @@
 //! [`crate::CylinderRat`] stores an axis and a radius rather than a mesh: forming one cannot
 //! overflow, and what a reader needs is derived from it when the reader asks — an exact sign
 //! ([`NumDef::sign`], by the square-root [`tower`]), an order ([`NumDef::cmp_value`]), an interval
-//! at any precision ([`NumDef::hp`]) or an `f64` on a named side of it ([`NumDef::lower_f64`],
-//! [`NumDef::upper_f64`]).
+//! at any precision ([`NumDef::hp`]), an `f64` on a named side of it ([`NumDef::lower_f64`],
+//! [`NumDef::upper_f64`]) or the `f64` nearest it ([`NumDef::nearest_f64`]).
 //!
 //! **Which root.** `√` is the non-negative root. Which of two solutions a number is, is the `+`
 //! or `−` written in front of it — part of the definition.
 //!
-//! **No `PartialEq`.** Two expressions can spell one value (`√8` and `2√2`); the equality of
-//! values is `cmp_value`, which asks the tower.
+//! **No `PartialEq`.** Two expressions can spell one value (`√8` and `2√2`), so `==` would have
+//! to choose between two equalities and each has a name instead: the equality of values is
+//! [`NumDef::cmp_value`], which asks the tower, and the equality of statements is
+//! [`NumDef::same_statement`], which reads the spelling.
 //!
 //! **What a constructor guarantees.** [`NumDef::sqrt`] refuses a negative radicand and
 //! [`NumDef::div`] a zero divisor, each decided exactly, so every `NumDef` is one real number.
@@ -161,6 +163,79 @@ impl NumDef {
     /// The order of two values, exactly: `Equal` is the same real number, however each is spelled.
     pub fn cmp_value(&self, o: &NumDef) -> core::cmp::Ordering {
         self.sub(o).sign().into()
+    }
+
+    /// **Are the two the same statement** — the same operations on the same operands in the same
+    /// order, down to the same rational leaves? This is the equality of *definitions*: `√8` and
+    /// `2√2` are two statements of one value, and [`NumDef::cmp_value`] is what says so. A
+    /// container that stores statements (a cylinder's, a sketch's) keys and compares itself by
+    /// this, so two things are merged only where they are written alike.
+    pub fn same_statement(&self, o: &NumDef) -> bool {
+        fn walk(
+            a: &NumDef,
+            b: &NumDef,
+            seen: &mut std::collections::HashSet<(*const Node, *const Node)>,
+        ) -> bool {
+            let key = (Arc::as_ptr(&a.0), Arc::as_ptr(&b.0));
+            // A shared operand is met once per pair, so a statement that reuses its parts costs
+            // its size and not its unfolding.
+            if key.0 == key.1 || !seen.insert(key) {
+                return true;
+            }
+            match (&*a.0, &*b.0) {
+                (Node::Rat(x), Node::Rat(y)) => x == y,
+                (Node::Add(a0, a1), Node::Add(b0, b1))
+                | (Node::Sub(a0, a1), Node::Sub(b0, b1))
+                | (Node::Mul(a0, a1), Node::Mul(b0, b1))
+                | (Node::Div(a0, a1), Node::Div(b0, b1)) => {
+                    walk(a0, b0, seen) && walk(a1, b1, seen)
+                }
+                (Node::Sqrt(a0), Node::Sqrt(b0)) => walk(a0, b0, seen),
+                _ => false,
+            }
+        }
+        walk(self, o, &mut std::collections::HashSet::new())
+    }
+
+    /// The hash [`NumDef::same_statement`] agrees with: two statements that are the same feed
+    /// `state` the same.
+    #[doc(hidden)]
+    pub fn hash_statement<H: std::hash::Hasher>(&self, state: &mut H) {
+        use std::hash::{Hash, Hasher};
+        fn digest(e: &NumDef, memo: &mut std::collections::HashMap<*const Node, u64>) -> u64 {
+            let key = Arc::as_ptr(&e.0);
+            if let Some(&d) = memo.get(&key) {
+                return d;
+            }
+            let mut h = std::collections::hash_map::DefaultHasher::new();
+            let mut two =
+                |tag: u8,
+                 a: &NumDef,
+                 b: &NumDef,
+                 h: &mut std::collections::hash_map::DefaultHasher| {
+                    tag.hash(h);
+                    digest(a, memo).hash(h);
+                    digest(b, memo).hash(h);
+                };
+            match &*e.0 {
+                Node::Rat(r) => {
+                    0u8.hash(&mut h);
+                    r.hash(&mut h);
+                }
+                Node::Add(a, b) => two(1, a, b, &mut h),
+                Node::Sub(a, b) => two(2, a, b, &mut h),
+                Node::Mul(a, b) => two(3, a, b, &mut h),
+                Node::Div(a, b) => two(4, a, b, &mut h),
+                Node::Sqrt(a) => {
+                    5u8.hash(&mut h);
+                    digest(a, memo).hash(&mut h);
+                }
+            }
+            let d = h.finish();
+            memo.insert(key, d);
+            d
+        }
+        digest(self, &mut std::collections::HashMap::new()).hash(state);
     }
 }
 

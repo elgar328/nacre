@@ -166,6 +166,61 @@ fn a_shared_expression_is_compiled_once() {
     );
 }
 
+fn statement_hash(x: &NumDef) -> u64 {
+    use std::hash::Hasher;
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    x.hash_statement(&mut h);
+    h.finish()
+}
+
+/// The same statement is the same spelling, built twice; one value spelled two ways is two
+/// statements, and the order of the operands is part of the spelling.
+#[test]
+fn a_statement_is_its_spelling() {
+    let make = || root(&int(2)).add(&int(3).mul(&root(&int(5))));
+    let (a, b) = (make(), make());
+    assert!(a.same_statement(&b) && a.same_statement(&a));
+    assert_eq!(statement_hash(&a), statement_hash(&b));
+    // √8 and 2√2: one value, two statements.
+    let (r8, two_r2) = (root(&int(8)), int(2).mul(&root(&int(2))));
+    assert_eq!(r8.cmp_value(&two_r2), Ordering::Equal);
+    assert!(!r8.same_statement(&two_r2));
+    // Each way two statements can differ: a leaf, an operand's place, the operation.
+    let (s2, s3) = (root(&int(2)), root(&int(3)));
+    let pairs = [
+        (s2.add(&int(1)), s2.add(&int(2))),
+        (s2.add(&s3), s3.add(&s2)),
+        (s2.add(&s3), s2.sub(&s3)),
+        (s2.add(&s3), s2.mul(&s3)),
+        (quot(&s2, &s3), s2.mul(&s3)),
+        (root(&s2.add(&int(1))), s2.add(&int(1))),
+        (s2.add(&s3), s2.add(&root(&int(5)))),
+        (s2.clone(), int(2)),
+    ];
+    for (x, y) in &pairs {
+        assert!(!x.same_statement(y), "{x:?} / {y:?}");
+        assert_ne!(statement_hash(x), statement_hash(y), "{x:?} / {y:?}");
+    }
+    // Leaves are compared as rationals, which are in lowest terms.
+    assert!(frac(2, 4).same_statement(&frac(1, 2)));
+    assert_eq!(statement_hash(&frac(2, 4)), statement_hash(&frac(1, 2)));
+}
+
+/// A statement that reuses its parts is compared and hashed by its size, not its unfolding.
+#[test]
+fn a_shared_statement_is_compared_once() {
+    let chain = || {
+        let mut x = root(&int(2));
+        for _ in 0..200 {
+            x = x.add(&x);
+        }
+        x
+    };
+    let (a, b) = (chain(), chain());
+    assert!(a.same_statement(&b));
+    assert_eq!(statement_hash(&a), statement_hash(&b));
+}
+
 fn small() -> impl proptest::strategy::Strategy<Value = Rat> {
     use proptest::prelude::*;
     (-60i128..60, 1i128..30).prop_map(|(n, d)| Rat::new(n, d).expect("a test rational"))

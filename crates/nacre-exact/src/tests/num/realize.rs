@@ -232,6 +232,86 @@ fn the_wide_interval_holds_the_value() {
     }
 }
 
+/// The nearest `f64` by the definition: no `f64` is closer, exactly, and a tie went to the even
+/// one.
+fn is_nearest(x: &NumDef, got: f64) {
+    let dist = |f: f64| {
+        let d = x.sub(&of_f64(f));
+        if d.sign() == crate::Orient::Negative {
+            d.neg()
+        } else {
+            d
+        }
+    };
+    for other in [got.next_down(), got.next_up()] {
+        match dist(got).cmp_value(&dist(other)) {
+            Ordering::Less => {}
+            Ordering::Equal => assert_eq!(got.to_bits() & 1, 0, "a tie at {got:e} went odd"),
+            Ordering::Greater => panic!("{other:e} is nearer than {got:e}"),
+        }
+    }
+}
+
+/// A statement that is exactly zero, exactly an `f64`, or exactly between two has no interval
+/// that says so; the nearest `f64` is decided all the same.
+#[test]
+fn the_nearest_f64_is_decided_where_no_interval_decides() {
+    let s2 = root(&int(2));
+    assert_eq!(root(&int(8)).sub(&int(2).mul(&s2)).nearest_f64(), Some(0.0));
+    assert_eq!(s2.mul(&s2).nearest_f64(), Some(2.0));
+    assert_eq!(s2.mul(&s2).neg().nearest_f64(), Some(-2.0));
+    // Halfway between 2 and its neighbour above, stated with a radical: the even one, which is 2.
+    let up = 2.0f64.next_up();
+    let half = s2.mul(&s2).add(&of_f64(up).sub(&int(2)).mul(&frac(1, 2)));
+    assert!(half.as_rat().is_none());
+    assert_eq!(half.nearest_f64(), Some(2.0));
+    // Halfway between that neighbour and the next: the even one is the upper.
+    let upper = up.next_up();
+    let half = s2.mul(&s2).add(&of_f64(up).sub(&int(2)).mul(&frac(3, 2)));
+    assert_eq!(half.nearest_f64(), Some(upper));
+    assert_eq!(half.neg().nearest_f64(), Some(-upper));
+    // A hair either side of a midpoint, far below any interval's reach at the first rung.
+    let hair = pow2(-900);
+    let mid = s2.mul(&s2).add(&of_f64(up).sub(&int(2)).mul(&frac(1, 2)));
+    assert_eq!(mid.add(&hair).nearest_f64(), Some(up));
+    assert_eq!(mid.sub(&hair).nearest_f64(), Some(2.0));
+}
+
+/// The range's edges are a leaf's: a value whose nearest `f64` is not normal has none, and the
+/// last value that rounds into the range still does.
+#[test]
+fn the_nearest_f64_keeps_the_normal_range_of_a_leaf() {
+    let s2 = root(&int(2));
+    let one = s2.mul(&s2).sub(&int(1));
+    assert!(one.as_rat().is_none());
+    let stated = |x: &NumDef| x.mul(&one);
+    let (mp, max) = (f64::MIN_POSITIVE, f64::MAX);
+    // The bottom edge is the subnormal grid's midpoint under `MIN_POSITIVE`.
+    let edge = of_f64(mp).sub(&of_f64(f64::from_bits(1)).mul(&frac(1, 2)));
+    let hair = pow2(-1200);
+    assert_eq!(stated(&edge).nearest_f64(), Some(mp));
+    assert_eq!(stated(&edge).neg().nearest_f64(), Some(-mp));
+    assert_eq!(stated(&edge.sub(&hair)).nearest_f64(), None);
+    assert_eq!(stated(&pow2(-1100)).nearest_f64(), None);
+    assert_eq!(stated(&pow2(-5000)).nearest_f64(), None);
+    // The top edge is half a step past `MAX`.
+    let edge = of_f64(max).add(&of_f64(max).sub(&of_f64(max.next_down())).mul(&frac(1, 2)));
+    assert_eq!(stated(&edge.sub(&hair)).nearest_f64(), Some(max));
+    assert_eq!(stated(&edge).nearest_f64(), None);
+    assert_eq!(stated(&edge).neg().nearest_f64(), None);
+    assert_eq!(stated(&pow2(5000)).nearest_f64(), None);
+    // Each agrees with the same value as a leaf.
+    for x in [
+        edge.clone(),
+        edge.sub(&hair),
+        pow2(-1100),
+        of_f64(mp),
+        of_f64(max),
+    ] {
+        assert_eq!(stated(&x).nearest_f64(), x.nearest_f64());
+    }
+}
+
 fn small() -> impl proptest::strategy::Strategy<Value = Rat> {
     use proptest::prelude::*;
     (-2000i128..2000, 1i128..300).prop_map(|(n, d)| Rat::new(n, d).expect("a test rational"))
@@ -267,5 +347,39 @@ proptest::proptest! {
         for x in &all {
             ends_hold(x);
         }
+    }
+
+    /// The nearest `f64` of sums, products, quotients and nested roots is the nearest, exactly,
+    /// and lies between the two ends.
+    #[test]
+    fn the_nearest_f64_is_the_nearest(
+        v in proptest::collection::vec(small(), 4), w in proptest::collection::vec(positive(), 3),
+        scale in -100i64..100,
+    ) {
+        let n = |r: Rat| NumDef::from(r);
+        let k = pow2(scale);
+        let d = root(&n(w[0]));
+        let c = n(v[0]).add(&n(v[1]).mul(&d));
+        let t = n(v[2]).sub(&root(&n(w[1]).add(&n(w[2]).mul(&d))));
+        for x in [c.clone(), t.clone(), c.mul(&t).mul(&k), n(v[3]).mul(&k).sub(&t)] {
+            let got = x.nearest_f64().expect("in the normal range");
+            if got == 0.0 {
+                proptest::prop_assert_eq!(x.sign(), crate::Orient::Zero);
+            } else {
+                is_nearest(&x, got);
+                proptest::prop_assert!(x.lower_f64() <= got && got <= x.upper_f64());
+            }
+        }
+    }
+
+    /// A leaf's nearest `f64` is its rational's.
+    #[test]
+    fn a_leafs_nearest_f64_is_the_rationals(r in small(), scale in -60i64..60) {
+        let x = NumDef::from(r).mul(&pow2(scale));
+        let leaf = x.as_rat().expect("a leaf");
+        proptest::prop_assert_eq!(
+            x.nearest_f64(),
+            crate::realize::nearest_normal_f64(leaf.numer(), leaf.denom())
+        );
     }
 }

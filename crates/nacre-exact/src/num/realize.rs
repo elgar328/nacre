@@ -1,5 +1,6 @@
 //! **A [`NumDef`] read as an interval** — at arbitrary precision ([`NumDef::hp`]) and as an `f64`
-//! on a named side of the value ([`NumDef::lower_f64`], [`NumDef::upper_f64`]).
+//! on a named side of the value ([`NumDef::lower_f64`], [`NumDef::upper_f64`]) — **and as the
+//! `f64` nearest it** ([`NumDef::nearest_f64`]).
 //!
 //! A realization is a cache of the definition: it answers nothing the definition does not, and a
 //! reader that needs a *sign* asks [`NumDef::sign`], not an interval's.
@@ -10,7 +11,7 @@
 //! narrower interval is certain to clear it, and the working precision is doubled until it does.
 
 use super::{Node, NumDef};
-use crate::HpBounded;
+use crate::{BigRat, HpBounded};
 use astro_float::BigFloat;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -66,6 +67,30 @@ fn beside(x: &BigFloat, up: bool) -> f64 {
     }
 }
 
+/// A finite `f64` as the rational it is.
+fn ratio_of_f64(x: f64) -> num_rational::Ratio<num_bigint::BigInt> {
+    use num_bigint::BigInt;
+    let bits = x.to_bits();
+    let (frac, biased) = (bits & ((1 << 52) - 1), ((bits >> 52) & 0x7ff) as i64);
+    // A subnormal has no implicit leading bit and the lowest exponent.
+    let (m, e) = if biased == 0 {
+        (frac, -1074)
+    } else {
+        (frac | (1 << 52), biased - 1075)
+    };
+    let m = if x.is_sign_negative() {
+        -BigInt::from(m)
+    } else {
+        BigInt::from(m)
+    };
+    let p = BigInt::from(1) << e.unsigned_abs();
+    if e >= 0 {
+        num_rational::Ratio::from_integer(m * p)
+    } else {
+        num_rational::Ratio::new(m, p)
+    }
+}
+
 impl NumDef {
     /// The value as an interval at `prec` bits or more. `None` only where the interval machine
     /// cannot follow the value — an exponent past its range, or a radicand or divisor within
@@ -108,6 +133,77 @@ impl NumDef {
                 }
             }
         }
+    }
+
+    /// **The `f64` nearest the value**, ties to even — `None` where that `f64` is not a normal
+    /// number and the value is not zero, the rule a rational's nearest `f64` follows
+    /// ([`crate::realize::nearest_normal_f64`]), so a value has one answer however it is stated.
+    ///
+    /// An interval alone cannot give it: a statement may be exactly zero (`√8 − 2√2`), exactly an
+    /// `f64` (`(√2)²`) or exactly halfway between two, and no precision separates those from
+    /// their neighbours. So the interval only names the two candidates, and the exact order
+    /// ([`NumDef::cmp_value`]) against the point between them decides — the midpoint of two
+    /// adjacent `f64`s, or the edge of the normal range's rounding (`(2⁵³ − 1)·2⁻¹⁰⁷⁵` below,
+    /// `(2⁵⁴ − 1)·2⁹⁷⁰` above). `None` too where the interval machine cannot follow the value
+    /// ([`NumDef::hp`]).
+    pub fn nearest_f64(&self) -> Option<f64> {
+        use crate::realize::bigfloat_to_f64;
+        use core::cmp::Ordering;
+        if let Some(r) = self.as_rat() {
+            return crate::realize::nearest_normal_f64(r.numer(), r.denom());
+        }
+        let sign = match self.sign() {
+            crate::Orient::Zero => return Some(0.0),
+            crate::Orient::Positive => 1.0,
+            crate::Orient::Negative => -1.0,
+        };
+        // The magnitude is read, so the two range edges are one comparison each.
+        let mag = if sign > 0.0 { self.clone() } else { self.neg() };
+        let mut prec = 128;
+        while prec <= PREC_CEILING {
+            let v = mag.hp(prec)?;
+            let (lo, hi) = crate::realize::interval_ends(&v.value, v.error)?;
+            // An end at or below zero says nothing yet: the value is positive.
+            let low = if lo.is_positive() && !lo.is_zero() {
+                Some(bigfloat_to_f64(&lo))
+            } else {
+                None
+            };
+            let huge = |x: &BigFloat| x.exponent().is_some_and(|e| e > 0);
+            match (low, bigfloat_to_f64(&hi)) {
+                (Some(Some(a)), Some(b)) if a == b => return Some(sign * a),
+                (Some(Some(a)), Some(b)) if a.next_up() == b => {
+                    let mid = NumDef::rat(BigRat(
+                        (ratio_of_f64(a) + ratio_of_f64(b)) / num_bigint::BigInt::from(2),
+                    ));
+                    let pick = match mag.cmp_value(&mid) {
+                        Ordering::Less => a,
+                        Ordering::Greater => b,
+                        Ordering::Equal if a.to_bits() & 1 == 0 => a,
+                        Ordering::Equal => b,
+                    };
+                    return Some(sign * pick);
+                }
+                // Wholly outside the range on one side: no precision brings it in.
+                (Some(None), None) if huge(&lo) == huge(&hi) => return None,
+                // Astride the bottom edge: the subnormal grid's midpoint under `MIN_POSITIVE`.
+                (Some(None), Some(b)) if b == f64::MIN_POSITIVE => {
+                    let edge = ratio_of_f64(f64::MIN_POSITIVE)
+                        - ratio_of_f64(f64::from_bits(1)) / num_bigint::BigInt::from(2);
+                    let reaches = mag.cmp_value(&NumDef::rat(BigRat(edge))) != Ordering::Less;
+                    return reaches.then_some(sign * f64::MIN_POSITIVE);
+                }
+                // Astride the top edge: half a step past `MAX`.
+                (Some(Some(a)), None) if a == f64::MAX => {
+                    let step = ratio_of_f64(f64::MAX) - ratio_of_f64(f64::MAX.next_down());
+                    let edge = ratio_of_f64(f64::MAX) + step / num_bigint::BigInt::from(2);
+                    let holds = mag.cmp_value(&NumDef::rat(BigRat(edge))) == Ordering::Less;
+                    return holds.then_some(sign * f64::MAX);
+                }
+                _ => prec *= 2,
+            }
+        }
+        None
     }
 
     /// **An `f64` at or below the value** — never above it, by however little. Infinite where the
