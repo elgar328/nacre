@@ -24,7 +24,7 @@ use num_bigint::BigInt;
 use num_traits::Zero;
 
 /// An element: `2ʲ` coefficients, `j` at most the tower's height.
-type El = Vec<BigInt>;
+pub(crate) type El = Vec<BigInt>;
 
 fn orient_mul(x: Orient, y: Orient) -> Orient {
     match (x, y) {
@@ -46,7 +46,7 @@ fn trim<T: Borrow<BigInt>>(x: &[T]) -> &[T] {
     &x[..n]
 }
 
-fn sub(x: &[BigInt], y: &[BigInt]) -> El {
+pub(crate) fn sub(x: &[BigInt], y: &[BigInt]) -> El {
     let mut out = x.to_vec();
     if out.len() < y.len() {
         out.resize(y.len(), BigInt::zero());
@@ -133,6 +133,69 @@ where
     }
     let rq2 = mul_in(rad, zero, rad[k].as_ref(), &mul_in(rad, zero, q, q));
     orient_mul(sp, sign_in(rad, zero, &sub(&mul_in(rad, zero, p, p), &rq2)))
+}
+
+/// A tower built a generator at a time: the radicands, each an element over the generators below
+/// it, and whether each is zero — asked once, when the generator is added.
+#[derive(Default)]
+pub(crate) struct Tower {
+    rad: Vec<El>,
+    zero: Vec<bool>,
+}
+
+impl Tower {
+    /// How many generators the tower has.
+    #[cfg(test)]
+    pub(crate) fn height(&self) -> usize {
+        self.rad.len()
+    }
+
+    /// The generator `√r` as an element — the one already there when a generator has this
+    /// radicand, a new one otherwise. `r` is an element over the generators already there and is
+    /// not negative.
+    pub(crate) fn root(&mut self, r: El) -> El {
+        let k = match self.rad.iter().position(|have| trim(have) == trim(&r)) {
+            Some(k) => k,
+            None => {
+                debug_assert!(trim(&r).len() <= 1 << self.rad.len());
+                let s = self.sign(&r);
+                debug_assert!(s != Orient::Negative, "radicand must be ≥ 0");
+                self.rad.push(r);
+                self.zero.push(s == Orient::Zero);
+                self.rad.len() - 1
+            }
+        };
+        let mut g = vec![BigInt::zero(); 2 << k];
+        g[1 << k] = BigInt::from(1);
+        g
+    }
+
+    pub(crate) fn mul(&self, x: &[BigInt], y: &[BigInt]) -> El {
+        mul_in(&self.rad, &self.zero, x, y)
+    }
+
+    /// The sign of `x`, exactly.
+    pub(crate) fn sign(&self, x: &[BigInt]) -> Orient {
+        sign_in(&self.rad, &self.zero, x)
+    }
+}
+
+/// Are two elements the same coefficients, whatever storey each was written at?
+pub(crate) fn same(x: &[BigInt], y: &[BigInt]) -> bool {
+    trim(x) == trim(y)
+}
+
+pub(crate) fn add(x: &[BigInt], y: &[BigInt]) -> El {
+    let (long, short) = if x.len() >= y.len() { (x, y) } else { (y, x) };
+    let mut out = long.to_vec();
+    for (o, s) in out.iter_mut().zip(short) {
+        *o += s;
+    }
+    out
+}
+
+pub(crate) fn neg(x: &[BigInt]) -> El {
+    x.iter().map(|c| -c).collect()
 }
 
 #[cfg(test)]

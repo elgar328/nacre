@@ -4,36 +4,6 @@
 use super::*;
 use crate::HpBounded;
 
-/// A tower built a generator at a time: the radicands, each an element over the generators below it, and whether each is
-/// zero — asked once, when the generator is added.
-#[derive(Default)]
-struct Tower {
-    rad: Vec<El>,
-    zero: Vec<bool>,
-}
-
-impl Tower {
-    /// Adds the generator `√r`, `r` an element over the generators already there and not
-    /// negative, and returns its index.
-    fn push_nonnegative(&mut self, r: El) -> usize {
-        debug_assert!(trim(&r).len() <= 1 << self.rad.len());
-        let s = self.sign(&r);
-        debug_assert!(s != Orient::Negative, "radicand must be ≥ 0");
-        self.rad.push(r);
-        self.zero.push(s == Orient::Zero);
-        self.rad.len() - 1
-    }
-
-    fn mul(&self, x: &[BigInt], y: &[BigInt]) -> El {
-        mul_in(&self.rad, &self.zero, x, y)
-    }
-
-    /// The sign of `x`, exactly.
-    fn sign(&self, x: &[BigInt]) -> Orient {
-        sign_in(&self.rad, &self.zero, x)
-    }
-}
-
 fn ints(v: &[i64]) -> El {
     v.iter().map(|&c| BigInt::from(c)).collect()
 }
@@ -42,7 +12,7 @@ fn ints(v: &[i64]) -> El {
 fn over(r: &[i64]) -> Tower {
     let mut t = Tower::default();
     for &c in r {
-        t.push_nonnegative(ints(&[c]));
+        t.root(ints(&[c]));
     }
     t
 }
@@ -52,10 +22,6 @@ fn generator(k: usize) -> El {
     let mut g = vec![BigInt::zero(); 2 << k];
     g[1 << k] = BigInt::from(1);
     g
-}
-
-fn add(x: &[BigInt], y: &[BigInt]) -> El {
-    sub(x, &y.iter().map(|c| -c).collect::<El>())
 }
 
 /// The element as an interval at `prec` bits — the oracle, which shares nothing with the
@@ -84,8 +50,7 @@ fn a_zero_radicand_silences_its_coefficient() {
     assert_eq!(t.sign(&ints(&[-3, 5])), Orient::Negative);
     // The same with a radicand that is zero without a zero coefficient: √8 − 2√2.
     let mut t = over(&[2, 8]);
-    let k = t.push_nonnegative(ints(&[0, -2, 1, 0]));
-    let mut x = generator(k);
+    let mut x = t.root(ints(&[0, -2, 1, 0]));
     assert_eq!(t.sign(&x), Orient::Zero);
     x[0] = BigInt::from(-7);
     assert_eq!(t.sign(&x), Orient::Negative);
@@ -114,8 +79,7 @@ fn identities_are_zero() {
     // (√(3 + 2√2))² − (3 + 2√2), and √(3 + 2√2) − (1 + √2).
     let mut t = over(&[2]);
     let r = ints(&[3, 2]);
-    let k = t.push_nonnegative(r.clone());
-    let g = generator(k);
+    let g = t.root(r.clone());
     assert_eq!(t.sign(&sub(&t.mul(&g, &g), &r)), Orient::Zero);
     assert_eq!(t.sign(&sub(&g, &ints(&[1, 1]))), Orient::Zero);
     assert_eq!(t.sign(&sub(&g, &ints(&[1, 2]))), Orient::Negative);
@@ -158,9 +122,10 @@ proptest::proptest! {
         r0 in 1i64..50, p in 1i64..50, q in 1i64..50, r2 in 1i64..50,
         x in proptest::collection::vec(-40i64..40, 8),
     ) {
+        proptest::prop_assume!(r0 != r2);
         let mut t = over(&[r0]);
-        t.push_nonnegative(ints(&[p, q]));
-        t.push_nonnegative(ints(&[r2]));
+        t.root(ints(&[p, q]));
+        t.root(ints(&[r2]));
         let x = ints(&x);
         if let Some(want) = interval_sign(&t, &x) {
             proptest::prop_assert_eq!(t.sign(&x), want);
@@ -174,6 +139,7 @@ proptest::proptest! {
         x in proptest::collection::vec(-40i64..40, 4),
         y in proptest::collection::vec(-40i64..40, 4),
     ) {
+        proptest::prop_assume!(r0 != r1);
         let t = over(&[r0, r1]);
         let (x, y) = (ints(&x), ints(&y));
         proptest::prop_assert_ne!(t.sign(&t.mul(&x, &x)), Orient::Negative);
@@ -182,4 +148,16 @@ proptest::proptest! {
         let rhs = sub(&t.mul(&x, &x), &t.mul(&y, &y));
         proptest::prop_assert_eq!(t.sign(&sub(&lhs, &rhs)), Orient::Zero);
     }
+}
+
+#[test]
+fn one_radicand_is_one_generator() {
+    let mut t = over(&[2]);
+    let r = ints(&[3, 2]);
+    let g = t.root(r.clone());
+    // The same radicand written a storey higher is the same generator.
+    let mut padded = r;
+    padded.resize(4, BigInt::zero());
+    assert_eq!(t.root(padded), g);
+    assert_eq!(t.height(), 2);
 }
