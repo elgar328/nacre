@@ -684,12 +684,11 @@ pub(crate) struct WorkingCyl {
     /// per class with something to say ([`CylRecord`]), read through the methods below. Every
     /// nameless class of the boolean is here, or the gate refused.
     pub(crate) records: Vec<(usize, CylRecord)>,
-    /// **The lateral faces' boxes**, one per face — `[low, high]` corners, rational and outward
-    /// ([`lateral_box`]). The gate's silence is proved against them. A ray's miss is proved
-    /// against the box of each arc it meets, which the same function builds for the arc's piece
-    /// (`combinatorics::arc_box_rat`), not against these. Built only when a nameless class asks;
-    /// empty otherwise.
-    pub(crate) boxes: Vec<[[nacre_exact::Rat; 3]; 2]>,
+    /// **The lateral faces' boxes**, one per face, each end stated exactly ([`lateral_box`]). The
+    /// gate's silence is proved against them. A ray's miss is proved against the box of each arc
+    /// it meets, which the same function builds for the arc's piece (`combinatorics::arc_box`),
+    /// not against these. Built only when a nameless class asks; empty otherwise.
+    pub(crate) boxes: Vec<LateralBox>,
     /// **The wall classes this boolean parts the material at along their tangent line** — not the
     /// gate's: the gate states a tangency's geometry ([`Tangency`]) and knows no operation; the
     /// boolean reads each row under its own `kind` ([`crate::assembly::pinch`]) and lists here the

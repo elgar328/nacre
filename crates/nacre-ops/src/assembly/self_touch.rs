@@ -442,13 +442,8 @@ pub(super) fn self_touch_reject(
             // with no exact circle the box holds everything: a box with no proved bound must not
             // drop a candidate.
             let circle_box = |cyl: usize| {
-                crate::planes::rat_box_reach(cyls.get(cyl).and_then(|c| {
-                    combinatorics::arc_box_rat(
-                        jd,
-                        lf.surf.plane(),
-                        &c.def,
-                        crate::planes::Theta::Whole,
-                    )
+                crate::planes::box_reach(cyls.get(cyl).and_then(|c| {
+                    combinatorics::arc_box(jd, lf.surf.plane(), &c.def, crate::planes::Theta::Whole)
                 }))
             };
             // A face bounded outside by a circle — a cap disk — has no ring to grow from; its
@@ -636,8 +631,8 @@ pub(super) fn self_touch_reject(
             let mut cf: Option<Result<combinatorics::CompFace, BoolError>> = None;
             let (mut bl, mut bh) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
             let mut grow = |plane: usize, cyl: usize| {
-                let (cl, ch) = crate::planes::rat_box_reach(cyls.get(cyl).and_then(|c| {
-                    combinatorics::arc_box_rat(jd, plane, &c.def, crate::planes::Theta::Whole)
+                let (cl, ch) = crate::planes::box_reach(cyls.get(cyl).and_then(|c| {
+                    combinatorics::arc_box(jd, plane, &c.def, crate::planes::Theta::Whole)
                 }));
                 for i in 0..3 {
                     bl[i] = bl[i].min(cl[i]);

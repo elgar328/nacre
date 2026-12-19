@@ -262,18 +262,18 @@ pub(crate) fn names_a_silent_class(cyls: &[crate::planes::WorkingCyl], rb: &[Rin
 }
 
 /// **The box an arc on class `wc` lies in** — the box of its piece ([`crate::planes::lateral_box`]
-/// of the axis band its section sweeps × the arc's angle): the arc's own reach on each axis, rounded
-/// outward to a rational, so never narrower than the arc. The band is
+/// of the axis band its section sweeps × the arc's angle): the arc's own reach on each axis, each
+/// end stated exactly. The band is
 /// [`crate::planes::trace_band`]'s — the circle's own station `[t, t]` across the axis, `t ± Δ` on
 /// an oblique section, whose points rise and fall along the axis as they go round.
 /// [`crate::planes::Theta::Whole`] is the whole section, whose box is `r·|e_k⊥|` about its centre on
 /// axis `k` widened by the band. `None` for a class or circle with no exact description.
-pub(crate) fn arc_box_rat(
+pub(crate) fn arc_box(
     jd: &Judge<'_, WorkingPlane>,
     wc: usize,
     def: &nacre_topo::CylinderDef,
     theta: crate::planes::Theta,
-) -> Option<[[nacre_exact::Rat; 3]; 2]> {
+) -> Option<crate::planes::LateralBox> {
     let band = crate::planes::trace_band(&jd.world_rat(wc)?, def)?;
     crate::planes::lateral_box(
         def,
@@ -322,27 +322,26 @@ pub(crate) fn rim_arc_of(
 }
 
 /// **The box of an arc edge on class `wc`, `ends` counter-clockwise about the axis** — the arc's
-/// own ([`arc_box_rat`] over its angle, [`rim_arc_of`] about the circle's centre on `wc`), or its
+/// own ([`arc_box`] over its angle, [`rim_arc_of`] about the circle's centre on `wc`), or its
 /// whole circle's where the arc's own cannot be formed, which holds it too. `None` where neither
 /// has an exact description.
-pub(crate) fn arc_edge_box_rat(
+pub(crate) fn arc_edge_box(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     wc: usize,
     def: &nacre_topo::CylinderDef,
     ends: [NodeId; 2],
-) -> Option<[[nacre_exact::Rat; 3]; 2]> {
+) -> Option<crate::planes::LateralBox> {
     let theta = circle_centre_rat(jd, wc, def)
         .ok()
         .map_or(crate::planes::Theta::Whole, |c| {
             rim_arc_of(jd, cyls, &c, &def.dir(), ends)
         });
-    arc_box_rat(jd, wc, def, theta)
-        .or_else(|| arc_box_rat(jd, wc, def, crate::planes::Theta::Whole))
+    arc_box(jd, wc, def, theta).or_else(|| arc_box(jd, wc, def, crate::planes::Theta::Whole))
 }
 
 /// **Points whose box holds a ring**, in the judge's interval arithmetic — every corner, whatever
-/// names it ([`node_point_hp`]), and for every arc the corners of its box ([`arc_edge_box_rat`]). A
+/// names it ([`node_point_hp`]), and for every arc the corners of its box ([`arc_edge_box`]). A
 /// straight edge lies in its two corners' hull and an arc in its box, so the ring lies in the hull
 /// of these points, and a point outside their box on some axis is outside the ring. **The arc's
 /// ends are read about the axis**: a ring edge runs `node → to`, counter-clockwise about the axis
@@ -369,13 +368,12 @@ pub(crate) fn ring_box_points_hp(
             } else {
                 [e.to, e.node]
             };
-            let [lo, hi] = arc_edge_box_rat(jd, cyls, wc, &ac.def, ends)?;
-            for bits in 0..8usize {
-                out.push(std::array::from_fn(|k| {
-                    let v = if bits >> k & 1 == 0 { lo[k] } else { hi[k] };
-                    nacre_exact::HpBounded::of_rat(v, prec)
-                }));
-            }
+            let b = arc_edge_box(jd, cyls, wc, &ac.def, ends)?;
+            let lo = [b.lo[0].hp(prec)?, b.lo[1].hp(prec)?, b.lo[2].hp(prec)?];
+            let hi = [b.hi[0].hp(prec)?, b.hi[1].hp(prec)?, b.hi[2].hp(prec)?];
+            out.extend((0..8usize).map(|bits| {
+                std::array::from_fn(|k| if bits >> k & 1 == 0 { &lo[k] } else { &hi[k] }.clone())
+            }));
         }
     }
     Some(out)

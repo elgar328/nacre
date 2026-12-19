@@ -2964,7 +2964,7 @@ fn faces_apart(
     faces: &[FaceRow],
     plane_ix: &[ClassIx],
     c: usize,
-    boxes: &[[[nacre_exact::Rat; 3]; 2]],
+    boxes: &[LateralBox],
 ) -> bool {
     if boxes.is_empty() {
         return false;
@@ -3000,42 +3000,99 @@ fn faces_apart(
             }
         }
         let Some((lo, hi)) = reach else { return false };
-        boxes
-            .iter()
-            .all(|[blo, bhi]| (0..3).any(|k| hi[k] < blo[k] || lo[k] > bhi[k]))
+        boxes.iter().all(|b| b.apart_from(&lo, &hi))
     })
 }
 
-/// **A box the lateral face lies in** — `[low, high]` on each world axis, rational and outward.
+/// **A box a lateral face lies in** — a low and a high end on each world axis, each **stated**:
+/// `lo − √ρ²` and `hi + √ρ²` as they are ([`nacre_exact::NumDef`]), not a rational rounded past
+/// them. A rational end has no room for the root beside a long decimal base — the root's
+/// denominator and the base's do not share a width — so a box of rationals refuses where the face
+/// is plain. Each reader takes from the statement what it reads: an exact order
+/// ([`faces_apart`]), an exact side of another cylinder ([`piece_inside`]), or an `f64` at or
+/// beyond the end ([`LateralBox::reach_f64`]).
+#[derive(Clone, Debug)]
+pub(crate) struct LateralBox {
+    pub(crate) lo: [nacre_exact::NumDef; 3],
+    pub(crate) hi: [nacre_exact::NumDef; 3],
+}
+
+impl LateralBox {
+    /// The corner `bits` names: on axis `k` the high end where bit `k` is set, else the low.
+    pub(crate) fn corner(&self, bits: usize) -> [nacre_exact::NumDef; 3] {
+        std::array::from_fn(|k| {
+            if bits >> k & 1 == 0 {
+                self.lo[k].clone()
+            } else {
+                self.hi[k].clone()
+            }
+        })
+    }
+
+    /// **Is the rational box `[lo, hi]` strictly beyond this one on some axis?** — exactly: an
+    /// end with a root in it is compared as the number it is.
+    pub(crate) fn apart_from(
+        &self,
+        lo: &[nacre_exact::Rat; 3],
+        hi: &[nacre_exact::Rat; 3],
+    ) -> bool {
+        use nacre_exact::NumDef;
+        use std::cmp::Ordering;
+        (0..3).any(|k| {
+            NumDef::from(hi[k]).cmp_value(&self.lo[k]) == Ordering::Less
+                || NumDef::from(lo[k]).cmp_value(&self.hi[k]) == Ordering::Greater
+        })
+    }
+
+    /// **A rational box that holds this one** — the `f64` box ([`LateralBox::reach_f64`]) with
+    /// each end carried as a rational at or beyond it ([`outward_rat`]). `None` where an end has
+    /// no such rational.
+    pub(crate) fn outward_rat(&self) -> Option<[[nacre_exact::Rat; 3]; 2]> {
+        let (lo, hi) = self.reach_f64();
+        let mut ends = [[nacre_exact::Rat::from_int(0); 3]; 2];
+        for k in 0..3 {
+            ends[0][k] = outward_rat(lo[k], false)?;
+            ends[1][k] = outward_rat(hi[k], true)?;
+        }
+        Some(ends)
+    }
+
+    /// **An `f64` box that holds this one** — each low end at or below its value, each high end at
+    /// or above.
+    pub(crate) fn reach_f64(&self) -> CacheReach {
+        (
+            std::array::from_fn(|k| self.lo[k].lower_f64()),
+            std::array::from_fn(|k| self.hi[k].upper_f64()),
+        )
+    }
+}
+
+/// **The box a lateral face lies in** ([`LateralBox`]).
 ///
 /// The face's reach along each axis is [`lateral_reach`]'s, which knows the face's **arc**, not
 /// only its circle: a fillet is a quarter of its cylinder, and the circle's box around it is twice
 /// as wide on each axis — wide enough that a plane passing the quarter at a distance cuts the box
 /// (a 37° rib beside the fillet plate's corner, worked by hand: the circle's box reached 1.4 past
 /// the rib's wall plane where the quarter's box cleared it by 1.6). A reach end carries one radical,
-/// `lo − √ρ²` or `hi + √ρ²`; it is rounded outward to a rational by
-/// [`nacre_exact::sqrt_upper_rat`], so the box can only be wider than the face, never narrower.
-/// `None` is an overflow or a face with no span.
-pub(crate) fn lateral_box(
-    def: &nacre_topo::CylinderDef,
-    fp: &Footprint,
-) -> Option<[[nacre_exact::Rat; 3]; 2]> {
-    use nacre_exact::Rat;
+/// `lo − √ρ²` or `hi + √ρ²`, and the box's end is that expression. `None` is a face with no span,
+/// or an overflow forming its reach.
+pub(crate) fn lateral_box(def: &nacre_topo::CylinderDef, fp: &Footprint) -> Option<LateralBox> {
+    use nacre_exact::{NumDef, Rat};
     let zero = Rat::from_int(0);
-    let mut lo = [zero; 3];
-    let mut hi = [zero; 3];
-    for k in 0..3 {
+    let end = |k: usize| -> Option<(NumDef, NumDef)> {
         let mut d = [zero; 3];
         d[k] = Rat::from_int(1);
         let reach = lateral_reach(def, fp, &d)?;
-        lo[k] = reach
-            .lo
-            .checked_sub(nacre_exact::sqrt_upper_rat(reach.rho2_lo)?)?;
-        hi[k] = reach
-            .hi
-            .checked_add(nacre_exact::sqrt_upper_rat(reach.rho2_hi)?)?;
-    }
-    Some([lo, hi])
+        Some((
+            NumDef::from(reach.lo).sub(&NumDef::from(reach.rho2_lo).sqrt()?),
+            NumDef::from(reach.hi).add(&NumDef::from(reach.rho2_hi).sqrt()?),
+        ))
+    };
+    let [(l0, h0), (l1, h1), (l2, h2)] = [end(0)?, end(1)?, end(2)?];
+    Some(LateralBox {
+        lo: [l0, l1, l2],
+        hi: [h0, h1, h2],
+    })
 }
 
 impl WorkingCyl {
@@ -3045,21 +3102,22 @@ impl WorkingCyl {
     /// when there are no boxes, a corner is not proved off the plane, or the corners straddle it.
     /// The gate's first witness for [`Silence::Beside`] ([`nameless_stance`]); a road past the gate
     /// reads the record ([`WorkingCyl::beside`]) instead.
+    ///
+    /// `misses` reads a point's `f64` interval and nothing finer, so each box is read as a
+    /// rational box that holds it ([`LateralBox::outward_rat`]): a wider box can only straddle
+    /// where the stated one clears. A box with no such reading leaves the whole cylinder
+    /// unanswered.
     fn clear_of(&self, wp: &WorkingPlane) -> Option<i8> {
         if self.boxes.is_empty() {
             return None;
         }
-        let corners: Vec<nacre_judge::WitnessPoint> = self
-            .boxes
-            .iter()
-            .flat_map(|[lo, hi]| {
-                (0..8).map(move |bits: usize| {
-                    nacre_judge::WitnessPoint::at(std::array::from_fn(|k| {
-                        if bits >> k & 1 == 0 { lo[k] } else { hi[k] }
-                    }))
-                })
-            })
-            .collect();
+        let mut corners = Vec::with_capacity(8 * self.boxes.len());
+        for b in &self.boxes {
+            let ends = b.outward_rat()?;
+            corners.extend((0..8usize).map(|bits| {
+                nacre_judge::WitnessPoint::at(std::array::from_fn(|k| ends[bits >> k & 1][k]))
+            }));
+        }
         wp.misses(&corners)
     }
 }
@@ -3447,11 +3505,9 @@ fn line_apart(def: &nacre_topo::CylinderDef, line: &Footprint, face: &Footprint)
 /// [`pieces_clear`]'s second witness: every corner of the piece's box ([`lateral_box`]) strictly
 /// within `q`'s radius. `false` when the box cannot be stated.
 fn piece_inside(p: &nacre_topo::CylinderDef, fp: &Footprint, q: &nacre_topo::CylinderDef) -> bool {
-    lateral_box(p, fp).is_some_and(|[lo, hi]| {
+    lateral_box(p, fp).is_some_and(|b| {
         (0..8usize).all(|bits| {
-            let c: [nacre_exact::Rat; 3] =
-                std::array::from_fn(|k| if bits >> k & 1 == 0 { lo[k] } else { hi[k] });
-            nacre_exact::cylinder_radial_side(&c, &q.origin(), &q.dir(), q.r2())
+            nacre_exact::num::cylinder_radial_side(&b.corner(bits), &q.origin(), &q.dir(), q.r2())
                 == nacre_exact::Orient::Negative
         })
     })

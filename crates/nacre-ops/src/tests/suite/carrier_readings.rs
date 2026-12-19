@@ -243,7 +243,7 @@ fn apart(plate: f64) -> [[Want; 3]; 2] {
 /// **A pin under the notch, inside the notch circle's box** — the pin's centre `(41.5, 20)` lies
 /// inside the notch circle's box `[37, 43] × [17, 23]` and outside the half arc that bounds the
 /// plate, which lies in `x ≤ 40`. The Fuse's ray from the pin asks whether it misses the plate's
-/// top face, whose class is nameless; the face's box takes the arc's own box (`arc_box_rat`), which
+/// top face, whose class is nameless; the face's box takes the arc's own box (`arc_box`), which
 /// the ray misses, and builds. Four constructions: the pin below, the pin along `−z` above, the box
 /// fused before the notch, the box cut instead.
 #[test]
@@ -770,5 +770,41 @@ fn a_pocket_wall_off_the_fillet_cylinder_builds() {
     every_kind(
         |m| pocket_beside_the_fillet(m, -14.0),
         one_body(PLATE - 96.0, 300.0, 210.0),
+    );
+}
+
+/// **A box turned off the axes, set clear above a bored cube whose coordinates are long decimals**
+/// — the cube `[0, s]³` with `s = 2.0000000000000003e-7` bored through at radius `5e-8`, less a
+/// box of side `s/4` turned 37° about `z` and standing over it from `z = 1.5s`. The turned walls
+/// state no world image, so the gate proves them clear of the bore's lateral face by the face's
+/// box — whose ends, a 17-digit decimal less a root, are wider than a `Rat`. The cut takes
+/// nothing: one body, clean, the bored cube's volume.
+#[test]
+fn a_turned_box_clear_of_a_long_decimal_bore_is_decided() {
+    let (s, r) = (2.0000000000000003e-7, 5e-8);
+    let h = s / 2.0;
+    let mut m = Model::new();
+    let block = cuboid(&mut m, [0.0; 3], [s; 3]);
+    let bore = zcyl(&mut m, [h, h, -h], r, s * 2.0, [0.0, -1.0, 0.0]);
+    let bored = op1(&mut m, BoolKind::Cut, block, bore);
+    let e = s / 8.0;
+    let b = cuboid(&mut m, [-e, -e, 1.5 * s], [e, e, 1.75 * s]);
+    let b = turn(&mut m, b, 37, [0.0; 3]);
+    let b = shift(&mut m, b, [h, h, 0.0]);
+    let out =
+        boolean(&mut m, BoolKind::Cut, bored, b).expect("the turned box is clear of the bore");
+    assert_eq!(out.len(), 1);
+    assert!(
+        nacre_validate::validate(&m).is_empty(),
+        "{:?}",
+        nacre_validate::validate(&m)
+    );
+    let vol = nacre_props::mass_props(&m, out[0])
+        .expect("mass props")
+        .volume;
+    let want = s * s * s - PI * r * r * s;
+    assert!(
+        (vol - want).abs() <= 1e-12 * want,
+        "volume {vol:e} against {want:e}"
     );
 }

@@ -735,13 +735,13 @@ fn piece_box(
 ) -> crate::planes::CacheReach {
     match *p {
         BoundPiece::Segment { ends, .. } | BoundPiece::Ruling { ends, .. } => pt.edge_reach(ends),
-        BoundPiece::Arc { ends, cyl, plane } => crate::planes::rat_box_reach(
+        BoundPiece::Arc { ends, cyl, plane } => crate::planes::box_reach(
             cyls.get(cyl)
-                .and_then(|c| combinatorics::arc_edge_box_rat(jd, cyls, plane, &c.def, ends)),
+                .and_then(|c| combinatorics::arc_edge_box(jd, cyls, plane, &c.def, ends)),
         ),
         BoundPiece::Circle { cyl, plane } => {
-            crate::planes::rat_box_reach(cyls.get(cyl).and_then(|c| {
-                combinatorics::arc_box_rat(jd, plane, &c.def, crate::planes::Theta::Whole)
+            crate::planes::box_reach(cyls.get(cyl).and_then(|c| {
+                combinatorics::arc_box(jd, plane, &c.def, crate::planes::Theta::Whole)
             }))
         }
     }

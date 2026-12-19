@@ -144,15 +144,23 @@ fn a_lateral_faces_reach_and_what_clears_it() {
     assert_eq!(whole(&along_arc), (z(0), z(2), z(0)));
 }
 
-/// **A lateral face's box is stated at an everyday radius** — 0.3, 0.6 and 2.34 on the `z` axis
-/// over `z ∈ [0, 2]`: the box exists and holds the circle, `±r` or wider across the axis and the
-/// span along it. Each radius's root is irrational or has a long binary expansion, so the box's
-/// side is a rational root rounded outward ([`nacre_exact::sqrt_upper_rat`]).
+/// **A lateral face's box is stated at any radius** — 0.3, 0.6 and 2.34 on the `z` axis over
+/// `z ∈ [0, 2]`, whose roots are rational, and `r² = 2` and `3/10`, whose roots are not: the box is
+/// centred on the axis, its side is the radius exactly (`side² = r²`), and along the axis it is the
+/// span.
 #[test]
-fn a_lateral_faces_box_is_stated_at_an_everyday_radius() {
+fn a_lateral_faces_box_is_stated_at_any_radius() {
+    use nacre_exact::NumDef;
+    use std::cmp::Ordering;
     let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
     let z = |v: i128| Rat::from_int(v);
-    for r2 in [q(9, 100), q(9, 25), q(13689, 2500)] {
+    for (r2, rational) in [
+        (q(9, 100), true),
+        (q(9, 25), true),
+        (q(13689, 2500), true),
+        (z(2), false),
+        (q(3, 10), false),
+    ] {
         let def = nacre_topo::CylinderDef::new(
             [z(0); 3],
             [z(0), z(0), z(1)],
@@ -164,24 +172,161 @@ fn a_lateral_faces_box_is_stated_at_an_everyday_radius() {
             span: Some([z(0), z(2)]),
             theta: Theta::Whole,
         };
-        let [lo, hi] = lateral_box(&def, &fp).unwrap_or_else(|| panic!("r² = {r2:?} has a box"));
+        let b = lateral_box(&def, &fp).unwrap_or_else(|| panic!("r² = {r2:?} has a box"));
         for k in 0..2 {
             assert_eq!(
-                z(0).checked_sub(hi[k]),
-                Some(lo[k]),
+                b.lo[k].neg().cmp_value(&b.hi[k]),
+                Ordering::Equal,
                 "r² = {r2:?}: the box is centred on the axis"
             );
-            assert!(
-                nacre_exact::BigRat::square_of(hi[k]) >= nacre_exact::BigRat::from(r2),
-                "r² = {r2:?}: the box holds the circle"
+            assert_eq!(
+                b.hi[k].mul(&b.hi[k]).cmp_value(&NumDef::from(r2)),
+                Ordering::Equal,
+                "r² = {r2:?}: the box's side is the radius"
+            );
+            assert_eq!(b.hi[k].sign(), nacre_exact::Orient::Positive);
+            assert_eq!(b.hi[k].as_rat().is_some(), rational, "r² = {r2:?}");
+        }
+        for (end, want) in [(&b.lo[2], 0), (&b.hi[2], 2)] {
+            assert_eq!(
+                end.cmp_value(&NumDef::from(z(want))),
+                Ordering::Equal,
+                "r² = {r2:?}: along the axis, the span"
             );
         }
-        assert_eq!(
-            (lo[2], hi[2]),
-            (z(0), z(2)),
-            "r² = {r2:?}: along the axis, the span"
-        );
+        // A box that only touches an end is not apart: the ends are closed.
+        if let Some(side) = b.hi[0].as_rat().and_then(nacre_exact::BigRat::narrow) {
+            let at = [side, z(0), z(0)];
+            assert!(
+                !b.apart_from(&at, &at),
+                "r² = {r2:?}: touching the high end"
+            );
+            let at = [z(0).checked_sub(side).unwrap(), z(0), z(0)];
+            assert!(!b.apart_from(&at, &at), "r² = {r2:?}: touching the low end");
+            let past = [side.checked_add(q(1, 1000)).unwrap(), z(0), z(0)];
+            assert!(b.apart_from(&past, &past), "r² = {r2:?}: past the high end");
+        }
+        // The `f64` box holds the stated one, and by no more than a few steps.
+        let (lo, hi) = b.reach_f64();
+        let r = r2.to_f64().sqrt();
+        for k in 0..2 {
+            assert!(lo[k] <= -r && hi[k] >= r && hi[k] - lo[k] < 2.0 * r * (1.0 + 1e-14));
+        }
     }
+}
+
+/// **A box whose ends are wider than a `Rat` is stated all the same** — the base a 17-digit
+/// decimal at `10⁻⁷`, the radius `3⁻³⁵`: the end's denominator is the least common multiple of
+/// the base's and the root's, past `i128`.
+#[test]
+fn a_box_end_wider_than_a_rat_is_stated() {
+    use nacre_exact::NumDef;
+    use std::cmp::Ordering;
+    let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
+    let z = |v: i128| Rat::from_int(v);
+    let h = Rat::from_decimal(1.0000000000000001e-7).expect("a decimal");
+    let r = q(1, 50_031_545_098_999_707);
+    let def = nacre_topo::CylinderDef::new(
+        [h, h, z(0)],
+        [z(0), z(0), z(1)],
+        [z(1), z(0), z(0)],
+        nacre_exact::BigRat::square_of(r),
+    )
+    .unwrap();
+    let fp = Footprint {
+        span: Some([z(0), z(1)]),
+        theta: Theta::Whole,
+    };
+    assert!(h.checked_sub(r).is_none(), "the end is past a `Rat`");
+    let b = lateral_box(&def, &fp).expect("the box is stated");
+    let want = NumDef::from(h).sub(&NumDef::from(r));
+    assert_eq!(b.lo[0].cmp_value(&want), Ordering::Equal);
+    let (lo, hi) = b.reach_f64();
+    let (h, r) = (h.to_f64(), r.to_f64());
+    assert!(lo[0] <= h - r && lo[0] > (h - r) * (1.0 - 1e-14));
+    assert!(hi[0] >= h + r && hi[0] < (h + r) * (1.0 + 1e-14));
+}
+
+/// **Each reader of a box reads an end that has a root in it** — a cylinder of radius `√2` about
+/// the line through the origin along `(1, 1, 1)`: on every world axis the face reaches
+/// `√(r²·2/3) = √(4/3)` past its span, so all three coordinates of every corner carry a radical.
+#[test]
+fn a_box_with_roots_in_its_ends_is_read_by_each_reader() {
+    use nacre_exact::{BigRat, NumDef, Orient};
+    use std::cmp::Ordering;
+    let z = |v: i128| Rat::from_int(v);
+    let def = nacre_topo::CylinderDef::new(
+        [z(0); 3],
+        [z(1), z(1), z(1)],
+        [z(1), z(-1), z(0)],
+        BigRat::from(z(2)),
+    )
+    .unwrap();
+    let fp = Footprint {
+        span: Some([z(0), z(3)]),
+        theta: Theta::Whole,
+    };
+    let b = lateral_box(&def, &fp).expect("the box is stated");
+    for k in 0..3 {
+        assert!(
+            b.lo[k].as_rat().is_none() && b.hi[k].as_rat().is_none(),
+            "axis {k}"
+        );
+        assert_eq!(b.hi[k].cmp_value(&b.lo[k]), Ordering::Greater);
+    }
+
+    // `faces_apart`'s comparison: a rational box a hair beyond the high end on `x` is apart, one
+    // a hair short of it is not.
+    let (lo_f, hi_f) = b.reach_f64();
+    let past = Rat::try_from_f64(hi_f[0]).unwrap();
+    let short = Rat::try_from_f64(b.hi[0].lower_f64()).unwrap();
+    assert_eq!(NumDef::from(past).cmp_value(&b.hi[0]), Ordering::Greater);
+    assert_eq!(NumDef::from(short).cmp_value(&b.hi[0]), Ordering::Less);
+    let mid = [z(0); 3];
+    let far = |x: Rat| ([x, z(0), z(0)], [x.checked_add(z(1)).unwrap(), z(0), z(0)]);
+    let (l, h) = far(past);
+    assert!(b.apart_from(&l, &h));
+    let (l, h) = far(short);
+    assert!(!b.apart_from(&l, &h));
+    assert!(!b.apart_from(&mid, &mid));
+
+    // `clear_of`'s reading: the rational box holds the stated one, by a few steps of `f64`.
+    let [olo, ohi] = b.outward_rat().expect("ends a `Rat` holds");
+    for k in 0..3 {
+        assert_ne!(
+            NumDef::from(olo[k]).cmp_value(&b.lo[k]),
+            Ordering::Greater,
+            "axis {k}"
+        );
+        assert_ne!(
+            NumDef::from(ohi[k]).cmp_value(&b.hi[k]),
+            Ordering::Less,
+            "axis {k}"
+        );
+        assert!(ohi[k].to_f64() - olo[k].to_f64() <= (hi_f[k] - lo_f[k]) * (1.0 + 1e-12));
+        // The wide reading a ring's box takes.
+        assert!(b.lo[k].hp(128).is_some() && b.hi[k].hp(128).is_some());
+    }
+
+    // `piece_inside`: against a cylinder about `z` whose radius is the far corner's distance from
+    // the axis, a hair more and a hair less.
+    assert_eq!(
+        b.hi[0].add(&b.lo[0]).sign(),
+        Orient::Positive,
+        "the far corner is the high one"
+    );
+    let far2 = b.hi[0].mul(&b.hi[0]).add(&b.hi[1].mul(&b.hi[1]));
+    let about_z = |r2: f64| {
+        nacre_topo::CylinderDef::new(
+            [z(0); 3],
+            [z(0), z(0), z(1)],
+            [z(1), z(0), z(0)],
+            BigRat::from(Rat::try_from_f64(r2).unwrap()),
+        )
+        .unwrap()
+    };
+    assert!(piece_inside(&def, &fp, &about_z(far2.upper_f64())));
+    assert!(!piece_inside(&def, &fp, &about_z(far2.lower_f64())));
 }
 
 /// **A line along the axis, against a lateral face's angular extent** — the half turn

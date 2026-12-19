@@ -153,10 +153,39 @@ impl NumDef {
         }
     }
 
+    /// `Σ aᵢ·bᵢ`.
+    fn dot(a: &[NumDef; 3], b: &[NumDef; 3]) -> NumDef {
+        a[0].mul(&b[0]).add(&a[1].mul(&b[1])).add(&a[2].mul(&b[2]))
+    }
+
     /// The order of two values, exactly: `Equal` is the same real number, however each is spelled.
     pub fn cmp_value(&self, o: &NumDef) -> core::cmp::Ordering {
         self.sub(o).sign().into()
     }
+}
+
+/// **Which side of a cylinder's surface a stated point is on** — [`crate::cylinder_radial_side`]
+/// for a point whose coordinates are [`NumDef`]s: negative inside the radius, zero on the
+/// surface, positive outside. It is the sign of `|w|²|m|² − (w·m)² − r²|m|²` for `w = p − origin`
+/// and the axis `m`, exactly.
+#[doc(hidden)]
+pub fn cylinder_radial_side(
+    p: &[NumDef; 3],
+    origin: &[Rat; 3],
+    dir: &[Rat; 3],
+    r2: &BigRat,
+) -> Orient {
+    let m = dir.map(NumDef::from);
+    let w: [NumDef; 3] = core::array::from_fn(|k| p[k].sub(&NumDef::from(origin[k])));
+    let (ww, mm, wm) = (
+        NumDef::dot(&w, &w),
+        NumDef::dot(&m, &m),
+        NumDef::dot(&w, &m),
+    );
+    ww.mul(&mm)
+        .sub(&wm.mul(&wm))
+        .sub(&NumDef::rat(r2.clone()).mul(&mm))
+        .sign()
 }
 
 #[cfg(test)]
