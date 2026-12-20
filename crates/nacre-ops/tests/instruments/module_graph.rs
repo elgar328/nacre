@@ -325,7 +325,7 @@ fn no_module_edge_appears_that_is_not_recorded() {
             &["arrangement", "assembly", "draft", "reject_census"],
         ),
         ("combinatorics", &["planes", "tolerant"]),
-        ("construct", &["ops", "rotated_vertex"]),
+        ("construct", &["ops", "realize", "rotated_vertex"]),
         ("draft", &["combinatorics", "planes", "tolerant"]),
         ("error", &["reject_census"]),
         ("nesting", &["combinatorics", "planes", "tolerant"]),

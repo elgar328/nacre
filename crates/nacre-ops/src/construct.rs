@@ -30,6 +30,7 @@
 #[cfg(test)]
 use crate::ops::SketchPlane;
 use crate::ops::{OpError, Profile2d, ProfileRing};
+use crate::realize::narrow3;
 use nacre_exact::{NumDef, Orient, Rat, vec_add_rat, vec_neg_rat, vec_scale_rat};
 use nacre_geom::mixed::Edge2d;
 use nacre_math::{Point3, Vector3};
@@ -215,15 +216,6 @@ impl RatFrame {
 /// A rational point of space as a stated one: each number a leaf.
 pub(crate) fn stated3(p: [Rat; 3]) -> [NumDef; 3] {
     p.map(NumDef::from)
-}
-
-/// A stated point in `Rat`, where its three numbers are leaves `Rat` holds.
-pub(crate) fn narrow3(p: &[NumDef; 3]) -> Option<[Rat; 3]> {
-    Some([
-        p[0].as_rat()?.narrow()?,
-        p[1].as_rat()?.narrow()?,
-        p[2].as_rat()?.narrow()?,
-    ])
 }
 
 /// A stated point moved by a rational vector — the sweep, where the two dimensions have to

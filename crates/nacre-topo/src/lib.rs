@@ -61,7 +61,7 @@ pub enum Vertex {
     /// lateral surface.
     ///
     /// **`rank` picks the point**: its place in the order of angle about `cylinder`'s axis — the
-    /// order [`Vertex::CylinderPair`]'s `rank` is read in. Two crossings of one line never share
+    /// angle [`Vertex::CylinderPair`]'s `rank` reads first. Two crossings of one line never share
     /// an angle (a line through two points of one ruling is that ruling), and a tangent line
     /// crosses once, `rank: 0`. The rank reads only the cylinder's statement, so neither the
     /// order of the planes nor the way their normals point enters it, and moving the solid keeps
@@ -81,22 +81,25 @@ pub enum Vertex {
         /// The point's place in the order of angle about `cylinder`.
         rank: u8,
     },
-    /// One of the points where a plane meets two cylinders — the corner where two arcs of
-    /// different circles meet on a prism's cap, whose cylinders' axes are parallel.
+    /// One of the points where a plane meets two cylinders.
     ///
-    /// **`rank` picks the point**: its place in the order of angle about `cylinders[0]`'s axis,
-    /// measured counter-clockwise about that cylinder's stated axis direction from its `ref_dir`
-    /// ray (a point on the ray first). On parallel axes
-    /// the two cylinders meet on at most two rulings and the plane crosses each once, so the rank
-    /// names a ruling and the plane its point; two tangent circles share one ruling, `rank: 0`.
-    /// There the rank reads only the two cylinders' statements, so moving the solid keeps it.
-    /// `cylinders` is in the order the rank is read in, not sorted.
+    /// **`rank` picks the point**: its place in the line the points stand in on `cylinders[0]` —
+    /// first by angle, counter-clockwise about that cylinder's stated axis direction from its
+    /// `ref_dir` ray (a point on the ray first), then, among points of one angle, by height along
+    /// that stated direction. A point where the curves touch stands once. Where the plane holds a
+    /// whole curve of the pair there is no point to name.
+    ///
+    /// The line reads only the three carriers' statements, so moving the solid keeps the rank.
+    /// On parallel axes it is the order of the rulings the two cylinders share — at most two,
+    /// one where they touch — and any plane across the axes meets each once, so there the rank
+    /// does not read the plane: the corner where two arcs of different circles meet on a prism's
+    /// cap. `cylinders` is in the order the rank is read in, not sorted.
     CylinderPair {
         /// The plane crossing both cylinders.
         plane: Handle<Surface>,
         /// The two cylinders; the rank is read about `cylinders[0]`.
         cylinders: [Handle<Surface>; 2],
-        /// The point's place in the order of angle about `cylinders[0]`.
+        /// The point's place in the line of points on `cylinders[0]`.
         rank: u8,
     },
 }

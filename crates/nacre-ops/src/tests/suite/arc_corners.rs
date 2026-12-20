@@ -189,9 +189,8 @@ fn the_rank_follows_the_seam_of_the_first_cylinder() {
             .expect("a cylinder")
     };
     let other = cyl([0, 5, 0], [1, 0, 0]);
-    let corner = |p: &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)| -> [Rat; 2] {
-        let t = p.1.as_rat().expect("rational corners");
-        let q = p.0.point_at(t).expect("no overflow");
+    let corner = |p: &[nacre_exact::NumDef; 3]| -> [Rat; 2] {
+        let q = crate::realize::narrow3(p).expect("rational corners");
         [q[0], q[1]]
     };
     let (near, far) = ([r(0), r(0)], [r(5), r(5)]);
@@ -203,7 +202,7 @@ fn the_rank_follows_the_seam_of_the_first_cylinder() {
         ([0, -1, 0], [far, near]), // seam −y: π, then 3π/2
     ] {
         // The rulings' feet are on `z = 0`, the plane across the axis through `(5, 0, 0)`.
-        let got = crate::realize::pair_rulings(&cyl([5, 0, 0], seam), &other).expect("no overflow");
+        let got = crate::realize::pair_feet(&cyl([5, 0, 0], seam), &other).expect("no overflow");
         assert_eq!(
             got.iter().map(corner).collect::<Vec<_>>(),
             want.to_vec(),

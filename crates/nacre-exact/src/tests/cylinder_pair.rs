@@ -3,8 +3,7 @@
 //! named edges of the rule keep their answers.
 
 use super::*;
-use crate::quad::{RadicalPlane, plane_plane_cylinder, radical_plane, seam_ranked};
-use crate::{QuadVal, cylinder_radial_side_stated};
+use crate::cylinder_radial_side_stated;
 use core::cmp::Ordering;
 
 fn ri(v: i128) -> Rat {
@@ -201,52 +200,6 @@ fn the_models_corpus_keeps_its_points_and_their_order() {
         total += got.len();
     }
     assert_eq!((cases, total), (360, 843));
-}
-
-/// The rulings two parallel cylinders share, as the feet a crossing plane puts on them, in the
-/// order the radical plane and the seam ranking give.
-fn ranked_by_the_radical_plane(case: &Case) -> Vec<[NumDef; 3]> {
-    let (c0, c1) = (&case.c0, &case.c1);
-    let radical = radical_plane(
-        &c0.origin(),
-        &c0.dir(),
-        c0.r2(),
-        &c1.origin(),
-        &c1.dir(),
-        c1.r2(),
-    )
-    .expect("small numbers");
-    let RadicalPlane::Plane(radical) = radical else {
-        return Vec::new();
-    };
-    let found = plane_plane_cylinder(&case.plane, &radical, &c0.origin(), &c0.dir(), c0.r2())
-        .expect("small numbers");
-    seam_ranked(found, &c0.origin(), &c0.dir(), &c0.ref_dir())
-        .expect("small numbers")
-        .iter()
-        .map(|(line, s): &(_, QuadVal)| {
-            let s = NumDef::from(s);
-            core::array::from_fn(|k| {
-                NumDef::from(line.base()[k]).add(&s.mul(&NumDef::from(line.dir()[k])))
-            })
-        })
-        .collect()
-}
-
-#[test]
-fn a_parallel_pair_keeps_the_order_of_its_shared_rulings() {
-    let (mut pairs, mut total) = (0, 0);
-    for case in corpus().iter().filter(|c| c.kind == "parallel") {
-        let got = meet(&case.plane, &case.c0, &case.c1).expect("points");
-        let want = ranked_by_the_radical_plane(case);
-        assert_eq!(got.len(), want.len());
-        for (g, w) in got.iter().zip(&want) {
-            assert!(same_point(g, w));
-        }
-        pairs += 1;
-        total += got.len();
-    }
-    assert_eq!((pairs, total), (60, 76));
 }
 
 /// `p` slid along `c`'s axis onto the plane across it through its origin.

@@ -1304,6 +1304,7 @@ mod commuting_oracle;
 mod contact_faces;
 mod coplanar;
 mod crossing_ends;
+mod crossing_pairs;
 mod curved_nesting;
 mod cylinder_classes;
 mod cylinder_gate;

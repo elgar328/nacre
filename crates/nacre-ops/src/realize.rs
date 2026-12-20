@@ -97,8 +97,10 @@ pub enum RealizeError {
     /// be read exactly where its cylinder is stated (a turn off the quarters that moves the wall, a
     /// node the wall recorded and the cylinder did not), a pierce definition whose planes are not
     /// one wall along the axis and one other plane, a cap plane parallel to the axis (so it bounds
-    /// no rim), a `rank` past the crossings the carriers actually make, and rational overflow on
-    /// the way. None of these is [`Self::NoMeet`], which is a three-plane vertex's refusal.
+    /// no rim), a pair of cylinders not stated in one frame or a plane that cannot be read exactly
+    /// in that frame while their axes are not parallel, a plane holding a whole curve of the pair,
+    /// a `rank` past the crossings the carriers actually make, and rational overflow on the way.
+    /// None of these is [`Self::NoMeet`], which is a three-plane vertex's refusal.
     // This is a bag, and saying so is the point: each cause deserves its own name; none of them is
     // `Self::NoMeet`, which is a different road declining.
     NoCurvedPoint,
@@ -470,10 +472,11 @@ pub(crate) fn realize_vertex_cache_accel(
     // counts their sum. (The plane funnel guards the chain's depth instead — `push_plane_realized`
     // — and so does a seam met in the world, [`seam_point_met`]: the cylinder through its own
     // chain and, for a cap without a world name, three points through the cap's; the
-    // per-carrier depth test above is its guard, `deep` sending it to `CostCap`. A pierce or
-    // cylinder-pair point on its ruling, [`ruling_point`], replays the ruling's foot and the
-    // axis through the cylinder's chain and the plane as a seam's cap is: the same per-carrier
-    // test, and `meet_road_over_cap` on their sum.)
+    // per-carrier depth test above is its guard, `deep` sending it to `CostCap`. A pierce point
+    // or a parallel pair's on its ruling, [`ruling_point`] and [`stated_ruling_point`], replays
+    // the ruling's foot and the axis through the cylinder's chain and the plane as a seam's cap
+    // is, and a crossing pair's point, [`stated_point`], replays through the cylinders' chain
+    // alone: the same per-carrier test, and `meet_road_over_cap` on their sum.)
     if !deep && meet_road_over_cap(model, def) {
         return Err(CacheDecline::CostCap);
     }
@@ -1182,14 +1185,15 @@ impl ChainBasis {
     fn dir(&self, v: &[nacre_exact::NumDef; 3], bits: usize) -> Option<[HpBounded; 3]> {
         let mut out: [HpBounded; 3] =
             core::array::from_fn(|_| HpBounded::of_rat(nacre_exact::Rat::from_int(0), bits));
-        for (k, x) in v.iter().enumerate() {
+        // One walk for the three: a root they share is narrowed once.
+        let read = nacre_exact::NumDef::hp_all(v, bits)?;
+        for (k, (stated, x)) in v.iter().zip(&read).enumerate() {
             // A coordinate stated as zero adds nothing, its column's radius included.
-            if x.as_rat().is_some() && x.sign() == nacre_exact::Orient::Zero {
+            if stated.as_rat().is_some() && stated.sign() == nacre_exact::Orient::Zero {
                 continue;
             }
-            let x = x.hp(bits)?;
             for (o, c) in out.iter_mut().zip(&self.columns[k]) {
-                *o = o.add(&c.mul(&x, bits), bits);
+                *o = o.add(&c.mul(x, bits), bits);
             }
         }
         Some(out)
@@ -2286,37 +2290,29 @@ fn seam_point_met(
     line_meets_plane_hp(&on_rim, &hp.axis, &plane, bits).ok_or(RealizeError::Undecided)
 }
 
-/// **The rulings two cylinders on parallel axes share, in rank order** — the one order
-/// `Vertex::CylinderPair`'s `rank` is read in, by the prism that names a corner and by both roads
-/// of the realization. Each ruling is given by its foot on the plane across `c0`'s axis through
-/// `c0`'s origin, as a parameter on a rational line (the foot is rational where the ruling holds a
-/// rational point).
+/// **The rulings two cylinders on parallel axes share, as their feet in rank order** — the one
+/// order `Vertex::CylinderPair`'s `rank` is read in on such a pair, by the prism that names a
+/// corner and by the realization. Each ruling is given by its foot on the plane across `c0`'s axis
+/// through `c0`'s origin ([`pair_feet_plane`]), a stated point: a leaf in each coordinate where the
+/// ruling holds a rational point.
 ///
-/// The cylinders' radical plane ([`nacre_exact::quad::radical_plane`]) crosses that plane in a
-/// line, the line crosses `c0`, and the crossings are ordered seam-first about `c0`
-/// ([`nacre_exact::quad::seam_ranked`]). Empty where the two share no ruling (axes not
-/// parallel, concentric, apart); `None` on overflow.
-pub(crate) fn pair_rulings(
+/// The order is the one every pair is read in ([`nacre_exact::cylinder_pair::plane_cylinder_pair`]),
+/// asked of the plane of the feet: on parallel axes any plane across them gives the same rulings
+/// in the same order, so this one — which the pair alone states — stands for whichever plane the
+/// vertex names. Empty where the two share no ruling (concentric, apart, one surface); `None` on
+/// overflow.
+pub(crate) fn pair_feet(
     c0: &nacre_topo::CylinderRat,
     c1: &nacre_topo::CylinderRat,
-) -> Option<Vec<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)>> {
-    use nacre_exact::quad::RadicalPlane;
-    let (o, m) = (c0.origin(), c0.dir());
-    let RadicalPlane::Plane(radical) =
-        nacre_exact::quad::radical_plane(&o, &m, c0.r2(), &c1.origin(), &c1.dir(), c1.r2())?
-    else {
-        return Some(Vec::new());
-    };
-    let across = pair_feet_plane(c0)?;
-    nacre_exact::quad::seam_ranked(
-        nacre_exact::quad::plane_plane_cylinder(&across, &radical, &o, &m, c0.r2())?,
-        &o,
-        &m,
-        &c0.ref_dir(),
-    )
+) -> Option<Vec<[nacre_exact::NumDef; 3]>> {
+    use nacre_exact::cylinder_pair::{PairMeet, plane_cylinder_pair};
+    Some(match plane_cylinder_pair(&pair_feet_plane(c0)?, c0, c1) {
+        PairMeet::Points(feet) => feet,
+        PairMeet::Curve => Vec::new(),
+    })
 }
 
-/// The plane [`pair_rulings`] gives each ruling's foot on: across `c`'s axis, through its origin.
+/// The plane a ruling's foot is given on: across `c`'s axis, through its origin.
 /// `None` on overflow.
 pub(crate) fn pair_feet_plane(c: &nacre_topo::CylinderRat) -> Option<[nacre_exact::Rat; 4]> {
     nacre_exact::plane_coeffs_at_rat(&c.dir(), &c.origin())
@@ -2420,8 +2416,8 @@ fn plane_in_cylinder_frame(
 ///
 /// Two roads, as for a seam vertex ([`seam_point`]): where the chain folds, the plane has a world
 /// name and the foot is rational, the foot carried exactly along the axis to the plane is the exact
-/// point; otherwise the foot is replayed (its base and `base + dir` as points, the radical at
-/// `bits`) and met in the world, which answers for itself.
+/// point ([`ruling_point_exact`]); otherwise the foot is replayed (its base and `base + dir` as
+/// points, the radical at `bits`) and met in the world ([`ruling_meets_plane`]).
 fn ruling_point(
     model: &Model,
     def: &nacre_topo::CylinderRat,
@@ -2430,26 +2426,9 @@ fn ruling_point(
     (line, s): &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
     bits: usize,
 ) -> Result<Realization, RealizeError> {
-    let folded = |p: [nacre_exact::Rat; 3], d: [nacre_exact::Rat; 3]| match chain {
-        None => Some((p, d)),
-        Some(leaf) => Some((
-            model.chain_point_rat(leaf, p).ok()?,
-            // The ruling's meet with the cap does not change with the length of its direction.
-            model.chain_dir_along(leaf, d).ok()?,
-        )),
-    };
-    if let (Some(cap), Some((foot, dir))) = (
-        crate::planes::world_narrow(model, plane).ok(),
-        s.as_rat()
-            .and_then(|t| line.point_at(t))
-            .and_then(|f| folded(f, def.dir())),
-    ) {
-        // A plane along the axis meets the ruling nowhere, at any precision: said here, where it
-        // is decided, rather than left to the replay to report as undecided.
-        let p =
-            nacre_exact::axis_plane_meet(&cap, &foot, &dir).ok_or(RealizeError::NoCurvedPoint)?;
-        let (n, d) = MeetPoint::Narrow(p).lift();
-        return Ok(Realization(Arm::Exact(n, d)));
+    let foot = s.as_rat().and_then(|t| line.point_at(t));
+    if let Some(exact) = foot.and_then(|f| ruling_point_exact(model, def, chain, plane, f)) {
+        return exact;
     }
     let chain = cylinder_chain(model, chain).ok_or(RealizeError::NoMotionChain)?;
     let (base, dir) = (line.base(), line.dir());
@@ -2465,23 +2444,116 @@ fn ruling_point(
         core::array::from_fn(|k| b[k].add(&t[k].sub(&b[k], bits).mul(&s, bits), bits));
     let axis = AxisStatement::of_rat(def).ok_or(RealizeError::NoCurvedPoint)?;
     let (_, axis) = axis_hp(&axis, &chain, bits).ok_or(RealizeError::NoCurvedPoint)?;
+    ruling_meets_plane(model, plane, &on_ruling, &axis, bits)
+}
+
+/// **[`ruling_point`] for a foot stated as a point** — three numbers, a root of a polynomial among
+/// them where the ruling holds no rational point. The exact road asks that they be leaves `Rat`
+/// holds; the replay carries the foot and the axis through the chain as the affine map it is
+/// ([`ChainBasis`]), the foot's numbers read in one walk.
+fn stated_ruling_point(
+    model: &Model,
+    def: &nacre_topo::CylinderRat,
+    chain: Option<Handle<nacre_topo::MotionNode>>,
+    plane: Handle<Surface>,
+    foot: &[nacre_exact::NumDef; 3],
+    bits: usize,
+) -> Result<Realization, RealizeError> {
+    let rational = narrow3(foot);
+    if let Some(exact) = rational.and_then(|f| ruling_point_exact(model, def, chain, plane, f)) {
+        return exact;
+    }
+    let dir = def.dir().map(nacre_exact::NumDef::from);
+    let (on_ruling, axis) = (
+        stated_in_world(model, chain, foot, false, bits)?,
+        stated_in_world(model, chain, &dir, true, bits)?,
+    );
+    ruling_meets_plane(model, plane, &on_ruling, &axis, bits)
+}
+
+/// **The exact road of a ruling's point** — the rational `foot` carried along the axis to the
+/// plane, where the chain folds and the plane has a world name `Rat` holds; `None` where either
+/// fails, and the ruling is then met in the world.
+fn ruling_point_exact(
+    model: &Model,
+    def: &nacre_topo::CylinderRat,
+    chain: Option<Handle<nacre_topo::MotionNode>>,
+    plane: Handle<Surface>,
+    foot: [nacre_exact::Rat; 3],
+) -> Option<Result<Realization, RealizeError>> {
+    let cap = crate::planes::world_narrow(model, plane).ok()?;
+    let (foot, dir) = match chain {
+        None => (foot, def.dir()),
+        Some(leaf) => (
+            model.chain_point_rat(leaf, foot).ok()?,
+            // The ruling's meet with the cap does not change with the length of its direction.
+            model.chain_dir_along(leaf, def.dir()).ok()?,
+        ),
+    };
+    // A plane along the axis meets the ruling nowhere, at any precision: said here, where it is
+    // decided, rather than left to the replay to report as undecided.
+    Some(
+        nacre_exact::axis_plane_meet(&cap, &foot, &dir)
+            .ok_or(RealizeError::NoCurvedPoint)
+            .map(|p| {
+                let (n, d) = MeetPoint::Narrow(p).lift();
+                Realization(Arm::Exact(n, d))
+            }),
+    )
+}
+
+/// **A ruling met with a plane in the world** — the ruling through `on_ruling` along `axis`, both
+/// already in the world at `bits`, and the plane as it answers for itself.
+fn ruling_meets_plane(
+    model: &Model,
+    plane: Handle<Surface>,
+    on_ruling: &[HpBounded; 3],
+    axis: &[HpBounded; 3],
+    bits: usize,
+) -> Result<Realization, RealizeError> {
     let cap = plane_coeffs_hp(model, plane, bits, &mut PlaneMemo::default())
         .map_err(|_| RealizeError::NoCurvedPoint)?;
-    line_meets_plane_hp(&on_ruling, &axis, &cap, bits)
+    line_meets_plane_hp(on_ruling, axis, &cap, bits)
         .map(|p| Realization(Arm::Approached(p)))
         .ok_or(RealizeError::Undecided)
 }
 
-/// **A cylinder-pair vertex is its ruling's point on its plane.** The ruling is the two
-/// cylinders' alone ([`pair_rulings`], read where the two are stated — they share one motion, as
-/// the walls of one prism do); the plane picks the point on it ([`ruling_point`]).
-fn pair_point(
+/// **A stated point — or direction — carried to the world at `bits`**: through `chain` as the
+/// affine map it is, or read as it stands where there is no chain.
+fn stated_in_world(
     model: &Model,
-    plane: Handle<Surface>,
-    cylinders: [Handle<Surface>; 2],
-    rank: u8,
+    chain: Option<Handle<nacre_topo::MotionNode>>,
+    v: &[nacre_exact::NumDef; 3],
+    direction: bool,
     bits: usize,
-) -> Result<Realization, RealizeError> {
+) -> Result<[HpBounded; 3], RealizeError> {
+    let nodes = cylinder_chain(model, chain).ok_or(RealizeError::NoMotionChain)?;
+    if nodes.is_empty() {
+        let read = nacre_exact::NumDef::hp_all(v, bits).ok_or(RealizeError::NoCurvedPoint)?;
+        return <[HpBounded; 3]>::try_from(read).map_err(|_| RealizeError::NoCurvedPoint);
+    }
+    let basis = ChainBasis::read(&nodes, bits).ok_or(RealizeError::NoMotionChain)?;
+    if direction {
+        basis.dir(v, bits)
+    } else {
+        basis.point(v, bits)
+    }
+    .ok_or(RealizeError::NoCurvedPoint)
+}
+
+/// **The frame a pair's two statements are read in together**: the statements as written, where
+/// the two share one motion — with the chain that carries that frame to the world (`None`: it is
+/// the world). `None` where the motions differ or a statement is off the rationals. A motion that
+/// folds leaves no node (the transform restates the surface), so two cylinders stated in the world
+/// already share this frame.
+fn pair_frame(
+    model: &Model,
+    cylinders: [Handle<Surface>; 2],
+) -> Option<(
+    nacre_topo::CylinderRat,
+    nacre_topo::CylinderRat,
+    Option<Handle<nacre_topo::MotionNode>>,
+)> {
     let (
         Surface::Cylinder {
             def: c0,
@@ -2493,20 +2565,86 @@ fn pair_point(
         },
     ) = (model.surface(cylinders[0]), model.surface(cylinders[1]))
     else {
-        return Err(RealizeError::NoCurvedPoint);
+        return None;
     };
-    if m0 != m1 {
-        return Err(RealizeError::NoCurvedPoint);
+    (m0 == m1).then_some(())?;
+    Some((c0.rat().ok()?, c1.rat().ok()?, *m0))
+}
+
+/// **A cylinder-pair vertex is the `rank`-th point its plane and its two cylinders share**, in the
+/// order of [`nacre_exact::cylinder_pair::plane_cylinder_pair`] — one order for every pair. The
+/// pair is read in one frame ([`pair_frame`]); a pair without one names no point here.
+///
+/// How the plane enters follows the pair's geometry. **Parallel axes**: what the two share is
+/// rulings, whose order no plane across them changes, so the ruling is ranked on the plane of the
+/// feet ([`pair_feet`]) and the vertex's plane only picks the point on it
+/// ([`stated_ruling_point`]) — it answers for itself, on any chain. **Any other pair**: the order
+/// is the plane's too, so the plane is read exactly in the pair's frame — its world name where the
+/// frame is the world, [`plane_in_cylinder_frame`] otherwise — and a plane that frame does not
+/// read names no point.
+fn pair_point(
+    model: &Model,
+    plane: Handle<Surface>,
+    cylinders: [Handle<Surface>; 2],
+    rank: u8,
+    bits: usize,
+) -> Result<Realization, RealizeError> {
+    use nacre_exact::cylinder_pair::{PairMeet, plane_cylinder_pair};
+    let (c0, c1, chain) = pair_frame(model, cylinders).ok_or(RealizeError::NoCurvedPoint)?;
+    let ranked = |mut points: Vec<[nacre_exact::NumDef; 3]>| {
+        (usize::from(rank) < points.len())
+            .then(|| points.swap_remove(usize::from(rank)))
+            .ok_or(RealizeError::NoCurvedPoint)
+    };
+    if nacre_exact::parallel_rat(&c0.dir(), &c1.dir()) {
+        let foot = ranked(pair_feet(&c0, &c1).ok_or(RealizeError::NoCurvedPoint)?)?;
+        return stated_ruling_point(model, &c0, chain, plane, &foot, bits);
     }
-    // The rulings are ranked on rationals: a pair with a statement off them names no point here.
-    let (Ok(c0), Ok(c1)) = (c0.rat(), c1.rat()) else {
+    let read = match chain {
+        Some(_) => plane_in_cylinder_frame(model, plane, chain),
+        None => crate::planes::world_narrow(model, plane).ok(),
+    };
+    let read = read.ok_or(RealizeError::NoCurvedPoint)?;
+    let PairMeet::Points(points) = plane_cylinder_pair(&read, &c0, &c1) else {
         return Err(RealizeError::NoCurvedPoint);
     };
-    let rulings = pair_rulings(&c0, &c1).ok_or(RealizeError::NoCurvedPoint)?;
-    let ruling = rulings
-        .get(usize::from(rank))
-        .ok_or(RealizeError::NoCurvedPoint)?;
-    ruling_point(model, &c0, *m0, plane, ruling, bits)
+    stated_point(model, chain, &ranked(points)?, bits)
+}
+
+/// A stated point in `Rat`, where its three numbers are leaves `Rat` holds.
+pub(crate) fn narrow3(p: &[nacre_exact::NumDef; 3]) -> Option<[nacre_exact::Rat; 3]> {
+    Some([
+        p[0].as_rat()?.narrow()?,
+        p[1].as_rat()?.narrow()?,
+        p[2].as_rat()?.narrow()?,
+    ])
+}
+
+/// **A stated point of a frame, realized in the world** — exact where its three numbers are
+/// rational leaves and the chain folds (or there is none), else carried at `bits`
+/// ([`stated_in_world`]).
+fn stated_point(
+    model: &Model,
+    chain: Option<Handle<nacre_topo::MotionNode>>,
+    p: &[nacre_exact::NumDef; 3],
+    bits: usize,
+) -> Result<Realization, RealizeError> {
+    let exact = match chain {
+        None => match [p[0].as_rat(), p[1].as_rat(), p[2].as_rat()] {
+            [Some(x), Some(y), Some(z)] => Some(MeetPoint::Wide(
+                [x, y, z].map(|q| (q.numer().clone(), q.denom().clone())),
+            )),
+            _ => None,
+        },
+        Some(leaf) => narrow3(p)
+            .and_then(|q| model.chain_point_rat(leaf, q).ok())
+            .map(MeetPoint::Narrow),
+    };
+    if let Some(point) = exact {
+        let (n, d) = point.lift();
+        return Ok(Realization(Arm::Exact(n, d)));
+    }
+    stated_in_world(model, chain, p, false, bits).map(|p| Realization(Arm::Approached(p)))
 }
 
 /// **A pierce vertex is a ruling's point on one of its planes.** The two planes' meet line crosses

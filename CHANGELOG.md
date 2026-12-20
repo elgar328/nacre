@@ -23,6 +23,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Changed
 
+- `topo::Vertex::CylinderPair`'s `rank` is the point's place among all the points its plane and its two cylinders share, in the order they stand in on `cylinders[0]`: first by angle about its stated axis from its `ref_dir` ray, then by height along that axis. On parallel axes it is the place it was; the definition no longer supposes them. A prism whose profile has two arcs meeting at a corner builds where `ops::OpError::PlaneWithoutExactForm` refused it — a lens five trillionths across, for one.
 - **Breaking:** `ops::Edge2d::Arc`'s `center` and `r2` are `exact::NumDef`s where they were `exact::Rat`s, and `ops::Ring2d::vertices` returns `&[[exact::NumDef; 2]]`; read one as a rational with `NumDef::as_rat`. `ops::Edge2d` is no longer `Copy`, and its `==` — with `ops::Ring2d`'s, `ops::Profile2d`'s and `ops::Operation`'s — compares how the numbers are written.
 - **Breaking:** `ops::OpError::ProfileUndecidable` is gone: no profile check overflows. `ops::SketchError::Undecidable` remains for `ops::arc_turns_rat`, whose computed end is an `exact::Rat`.
 - **Breaking:** `topo::Surface::Cylinder`'s `def` is an `exact::CylinderDef`, where it was the rational statement (`exact::CylinderRat`, which `topo::Model::world_cylinder_rat` still returns).

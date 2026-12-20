@@ -34,7 +34,7 @@ pub(super) fn pierce_def(
     // The corner is read as a rational point. A profile that states it otherwise is named at the
     // prism's door; one the placement carried out of `Rat` has no exact form here — the name the
     // other door gives too.
-    let at = &crate::construct::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?;
+    let at = &crate::realize::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?;
     let rulings = crate::realize::wall_rulings(def, &wall).ok_or(OpError::PlaneWithoutExactForm)?;
     let across = crate::realize::pair_feet_plane(def).ok_or(OpError::PlaneWithoutExactForm)?;
     let foot = nacre_exact::axis_plane_meet(&across, at, &def.dir())
@@ -57,11 +57,12 @@ pub(super) fn pierce_def(
 /// **The definition of a corner where two arcs of different circles meet on a cap**: the cap's
 /// plane and the two arcs' cylinders — [`Vertex::CylinderPair`], ranked about the lower handle.
 ///
-/// The rank names the shared ruling through this corner, read where the two cylinders are stated
-/// (they share one motion: the prism's walls) by [`crate::realize::pair_rulings`], the order the
-/// realization reads too — the ruling whose foot is this corner's, carried along the axis to the
-/// plane the feet are on ([`crate::realize::pair_feet_plane`]). The cap only picks the point on the
-/// ruling, so its frame is not asked. One circle on both sides would be a line of points, not a corner.
+/// The rank is the corner's place among the points the cap and the two cylinders share, in the
+/// one order a pair is read in. A prism's two walls share one motion and one axis, so what they
+/// share is rulings, whose order no cap changes: the corner, carried along the axis to the plane
+/// the rulings' feet are on ([`crate::realize::pair_feet_plane`]), is one ruling's foot
+/// ([`crate::realize::pair_feet`], the list the realization reads too), and the cap's frame is not
+/// asked. One circle on both sides would be a line of points, not a corner.
 pub(super) fn pair_def(
     model: &Model,
     cap: Handle<Surface>,
@@ -92,14 +93,18 @@ pub(super) fn pair_def(
     let (c0, c1) = (&c0, &c1);
     // A corner the placement carried out of `Rat`, or an overflow, is a point with no exact form
     // here, the name `pierce_def` gives the same decline.
-    let at = &crate::construct::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?;
-    let rulings = crate::realize::pair_rulings(c0, c1).ok_or(OpError::PlaneWithoutExactForm)?;
+    let at = &crate::realize::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?;
+    let feet = crate::realize::pair_feet(c0, c1).ok_or(OpError::PlaneWithoutExactForm)?;
     let across = crate::realize::pair_feet_plane(c0).ok_or(OpError::PlaneWithoutExactForm)?;
     let foot = nacre_exact::axis_plane_meet(&across, at, &c0.dir())
-        .ok_or(OpError::PlaneWithoutExactForm)?;
-    // No candidate is this point only if the sketch put the corner off one of the circles, which
+        .ok_or(OpError::PlaneWithoutExactForm)?
+        .map(NumDef::from);
+    // No ruling is this corner's only if the sketch put the corner off one of the circles, which
     // `ArcEndOffCircle` refuses before a prism is asked.
-    let rank = crate::realize::ruling_rank(&rulings, &foot).ok_or(OpError::DegenerateGeometry)?;
+    let rank = feet
+        .iter()
+        .position(|f| (0..3).all(|k| f[k].cmp_value(&foot[k]) == core::cmp::Ordering::Equal))
+        .ok_or(OpError::DegenerateGeometry)?;
     Ok(Vertex::CylinderPair {
         plane: cap,
         cylinders,
