@@ -57,11 +57,31 @@ pub(crate) fn sub(x: &[BigInt], y: &[BigInt]) -> El {
     out
 }
 
-/// The product of two elements of the tower whose radicands are `rad` — borrowed, so a caller
-/// with a fixed few radicals builds nothing to ask.
-fn mul_in<R, X, Y>(rad: &[R], zero: &[bool], x: &[X], y: &[Y]) -> El
+/// **What the recursion reads of a tower**: storey `k`'s radicand, an element of the storeys
+/// below it, and whether that radicand is zero. The recursion is written once over this, so a
+/// tower that is built ([`Tower`]) and one that is only borrowed ([`Radicals`]) are one code.
+pub(crate) trait Storeys {
+    fn radicand(&self, k: usize) -> &[BigInt];
+    fn is_zero(&self, k: usize) -> bool;
+}
+
+/// A tower borrowed as its radicands and their zero flags — a caller with a fixed few radicals
+/// builds nothing to ask.
+struct Radicals<'a, R>(&'a [R], &'a [bool]);
+
+impl<R: AsRef<[BigInt]>> Storeys for Radicals<'_, R> {
+    fn radicand(&self, k: usize) -> &[BigInt] {
+        self.0[k].as_ref()
+    }
+    fn is_zero(&self, k: usize) -> bool {
+        self.1[k]
+    }
+}
+
+/// The product of two elements of the tower `s`.
+fn mul_in<S, X, Y>(s: &S, x: &[X], y: &[Y]) -> El
 where
-    R: AsRef<[BigInt]>,
+    S: Storeys,
     X: Borrow<BigInt>,
     Y: Borrow<BigInt>,
 {
@@ -83,22 +103,22 @@ where
         (y, &y[..0])
     };
     // (x0 + g·x1)(y0 + g·y1) = (x0·y0 + r·x1·y1) + g·(x0·y1 + x1·y0)
-    let mut lo = mul_in(rad, zero, x0, y0);
+    let mut lo = mul_in(s, x0, y0);
     lo.resize(h, BigInt::zero());
     let mut hi = vec![BigInt::zero(); h];
-    if !x1.is_empty() && !y1.is_empty() && !zero[k] {
-        let t = mul_in(rad, zero, rad[k].as_ref(), &mul_in(rad, zero, x1, y1));
+    if !x1.is_empty() && !y1.is_empty() && !s.is_zero(k) {
+        let t = mul_in(s, s.radicand(k), &mul_in(s, x1, y1));
         for (a, b) in lo.iter_mut().zip(&t) {
             *a += b;
         }
     }
     if !y1.is_empty() {
-        for (a, b) in hi.iter_mut().zip(&mul_in(rad, zero, x0, y1)) {
+        for (a, b) in hi.iter_mut().zip(&mul_in(s, x0, y1)) {
             *a += b;
         }
     }
     if !x1.is_empty() {
-        for (a, b) in hi.iter_mut().zip(&mul_in(rad, zero, x1, y0)) {
+        for (a, b) in hi.iter_mut().zip(&mul_in(s, x1, y0)) {
             *a += b;
         }
     }
@@ -107,10 +127,19 @@ where
 }
 
 /// The sign of an element of the tower whose radicands are `rad`, `zero[k]` saying whether
-/// `rad[k]` is zero — the recursion of the module's head.
+/// `rad[k]` is zero.
 pub(crate) fn sign_in<R, X>(rad: &[R], zero: &[bool], x: &[X]) -> Orient
 where
     R: AsRef<[BigInt]>,
+    X: Borrow<BigInt>,
+{
+    sign_of(&Radicals(rad, zero), x)
+}
+
+/// The sign of an element of the tower `s` — the recursion of the module's head.
+fn sign_of<S, X>(s: &S, x: &[X]) -> Orient
+where
+    S: Storeys,
     X: Borrow<BigInt>,
 {
     let x = trim(x);
@@ -120,19 +149,19 @@ where
     }
     let k = n.trailing_zeros() as usize - 1;
     let (p, q) = x.split_at(n / 2);
-    if zero[k] {
-        return sign_in(rad, zero, p);
+    if s.is_zero(k) {
+        return sign_of(s, p);
     }
-    let sq = sign_in(rad, zero, q);
-    let sp = sign_in(rad, zero, p);
+    let sq = sign_of(s, q);
+    let sp = sign_of(s, p);
     if sq == Orient::Zero {
         return sp;
     }
     if sp == Orient::Zero || sp == sq {
         return sq;
     }
-    let rq2 = mul_in(rad, zero, rad[k].as_ref(), &mul_in(rad, zero, q, q));
-    orient_mul(sp, sign_in(rad, zero, &sub(&mul_in(rad, zero, p, p), &rq2)))
+    let rq2 = mul_in(s, s.radicand(k), &mul_in(s, q, q));
+    orient_mul(sp, sign_of(s, &sub(&mul_in(s, p, p), &rq2)))
 }
 
 /// A tower built a generator at a time: the radicands, each an element over the generators below
@@ -141,6 +170,15 @@ where
 pub(crate) struct Tower {
     rad: Vec<El>,
     zero: Vec<bool>,
+}
+
+impl Storeys for Tower {
+    fn radicand(&self, k: usize) -> &[BigInt] {
+        &self.rad[k]
+    }
+    fn is_zero(&self, k: usize) -> bool {
+        self.zero[k]
+    }
 }
 
 impl Tower {
@@ -171,12 +209,12 @@ impl Tower {
     }
 
     pub(crate) fn mul(&self, x: &[BigInt], y: &[BigInt]) -> El {
-        mul_in(&self.rad, &self.zero, x, y)
+        mul_in(self, x, y)
     }
 
     /// The sign of `x`, exactly.
     pub(crate) fn sign(&self, x: &[BigInt]) -> Orient {
-        sign_in(&self.rad, &self.zero, x)
+        sign_of(self, x)
     }
 }
 
