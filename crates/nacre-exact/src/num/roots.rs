@@ -525,40 +525,80 @@ impl NumDef {
     /// ```
     pub fn root_of(coeffs: &[NumDef], index: usize) -> Option<NumDef> {
         let stated = Stated::new(coeffs);
-        let leaf = |q: Q| NumDef::rat(crate::BigRat(q));
         match stated.degree()? {
-            0 => return None,
-            // `c₁·x + c₀`: the quotient, which the arithmetic already states.
-            1 => {
-                return (index == 0)
-                    .then(|| coeffs[0].neg().div(&coeffs[1]))
-                    .flatten();
-            }
-            _ => {}
+            0 => None,
+            1 => (index == 0).then(|| linear_root(coeffs)).flatten(),
+            _ => stated_root(&stated, &stated.rooted(), coeffs, index),
         }
-        let rooted = stated.rooted();
-        let (lo, hi) = match rooted.isolate(index)? {
+    }
+
+    /// **Every distinct real root of `Σ coeffs[i]·xⁱ`, ascending** — element `j` is the number
+    /// [`NumDef::root_of`] states for index `j`, written the same way, and the length is the
+    /// first index it has no root for. Empty where the polynomial is constant in value, the zero
+    /// polynomial included.
+    ///
+    /// The roots are counted and isolated over one reading of the polynomial, where asking
+    /// [`NumDef::root_of`] index by index reads it again each time.
+    ///
+    /// ```
+    /// use nacre_exact::{NumDef, Rat};
+    /// let int = |v| NumDef::from(Rat::from_int(v));
+    /// // (x² − 2)(x − 3): −√2, √2 and 3.
+    /// let roots = NumDef::real_roots(&[int(6), int(-2), int(-3), int(1)]);
+    /// assert_eq!(roots.len(), 3);
+    /// assert_eq!(roots[2].cmp_value(&int(3)), core::cmp::Ordering::Equal);
+    /// assert_eq!(roots[0].add(&roots[1]).sign(), nacre_exact::Orient::Zero);
+    /// ```
+    pub fn real_roots(coeffs: &[NumDef]) -> Vec<NumDef> {
+        let stated = Stated::new(coeffs);
+        match stated.degree() {
+            None | Some(0) => Vec::new(),
+            Some(1) => linear_root(coeffs).into_iter().collect(),
+            Some(_) => {
+                let rooted = stated.rooted();
+                (0..rooted.total())
+                    .filter_map(|index| stated_root(&stated, &rooted, coeffs, index))
+                    .collect()
+            }
+        }
+    }
+}
+
+/// The root of `c₁·x + c₀`: the quotient, which the arithmetic already states.
+fn linear_root(coeffs: &[NumDef]) -> Option<NumDef> {
+    coeffs[0].neg().div(&coeffs[1])
+}
+
+/// **The `index`-th distinct real root of a polynomial of degree two at least**, as the leaf it
+/// shows itself to be or as the root's statement.
+fn stated_root(
+    stated: &Stated,
+    rooted: &Rooted<'_, super::tower::Tower>,
+    coeffs: &[NumDef],
+    index: usize,
+) -> Option<NumDef> {
+    let leaf = |q: Q| NumDef::rat(crate::BigRat(q));
+    let (lo, hi) = match rooted.isolate(index)? {
+        Place::Point(q) => return Some(leaf(q)),
+        Place::Open(lo, hi) => (lo, hi),
+    };
+    // An interval with one root does not have to be halved onto zero to hold it.
+    if lo.is_negative() && hi.is_positive() && stated.zero_is_root() {
+        return Some(leaf(Q::zero()));
+    }
+    let (lo, hi) = if coeffs.iter().all(|c| c.as_rat().is_some()) {
+        match rooted.rational(lo, hi) {
             Place::Point(q) => return Some(leaf(q)),
             Place::Open(lo, hi) => (lo, hi),
-        };
-        // An interval with one root does not have to be halved onto zero to hold it.
-        if lo.is_negative() && hi.is_positive() && stated.zero_is_root() {
-            return Some(leaf(Q::zero()));
         }
-        let (lo, hi) = if coeffs.iter().all(|c| c.as_rat().is_some()) {
-            match rooted.rational(lo, hi) {
-                Place::Point(q) => return Some(leaf(q)),
-                Place::Open(lo, hi) => (lo, hi),
-            }
-        } else {
-            (lo, hi)
-        };
-        Some(NumDef::node(Node::Root {
-            coeffs: coeffs.into(),
-            index,
-            at: (crate::BigRat(lo), crate::BigRat(hi)),
-        }))
-    }
+    } else {
+        (lo, hi)
+    };
+    Some(NumDef::node(Node::Root {
+        coeffs: coeffs.into(),
+        index,
+        at: (crate::BigRat(lo), crate::BigRat(hi)),
+    }))
 }
 
 #[cfg(test)]

@@ -577,6 +577,102 @@ fn a_roots_statement_is_its_coefficients_and_its_index() {
     assert!(!a.same_statement(&root(&int(2))));
 }
 
+/// `real_roots` against `root_of` index by index: the same statements, and as many.
+fn roots_at_once(p: &[NumDef]) -> Vec<NumDef> {
+    let all = NumDef::real_roots(p);
+    for (j, r) in all.iter().enumerate() {
+        let one = NumDef::root_of(p, j).expect("a root at each index of the list");
+        assert!(r.same_statement(&one), "root {j} is stated another way");
+    }
+    assert!(
+        NumDef::root_of(p, all.len()).is_none(),
+        "a root was left out"
+    );
+    all
+}
+
+#[test]
+fn all_the_roots_are_the_roots_one_by_one() {
+    let s2 = root(&int(2));
+    let z = root(&int(8)).sub(&int(2).mul(&s2));
+    // Constant in value, the zero polynomial included: no root.
+    for p in [
+        vec![],
+        ints_of(&[0]),
+        ints_of(&[5]),
+        ints_of(&[0, 0]),
+        vec![int(5), z.clone(), z.clone()],
+    ] {
+        assert!(roots_at_once(&p).is_empty());
+    }
+    // Degree one in value under leading coefficients that are zero in value: the quotient.
+    let one = roots_at_once(&[int(1), int(-2), z.clone()]);
+    assert!(one.len() == 1 && is_leaf(&one[0], 1, 2));
+    let one = roots_at_once(&ints_of(&[1, -2, 0]));
+    assert!(one.len() == 1 && is_leaf(&one[0], 1, 2));
+    // A repeated root is there once: (x − 1)²(x + 2), (x² − 2)², x²(x − 1).
+    let r = roots_at_once(&ints_of(&[2, -3, 0, 1]));
+    assert!(r.len() == 2 && is_leaf(&r[0], -2, 1) && is_leaf(&r[1], 1, 1));
+    let r = roots_at_once(&ints_of(&[4, 0, -4, 0, 1]));
+    assert!(r.len() == 2 && r.iter().all(is_root_node));
+    assert!(equal(&r[0], &s2.neg()) && equal(&r[1], &s2));
+    let r = roots_at_once(&ints_of(&[0, 0, -1, 1]));
+    assert!(r.len() == 2 && is_leaf(&r[0], 0, 1) && is_leaf(&r[1], 1, 1));
+    // Rational roots no halving lands on are leaves, irrational ones statements.
+    let r = roots_at_once(&ints_of(&[-1, 0, 9]));
+    assert!(r.len() == 2 && is_leaf(&r[0], -1, 3) && is_leaf(&r[1], 1, 3));
+    let r = roots_at_once(&ints_of(&[-2, 0, 1]));
+    assert!(r.len() == 2 && r.iter().all(is_root_node));
+    assert!(roots_at_once(&ints_of(&[1, 0, 1])).is_empty());
+    // Coefficients that are statements: zero is a leaf, a rational root stays a statement.
+    let r = roots_at_once(&[int(0), s2.neg(), int(1)]);
+    assert!(r.len() == 2 && is_leaf(&r[0], 0, 1) && equal(&r[1], &s2));
+    let r = roots_at_once(&[int(0), s2.clone(), int(0), int(1)]);
+    assert!(r.len() == 1 && is_leaf(&r[0], 0, 1));
+    let r = roots_at_once(&[z, int(1), int(0), int(1)]);
+    assert!(r.len() == 1 && is_leaf(&r[0], 0, 1));
+    let r = roots_at_once(&[s2.neg(), int(0), s2.clone()]);
+    assert!(r.len() == 2 && r.iter().all(is_root_node));
+    assert!(equal(&r[0], &int(-1)) && equal(&r[1], &int(1)));
+    // A product of factors, one of them twice: ascending, each once.
+    let s3 = root(&int(3));
+    let r = roots_at_once(&from_roots(&[int(1), s2.clone(), s3.neg(), s2.clone()]));
+    assert_eq!(r.len(), 3);
+    for (got, want) in r.iter().zip([s3.neg(), int(1), s2]) {
+        assert!(equal(got, &want));
+    }
+    // T₄ = 8x⁴ − 8x² + 1: four roots, strictly ascending.
+    let r = roots_at_once(&ints_of(&[1, 0, -8, 0, 8]));
+    assert_eq!(r.len(), 4);
+    for pair in r.windows(2) {
+        assert_eq!(pair[0].cmp_value(&pair[1]), Ordering::Less);
+    }
+}
+
+#[test]
+fn the_models_corpus_has_all_its_roots_at_once() {
+    let mut polys = std::collections::BTreeSet::new();
+    for line in include_str!("root_corpus.txt").lines() {
+        for spec in line.split(" ; ").next().expect("polynomials").split('|') {
+            let (co, _) = spec.split_once(':').expect("coefficients and an index");
+            polys.insert(co.to_string());
+        }
+    }
+    let mut roots = 0;
+    for co in &polys {
+        let co: Vec<i128> = co
+            .split(',')
+            .map(|c| c.parse().expect("an integer"))
+            .collect();
+        roots += roots_at_once(&ints_of(&co)).len();
+    }
+    assert!(
+        polys.len() > 20 && roots > polys.len(),
+        "{} polynomials, {roots} roots",
+        polys.len()
+    );
+}
+
 /// One line of the model's corpus: the roots it states, an expression over them in reverse
 /// Polish, and the expression's sign.
 fn corpus_sign(line: &str) -> (Orient, Orient) {
