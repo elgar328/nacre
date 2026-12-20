@@ -20,6 +20,8 @@
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 #[doc(hidden)]
 pub mod bounded;
+#[doc(hidden)]
+pub mod cylinder_pair;
 mod mag;
 #[doc(hidden)]
 pub mod quad;

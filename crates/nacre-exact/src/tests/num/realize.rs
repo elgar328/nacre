@@ -548,3 +548,24 @@ proptest::proptest! {
         }
     }
 }
+
+#[test]
+fn values_over_one_root_narrow_it_once() {
+    // ∛2 under three expressions: one walk reads the root once, a walk apiece once each.
+    let a = nth(&[-2, 0, 0, 1], 0);
+    let xs = [a.add(&int(1)), a.mul(&a), int(3).sub(&a)];
+    ROOTS_NARROWED.with(|n| n.set(0));
+    let all = NumDef::hp_all(&xs, 128).expect("realized");
+    assert_eq!(ROOTS_NARROWED.with(core::cell::Cell::get), 1);
+    ROOTS_NARROWED.with(|n| n.set(0));
+    for (x, got) in xs.iter().zip(&all) {
+        let one = x.hp(128).expect("realized");
+        assert_eq!(format!("{one:?}"), format!("{got:?}"));
+    }
+    assert_eq!(ROOTS_NARROWED.with(core::cell::Cell::get), 3);
+    assert!(
+        NumDef::hp_all(&[], 128)
+            .expect("nothing to miss")
+            .is_empty()
+    );
+}

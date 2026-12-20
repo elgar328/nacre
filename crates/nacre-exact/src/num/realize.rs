@@ -34,6 +34,12 @@ enum Miss {
     Never,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times a root was narrowed on this thread.
+    static ROOTS_NARROWED: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+}
+
 fn hp_rat(q: &Q, prec: usize) -> Result<HpBounded, Miss> {
     HpBounded::of_bigint(q.numer(), prec)
         .div_exact(&HpBounded::of_bigint(q.denom(), prec), prec)
@@ -44,6 +50,8 @@ fn hp_rat(q: &Q, prec: usize) -> Result<HpBounded, Miss> {
 /// to the root: the rational interval is narrowed to `2^-prec` of the root's magnitude, and the
 /// rounding of its two ends is charged on top.
 fn hp_root(coeffs: &[NumDef], at: &(BigRat, BigRat), prec: usize) -> Result<HpBounded, Miss> {
+    #[cfg(test)]
+    ROOTS_NARROWED.with(|n| n.set(n.get() + 1));
     let stated = Stated::new(coeffs);
     let rooted = stated.rooted();
     let mut place = rooted
@@ -155,9 +163,21 @@ impl NumDef {
     /// precision and is not asked again.
     #[doc(hidden)]
     pub fn hp(&self, prec: usize) -> Option<HpBounded> {
+        NumDef::hp_all(core::slice::from_ref(self), prec)?.pop()
+    }
+
+    /// **Several values as intervals at `prec` bits or more, read in one walk** — in the order
+    /// given. A node the statements share is realized once: the coordinates of one point over
+    /// one root narrow that root once, where [`NumDef::hp`] on each narrows it once apiece.
+    /// `None` as [`NumDef::hp`], for any of them.
+    #[doc(hidden)]
+    pub fn hp_all(xs: &[NumDef], prec: usize) -> Option<Vec<HpBounded>> {
         let mut p = prec.max(1);
         loop {
-            match hp_at(self, p, &mut HashMap::new()) {
+            let mut memo = HashMap::new();
+            let read: Result<Vec<HpBounded>, Miss> =
+                xs.iter().map(|x| hp_at(x, p, &mut memo)).collect();
+            match read {
                 Ok(v) => return Some(v),
                 Err(Miss::Never) => return None,
                 Err(Miss::Deeper) => {}
