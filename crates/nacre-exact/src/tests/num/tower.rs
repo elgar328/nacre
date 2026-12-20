@@ -1,4 +1,4 @@
-//! Gates for the square-root tower's sign: the ladder arm by arm on elements whose value is
+//! Gates for the tower's sign: the ladder arm by arm on elements whose value is
 //! known by construction, and agreement with an interval realization wherever that decides.
 
 use super::*;
@@ -27,13 +27,16 @@ fn generator(k: usize) -> El {
 /// The element as an interval at `prec` bits — the oracle, which shares nothing with the
 /// recursion but the definition of an element.
 fn realize(t: &Tower, x: &[BigInt], prec: usize) -> HpBounded {
-    let x = trim(x);
+    let x = trim(t, x);
     if x.len() == 1 {
         return HpBounded::of_bigint(&x[0], prec);
     }
-    let k = x.len().trailing_zeros() as usize - 1;
-    let (p, q) = x.split_at(x.len() / 2);
-    let r = realize(t, &t.rad[k], prec);
+    let (k, h) = t.top(x.len());
+    let (p, q) = x.split_at(h);
+    let Storey::Radical { rad, .. } = t.storey(k) else {
+        panic!("the oracle reads radicals");
+    };
+    let r = realize(t, rad, prec);
     let root = r.mul(&r.inv_sqrt(prec).expect("a radicand off zero"), prec);
     realize(t, p, prec).add(&root.mul(&realize(t, q, prec), prec), prec)
 }
@@ -160,4 +163,98 @@ fn one_radicand_is_one_generator() {
     padded.resize(4, BigInt::zero());
     assert_eq!(t.root(padded), g);
     assert_eq!(t.height(), 2);
+}
+
+/// A tower of degrees 3, 2 and 4: `∛2`, `√3`, and the positive fourth root of 5.
+fn mixed() -> (Tower, [El; 3]) {
+    let mut t = Tower::default();
+    let one = |n: i64, d: i64| num_rational::Ratio::new(BigInt::from(n), BigInt::from(d));
+    let lift = |v: &[i64]| -> Vec<El> { v.iter().map(|&c| ints(&[c])).collect() };
+    let a = t.real_root(
+        lift(&[-2, 0, 0]),
+        0,
+        lift(&[-2, 0, 0, 1]),
+        (one(1, 1), one(2, 1)),
+    );
+    let b = t.root(ints(&[3]));
+    let c = t.real_root(
+        lift(&[-5, 0, 0, 0]),
+        1,
+        lift(&[-5, 0, 0, 0, 1]),
+        (one(1, 1), one(2, 1)),
+    );
+    (t, [a, b, c])
+}
+
+#[test]
+fn storeys_of_different_degrees_keep_their_bounds() {
+    let (t, [a, b, c]) = mixed();
+    assert_eq!((a.len(), b.len(), c.len()), (3, 6, 24));
+    // Each generator's own power comes down to its storey's floor.
+    let cube = t.mul(&a, &t.mul(&a, &a));
+    assert!(same(&cube, &ints(&[2])));
+    assert!(same(&t.mul(&b, &b), &ints(&[3])));
+    let fourth = t.mul(&t.mul(&c, &c), &t.mul(&c, &c));
+    assert!(same(&fourth, &ints(&[5])));
+    // A product across storeys lands on the one monomial: index 1 + 3 + 6.
+    let abc = t.mul(&a, &t.mul(&b, &c));
+    let mut want = vec![BigInt::zero(); 24];
+    want[10] = BigInt::from(1);
+    assert_eq!(abc, want);
+    // A lower element times a higher, in either order.
+    let mut ac = vec![BigInt::zero(); 24];
+    ac[7] = BigInt::from(1);
+    assert_eq!(t.mul(&a, &c), ac);
+    assert_eq!(t.mul(&c, &a), ac);
+    // ∛2 < ⁴√5 < √3, and (∛2·√3·⁴√5)¹² = 2⁴·3⁶·5³.
+    assert_eq!(t.sign(&sub(&a, &c)), Orient::Negative);
+    assert_eq!(t.sign(&sub(&b, &c)), Orient::Positive);
+    let mut pw = ints(&[1]);
+    for _ in 0..12 {
+        pw = t.mul(&pw, &abc);
+    }
+    assert_eq!(t.sign(&sub(&pw, &ints(&[16 * 729 * 125]))), Orient::Zero);
+    assert_eq!(
+        t.sign(&sub(&pw, &ints(&[16 * 729 * 125 + 1]))),
+        Orient::Negative
+    );
+    // An element is trimmed to a storey's length, never between two.
+    let lower = add(&a, &ints(&[0, 0, 0, 0, 0, 0]));
+    assert_eq!(lower.len(), 6);
+    assert_eq!(t.sign(&sub(&lower, &a)), Orient::Zero);
+    assert_eq!(t.mul(&lower, &lower), t.mul(&a, &a));
+}
+
+#[test]
+fn elements_are_the_same_up_to_a_zero_tail() {
+    assert!(same(&ints(&[1, 2]), &ints(&[1, 2, 0, 0, 0, 0])));
+    assert!(same(&ints(&[1, 2, 0, 0, 0, 0]), &ints(&[1, 2])));
+    assert!(!same(&ints(&[1, 2]), &ints(&[1, 2, 0, 0, 0, 1])));
+    assert!(!same(&ints(&[1, 2]), &ints(&[1, 3, 0, 0])));
+    assert!(same(&ints(&[0]), &ints(&[0, 0, 0])));
+}
+
+#[test]
+fn one_monic_and_index_is_one_generator() {
+    let (mut t, [a, _, c]) = mixed();
+    let one = |n: i64, d: i64| num_rational::Ratio::new(BigInt::from(n), BigInt::from(d));
+    let lift = |v: &[i64]| -> Vec<El> { v.iter().map(|&c| ints(&[c])).collect() };
+    // The same root stated in another interval, under storeys added since.
+    let again = t.real_root(
+        lift(&[-2, 0, 0]),
+        0,
+        lift(&[-2, 0, 0, 1]),
+        (one(5, 4), one(3, 2)),
+    );
+    assert_eq!((t.height(), &again), (3, &a));
+    // The other root of the same monic is another generator.
+    let other = t.real_root(
+        lift(&[-5, 0, 0, 0]),
+        0,
+        lift(&[-5, 0, 0, 0, 1]),
+        (one(-2, 1), one(-1, 1)),
+    );
+    assert_eq!(t.height(), 4);
+    assert_eq!(t.sign(&add(&other, &c)), Orient::Zero);
+    assert_eq!(t.sign(&other), Orient::Negative);
 }

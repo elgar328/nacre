@@ -1,29 +1,45 @@
-//! **The sign of an element of a square-root tower** — integers extended by `√r₀`, then by
-//! `√r₁` whose radicand may hold `√r₀`, and so on. One recursion answers for any number of
-//! radicals and any nesting; nothing is approximated and nothing overflows.
+//! **The sign of an element of a tower of real extensions** — the integers extended by one
+//! generator, then by another whose definition may hold the first, and so on. One recursion
+//! answers for any number of generators and any nesting; nothing is approximated and nothing
+//! overflows.
 //!
-//! An element over `k` generators is `2ᵏ` integers, the coefficients of the multilinear monomials
-//! in `g₀ … g₍ₖ₋₁₎`: index `i` is the product of the generators whose bit is set in `i`. So the
-//! upper half of a slice is what multiplies the top generator — `x = P + g·Q` is
-//! `x.split_at(len / 2)` — and a shorter slice is an element of a lower storey, read as it stands.
+//! **A generator** is one of two kinds, and a storey is described by its kind
+//! ([`Storey`]):
+//! - a *radical* `√r`, `r ≥ 0` an element of the storeys below — degree 2;
+//! - a *root*: one real root of a polynomial of degree `d ≥ 2` whose coefficients are elements of
+//!   the storeys below ([`RootStorey`]) — degree `d`.
 //!
-//! **The recursion** (conjugation): with `g = √r`, `r ≥ 0`,
+//! **An element** over storeys of degrees `d₀ … d₍ₖ₋₁₎` is `Π dᵢ` integers: the coefficients of
+//! `1, g, …, g^(d−1)` for the top generator `g`, each an element of the storeys below, one after
+//! another. So a shorter slice is an element of a lower storey, read as it stands, and over
+//! radicals alone an element is `2ᵏ` integers with `x = P + g·Q` being `x.split_at(len / 2)`.
+//! Which storey a length tops out in is the tower's to say ([`Storeys::top`]).
+//!
+//! **The radical step** (conjugation): with `g = √r`,
 //! - `r = 0` → `sign(P)` (`g·Q` is zero whatever `Q` is);
 //! - `sign(Q) = 0` → `sign(P)`; `sign(P) = 0` → `sign(Q)` (`g > 0` here);
 //! - the same sign → that sign;
 //! - opposite signs → `sign(P) · sign(P² − r·Q²)`, an element one storey down.
 //!
-//! The branches read the **values'** signs, not the coefficients: an element of a lower storey can
-//! be zero with no zero coefficient (`√8 − 2√2`). It leans on `(P + gQ)(P − gQ) = P² − rQ²` alone,
-//! an identity of real numbers — so generators that are dependent (`√2` and `√8`) give the right
-//! answer too, at the cost of a storey that a cleverer spelling would not have needed.
+//! **The root step** is Tarski's query ([`super::roots::sign_at_root`]): the element is a
+//! polynomial `h(g)` with coefficients one storey down, and the sign of `h` at the root is a
+//! difference of sign variations of a remainder sequence, each of whose decisions is a sign one
+//! storey down. The radical step is its closed form for degree 2.
+//!
+//! Every branch reads the **values'** signs, not the coefficients: an element of a lower storey
+//! can be zero with no zero coefficient (`√8 − 2√2`). Both steps lean on identities of real
+//! numbers alone — `(P + gQ)(P − gQ) = P² − rQ²`, and the reading of an element as its value
+//! being a ring homomorphism — so generators that are dependent (`√2` and `√8`; two roots of one
+//! polynomial; one number stated as a radical and as a root) give the right answer too, at the
+//! cost of a storey that a cleverer spelling would not have needed.
 
+use super::roots::{Poly, Q, RootStorey, sign_at_root};
 use crate::{Orient, big_orient};
 use core::borrow::Borrow;
 use num_bigint::BigInt;
 use num_traits::Zero;
 
-/// An element: `2ʲ` coefficients, `j` at most the tower's height.
+/// An element: as many coefficients as the storeys it reaches multiply to.
 pub(crate) type El = Vec<BigInt>;
 
 fn orient_mul(x: Orient, y: Orient) -> Orient {
@@ -36,12 +52,51 @@ fn orient_mul(x: Orient, y: Orient) -> Orient {
     }
 }
 
-/// `x` without the storeys it does not use: the shortest prefix whose length is a power of two
-/// and beyond which every coefficient is zero.
-fn trim<T: Borrow<BigInt>>(x: &[T]) -> &[T] {
+/// One storey as the recursion reads it.
+pub(crate) enum Storey<'a> {
+    /// `√rad`, `zero` saying whether `rad` is zero.
+    Radical {
+        rad: &'a [BigInt],
+        zero: bool,
+    },
+    Root(&'a RootStorey),
+}
+
+/// **What the recursion reads of a tower.** The recursion is written once over this, so a tower
+/// that is built ([`Tower`]) and one that is only borrowed ([`Radicals`]) are one code.
+pub(crate) trait Storeys {
+    /// The storey an element of `len > 1` coefficients tops out in, and the length of an element
+    /// one storey down.
+    fn top(&self, len: usize) -> (usize, usize);
+    fn storey(&self, k: usize) -> Storey<'_>;
+}
+
+/// A tower of radicals borrowed as its radicands and their zero flags — a caller with a fixed
+/// few radicals builds nothing to ask.
+struct Radicals<'a, R>(&'a [R], &'a [bool]);
+
+impl<R: AsRef<[BigInt]>> Storeys for Radicals<'_, R> {
+    fn top(&self, len: usize) -> (usize, usize) {
+        (len.trailing_zeros() as usize - 1, len / 2)
+    }
+    fn storey(&self, k: usize) -> Storey<'_> {
+        Storey::Radical {
+            rad: self.0[k].as_ref(),
+            zero: self.1[k],
+        }
+    }
+}
+
+/// `x` without the storeys it does not use: the shortest prefix that is an element and beyond
+/// which every coefficient is zero.
+fn trim<'x, S: Storeys, T: Borrow<BigInt>>(s: &S, x: &'x [T]) -> &'x [T] {
     let mut n = x.len();
-    while n > 1 && x[n / 2..n].iter().all(|c| c.borrow().is_zero()) {
-        n /= 2;
+    while n > 1 {
+        let (_, below) = s.top(n);
+        if !x[below..n].iter().all(|c| c.borrow().is_zero()) {
+            break;
+        }
+        n = below;
     }
     &x[..n]
 }
@@ -57,41 +112,23 @@ pub(crate) fn sub(x: &[BigInt], y: &[BigInt]) -> El {
     out
 }
 
-/// **What the recursion reads of a tower**: storey `k`'s radicand, an element of the storeys
-/// below it, and whether that radicand is zero. The recursion is written once over this, so a
-/// tower that is built ([`Tower`]) and one that is only borrowed ([`Radicals`]) are one code.
-pub(crate) trait Storeys {
-    fn radicand(&self, k: usize) -> &[BigInt];
-    fn is_zero(&self, k: usize) -> bool;
-}
-
-/// A tower borrowed as its radicands and their zero flags — a caller with a fixed few radicals
-/// builds nothing to ask.
-struct Radicals<'a, R>(&'a [R], &'a [bool]);
-
-impl<R: AsRef<[BigInt]>> Storeys for Radicals<'_, R> {
-    fn radicand(&self, k: usize) -> &[BigInt] {
-        self.0[k].as_ref()
-    }
-    fn is_zero(&self, k: usize) -> bool {
-        self.1[k]
-    }
-}
-
 /// The product of two elements of the tower `s`.
-fn mul_in<S, X, Y>(s: &S, x: &[X], y: &[Y]) -> El
+pub(super) fn mul_in<S, X, Y>(s: &S, x: &[X], y: &[Y]) -> El
 where
     S: Storeys,
     X: Borrow<BigInt>,
     Y: Borrow<BigInt>,
 {
-    let (x, y) = (trim(x), trim(y));
+    let (x, y) = (trim(s, x), trim(s, y));
     let n = x.len().max(y.len());
     if n == 1 {
         return vec![x[0].borrow() * y[0].borrow()];
     }
-    let h = n / 2;
-    let k = n.trailing_zeros() as usize - 1;
+    let (k, h) = s.top(n);
+    let (rad, zero) = match s.storey(k) {
+        Storey::Radical { rad, zero } => (rad, zero),
+        Storey::Root(r) => return mul_at_root(s, r, n, h, x, y),
+    };
     let (x0, x1) = if x.len() == n {
         x.split_at(h)
     } else {
@@ -106,8 +143,8 @@ where
     let mut lo = mul_in(s, x0, y0);
     lo.resize(h, BigInt::zero());
     let mut hi = vec![BigInt::zero(); h];
-    if !x1.is_empty() && !y1.is_empty() && !s.is_zero(k) {
-        let t = mul_in(s, s.radicand(k), &mul_in(s, x1, y1));
+    if !x1.is_empty() && !y1.is_empty() && !zero {
+        let t = mul_in(s, rad, &mul_in(s, x1, y1));
         for (a, b) in lo.iter_mut().zip(&t) {
             *a += b;
         }
@@ -126,8 +163,47 @@ where
     lo
 }
 
-/// The sign of an element of the tower whose radicands are `rad`, `zero[k]` saying whether
-/// `rad[k]` is zero.
+/// The product of two elements whose top storey is the root storey `r`: an element of `n`
+/// coefficients there is a polynomial in the generator with coefficients of `h` each, and the
+/// product is reduced by the generator's monic polynomial.
+fn mul_at_root<S, X, Y>(s: &S, r: &RootStorey, n: usize, h: usize, x: &[X], y: &[Y]) -> El
+where
+    S: Storeys,
+    X: Borrow<BigInt>,
+    Y: Borrow<BigInt>,
+{
+    let d = n / h;
+    // A lower element is the constant polynomial.
+    let (xs, ys) = (
+        x.chunks(if x.len() == n { h } else { x.len() }),
+        y.chunks(if y.len() == n { h } else { y.len() }),
+    );
+    let mut c = vec![vec![BigInt::zero(); h]; 2 * d - 1];
+    for (i, a) in xs.enumerate() {
+        for (j, b) in ys.clone().enumerate() {
+            for (o, v) in c[i + j].iter_mut().zip(&mul_in(s, a, b)) {
+                *o += v;
+            }
+        }
+    }
+    // gᵈ = −Σ monic[i]·gⁱ, taken from the top down.
+    while c.len() > d {
+        let Some(top) = c.pop() else { break };
+        if top.iter().all(Zero::is_zero) {
+            continue;
+        }
+        let base = c.len() - d;
+        for (i, m) in r.monic.iter().enumerate() {
+            for (o, v) in c[base + i].iter_mut().zip(&mul_in(s, &top, m)) {
+                *o -= v;
+            }
+        }
+    }
+    c.concat()
+}
+
+/// The sign of an element of the tower of radicals whose radicands are `rad`, `zero[k]` saying
+/// whether `rad[k]` is zero.
 pub(crate) fn sign_in<R, X>(rad: &[R], zero: &[bool], x: &[X]) -> Orient
 where
     R: AsRef<[BigInt]>,
@@ -137,19 +213,29 @@ where
 }
 
 /// The sign of an element of the tower `s` — the recursion of the module's head.
-fn sign_of<S, X>(s: &S, x: &[X]) -> Orient
+pub(super) fn sign_of<S, X>(s: &S, x: &[X]) -> Orient
 where
     S: Storeys,
     X: Borrow<BigInt>,
 {
-    let x = trim(x);
+    let x = trim(s, x);
     let n = x.len();
     if n == 1 {
         return big_orient(x[0].borrow());
     }
-    let k = n.trailing_zeros() as usize - 1;
-    let (p, q) = x.split_at(n / 2);
-    if s.is_zero(k) {
+    let (k, h) = s.top(n);
+    let (rad, zero) = match s.storey(k) {
+        Storey::Radical { rad, zero } => (rad, zero),
+        Storey::Root(r) => {
+            let poly = x
+                .chunks(h)
+                .map(|c| c.iter().map(|v| v.borrow().clone()).collect())
+                .collect();
+            return sign_at_root(s, r, poly);
+        }
+    };
+    let (p, q) = x.split_at(h);
+    if zero {
         return sign_of(s, p);
     }
     let sq = sign_of(s, q);
@@ -160,24 +246,48 @@ where
     if sp == Orient::Zero || sp == sq {
         return sq;
     }
-    let rq2 = mul_in(s, s.radicand(k), &mul_in(s, q, q));
+    let rq2 = mul_in(s, rad, &mul_in(s, q, q));
     orient_mul(sp, sign_of(s, &sub(&mul_in(s, p, p), &rq2)))
 }
 
-/// A tower built a generator at a time: the radicands, each an element over the generators below
-/// it, and whether each is zero — asked once, when the generator is added.
-#[derive(Default)]
+enum Built {
+    Radical { rad: El, zero: bool },
+    Root(RootStorey),
+}
+
+/// A tower built a generator at a time. Each generator's definition is over the generators
+/// already there, and what the recursion will ask of it is settled once, when it is added: a
+/// radicand's being zero, a root's isolating interval.
 pub(crate) struct Tower {
-    rad: Vec<El>,
-    zero: Vec<bool>,
+    storeys: Vec<Built>,
+    /// `sizes[k]` is the length of an element over the first `k` storeys; `sizes[0]` is 1.
+    sizes: Vec<usize>,
+}
+
+impl Default for Tower {
+    fn default() -> Self {
+        Tower {
+            storeys: Vec::new(),
+            sizes: vec![1],
+        }
+    }
 }
 
 impl Storeys for Tower {
-    fn radicand(&self, k: usize) -> &[BigInt] {
-        &self.rad[k]
+    fn top(&self, len: usize) -> (usize, usize) {
+        let k = self.sizes.partition_point(|&n| n < len);
+        debug_assert_eq!(
+            self.sizes.get(k),
+            Some(&len),
+            "a length that is no storey's"
+        );
+        (k - 1, self.sizes[k - 1])
     }
-    fn is_zero(&self, k: usize) -> bool {
-        self.zero[k]
+    fn storey(&self, k: usize) -> Storey<'_> {
+        match &self.storeys[k] {
+            Built::Radical { rad, zero } => Storey::Radical { rad, zero: *zero },
+            Built::Root(r) => Storey::Root(r),
+        }
     }
 }
 
@@ -185,27 +295,72 @@ impl Tower {
     /// How many generators the tower has.
     #[cfg(test)]
     pub(crate) fn height(&self) -> usize {
-        self.rad.len()
+        self.storeys.len()
     }
 
-    /// The generator `√r` as an element — the one already there when a generator has this
+    /// Storey `k`'s generator as an element: the coefficient of `g¹` is one.
+    fn generator(&self, k: usize) -> El {
+        let mut g = vec![BigInt::zero(); self.sizes[k + 1]];
+        g[self.sizes[k]] = BigInt::from(1);
+        g
+    }
+
+    fn push(&mut self, storey: Built, degree: usize) -> El {
+        let size = self.sizes[self.storeys.len()] * degree;
+        self.storeys.push(storey);
+        self.sizes.push(size);
+        self.generator(self.storeys.len() - 1)
+    }
+
+    /// The generator `√r` as an element — the one already there when a radical has this
     /// radicand, a new one otherwise. `r` is an element over the generators already there and is
     /// not negative.
     pub(crate) fn root(&mut self, r: El) -> El {
-        let k = match self.rad.iter().position(|have| trim(have) == trim(&r)) {
-            Some(k) => k,
-            None => {
-                debug_assert!(trim(&r).len() <= 1 << self.rad.len());
-                let s = self.sign(&r);
-                debug_assert!(s != Orient::Negative, "radicand must be ≥ 0");
-                self.rad.push(r);
-                self.zero.push(s == Orient::Zero);
-                self.rad.len() - 1
-            }
+        let have = self
+            .storeys
+            .iter()
+            .position(|b| matches!(b, Built::Radical { rad, .. } if same(rad, &r)));
+        if let Some(k) = have {
+            return self.generator(k);
+        }
+        let s = self.sign(&r);
+        debug_assert!(s != Orient::Negative, "radicand must be ≥ 0");
+        let zero = s == Orient::Zero;
+        self.push(Built::Radical { rad: r, zero }, 2)
+    }
+
+    /// **The generator that is a real root**, as an element — the one already there when a root
+    /// storey has this monic polynomial and this index, a new one otherwise.
+    ///
+    /// `monic` is the polynomial without its leading one, of degree two at least; the generator
+    /// is its `index`-th distinct real root. `poly` and `at` are one statement of it
+    /// ([`RootStorey`]) and are kept only for a new generator: `(monic, index)` is the number
+    /// itself, so two statements with that pair alike are one generator whatever interval each
+    /// isolated its root in.
+    pub(crate) fn real_root(&mut self, monic: Poly, index: usize, poly: Poly, at: (Q, Q)) -> El {
+        let alike = |r: &RootStorey| {
+            r.index == index
+                && r.monic.len() == monic.len()
+                && r.monic.iter().zip(&monic).all(|(a, b)| same(a, b))
         };
-        let mut g = vec![BigInt::zero(); 2 << k];
-        g[1 << k] = BigInt::from(1);
-        g
+        let have = self
+            .storeys
+            .iter()
+            .position(|b| matches!(b, Built::Root(r) if alike(r)));
+        if let Some(k) = have {
+            return self.generator(k);
+        }
+        let degree = monic.len();
+        debug_assert!(degree >= 2, "a root storey has degree two at least");
+        self.push(
+            Built::Root(RootStorey {
+                monic,
+                index,
+                poly,
+                at,
+            }),
+            degree,
+        )
     }
 
     pub(crate) fn mul(&self, x: &[BigInt], y: &[BigInt]) -> El {
@@ -218,9 +373,11 @@ impl Tower {
     }
 }
 
-/// Are two elements the same coefficients, whatever storey each was written at?
+/// Are two elements the same coefficients, whatever storey each was written at? The shorter is a
+/// prefix of the longer, whose tail is then all zero.
 pub(crate) fn same(x: &[BigInt], y: &[BigInt]) -> bool {
-    trim(x) == trim(y)
+    let (long, short) = if x.len() >= y.len() { (x, y) } else { (y, x) };
+    long[..short.len()] == *short && long[short.len()..].iter().all(Zero::is_zero)
 }
 
 pub(crate) fn add(x: &[BigInt], y: &[BigInt]) -> El {

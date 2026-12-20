@@ -383,3 +383,168 @@ proptest::proptest! {
         );
     }
 }
+
+fn ints_of(v: &[i128]) -> Vec<NumDef> {
+    v.iter().map(|&c| int(c)).collect()
+}
+
+/// The `j`-th root of the integer polynomial `v`.
+fn nth(v: &[i128], j: usize) -> NumDef {
+    NumDef::root_of(&ints_of(v), j).expect("a root")
+}
+
+/// The interval at `prec` bits is no wider than `2^(8 − prec)` of the value it holds.
+fn is_relatively_narrow(x: &NumDef, prec: usize) {
+    let v = x.hp(prec).expect("a realization");
+    assert!(v.sign().is_some(), "the interval reaches zero");
+    let bound = crate::Mag::above(&v.value).times(crate::Mag::pow2(8 - prec as i64));
+    assert!(v.error.lt(bound), "wider than 2^(8 − {prec}) of the value");
+}
+
+#[test]
+fn a_polynomials_root_is_realized_on_both_sides() {
+    let roots = [
+        nth(&[-2, 0, 0, 1], 0),
+        nth(&[-5, 0, 0, 0, 1], 0),
+        nth(&[-5, 0, 0, 0, 1], 1),
+        // 8x⁴ − 8x² + 1, and a root of even multiplicity: (x² − 2)².
+        nth(&[1, 0, -8, 0, 8], 2),
+        nth(&[4, 0, -4, 0, 1], 0),
+        nth(&[4, 0, -4, 0, 1], 1),
+        // x⁵ − x − 1, which no radical states.
+        nth(&[-1, -1, 0, 0, 0, 1], 0),
+    ];
+    for x in &roots {
+        ends_are_close(x, 2);
+        is_nearest(x, x.nearest_f64().expect("a normal f64"));
+        is_relatively_narrow(x, 128);
+        is_relatively_narrow(x, 700);
+    }
+    // ∛2 and the root of even multiplicity, by their known values.
+    assert_eq!(roots[0].nearest_f64(), Some(1.259_921_049_894_873_2));
+    assert_eq!(roots[5].nearest_f64(), Some(core::f64::consts::SQRT_2));
+    assert_eq!(roots[4].nearest_f64(), Some(-core::f64::consts::SQRT_2));
+    // An expression over a root goes the road any expression goes.
+    let e = roots[0].mul(&root(&int(3))).sub(&frac(1, 7));
+    ends_are_close(&e, 4);
+    is_nearest(&e, e.nearest_f64().expect("a normal f64"));
+}
+
+#[test]
+fn a_small_root_is_as_narrow_as_a_large_one() {
+    // 2⁶⁰⁰x² − 2: the roots are ±2⁻³⁰⁰√2.
+    let p = [int(-2), int(0), pow2(600)];
+    let x = NumDef::root_of(&p, 1).expect("a root");
+    assert_eq!(
+        x.cmp_value(&pow2(-300).mul(&root(&int(2)))),
+        Ordering::Equal
+    );
+    is_relatively_narrow(&x, 128);
+    ends_are_close(&x, 2);
+    is_nearest(&x, x.nearest_f64().expect("a normal f64"));
+    let low = NumDef::root_of(&p, 0).expect("a root");
+    is_relatively_narrow(&low, 128);
+    assert!(low.upper_f64() < 0.0);
+    // The same roots under coefficients that are no rationals — √3·(2⁶⁰⁰x² − 2) — so that the
+    // constructor's search for a rational root has not already narrowed the interval.
+    let s3 = root(&int(3));
+    let p = [s3.mul(&int(-2)), int(0), s3.mul(&pow2(600))];
+    let y = NumDef::root_of(&p, 1).expect("a root");
+    assert_eq!(y.cmp_value(&x), Ordering::Equal);
+    is_relatively_narrow(&y, 128);
+    is_nearest(&y, y.nearest_f64().expect("a normal f64"));
+}
+
+#[test]
+fn a_root_alone_in_a_wide_interval_is_realized() {
+    // (x² − 2)(x − 2²⁰⁰): √2 is isolated in an interval 2¹⁹⁹ wide or more, and −√2 likewise.
+    let w = pow2(200);
+    let p = [int(2).mul(&w), int(-2), w.neg(), int(1)];
+    for (j, want) in [
+        (0, -core::f64::consts::SQRT_2),
+        (1, core::f64::consts::SQRT_2),
+    ] {
+        let x = NumDef::root_of(&p, j).expect("a root");
+        is_relatively_narrow(&x, 128);
+        assert_eq!(x.nearest_f64(), Some(want));
+        ends_are_close(&x, 2);
+    }
+    // (x − 1)(x² − 2)(x − 2²⁰⁰): the interval's near end is not zero.
+    let q = [
+        int(-2).mul(&w),
+        int(2).mul(&w).add(&int(2)),
+        w.sub(&int(2)),
+        w.neg().sub(&int(1)),
+        int(1),
+    ];
+    let x = NumDef::root_of(&q, 2).expect("a root");
+    is_relatively_narrow(&x, 128);
+    assert_eq!(x.nearest_f64(), Some(core::f64::consts::SQRT_2));
+}
+
+#[test]
+fn a_root_far_below_and_far_above_one_is_realized() {
+    // x² + 2⁴⁰⁹⁶x − 1: the positive root is just under 2⁻⁴⁰⁹⁶.
+    let small = NumDef::root_of(&[int(-1), pow2(4096), int(1)], 1).expect("a root");
+    is_relatively_narrow(&small, 128);
+    assert_eq!(small.cmp_value(&pow2(-4096)), Ordering::Less);
+    assert_eq!(small.cmp_value(&pow2(-4097)), Ordering::Greater);
+    assert_eq!(small.nearest_f64(), None);
+    assert_eq!(
+        (small.lower_f64(), small.upper_f64()),
+        (0.0, f64::MIN_POSITIVE)
+    );
+    // x² − 2⁴⁰⁹⁶x − 1: the large root is just over 2⁴⁰⁹⁶.
+    let large = NumDef::root_of(&[int(-1), pow2(4096).neg(), int(1)], 1).expect("a root");
+    is_relatively_narrow(&large, 128);
+    assert_eq!(large.cmp_value(&pow2(4096)), Ordering::Greater);
+    assert_eq!(
+        (large.lower_f64(), large.upper_f64()),
+        (f64::MAX, f64::INFINITY)
+    );
+}
+
+#[test]
+fn a_root_under_the_floor_is_refused_once() {
+    // x² + 2ᴺx − 1 for `N` past the ceiling: the positive root is under `2^-(2²⁰)`. It is stated
+    // with its interval — isolating it would walk the statement's whole bit length.
+    let n = (PREC_CEILING + 8) as i64;
+    let at = (BigRat::zero(), BigRat::from_rat(Rat::from_int(1)));
+    let x = NumDef::node(Node::Root {
+        coeffs: [int(-1), pow2(n), int(1)].into(),
+        index: 1,
+        at,
+    });
+    // No precision follows it, and the first try says so.
+    assert!(matches!(
+        hp_at(&x, 128, &mut HashMap::new()),
+        Err(Miss::Never)
+    ));
+    assert!(x.hp(128).is_none());
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 48,
+        failure_persistence: Some(Box::new(
+            proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"),
+        )),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    /// Each end of a root of a random polynomial is on its side, and its nearest `f64` is the
+    /// nearest.
+    #[test]
+    fn a_roots_ends_are_on_their_sides(
+        co in proptest::collection::vec(-9i128..10, 3..=7),
+        j in 0usize..3,
+    ) {
+        let Some(x) = NumDef::root_of(&ints_of(&co), j) else {
+            return Ok(());
+        };
+        ends_hold(&x);
+        if let Some(f) = x.nearest_f64() {
+            is_nearest(&x, f);
+        }
+    }
+}

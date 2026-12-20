@@ -149,6 +149,47 @@ fn a_circle_about_an_irrational_centre_extrudes_to_a_cylinder() {
     }
 }
 
+/// **A circle whose centre is a polynomial's root extrudes as one stated in radicals does.** The
+/// centre is `(∛2, 1)` — the real root of `x³ − 2`, which no square root states — and the squared
+/// radius is that root's square: the statement goes into the surface as written, and the caches,
+/// the validator, the measures and the mesh read it by the road every stated number goes.
+#[test]
+fn a_circle_about_a_polynomials_root_extrudes_to_a_cylinder() {
+    let cbrt = NumDef::root_of(&[num(-2), num(0), num(0), num(1)], 0).expect("one real root");
+    let c = 1.259_921_049_894_873_2_f64;
+    assert_eq!(cbrt.nearest_f64(), Some(c));
+    for (r2, radius) in [(num(2), 2f64.sqrt()), (cbrt.mul(&cbrt), c)] {
+        let mut m = Model::new();
+        let frame = xy_frame(&mut m, 0.0);
+        let ring = Ring2d::circle_def([cbrt.clone(), num(1)], r2.clone()).expect("a circle");
+        let s = extruded(&mut m, frame, ring, 3.0);
+        clean(&m, "as built");
+        assert_eq!(m.shell(m.solid(s).outer).faces.len(), 3);
+        let (def, moved) = statement(&m, s);
+        assert!(!moved, "stated in the world");
+        assert_eq!(def.rat().err(), Some(nacre_exact::Carry::Irrational));
+        assert_eq!(
+            m.surface_cache_standing(lateral(&m, s)),
+            CacheStanding::Realized
+        );
+        let cache = m
+            .surface_cache(lateral(&m, s))
+            .cylinder()
+            .expect("a cylinder's cache");
+        assert_eq!(cache.radius(), radius);
+        assert_eq!(cache.axis().origin().as_array(), [c, 1.0, 0.0]);
+        // The seam vertices: `centre + (r, 0)`, a sum of a root and a radical or of two roots.
+        let want = r2.sqrt().unwrap().add(&cbrt).nearest_f64().unwrap();
+        let mut seam = corners(&m, s);
+        seam.sort_by(|a, b| a[2].total_cmp(&b[2]));
+        assert_eq!(seam, vec![[want, 1.0, 0.0], [want, 1.0, 3.0]]);
+        let exact = std::f64::consts::PI * radius * radius * 3.0;
+        assert!((volume(&m, s) - exact).abs() <= 1e-12 * exact);
+        let mesh = nacre_tess::tessellate(&m, &nacre_tess::TessConfig::default()).expect("a mesh");
+        assert!(!mesh.triangles.is_empty());
+    }
+}
+
 /// **The seam reference is the chord, divided by the radius where that is a rational.** At
 /// `r² = 4` the statement's `ref_dir` has the value `(1, 0, 0)` — written as the chord it is,
 /// `((√2 + 2) − √2)/2`, a statement of its own beside the leaf `1` — and at `r² = 2` it is the

@@ -14,8 +14,8 @@
 //! - **A sketch's sign.** [`orient2d_rat`] answers which side of a line a rational point is on
 //!   ([`Orient`]); [`Mag`] is the upper bound a cache or a judgement reports its width in.
 
-// The rest of the crate — the exact predicates, the realization machinery and the quadratic-number
-// tower — is plumbing between the kernel's layers, `#[doc(hidden)]`.
+// The rest of the crate — the exact predicates, the realization machinery and the tower of
+// real extensions — is plumbing between the kernel's layers, `#[doc(hidden)]`.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 #[doc(hidden)]

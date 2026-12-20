@@ -9,9 +9,15 @@
 //! while its radicand's or divisor's interval still reaches zero. The constructors have already
 //! proved — exactly — that a stored radicand is positive and a stored divisor is not zero, so a
 //! narrower interval is certain to clear it, and the working precision is doubled until it does.
+//!
+//! **A polynomial's root is narrowed by exact counts.** Its stored interval is closed in to one
+//! binade first and then halved to the precision asked, each step a Sturm count — no rounding
+//! decides which half. The realization is the narrowed interval, so its width is relative to
+//! the root as a radical's is.
 
+use super::roots::{Place, Q, Stated};
 use super::{Node, NumDef};
-use crate::{BigRat, HpBounded};
+use crate::{BigRat, HpBounded, Mag};
 use astro_float::BigFloat;
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -20,25 +26,75 @@ use std::sync::Arc;
 /// machine's exponents are not asked to follow it there.
 const PREC_CEILING: usize = 1 << 20;
 
-fn hp_at(e: &NumDef, prec: usize, memo: &mut HashMap<*const Node, HpBounded>) -> Option<HpBounded> {
+/// Why a realization did not form at one precision.
+enum Miss {
+    /// A narrower interval may clear it: try again deeper.
+    Deeper,
+    /// No precision will: the value lies under the floor the machine follows.
+    Never,
+}
+
+fn hp_rat(q: &Q, prec: usize) -> Result<HpBounded, Miss> {
+    HpBounded::of_bigint(q.numer(), prec)
+        .div_exact(&HpBounded::of_bigint(q.denom(), prec), prec)
+        .ok_or(Miss::Deeper)
+}
+
+/// The root stated by `coeffs` and held alone in `at`, as an interval whose width is relative
+/// to the root: the rational interval is narrowed to `2^-prec` of the root's magnitude, and the
+/// rounding of its two ends is charged on top.
+fn hp_root(coeffs: &[NumDef], at: &(BigRat, BigRat), prec: usize) -> Result<HpBounded, Miss> {
+    let stated = Stated::new(coeffs);
+    let rooted = stated.rooted();
+    let mut place = rooted
+        .binade(&at.0.0, &at.1.0, PREC_CEILING as i64)
+        .ok_or(Miss::Never)?;
+    let scale = num_bigint::BigInt::from(1) << prec;
+    loop {
+        match place {
+            Place::Point(q) => return hp_rat(&q, prec),
+            Place::Open(lo, hi) => {
+                // One sign, so the nearer end bounds the root's magnitude from below.
+                let (near, width) = (
+                    num_traits::Signed::abs(&lo).min(num_traits::Signed::abs(&hi)),
+                    &hi - &lo,
+                );
+                if width.clone() * &scale <= near {
+                    let (v, w) = (hp_rat(&lo, prec)?, hp_rat(&width, prec)?);
+                    let error = v.error.plus(Mag::above(&w.value)).plus(w.error);
+                    return Ok(HpBounded::new(v.value, error));
+                }
+                place = rooted.halve(lo, hi);
+            }
+        }
+    }
+}
+
+fn hp_at(
+    e: &NumDef,
+    prec: usize,
+    memo: &mut HashMap<*const Node, HpBounded>,
+) -> Result<HpBounded, Miss> {
     let key = Arc::as_ptr(&e.0);
     if let Some(v) = memo.get(&key) {
-        return Some(v.clone());
+        return Ok(v.clone());
     }
     let v = match &*e.0 {
-        Node::Rat(r) => HpBounded::of_bigint(r.numer(), prec)
-            .div_exact(&HpBounded::of_bigint(r.denom(), prec), prec)?,
+        Node::Rat(r) => hp_rat(&r.0, prec)?,
         Node::Add(a, b) => hp_at(a, prec, memo)?.add(&hp_at(b, prec, memo)?, prec),
         Node::Sub(a, b) => hp_at(a, prec, memo)?.sub(&hp_at(b, prec, memo)?, prec),
         Node::Mul(a, b) => hp_at(a, prec, memo)?.mul(&hp_at(b, prec, memo)?, prec),
-        Node::Div(a, b) => hp_at(a, prec, memo)?.div(&hp_at(b, prec, memo)?, prec)?,
+        Node::Div(a, b) => hp_at(a, prec, memo)?
+            .div(&hp_at(b, prec, memo)?, prec)
+            .ok_or(Miss::Deeper)?,
         Node::Sqrt(a) => {
             let x = hp_at(a, prec, memo)?;
-            x.mul(&x.inv_sqrt(prec)?, prec)
+            x.mul(&x.inv_sqrt(prec).ok_or(Miss::Deeper)?, prec)
         }
+        Node::Root { coeffs, at, .. } => hp_root(coeffs, at, prec)?,
     };
     memo.insert(key, v.clone());
-    Some(v)
+    Ok(v)
 }
 
 /// An `f64` at or below `x` (`up` false) or at or above it (`up` true): the nearest `f64`, one
@@ -93,15 +149,18 @@ fn ratio_of_f64(x: f64) -> num_rational::Ratio<num_bigint::BigInt> {
 
 impl NumDef {
     /// The value as an interval at `prec` bits or more. `None` only where the interval machine
-    /// cannot follow the value — an exponent past its range, or a radicand or divisor within
-    /// `2^-(2²⁰)` of zero. The precision tried starts at one bit at least, so doubling it always
-    /// raises it.
+    /// cannot follow the value — an exponent past its range, or a radicand, a divisor or a
+    /// polynomial's root within `2^-(2²⁰)` of zero. The precision tried starts at one bit at
+    /// least, so doubling it always raises it; a root under that floor is under it at every
+    /// precision and is not asked again.
     #[doc(hidden)]
     pub fn hp(&self, prec: usize) -> Option<HpBounded> {
         let mut p = prec.max(1);
         loop {
-            if let Some(v) = hp_at(self, p, &mut HashMap::new()) {
-                return Some(v);
+            match hp_at(self, p, &mut HashMap::new()) {
+                Ok(v) => return Some(v),
+                Err(Miss::Never) => return None,
+                Err(Miss::Deeper) => {}
             }
             p = p.checked_mul(2).filter(|&p| p <= PREC_CEILING)?;
         }

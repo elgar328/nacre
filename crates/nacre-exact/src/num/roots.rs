@@ -1,0 +1,566 @@
+//! **The real roots of a polynomial over a tower** — counted, isolated, narrowed, and the sign of
+//! an element at one of them. Integer arithmetic only: every decision (is this leading
+//! coefficient zero, what is this value's sign) is the tower's own exact sign one storey down.
+//!
+//! A polynomial is its coefficients, low degree first, each an element of the tower. The
+//! machinery is the signed remainder sequence (Sturm, and Tarski's query for the sign of a second
+//! polynomial at a root):
+//!
+//! - the sequence of `P, P′` counts, between two points that are not roots, the *distinct* real
+//!   roots of `P` — the difference of the sign variations at the two points, whatever the roots'
+//!   multiplicities;
+//! - the sequence of `P, rem(P′·h, P)` gives, over an interval holding one root `α` of `P`, the
+//!   sign of `h(α)` as the same difference.
+//!
+//! **A remainder is a pseudo-remainder with its sign kept.** The coefficients are elements of a
+//! ring, not a field, so a division step multiplies the dividend by the divisor's leading
+//! coefficient instead of dividing by it; a negative leading coefficient flips the sign once per
+//! step, and the result is corrected to a *positive* multiple of the true remainder — all a sign
+//! variation reads. The integer content is divided out at each step, which bounds nothing in
+//! theory and most of the growth in practice.
+//!
+//! **Narrowing reads counts, not the polynomial's sign.** Which half of an interval holds the
+//! root is the Sturm count of each half: a polynomial does not change sign across a root of even
+//! multiplicity (`(x² − 2)²`).
+
+use super::compile::Compiler;
+use super::tower::{El, Storeys, add, mul_in, neg, sign_of, sub};
+use super::{Node, NumDef};
+use crate::Orient;
+use num_bigint::BigInt;
+use num_integer::Integer;
+use num_rational::Ratio;
+use num_traits::{One, Signed, Zero};
+
+pub(crate) type Q = Ratio<BigInt>;
+
+/// A polynomial over a tower: coefficients low degree first, the leading one not zero in value.
+pub(crate) type Poly = Vec<El>;
+
+/// **A storey whose generator is a real root.** With `poly = Σ Bᵢxⁱ`, `Bₙ > 0`, the generator is
+/// `y = Bₙ·x` for `x` the one root of `poly` in the open interval `at` — a root of the monic
+/// `yⁿ + Σ monic[i]·yⁱ`, and its `index`-th distinct real root ascending. `(monic, index)` is
+/// what the generator *is*; `poly` and `at` are how its sign questions are asked.
+pub(crate) struct RootStorey {
+    pub(super) monic: Poly,
+    pub(super) index: usize,
+    pub(super) poly: Poly,
+    pub(super) at: (Q, Q),
+}
+
+/// Where a root was found: at a rational, or alone in an open interval whose ends are not roots.
+pub(super) enum Place {
+    Point(Q),
+    Open(Q, Q),
+}
+
+fn scale(x: &[BigInt], c: &BigInt) -> El {
+    x.iter().map(|v| v * c).collect()
+}
+
+fn pneg(p: &[El]) -> Poly {
+    p.iter().map(|c| neg(c)).collect()
+}
+
+/// `p` without the leading coefficients whose *value* is zero.
+pub(super) fn ptrim<S: Storeys>(s: &S, mut p: Poly) -> Poly {
+    while p.last().is_some_and(|c| sign_of(s, c) == Orient::Zero) {
+        p.pop();
+    }
+    p
+}
+
+/// `p` divided by the greatest integer that divides every coefficient of every element.
+pub(super) fn pprim(mut p: Poly) -> Poly {
+    let mut g = BigInt::zero();
+    for v in p.iter().flatten() {
+        g = g.gcd(v);
+        if g.is_one() {
+            return p;
+        }
+    }
+    if g > BigInt::one() {
+        for v in p.iter_mut().flatten() {
+            *v /= &g;
+        }
+    }
+    p
+}
+
+pub(super) fn derivative(p: &[El]) -> Poly {
+    p.iter()
+        .enumerate()
+        .skip(1)
+        .map(|(i, c)| scale(c, &BigInt::from(i)))
+        .collect()
+}
+
+fn pmul<S: Storeys>(s: &S, a: &[El], b: &[El]) -> Poly {
+    if a.is_empty() || b.is_empty() {
+        return Vec::new();
+    }
+    let mut out = vec![vec![BigInt::zero()]; a.len() + b.len() - 1];
+    for (i, x) in a.iter().enumerate() {
+        for (j, y) in b.iter().enumerate() {
+            out[i + j] = add(&out[i + j], &mul_in(s, x, y));
+        }
+    }
+    out
+}
+
+/// A positive multiple of the remainder of `a` by `b`, whose leading value is not zero.
+fn signed_rem<S: Storeys>(s: &S, mut a: Poly, b: &[El]) -> Poly {
+    let Some((lead, tail)) = b.split_last() else {
+        return a;
+    };
+    let lead_negative = sign_of(s, lead) == Orient::Negative;
+    let mut flipped = false;
+    while a.len() >= b.len() {
+        let Some(top) = a.pop() else { break };
+        if top.iter().all(Zero::is_zero) {
+            continue;
+        }
+        // a := lead·a − top·x^shift·b, which cancels the term just taken off.
+        for c in a.iter_mut() {
+            *c = mul_in(s, lead, c);
+        }
+        let shift = a.len() - tail.len();
+        for (i, bc) in tail.iter().enumerate() {
+            a[shift + i] = sub(&a[shift + i], &mul_in(s, &top, bc));
+        }
+        flipped = !flipped;
+        a = pprim(a);
+    }
+    if lead_negative && flipped {
+        a = pneg(&a);
+    }
+    ptrim(s, a)
+}
+
+/// The signed remainder sequence of `s0`, `s1`, each member a positive multiple of the true one.
+/// Both have leading values that are not zero.
+pub(super) fn sturm<S: Storeys>(s: &S, s0: Poly, s1: Poly) -> Vec<Poly> {
+    let mut seq = vec![pprim(s0), pprim(s1)];
+    loop {
+        let n = seq.len();
+        if seq[n - 1].is_empty() {
+            seq.pop();
+            return seq;
+        }
+        let r = signed_rem(s, seq[n - 2].clone(), &seq[n - 1]);
+        seq.push(pneg(&r));
+    }
+}
+
+/// The sign of `p` at the rational `x`.
+fn sign_at<S: Storeys>(s: &S, p: &[El], x: &Q) -> Orient {
+    let Some((lead, rest)) = p.split_last() else {
+        return Orient::Zero;
+    };
+    // Horner on `denom^deg · p(numer/denom)`; the denominator is positive.
+    let (n, d) = (x.numer(), x.denom());
+    let mut acc = lead.clone();
+    let mut dpow = BigInt::one();
+    for c in rest.iter().rev() {
+        dpow *= d;
+        acc = add(&scale(&acc, n), &scale(c, &dpow));
+    }
+    sign_of(s, &acc)
+}
+
+fn changes(signs: impl Iterator<Item = Orient>) -> usize {
+    let (mut prev, mut v) = (Orient::Zero, 0);
+    for sg in signs {
+        if sg != Orient::Zero {
+            if prev != Orient::Zero && sg != prev {
+                v += 1;
+            }
+            prev = sg;
+        }
+    }
+    v
+}
+
+fn variations<S: Storeys>(s: &S, seq: &[Poly], x: &Q) -> usize {
+    changes(seq.iter().map(|p| sign_at(s, p, x)))
+}
+
+/// The sign variations of the sequence at `+∞` (`plus`) or `−∞`.
+fn variations_inf<S: Storeys>(s: &S, seq: &[Poly], plus: bool) -> usize {
+    changes(seq.iter().map(|p| {
+        let lead = p.last().map_or(Orient::Zero, |c| sign_of(s, c));
+        if !plus && p.len() % 2 == 0 {
+            -lead
+        } else {
+            lead
+        }
+    }))
+}
+
+/// **The sign of `h(y)` at a root storey's generator** — `h`'s coefficients are elements of the
+/// storeys below, low degree first. Tarski's query, asked in the storey's `x`: `h(y) = h(Bₙ·x)`.
+pub(super) fn sign_at_root<S: Storeys>(s: &S, r: &RootStorey, h: Poly) -> Orient {
+    let h = ptrim(s, h);
+    // No coefficient left is the zero polynomial; one is an element of the storeys below. (The
+    // trim is a shortcut to those two: a leading coefficient that is zero in value is a term the
+    // remainder below carries and drops by value.)
+    let (Some(lead), Some(constant)) = (r.poly.last(), h.first()) else {
+        return Orient::Zero;
+    };
+    if h.len() == 1 {
+        return sign_of(s, constant);
+    }
+    let mut pw = vec![BigInt::one()];
+    let mut hx = Vec::with_capacity(h.len());
+    for c in &h {
+        hx.push(mul_in(s, c, &pw));
+        pw = mul_in(s, &pw, lead);
+    }
+    let s1 = signed_rem(s, pmul(s, &derivative(&r.poly), &hx), &r.poly);
+    if s1.is_empty() {
+        return Orient::Zero;
+    }
+    let seq = sturm(s, r.poly.clone(), s1);
+    let (lo, hi) = (variations(s, &seq, &r.at.0), variations(s, &seq, &r.at.1));
+    Orient::from(lo.cmp(&hi))
+}
+
+fn pow2(e: i64) -> Q {
+    let p = BigInt::one() << e.unsigned_abs();
+    if e >= 0 {
+        Q::from_integer(p)
+    } else {
+        Q::new(BigInt::one(), p)
+    }
+}
+
+/// **A polynomial and its root-counting sequence over a tower** — what isolating and narrowing
+/// one of its roots asks.
+pub(super) struct Rooted<'a, S: Storeys> {
+    s: &'a S,
+    poly: &'a [El],
+    seq: Vec<Poly>,
+    /// How many counts were asked.
+    #[cfg(test)]
+    asked: core::cell::Cell<usize>,
+}
+
+impl<'a, S: Storeys> Rooted<'a, S> {
+    /// `poly` has degree one at least and a leading value that is not zero.
+    pub(super) fn new(s: &'a S, poly: &'a [El]) -> Self {
+        let seq = sturm(s, poly.to_vec(), derivative(poly));
+        Rooted {
+            s,
+            poly,
+            seq,
+            #[cfg(test)]
+            asked: core::cell::Cell::new(0),
+        }
+    }
+
+    fn is_root(&self, x: &Q) -> bool {
+        sign_at(self.s, self.poly, x) == Orient::Zero
+    }
+
+    fn var(&self, x: &Q) -> usize {
+        variations(self.s, &self.seq, x)
+    }
+
+    /// The distinct roots in `(lo, hi)`, neither end a root.
+    fn count(&self, lo: &Q, hi: &Q) -> usize {
+        #[cfg(test)]
+        self.asked.set(self.asked.get() + 1);
+        self.var(lo).saturating_sub(self.var(hi))
+    }
+
+    /// How many distinct real roots there are.
+    pub(super) fn total(&self) -> usize {
+        variations_inf(self.s, &self.seq, false)
+            .saturating_sub(variations_inf(self.s, &self.seq, true))
+    }
+
+    /// **The `index`-th distinct real root, ascending from 0** — `None` when there are fewer.
+    pub(super) fn isolate(&self, index: usize) -> Option<Place> {
+        let total = self.total();
+        if index >= total {
+            return None;
+        }
+        // A bound that holds every root strictly inside.
+        let mut b = Q::one();
+        while self.is_root(&b) || self.is_root(&-&b) || self.count(&-&b, &b) != total {
+            b *= BigInt::from(2);
+        }
+        // `below` roots lie under `lo`, and the one sought lies in `(lo, hi)`.
+        let (mut lo, mut hi, mut below) = (-&b, b, 0usize);
+        let mut at_lo = self.var(&lo);
+        loop {
+            if at_lo.saturating_sub(self.var(&hi)) == 1 {
+                return Some(Place::Open(lo, hi));
+            }
+            let c = (&lo + &hi) / BigInt::from(2);
+            if self.is_root(&c) {
+                // The midpoint is a root: fence it off, and it is the answer or a divider.
+                let mut e = (&hi - &lo) / BigInt::from(4);
+                let (l, r) = loop {
+                    let (l, r) = (&c - &e, &c + &e);
+                    if !self.is_root(&l) && !self.is_root(&r) && self.count(&l, &r) == 1 {
+                        break (l, r);
+                    }
+                    e /= BigInt::from(2);
+                };
+                let left = at_lo.saturating_sub(self.var(&l));
+                if below + left == index {
+                    return Some(Place::Point(c));
+                }
+                if index < below + left {
+                    hi = l;
+                } else {
+                    below += left + 1;
+                    at_lo = self.var(&r);
+                    lo = r;
+                }
+                continue;
+            }
+            let at_c = self.var(&c);
+            let left = at_lo.saturating_sub(at_c);
+            if index < below + left {
+                hi = c;
+            } else {
+                below += left;
+                lo = c;
+                at_lo = at_c;
+            }
+        }
+    }
+
+    /// The half of `(lo, hi)` that holds its one root, or the midpoint when that is the root.
+    pub(super) fn halve(&self, lo: Q, hi: Q) -> Place {
+        let c = (&lo + &hi) / BigInt::from(2);
+        if self.is_root(&c) {
+            Place::Point(c)
+        } else if self.count(&lo, &c) == 1 {
+            Place::Open(lo, c)
+        } else {
+            Place::Open(c, hi)
+        }
+    }
+
+    /// **The root of `(lo, hi)` as a rational, when it is one** — for a polynomial whose
+    /// coefficients are integers (elements of no storey). With leading coefficient `A > 0`,
+    /// `A·x` is a root of a monic integer polynomial, so a rational root is `k/A` for an integer
+    /// `k`: the interval is narrowed until `(A·lo, A·hi)` holds one integer at most, and that one
+    /// is tried. Otherwise the interval as far as it was narrowed.
+    pub(super) fn rational(&self, mut lo: Q, mut hi: Q) -> Place {
+        let Some(lead) = self.poly.last().and_then(|c| c.first()) else {
+            return Place::Open(lo, hi);
+        };
+        loop {
+            let k0 = (&lo * lead).floor().to_integer() + 1;
+            let k1 = (&hi * lead).ceil().to_integer() - 1;
+            if k0 > k1 {
+                return Place::Open(lo, hi);
+            }
+            if k0 == k1 {
+                let q = Q::new(k0, lead.clone());
+                return if self.is_root(&q) {
+                    Place::Point(q)
+                } else {
+                    Place::Open(lo, hi)
+                };
+            }
+            match self.halve(lo, hi) {
+                Place::Open(l, h) => (lo, hi) = (l, h),
+                point => return point,
+            }
+        }
+    }
+
+    /// **The root of `(lo, hi)` between two adjacent powers of two** — an interval of one sign
+    /// with `|far end| ≤ 2·|near end|`, or the power of two the root is. `None` when the root's
+    /// magnitude is below `2^-cap`. The root is not zero.
+    ///
+    /// The question `|x| < 2ᵉ` is monotone in `e`; it is doubled out from `e = 0` until its
+    /// answer changes and bisected between, so the count is `O(log |log₂|x||)` whatever the
+    /// interval's width — where halving the interval would take as many steps as the root has
+    /// leading zeros.
+    pub(super) fn binade(&self, lo: &Q, hi: &Q, cap: i64) -> Option<Place> {
+        let zero = Q::zero();
+        let (mut lo, mut hi) = (lo.clone(), hi.clone());
+        if lo < zero && zero < hi {
+            if self.count(&lo, &zero) == 1 {
+                hi = zero.clone();
+            } else {
+                lo = zero.clone();
+            }
+        }
+        let negative = hi <= zero;
+        // The magnitude lies in `(a, b)`, `a ≥ 0`.
+        let (a, b) = if negative { (-&hi, -&lo) } else { (lo, hi) };
+        // Is `|x| < 2ᵉ`? `Err` ends the search: the exponent whose power of two is the root.
+        let below = |e: i64| -> Result<bool, Option<i64>> {
+            let c = pow2(e);
+            if c <= a {
+                return Ok(false);
+            }
+            if c >= b {
+                return Ok(true);
+            }
+            let at = if negative { -c } else { c };
+            if self.is_root(&at) {
+                return Err(Some(e));
+            }
+            Ok(if negative {
+                self.count(&at, &-&a) == 1
+            } else {
+                self.count(&a, &at) == 1
+            })
+        };
+        // `|x| ≥ 2^bot` and `|x| < 2^top`, closed in to adjacent exponents.
+        let run = || -> Result<(i64, i64), Option<i64>> {
+            let (mut bot, mut top);
+            if below(0)? {
+                (top, bot) = (0, -1);
+                while below(bot)? {
+                    top = bot;
+                    bot *= 2;
+                    if -top >= cap {
+                        return Err(None);
+                    }
+                }
+            } else {
+                (bot, top) = (0, 1);
+                while !below(top)? {
+                    bot = top;
+                    top *= 2;
+                }
+            }
+            while top - bot > 1 {
+                let m = bot + (top - bot) / 2;
+                if below(m)? {
+                    top = m;
+                } else {
+                    bot = m;
+                }
+            }
+            Ok((bot, top))
+        };
+        let (bot, top) = match run() {
+            Ok(v) => v,
+            Err(hit) => {
+                return hit.map(|e| Place::Point(if negative { -pow2(e) } else { pow2(e) }));
+            }
+        };
+        if -bot > cap {
+            return None;
+        }
+        let (a, b) = (a.max(pow2(bot)), b.min(pow2(top)));
+        Some(if negative {
+            Place::Open(-b, -a)
+        } else {
+            Place::Open(a, b)
+        })
+    }
+}
+
+/// **A stated polynomial compiled over its own tower** — `Σ coeffs[i]·xⁱ` with the coefficients'
+/// generators as the storeys, ready to count and narrow its roots.
+pub(super) struct Stated {
+    compiler: Compiler,
+    poly: Poly,
+}
+
+impl Stated {
+    pub(super) fn new(coeffs: &[NumDef]) -> Stated {
+        let mut compiler = Compiler::default();
+        let poly = compiler.poly(coeffs);
+        Stated { compiler, poly }
+    }
+
+    /// The degree of the polynomial's *value* — `None` for the zero polynomial.
+    pub(super) fn degree(&self) -> Option<usize> {
+        self.poly.len().checked_sub(1)
+    }
+
+    /// Is zero a root — the constant term's value.
+    pub(super) fn zero_is_root(&self) -> bool {
+        self.poly
+            .first()
+            .is_none_or(|c| self.compiler.tower.sign(c) == Orient::Zero)
+    }
+
+    /// The root-counting view; the degree is one at least.
+    pub(super) fn rooted(&self) -> Rooted<'_, super::tower::Tower> {
+        Rooted::new(&self.compiler.tower, &self.poly)
+    }
+}
+
+impl NumDef {
+    /// **The `index`-th distinct real root of `Σ coeffs[i]·xⁱ`**, ascending from 0 — `None`
+    /// where there is no such number: the polynomial is constant in value (an empty slice and
+    /// the zero polynomial included), or has fewer distinct real roots. Both are decided
+    /// exactly, so the number returned is one real number like any other.
+    ///
+    /// The coefficients are any stated numbers — rationals, radicals, other roots — and are read
+    /// by value: a leading coefficient that is zero is no leading coefficient. Roots are counted
+    /// without multiplicity, so the index does not move when the polynomial is multiplied by a
+    /// constant (a negative one included) or by itself.
+    ///
+    /// A polynomial of degree one in value gives the quotient `−c₀/c₁`, as [`NumDef::div`] states
+    /// it. Past degree one, a root that shows itself rational is the rational leaf: zero, a root
+    /// the isolation lands on, and — when every coefficient is a rational leaf — every rational
+    /// root. Nothing else is normalized.
+    ///
+    /// **Cost.** The sign of an expression over one root is cheap. One that mixes two
+    /// independent roots is slow, and steeply slower as their degrees grow. So the coordinates of
+    /// one point are stated over one root, each an expression in it, and not as a root apiece.
+    ///
+    /// ```
+    /// use nacre_exact::{NumDef, Rat};
+    /// let int = |v| NumDef::from(Rat::from_int(v));
+    /// // x³ − 2 has one real root, the cube root of two.
+    /// let cbrt = NumDef::root_of(&[int(-2), int(0), int(0), int(1)], 0).expect("one real root");
+    /// let cube = cbrt.mul(&cbrt).mul(&cbrt);
+    /// assert_eq!(cube.cmp_value(&int(2)), core::cmp::Ordering::Equal);
+    /// assert!(NumDef::root_of(&[int(-2), int(0), int(0), int(1)], 1).is_none());
+    /// ```
+    pub fn root_of(coeffs: &[NumDef], index: usize) -> Option<NumDef> {
+        let stated = Stated::new(coeffs);
+        let leaf = |q: Q| NumDef::rat(crate::BigRat(q));
+        match stated.degree()? {
+            0 => return None,
+            // `c₁·x + c₀`: the quotient, which the arithmetic already states.
+            1 => {
+                return (index == 0)
+                    .then(|| coeffs[0].neg().div(&coeffs[1]))
+                    .flatten();
+            }
+            _ => {}
+        }
+        let rooted = stated.rooted();
+        let (lo, hi) = match rooted.isolate(index)? {
+            Place::Point(q) => return Some(leaf(q)),
+            Place::Open(lo, hi) => (lo, hi),
+        };
+        // An interval with one root does not have to be halved onto zero to hold it.
+        if lo.is_negative() && hi.is_positive() && stated.zero_is_root() {
+            return Some(leaf(Q::zero()));
+        }
+        let (lo, hi) = if coeffs.iter().all(|c| c.as_rat().is_some()) {
+            match rooted.rational(lo, hi) {
+                Place::Point(q) => return Some(leaf(q)),
+                Place::Open(lo, hi) => (lo, hi),
+            }
+        } else {
+            (lo, hi)
+        };
+        Some(NumDef::node(Node::Root {
+            coeffs: coeffs.into(),
+            index,
+            at: (crate::BigRat(lo), crate::BigRat(hi)),
+        }))
+    }
+}
+
+#[cfg(test)]
+#[path = "../tests/num/roots.rs"]
+mod tests;

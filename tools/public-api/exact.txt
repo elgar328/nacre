@@ -56,6 +56,7 @@ function exact::NumDef::mul
 function exact::NumDef::nearest_f64
 function exact::NumDef::neg
 function exact::NumDef::rat
+function exact::NumDef::root_of
 function exact::NumDef::same_statement
 function exact::NumDef::sign
 function exact::NumDef::sqrt

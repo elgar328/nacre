@@ -40,6 +40,44 @@ fn realize(e: &NumDef, prec: usize) -> Option<HpBounded> {
             let x = realize(a, prec)?;
             x.mul(&x.inv_sqrt(prec)?, prec)
         }
+        // A root that the polynomial changes sign across, found by that change alone: the
+        // coefficients are intervals, the polynomial is Horner on them, and a half is chosen
+        // only where the interval at the midpoint decides — the halving stops where it does
+        // not, which near the root it never does at the precision it is evaluated in.
+        Node::Root { coeffs, at, .. } => {
+            let cs = coeffs
+                .iter()
+                .map(|c| realize(c, prec))
+                .collect::<Option<Vec<_>>>()?;
+            let hp = |q: &num_rational::Ratio<BigInt>| {
+                HpBounded::of_bigint(q.numer(), prec)
+                    .div_exact(&HpBounded::of_bigint(q.denom(), prec), prec)
+            };
+            let side = |q: &num_rational::Ratio<BigInt>| {
+                let x = hp(q)?;
+                let mut acc = cs.last()?.clone();
+                for c in cs.iter().rev().skip(1) {
+                    acc = acc.mul(&x, prec).add(c, prec);
+                }
+                acc.sign()
+            };
+            let (mut lo, mut hi) = (at.0.0.clone(), at.1.0.clone());
+            let below = side(&lo)?;
+            if side(&hi)? == below {
+                return None;
+            }
+            for _ in 0..prec {
+                let mid = (&lo + &hi) / BigInt::from(2);
+                match side(&mid) {
+                    Some(s) if s == below => lo = mid,
+                    Some(_) => hi = mid,
+                    None => break,
+                }
+            }
+            let (v, w) = (hp(&lo)?, hp(&(&hi - &lo))?);
+            let error = v.error.plus(crate::Mag::above(&w.value)).plus(w.error);
+            HpBounded::new(v.value, error)
+        }
     })
 }
 
@@ -291,5 +329,445 @@ proptest::proptest! {
             t1.mul(&k.mul(&c2)).sub(&k.mul(&t1).mul(&c2)).sign(),
             Orient::Zero
         );
+    }
+}
+
+fn ints_of(v: &[i128]) -> Vec<NumDef> {
+    v.iter().map(|&c| int(c)).collect()
+}
+
+/// The `j`-th root of the integer polynomial `v`.
+fn nth(v: &[i128], j: usize) -> NumDef {
+    NumDef::root_of(&ints_of(v), j).expect("a root")
+}
+
+fn equal(a: &NumDef, b: &NumDef) -> bool {
+    a.cmp_value(b) == Ordering::Equal
+}
+
+fn is_root_node(x: &NumDef) -> bool {
+    matches!(&*x.0, Node::Root { .. })
+}
+
+/// `Π (x − rᵢ)`, low degree first.
+fn from_roots(roots: &[NumDef]) -> Vec<NumDef> {
+    let mut p = vec![int(1)];
+    for r in roots {
+        let mut next = vec![int(0); p.len() + 1];
+        for (i, c) in p.iter().enumerate() {
+            next[i + 1] = next[i + 1].add(c);
+            next[i] = next[i].sub(&c.mul(r));
+        }
+        p = next;
+    }
+    p
+}
+
+#[test]
+fn a_polynomial_without_that_root_states_no_number() {
+    let s2 = root(&int(2));
+    // √8 − 2√2: zero with no zero leaf in it.
+    let z = root(&int(8)).sub(&int(2).mul(&s2));
+    assert!(NumDef::root_of(&[], 0).is_none());
+    assert!(NumDef::root_of(&ints_of(&[0]), 0).is_none());
+    assert!(NumDef::root_of(&ints_of(&[5]), 0).is_none());
+    assert!(NumDef::root_of(&ints_of(&[0, 0]), 0).is_none());
+    assert!(NumDef::root_of(&[z.clone(), z.clone()], 0).is_none());
+    assert!(NumDef::root_of(&[int(5), z.clone(), z.clone()], 0).is_none());
+    // x² + 1 has no real root; x² − 2 has two; a degree-one polynomial has one.
+    assert!(NumDef::root_of(&ints_of(&[1, 0, 1]), 0).is_none());
+    assert!(NumDef::root_of(&ints_of(&[-2, 0, 1]), 2).is_none());
+    assert!(NumDef::root_of(&ints_of(&[-2, 0, 1]), usize::MAX).is_none());
+    assert!(NumDef::root_of(&ints_of(&[3, -2]), 1).is_none());
+    assert!(NumDef::root_of(&[s2.neg(), s2.clone(), z], 1).is_none());
+    // A double root is one root.
+    assert!(NumDef::root_of(&ints_of(&[1, -4, 4]), 1).is_none());
+}
+
+#[test]
+fn a_root_that_shows_itself_rational_is_a_leaf() {
+    assert!(is_leaf(&nth(&[-4, 0, 1], 0), -2, 1));
+    assert!(is_leaf(&nth(&[-4, 0, 1], 1), 2, 1));
+    assert!(is_leaf(&nth(&[-1, 2], 0), 1, 2));
+    assert!(is_leaf(&nth(&[3, -2], 0), 3, 2));
+    assert!(is_leaf(&nth(&[1, -4, 4], 0), 1, 2));
+    // Rational roots no halving lands on: the integer `k` of `k/Aₙ` is tried.
+    assert!(is_leaf(&nth(&[-1, 0, 9], 0), -1, 3));
+    assert!(is_leaf(&nth(&[-1, 0, 9], 1), 1, 3));
+    assert!(is_leaf(&nth(&[-8, 0, 0, 27], 0), 2, 3));
+    assert!(is_leaf(&nth(&[1, -6, 9], 0), 1, 3));
+    // Irrational roots are not.
+    assert!(is_root_node(&nth(&[-2, 0, 1], 1)));
+    assert!(is_root_node(&nth(&[-7, 0, 0, 216], 0)));
+    assert!(is_root_node(&nth(&[4, 0, -4, 0, 1], 0)));
+}
+
+#[test]
+fn zero_is_a_leaf_wherever_it_is_a_root() {
+    let s2 = root(&int(2));
+    // x² − √2·x: zero beside another root.
+    assert!(is_leaf(
+        &NumDef::root_of(&[int(0), s2.neg(), int(1)], 0).expect("a root"),
+        0,
+        1
+    ));
+    // x³ + √2·x: zero alone, in an interval no halving has to land on it to isolate.
+    assert!(is_leaf(
+        &NumDef::root_of(&[int(0), s2.clone(), int(0), int(1)], 0).expect("a root"),
+        0,
+        1
+    ));
+    // x³ + x with a constant term that is zero in value only.
+    let z = root(&int(8)).sub(&int(2).mul(&s2));
+    assert!(is_leaf(
+        &NumDef::root_of(&[z, int(1), int(0), int(1)], 0).expect("a root"),
+        0,
+        1
+    ));
+}
+
+#[test]
+fn a_polynomial_of_degree_one_in_value_is_its_quotient() {
+    let s2 = root(&int(2));
+    let z = root(&int(8)).sub(&int(2).mul(&s2));
+    // √2·x − √2.
+    let x = NumDef::root_of(&[s2.neg(), s2.clone()], 0).expect("a root");
+    assert!(!is_root_node(&x) && equal(&x, &int(1)));
+    // 3 − 2x under leading coefficients that are zero in value.
+    let x = NumDef::root_of(&[int(3), int(-2), z.clone(), z], 0).expect("a root");
+    assert!(is_leaf(&x, 3, 2));
+}
+
+#[test]
+fn a_rational_root_of_stated_coefficients_stays_a_statement() {
+    // √2·x² − √2: the roots are ±1, and nothing but the tower says so.
+    let s2 = root(&int(2));
+    let p = [s2.neg(), int(0), s2];
+    let (lo, hi) = (
+        NumDef::root_of(&p, 0).expect("a root"),
+        NumDef::root_of(&p, 1).expect("a root"),
+    );
+    assert!(is_root_node(&lo) && is_root_node(&hi));
+    assert!(equal(&lo, &int(-1)) && equal(&hi, &int(1)));
+}
+
+#[test]
+fn a_root_is_the_radical_it_equals() {
+    let s2 = root(&int(2));
+    assert!(equal(&nth(&[-2, 0, 1], 1), &s2));
+    assert!(equal(&nth(&[-2, 0, 1], 0), &s2.neg()));
+    // x⁴ − 4 = (x² − 2)(x² + 2), and (x² − 2)².
+    assert!(equal(&nth(&[-4, 0, 0, 0, 1], 1), &s2));
+    assert!(equal(&nth(&[4, 0, -4, 0, 1], 1), &s2));
+    // x² − √2, and a root whose coefficient is a root: x² − ∛2.
+    let nested = NumDef::root_of(&[s2.neg(), int(0), int(1)], 1).expect("a root");
+    assert!(equal(&nested, &root(&s2)));
+    let cbrt = nth(&[-2, 0, 0, 1], 0);
+    let sixth = NumDef::root_of(&[cbrt.neg(), int(0), int(1)], 1).expect("a root");
+    let cube = sixth.mul(&sixth).mul(&sixth);
+    assert!(equal(&cube.mul(&cube), &int(2)));
+    assert_eq!(generators(&cube.mul(&cube).sub(&int(2))), 2);
+}
+
+#[test]
+fn one_monic_and_index_is_one_generator_whatever_the_leading_coefficient() {
+    let (a, b) = (nth(&[-2, 0, 1], 1), nth(&[2, 0, -1], 1));
+    // x² − 2 and −x² + 2 have the same roots in the same order.
+    assert_eq!(generators(&a.sub(&b)), 1);
+    assert!(equal(&a, &b));
+    // The two roots of one polynomial are two generators, and each other's negative here.
+    let low = nth(&[-2, 0, 1], 0);
+    assert_eq!(generators(&a.add(&low)), 2);
+    assert_eq!(a.add(&low).sign(), Orient::Zero);
+    assert_eq!(a.sub(&low).sign(), Orient::Positive);
+    // 2x² − 1 and x² − 2: one generator `y`, `y² = 2`, read as `y/2` and as `y`.
+    let half = nth(&[-1, 0, 2], 1);
+    assert_eq!(generators(&half.mul(&a)), 1);
+    assert!(equal(&half.mul(&a), &int(1)));
+    assert!(equal(&half.add(&half), &a));
+}
+
+#[test]
+fn every_root_of_a_polynomial_at_once() {
+    // T₄ = 8x⁴ − 8x² + 1: four real roots, four dependent generators.
+    let t4 = [1, 0, -8, 0, 8];
+    let r: Vec<NumDef> = (0..4).map(|j| nth(&t4, j)).collect();
+    let sum = r[0].add(&r[1]).add(&r[2]).add(&r[3]);
+    let product = r[0].mul(&r[1]).mul(&r[2]).mul(&r[3]);
+    assert_eq!(generators(&sum), 4);
+    assert_eq!(sum.sign(), Orient::Zero);
+    assert!(equal(&product, &frac(1, 8)));
+    for pair in r.windows(2) {
+        assert_eq!(pair[0].cmp_value(&pair[1]), Ordering::Less);
+    }
+    assert!(NumDef::root_of(&ints_of(&t4), 4).is_none());
+    // T₃ = 4x³ − 3x: −√3/2, 0, √3/2.
+    let half_root3 = quot(&root(&int(3)), &int(2));
+    assert!(equal(&nth(&[0, -3, 0, 4], 0), &half_root3.neg()));
+    assert!(is_leaf(&nth(&[0, -3, 0, 4], 1), 0, 1));
+    assert!(equal(&nth(&[0, -3, 0, 4], 2), &half_root3));
+}
+
+#[test]
+fn the_roots_of_a_product_are_its_factors_in_order() {
+    let (s2, s3) = (root(&int(2)), root(&int(3)));
+    // (x − 1)(x − √2)(x + √3)(x − √2): −√3 < 1 < √2, the last twice.
+    let p = from_roots(&[int(1), s2.clone(), s3.neg(), s2.clone()]);
+    let want = [s3.neg(), int(1), s2];
+    for (j, w) in want.iter().enumerate() {
+        assert!(
+            equal(&NumDef::root_of(&p, j).expect("a root"), w),
+            "root {j}"
+        );
+    }
+    assert!(NumDef::root_of(&p, 3).is_none());
+}
+
+#[test]
+fn two_independent_roots_are_compared() {
+    let (a, b) = (nth(&[-2, 0, 0, 1], 0), nth(&[-3, 0, 0, 1], 0));
+    assert_eq!(a.cmp_value(&b), Ordering::Less);
+    let ab = a.mul(&b);
+    assert!(equal(&ab.mul(&ab).mul(&ab), &int(6)));
+    // ∛2 + ∛3 is a root of x⁹ − 15x⁶ − 87x³ − 125.
+    let s = a.add(&b);
+    let s3 = s.mul(&s).mul(&s);
+    let at_s = s3
+        .mul(&s3)
+        .mul(&s3)
+        .sub(&int(15).mul(&s3).mul(&s3))
+        .sub(&int(87).mul(&s3))
+        .sub(&int(125));
+    assert_eq!(at_s.sign(), Orient::Zero);
+    assert_eq!(at_s.add(&frac(1, 1_000_000)).sign(), Orient::Positive);
+}
+
+#[test]
+fn a_roots_statement_is_its_coefficients_and_its_index() {
+    let (a, b) = (nth(&[-2, 0, 1], 1), nth(&[-2, 0, 1], 1));
+    assert!(a.same_statement(&b));
+    assert_eq!(statement_hash(&a), statement_hash(&b));
+    // The interval is a cache: the same statement under a narrower one.
+    let Node::Root { coeffs, index, .. } = &*a.0 else {
+        panic!("a root");
+    };
+    let narrow = (
+        BigRat::from_rat(Rat::new(7, 5).expect("a rational")),
+        BigRat::from_rat(Rat::new(3, 2).expect("a rational")),
+    );
+    let c = NumDef::node(Node::Root {
+        coeffs: coeffs.clone(),
+        index: *index,
+        at: narrow,
+    });
+    assert!(a.same_statement(&c) && equal(&a, &c));
+    assert_eq!(statement_hash(&a), statement_hash(&c));
+    assert_eq!(generators(&a.sub(&c)), 1);
+    // The index is the statement.
+    let low = nth(&[-2, 0, 1], 0);
+    assert!(!a.same_statement(&low));
+    assert_ne!(statement_hash(&a), statement_hash(&low));
+    // So are the coefficients as written: a zero written on top is another statement of the
+    // same value, and so is the polynomial times two.
+    for other in [nth(&[-2, 0, 1, 0], 1), nth(&[-4, 0, 2], 1)] {
+        assert!(!a.same_statement(&other) && equal(&a, &other));
+        assert_ne!(statement_hash(&a), statement_hash(&other));
+    }
+    // A root is not the radical it equals.
+    assert!(!a.same_statement(&root(&int(2))));
+}
+
+/// One line of the model's corpus: the roots it states, an expression over them in reverse
+/// Polish, and the expression's sign.
+fn corpus_sign(line: &str) -> (Orient, Orient) {
+    let mut parts = line.split(" ; ");
+    let (polys, rpn, sign) = (
+        parts.next().expect("polynomials"),
+        parts.next().expect("an expression"),
+        parts.next().expect("a sign"),
+    );
+    let roots: Vec<NumDef> = polys
+        .split('|')
+        .map(|spec| {
+            let (co, j) = spec.split_once(':').expect("coefficients and an index");
+            let co: Vec<i128> = co
+                .split(',')
+                .map(|c| c.parse().expect("an integer"))
+                .collect();
+            nth(&co, j.parse().expect("an index"))
+        })
+        .collect();
+    let mut stack: Vec<NumDef> = Vec::new();
+    for tok in rpn.split(' ') {
+        let mut two = |f: fn(&NumDef, &NumDef) -> NumDef| {
+            let (b, a) = (stack.pop().expect("an operand"), stack.pop().expect("one"));
+            stack.push(f(&a, &b));
+        };
+        match tok {
+            "+" => two(NumDef::add),
+            "-" => two(NumDef::sub),
+            "*" => two(NumDef::mul),
+            _ => match tok.strip_prefix('r') {
+                Some(i) => stack.push(roots[i.parse::<usize>().expect("a root")].clone()),
+                None => stack.push(int(tok.parse().expect("an integer"))),
+            },
+        }
+    }
+    let want = match sign.trim() {
+        "1" => Orient::Positive,
+        "-1" => Orient::Negative,
+        _ => Orient::Zero,
+    };
+    (stack.pop().expect("a value").sign(), want)
+}
+
+#[test]
+fn the_models_corpus_keeps_its_signs() {
+    let corpus = include_str!("root_corpus.txt");
+    let mut zeros = 0;
+    for (n, line) in corpus.lines().enumerate() {
+        let (got, want) = corpus_sign(line);
+        assert_eq!(got, want, "line {}: {line}", n + 1);
+        zeros += usize::from(want == Orient::Zero);
+    }
+    assert_eq!((corpus.lines().count(), zeros), (140, 36));
+}
+
+/// The real roots of `x⁴ + bx² + c` by radicals, ascending.
+fn biquadratic_roots(b: &NumDef, c: &NumDef) -> Vec<NumDef> {
+    let disc = b.mul(b).sub(&int(4).mul(c));
+    let Some(sd) = disc.sqrt() else {
+        return Vec::new();
+    };
+    let mut out: Vec<NumDef> = Vec::new();
+    for s in [b.neg().sub(&sd), b.neg().add(&sd)] {
+        let Some(r) = quot(&s, &int(2)).sqrt() else {
+            continue;
+        };
+        out.push(r.neg());
+        out.push(r);
+    }
+    out.sort_by(NumDef::cmp_value);
+    out.dedup_by(|a, b| equal(a, b));
+    out
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 96,
+        failure_persistence: Some(Box::new(
+            proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"),
+        )),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    /// A quadratic's roots are the formula's, in order and in number — and the same for the
+    /// polynomial times −1.
+    #[test]
+    fn a_quadratics_roots_are_the_formulas(a in small(), b in small(), c in small()) {
+        proptest::prop_assume!(a != Rat::from_int(0));
+        let (a, b, c) = (NumDef::from(a), NumDef::from(b), NumDef::from(c));
+        let disc = b.mul(&b).sub(&int(4).mul(&a).mul(&c));
+        let mut want: Vec<NumDef> = match disc.sqrt() {
+            None => Vec::new(),
+            Some(sd) => {
+                let two_a = int(2).mul(&a);
+                vec![quot(&b.neg().sub(&sd), &two_a), quot(&b.neg().add(&sd), &two_a)]
+            }
+        };
+        want.sort_by(NumDef::cmp_value);
+        want.dedup_by(|x, y| equal(x, y));
+        for p in [[c.clone(), b.clone(), a.clone()], [c.neg(), b.neg(), a.neg()]] {
+            for (j, w) in want.iter().enumerate() {
+                let got = NumDef::root_of(&p, j);
+                proptest::prop_assert!(got.is_some_and(|g| equal(&g, w)), "root {}", j);
+            }
+            proptest::prop_assert!(NumDef::root_of(&p, want.len()).is_none());
+        }
+    }
+
+    /// A biquadratic's roots are its nested radicals, in order and in number.
+    #[test]
+    fn a_biquadratics_roots_are_its_nested_radicals(b in small(), c in small()) {
+        let (b, c) = (NumDef::from(b), NumDef::from(c));
+        let want = biquadratic_roots(&b, &c);
+        let p = [c, int(0), b, int(0), int(1)];
+        for (j, w) in want.iter().enumerate() {
+            let got = NumDef::root_of(&p, j);
+            proptest::prop_assert!(got.is_some_and(|g| equal(&g, w)), "root {}", j);
+        }
+        proptest::prop_assert!(NumDef::root_of(&p, want.len()).is_none());
+    }
+
+    /// An expression over a root of a random polynomial of degree three to eight: wherever the
+    /// interval oracle decides, the sign is its sign.
+    #[test]
+    fn a_roots_expression_agrees_with_the_interval(
+        co in proptest::collection::vec(-9i128..10, 4..=9),
+        j in 0usize..3,
+        k in proptest::collection::vec(-9i128..10, 4),
+        r in 2i128..20,
+    ) {
+        let Some(x) = NumDef::root_of(&ints_of(&co), j) else {
+            return Ok(());
+        };
+        // ((k₀·x + k₁)·x + k₂)·x + k₃·√r
+        let e = int(k[0]).mul(&x).add(&int(k[1])).mul(&x).add(&int(k[2])).mul(&x)
+            .add(&int(k[3]).mul(&root(&int(r))));
+        if let Some(want) = interval_sign(&e) {
+            proptest::prop_assert_eq!(e.sign(), want);
+        }
+    }
+}
+
+/// **The interval oracle decides over a root**: it is what the differential test above compares
+/// the sign with, and an oracle that answered nothing would leave that test asserting nothing.
+#[test]
+fn the_interval_oracle_decides_a_sign_over_a_root() {
+    let x = nth(&[-2, 0, 0, 1], 0);
+    let y = nth(&[-1, -1, 0, 0, 0, 1], 0);
+    assert!(is_root_node(&x) && is_root_node(&y));
+    for (e, want) in [
+        (x.sub(&frac(5, 4)), Orient::Positive),
+        (x.mul(&x).sub(&root(&int(3))), Orient::Negative),
+        (x.sub(&y), Orient::Positive),
+    ] {
+        assert_eq!(interval_sign(&e), Some(want));
+        assert_eq!(e.sign(), want);
+    }
+}
+
+/// **A remainder's leading coefficient is zero by value, not by letters.** Over `√2` and `√8`,
+/// `z = √8 − 2√2` is zero with no zero coefficient; a polynomial in a root of `T₄` whose
+/// coefficients carry multiples of `z` has remainders that lead with such a zero. Read by letters
+/// they stay in the sequence as terms of a degree they do not have, and the count is another
+/// number — the model says zero for both of these. With `y = 8·cos(3π/8)` the values are `y³`
+/// and `y − 2y³`.
+#[test]
+fn a_remainder_that_leads_with_a_zero_value_is_trimmed() {
+    // The two radicals are stated as roots, `√2` first, so every storey takes the root step.
+    let z = int(-2).mul(&nth(&[-2, 0, 1], 1)).add(&nth(&[-8, 0, 1], 1));
+    let y = int(8).mul(&nth(&[1, 0, -8, 0, 8], 2));
+    let y3 = y.mul(&y).mul(&y);
+    for (want, value, co) in [
+        (
+            Orient::Positive,
+            y3.clone(),
+            [(0, 3), (0, -1), (0, -2), (1, 0)],
+        ),
+        (
+            Orient::Negative,
+            y.sub(&int(2).mul(&y3)),
+            [(0, 0), (1, 3), (0, -3), (-2, 1)],
+        ),
+    ] {
+        let (mut e, mut pw) = (z.mul(&int(0)), int(1));
+        for (a, b) in co {
+            e = e.add(&int(a).add(&int(b).mul(&z)).mul(&pw));
+            pw = pw.mul(&y);
+        }
+        assert_eq!(generators(&e), 3);
+        assert_eq!(e.sign(), want);
+        assert_eq!(e.sub(&value).sign(), Orient::Zero);
     }
 }

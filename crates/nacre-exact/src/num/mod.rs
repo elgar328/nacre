@@ -1,42 +1,50 @@
 //! **A number that is stated, not computed** — [`NumDef`], an expression over rationals with
-//! `+ − × ÷ √`, and the one question asked of it: its sign.
+//! `+ − × ÷ √` and «the j-th real root of a polynomial», and the one question asked of it: its
+//! sign.
 //!
 //! A value with a radical in it has no finite spelling in a rational, so a type that stores the
 //! *value* has to refuse somewhere — a coefficient outgrows its width, or a root is rounded and
 //! the rounding is then somebody's problem. `NumDef` stores the *definition* instead, the way
 //! [`crate::CylinderRat`] stores an axis and a radius rather than a mesh: forming one cannot
 //! overflow, and what a reader needs is derived from it when the reader asks — an exact sign
-//! ([`NumDef::sign`], by the square-root [`tower`]), an order ([`NumDef::cmp_value`]), an interval
+//! ([`NumDef::sign`], by the [`tower`] of its generators), an order ([`NumDef::cmp_value`]), an interval
 //! at any precision ([`NumDef::hp`]), an `f64` on a named side of it ([`NumDef::lower_f64`],
 //! [`NumDef::upper_f64`]) or the `f64` nearest it ([`NumDef::nearest_f64`]).
 //!
-//! **Which root.** `√` is the non-negative root. Which of two solutions a number is, is the `+`
-//! or `−` written in front of it — part of the definition.
+//! **Which root.** `√` is the non-negative root; which of two solutions a number is, is the `+`
+//! or `−` written in front of it. A root of a polynomial ([`NumDef::root_of`]) is named by its
+//! place among the distinct real roots in ascending order. Either is part of the definition.
 //!
 //! **No `PartialEq`.** Two expressions can spell one value (`√8` and `2√2`), so `==` would have
 //! to choose between two equalities and each has a name instead: the equality of values is
 //! [`NumDef::cmp_value`], which asks the tower, and the equality of statements is
 //! [`NumDef::same_statement`], which reads the spelling.
 //!
-//! **What a constructor guarantees.** [`NumDef::sqrt`] refuses a negative radicand and
-//! [`NumDef::div`] a zero divisor, each decided exactly, so every `NumDef` is one real number.
-//! Operands that are all rational give a rational leaf (a root, when the radicand is a square),
-//! and a radicand that is zero gives the leaf zero; nothing else is normalized — whether an
-//! expression with radicals happens to be rational is the tower's question, not the spelling's.
+//! **What a constructor guarantees.** [`NumDef::sqrt`] refuses a negative radicand,
+//! [`NumDef::div`] a zero divisor and [`NumDef::root_of`] a root that is not there, each decided
+//! exactly, so every `NumDef` is one real number. Operands that are all rational give a rational
+//! leaf (a root, when the radicand is a square or the polynomial's root is rational), a radicand
+//! that is zero gives the leaf zero, and a polynomial root that shows itself rational is that
+//! leaf; nothing else is normalized — whether an expression with radicals or roots happens to be
+//! rational is the tower's question, not the spelling's.
 //!
 //! **Cost.** A sign compiles the expression to a fraction of two tower elements; with `k`
-//! distinct radicals under it an element is `2ᵏ` integers. `k` is set by how deep the modelling
-//! operations nest radicals, not by how much arithmetic is piled on them.
+//! distinct radicals under it an element is `2ᵏ` integers, and a polynomial root of degree `d`
+//! multiplies that by `d`. The number of generators is set by how deep the modelling operations
+//! nest them, not by how much arithmetic is piled on them. A radical's sign step is a few
+//! products; a root's is a remainder sequence, and a sign that mixes two independent roots of
+//! high degree is slow — the answer stays exact.
 
 mod compile;
 mod realize;
+mod roots;
 pub(crate) mod tower;
 
 use crate::{BigRat, Orient, QuadVal, Rat};
 use std::sync::Arc;
 
-/// **A real number as its definition** — an expression over rationals with `+ − × ÷ √`, stated
-/// and not computed.
+/// **A real number as its definition** — an expression over rationals with `+ − × ÷ √` and
+/// «the j-th real root of a polynomial» ([`NumDef::root_of`]), stated and not computed.
 ///
 /// A value with a radical in it has no finite spelling as a rational, so this stores the
 /// *definition*: forming one never overflows and never rounds, and a reader derives what it
@@ -65,6 +73,16 @@ enum Node {
     Mul(NumDef, NumDef),
     Div(NumDef, NumDef),
     Sqrt(NumDef),
+    /// The `index`-th distinct real root, ascending from 0, of `Σ coeffs[i]·xⁱ` — a polynomial of
+    /// degree two at least in value, and a root that is not zero.
+    ///
+    /// `coeffs` and `index` are the statement. `at` is a cache of it: an open interval with
+    /// rational ends, neither a root, that holds this root and no other.
+    Root {
+        coeffs: Box<[NumDef]>,
+        index: usize,
+        at: (BigRat, BigRat),
+    },
 }
 
 impl From<Rat> for NumDef {
@@ -184,7 +202,8 @@ impl NumDef {
     }
 
     /// **Are the two the same statement** — the same operations on the same operands in the same
-    /// order, down to the same rational leaves? This is the equality of *definitions*: `√8` and
+    /// order, down to the same rational leaves (for a polynomial's root: the same coefficients as
+    /// written and the same index)? This is the equality of *definitions*: `√8` and
     /// `2√2` are two statements of one value, and [`NumDef::cmp_value`] is what says so. A
     /// container that stores statements (a cylinder's, a sketch's) keys and compares itself by
     /// this, so two things are merged only where they are written alike.
@@ -209,6 +228,22 @@ impl NumDef {
                     walk(a0, b0, seen) && walk(a1, b1, seen)
                 }
                 (Node::Sqrt(a0), Node::Sqrt(b0)) => walk(a0, b0, seen),
+                (
+                    Node::Root {
+                        coeffs: ac,
+                        index: ai,
+                        ..
+                    },
+                    Node::Root {
+                        coeffs: bc,
+                        index: bi,
+                        ..
+                    },
+                ) => {
+                    ai == bi
+                        && ac.len() == bc.len()
+                        && ac.iter().zip(bc.iter()).all(|(x, y)| walk(x, y, seen))
+                }
                 _ => false,
             }
         }
@@ -247,6 +282,14 @@ impl NumDef {
                 Node::Sqrt(a) => {
                     5u8.hash(&mut h);
                     digest(a, memo).hash(&mut h);
+                }
+                Node::Root { coeffs, index, .. } => {
+                    6u8.hash(&mut h);
+                    index.hash(&mut h);
+                    coeffs.len().hash(&mut h);
+                    for c in coeffs.iter() {
+                        digest(c, memo).hash(&mut h);
+                    }
                 }
             }
             let d = h.finish();

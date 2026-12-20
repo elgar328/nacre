@@ -1,0 +1,268 @@
+//! Gates for the roots of a polynomial over a tower: counting and isolating them, narrowing one
+//! by counts, closing its magnitude in to a binade, and the root storey's sign step against the
+//! radical step it is the general form of.
+
+use super::super::tower::Tower;
+use super::*;
+
+fn ints(v: &[i64]) -> El {
+    v.iter().map(|&c| BigInt::from(c)).collect()
+}
+
+/// A polynomial with integer coefficients, low degree first.
+fn poly(v: &[i64]) -> Poly {
+    v.iter().map(|&c| ints(&[c])).collect()
+}
+
+fn q(n: i64, d: i64) -> Q {
+    Q::new(BigInt::from(n), BigInt::from(d))
+}
+
+fn open(p: Place) -> (Q, Q) {
+    match p {
+        Place::Open(lo, hi) => (lo, hi),
+        Place::Point(c) => panic!("a point, {c}"),
+    }
+}
+
+fn point(p: Place) -> Q {
+    match p {
+        Place::Point(c) => c,
+        Place::Open(lo, hi) => panic!("an interval, ({lo}, {hi})"),
+    }
+}
+
+/// The `index`-th root of an integer polynomial as the rational it is.
+fn rational_root(v: &[i64], index: usize) -> Q {
+    let (t, p) = (Tower::default(), poly(v));
+    let r = Rooted::new(&t, &p);
+    match r.isolate(index).expect("a root") {
+        Place::Point(c) => c,
+        Place::Open(lo, hi) => point(r.rational(lo, hi)),
+    }
+}
+
+#[test]
+fn roots_are_counted_without_multiplicity() {
+    let t = Tower::default();
+    let count = |v: &[i64]| Rooted::new(&t, &poly(v)).total();
+    // (x − 1)²(x + 2) = x³ − 3x + 2.
+    assert_eq!(count(&[2, -3, 0, 1]), 2);
+    // (x² − 2)².
+    assert_eq!(count(&[4, 0, -4, 0, 1]), 2);
+    // x(x − 1)(x − 3), and the same times −1.
+    assert_eq!(count(&[0, 3, -4, 1]), 3);
+    assert_eq!(count(&[0, -3, 4, -1]), 3);
+    assert_eq!(count(&[1, 0, 1]), 0);
+    assert_eq!(count(&[1, 0, 0, 1]), 1);
+}
+
+#[test]
+fn a_root_past_the_last_is_not_there() {
+    let (t, p) = (Tower::default(), poly(&[1, 0, 1]));
+    assert!(Rooted::new(&t, &p).isolate(0).is_none());
+    let p = poly(&[-2, 0, 1]);
+    let r = Rooted::new(&t, &p);
+    assert!(r.isolate(1).is_some());
+    assert!(r.isolate(2).is_none());
+    assert!(r.isolate(usize::MAX).is_none());
+}
+
+#[test]
+fn rational_roots_are_found_in_order() {
+    // x(x − 1)(x − 3): a root on the first midpoint, and two beside it.
+    assert_eq!(rational_root(&[0, 3, -4, 1], 0), q(0, 1));
+    assert_eq!(rational_root(&[0, 3, -4, 1], 1), q(1, 1));
+    assert_eq!(rational_root(&[0, 3, -4, 1], 2), q(3, 1));
+    // (x − 1)²(x + 2): the double root is one root.
+    assert_eq!(rational_root(&[2, -3, 0, 1], 0), q(-2, 1));
+    assert_eq!(rational_root(&[2, -3, 0, 1], 1), q(1, 1));
+    // Roots no halving lands on: ±1/3, 2/3, and 1/3 twice.
+    assert_eq!(rational_root(&[-1, 0, 9], 0), q(-1, 3));
+    assert_eq!(rational_root(&[-1, 0, 9], 1), q(1, 3));
+    assert_eq!(rational_root(&[-8, 0, 0, 27], 0), q(2, 3));
+    assert_eq!(rational_root(&[1, -6, 9], 0), q(1, 3));
+}
+
+#[test]
+fn an_irrational_root_is_not_taken_for_a_rational() {
+    let t = Tower::default();
+    for v in [&[-2, 0, 1][..], &[-7, 0, 0, 216], &[4, 0, -4, 0, 1]] {
+        let p = poly(v);
+        let r = Rooted::new(&t, &p);
+        let last = r.total() - 1;
+        let (lo, hi) = open(r.isolate(last).expect("a root"));
+        let (lo, hi) = open(r.rational(lo, hi));
+        assert_eq!(r.count(&lo, &hi), 1);
+    }
+}
+
+#[test]
+fn a_root_of_even_multiplicity_is_narrowed_by_counts() {
+    // (x² − 2)² does not change sign at √2.
+    let (t, p) = (Tower::default(), poly(&[4, 0, -4, 0, 1]));
+    let r = Rooted::new(&t, &p);
+    let (mut lo, mut hi) = open(r.isolate(1).expect("the upper root"));
+    for _ in 0..60 {
+        (lo, hi) = open(r.halve(lo, hi));
+    }
+    let two = q(2, 1);
+    assert!(&lo * &lo < two && two < &hi * &hi && lo.is_positive());
+    assert!(&hi - &lo < q(1, 1 << 50));
+}
+
+/// The binade of root `index` of `v`, from the interval `at` or the isolated one, found in
+/// `counts` Sturm counts at most.
+fn binade_of(
+    v: &[BigInt],
+    index: usize,
+    at: Option<(Q, Q)>,
+    cap: i64,
+    counts: usize,
+) -> Option<Place> {
+    let t = Tower::default();
+    let p: Poly = v.iter().map(|c| vec![c.clone()]).collect();
+    let r = Rooted::new(&t, &p);
+    let (lo, hi) = at.unwrap_or_else(|| open(r.isolate(index).expect("a root")));
+    r.asked.set(0);
+    let found = r.binade(&lo, &hi, cap);
+    assert!(r.asked.get() <= counts, "{} counts", r.asked.get());
+    let found = found?;
+    r.asked.set(0);
+    if let Place::Open(lo, hi) = &found {
+        assert_eq!(r.count(lo, hi), 1);
+        assert!(lo.is_positive() == hi.is_positive() && !lo.is_zero() && !hi.is_zero());
+        let (near, far) = (lo.abs().min(hi.abs()), lo.abs().max(hi.abs()));
+        assert!(far <= near * BigInt::from(2), "wider than a binade");
+    }
+    Some(found)
+}
+
+fn big(v: &[i64]) -> Vec<BigInt> {
+    v.iter().map(|&c| BigInt::from(c)).collect()
+}
+
+#[test]
+fn a_root_is_closed_in_to_a_binade_whatever_its_interval() {
+    let w = BigInt::from(1) << 200u32;
+    // (x² − 2)(x − 2²⁰⁰) = x³ − 2²⁰⁰x² − 2x + 2²⁰¹: √2 alone in an interval 2¹⁹⁹ wide or more.
+    let wide = [&w * 2, BigInt::from(-2), -&w, BigInt::from(1)];
+    let (lo, hi) = open(binade_of(&wide, 1, None, 1 << 20, 3).expect("a root"));
+    assert!(lo == q(1, 1) && hi == q(2, 1));
+    // The same root from an interval whose near end is not zero.
+    let at = Some((q(1, 1), Q::from_integer(w.clone())));
+    let (lo, hi) = open(binade_of(&wide, 1, at, 1 << 20, 3).expect("a root"));
+    assert!(lo == q(1, 1) && hi == q(2, 1));
+    // (x² − 2)(x + 2²⁰⁰): −√2 from the negative side.
+    let mirrored = [-&w * 2, BigInt::from(-2), w.clone(), BigInt::from(1)];
+    let (lo, hi) = open(binade_of(&mirrored, 1, None, 1 << 20, 3).expect("a root"));
+    assert!(lo == q(-2, 1) && hi == q(-1, 1));
+}
+
+#[test]
+fn a_small_root_and_a_large_one_are_closed_in() {
+    let n = BigInt::from(1) << 4096u32;
+    // x² + 2⁴⁰⁹⁶x − 1: the positive root is just under 2⁻⁴⁰⁹⁶ — found by doubling the exponent
+    // and halving back, a few dozen counts where a walk down the exponents takes thousands.
+    let small = [BigInt::from(-1), n.clone(), BigInt::from(1)];
+    let (lo, hi) = open(binade_of(&small, 1, None, 1 << 20, 30).expect("above the floor"));
+    assert!(lo == pow2(-4097) && hi == pow2(-4096));
+    // Under a floor of 2⁻¹⁰²⁴ it is not followed.
+    assert!(binade_of(&small, 1, None, 1024, 30).is_none());
+    // Under a floor of 2⁻⁴⁰⁹⁶, the power of two just over it, the refusal is the count that
+    // finds the root under the floor: nothing is closed in past it.
+    assert!(binade_of(&small, 1, None, 4096, 14).is_none());
+    // x² − 2⁴⁰⁹⁶x − 1: the large root is just over 2⁴⁰⁹⁶, the other its negative reciprocal.
+    let large = [BigInt::from(-1), -&n, BigInt::from(1)];
+    let (lo, hi) = open(binade_of(&large, 1, None, 1 << 20, 30).expect("a root"));
+    assert!(lo == pow2(4096) && hi == pow2(4097));
+    let (lo, hi) = open(binade_of(&large, 0, None, 1 << 20, 30).expect("above the floor"));
+    assert!(lo == -pow2(-4096) && hi == -pow2(-4097));
+}
+
+#[test]
+fn a_root_that_is_a_power_of_two_is_that_point_with_its_sign() {
+    // (2x + 1)(x + 3) from an interval the isolation would not have stopped at.
+    let found = binade_of(&big(&[3, 7, 2]), 1, Some((q(-2, 1), q(0, 1))), 64, 3);
+    assert_eq!(point(found.expect("a root")), q(-1, 2));
+    // A root that is the floor itself is followed.
+    let found = binade_of(&big(&[3, 7, 2]), 1, Some((q(-2, 1), q(0, 1))), 1, 3);
+    assert_eq!(point(found.expect("a root")), q(-1, 2));
+    // (x − 4)(x − 5).
+    let found = binade_of(&big(&[20, -9, 1]), 0, Some((q(0, 1), q(9, 2))), 64, 3);
+    assert_eq!(point(found.expect("a root")), q(4, 1));
+}
+
+/// A tower of root storeys whose generators are the positive roots of `y² − r`, `r` the same
+/// elements a radical tower is given — the two towers then lay an element out alike.
+fn as_roots(radicands: &[El]) -> Tower {
+    let mut t = Tower::default();
+    for r in radicands {
+        let poly = vec![neg(r), ints(&[0]), ints(&[1])];
+        // A positive radicand has two roots; not finding the upper one is a failure, not a skip.
+        // The isolation's first midpoint is zero, which leaves the upper root alone in an open
+        // interval — a radicand that is a square is a root storey like any other.
+        let at = open(Rooted::new(&t, &poly).isolate(1).expect("the upper root"));
+        t.real_root(vec![neg(r), ints(&[0])], 1, poly, at);
+    }
+    t
+}
+
+fn as_radicals(radicands: &[El]) -> Tower {
+    let mut t = Tower::default();
+    for r in radicands {
+        t.root(r.clone());
+    }
+    t
+}
+
+#[test]
+fn the_root_step_reads_a_zero_the_radical_step_reads() {
+    // √8 − 2√2 over roots of y² − 2 and y² − 8.
+    let rads = [ints(&[2]), ints(&[8])];
+    let (a, b) = (as_radicals(&rads), as_roots(&rads));
+    for x in [
+        ints(&[0, -2, 1, 0]),
+        ints(&[1, -2, 1, 0]),
+        ints(&[-1, -2, 1, 0]),
+    ] {
+        assert_eq!(a.sign(&x), b.sign(&x));
+    }
+    assert_eq!(b.sign(&ints(&[0, -2, 1, 0])), Orient::Zero);
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config {
+        cases: 64,
+        failure_persistence: Some(Box::new(
+            proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions"),
+        )),
+        ..proptest::test_runner::Config::default()
+    })]
+
+    /// Two implementations of one sign: an element of a tower of radicals, and the same
+    /// coefficients over the tower that states each radical as the upper root of `y² − r`. The
+    /// second radicand is nested in the first; products agree coefficient for coefficient, and an
+    /// identity is zero in both.
+    #[test]
+    fn the_root_step_agrees_with_the_radical_step(
+        r0 in 2i64..40, p in 1i64..20, q in 1i64..20, r2 in 2i64..40,
+        x in proptest::collection::vec(-30i64..30, 8),
+        y in proptest::collection::vec(-30i64..30, 8),
+    ) {
+        let rads = [ints(&[r0]), ints(&[p, q]), ints(&[r2])];
+        let a = as_radicals(&rads);
+        let b = as_roots(&rads);
+        proptest::prop_assume!(a.height() == 3 && b.height() == 3);
+        let (x, y) = (ints(&x), ints(&y));
+        proptest::prop_assert_eq!(a.sign(&x), b.sign(&x));
+        proptest::prop_assert_eq!(a.mul(&x, &y), b.mul(&x, &y));
+        // (x + y)(x − y) − (x² − y²)
+        let lhs = b.mul(&add(&x, &y), &sub(&x, &y));
+        let rhs = sub(&b.mul(&x, &x), &b.mul(&y, &y));
+        proptest::prop_assert_eq!(b.sign(&sub(&lhs, &rhs)), Orient::Zero);
+        // x·y − x·y spelled through a value that is zero without a zero coefficient.
+        let d = sub(&b.mul(&x, &y), &a.mul(&y, &x));
+        proptest::prop_assert_eq!(b.sign(&d), Orient::Zero);
+    }
+}
