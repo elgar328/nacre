@@ -242,9 +242,8 @@ fn cylinder_notyet(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
 /// fixture would answer `CylinderGateUndecided`: the arithmetic would run out, and the reject would
 /// name the symptom instead of the geometry (measured).
 ///
-/// The **radius** is a short decimal: an extrude places a circle's `r²` as a `Rat`, so a full-digit
-/// sub-micron radius is refused before any solid exists (`OpError::ProfileStepNotRational`). The
-/// width this fixture needs comes from the centre and the box, which square past `i128` alone.
+/// The **radius** is full-digit too: its square is wider than `Rat`, which the cylinder's
+/// statement holds.
 fn cylinder_wide_axis(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
     let a = cuboid(
         m,
@@ -263,7 +262,7 @@ fn cylinder_wide_axis(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
             -1.0000000000000002e-7,
         ]),
         Vector3::from_array([0.0, 0.0, 1.0]),
-        5e-8,
+        5.000000000000001e-8,
         4.000000000000001e-7,
     );
     boolean(m, BoolKind::Cut, a, cyl)

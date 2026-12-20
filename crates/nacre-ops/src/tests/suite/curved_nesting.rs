@@ -1477,10 +1477,8 @@ fn a_straight_edge_between_rational_corners_names_its_own_midpoint() {
 /// denominators are as bad as f64 can make them; the last two are the regression half. The oracle
 /// is `s³ − πr²s`.
 ///
-/// The **radius** is `s/4` where the sketch can state it and a short decimal below that: a sketched
-/// circle's `r²` is placed as a `Rat`, and a full-digit radius under `1e-4` squares past `i128`
-/// (`OpError::ProfileStepNotRational` — the extrude refuses the circle before any solid
-/// exists). The widths this test is about are the cube's and the centre's, which stay full-digit.
+/// The **radius** is `s/4`, full-digit as the side is: under `1e-4` its square leaves `i128`, and
+/// the circle's statement holds it as the wider rational it is.
 ///
 /// **The tolerance is relative and it belongs to the oracle, not to the kernel.** At `s = 2e-7`
 /// the volume is ~6.4e-21, where any absolute epsilon is meaningless; and `π` does not cancel
@@ -1489,9 +1487,9 @@ fn a_straight_edge_between_rational_corners_names_its_own_midpoint() {
 #[test]
 fn a_bored_cube_builds_at_any_size_and_its_volume_is_right() {
     for (s, r) in [
-        (2.0000000000000003e-7, 5e-8),
-        ((1.0 / 3.0) * 1e-4, 8e-6),
-        ((1.0 / 7.0) * 1e-3, 3.5e-5),
+        (2.0000000000000003e-7, 2.0000000000000003e-7 / 4.0),
+        ((1.0 / 3.0) * 1e-4, (1.0 / 3.0) * 1e-4 / 4.0),
+        ((1.0 / 7.0) * 1e-3, (1.0 / 7.0) * 1e-3 / 4.0),
         (1.0 / 3.0, 1.0 / 12.0),
         (2.0000000000000003, 2.0000000000000003 / 4.0),
     ] {

@@ -40,6 +40,7 @@ impl PartialEq for Ring2d {
 }
 
 /// One step of a ring read in `Rat` — [`Ring2d::in_rat`].
+#[cfg(test)]
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum RatStep {
     Line,
@@ -120,7 +121,9 @@ impl Ring2d {
     }
 
     /// The ring in `Rat` — its vertices and steps — or the first step that states a number `Rat`
-    /// does not hold (its own vertex, or its arc's centre or squared radius).
+    /// does not hold (its own vertex, or its arc's centre or squared radius). A test's reading of
+    /// a drawn ring.
+    #[cfg(test)]
     pub(crate) fn in_rat(&self) -> Result<(Vec<[Rat; 2]>, Vec<RatStep>), usize> {
         let point = |p: &[NumDef; 2]| Some([p[0].as_rat()?.narrow()?, p[1].as_rat()?.narrow()?]);
         let step = |i: usize| -> Option<([Rat; 2], RatStep)> {

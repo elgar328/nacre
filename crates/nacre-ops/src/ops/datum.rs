@@ -14,7 +14,7 @@ pub(super) fn pierce_def(
     plane: Handle<Surface>,
     cap: Handle<Surface>,
     cylinder: Handle<Surface>,
-    at: &[nacre_exact::Rat; 3],
+    at: &[NumDef; 3],
 ) -> Result<Vertex, OpError> {
     let nacre_topo::Surface::Cylinder { def, motion } = model.surface(cylinder) else {
         return Err(OpError::DegenerateGeometry);
@@ -31,7 +31,10 @@ pub(super) fn pierce_def(
     let def = &def
         .rat()
         .map_err(|_| OpError::CylinderWithoutRationalForm)?;
-    // An overflow is a point with no exact form here, the name the other door gives too.
+    // The corner is read as a rational point. A profile that states it otherwise is named at the
+    // prism's door; one the placement carried out of `Rat` has no exact form here — the name the
+    // other door gives too.
+    let at = &crate::construct::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?;
     let rulings = crate::realize::wall_rulings(def, &wall).ok_or(OpError::PlaneWithoutExactForm)?;
     let across = crate::realize::pair_feet_plane(def).ok_or(OpError::PlaneWithoutExactForm)?;
     let foot = nacre_exact::axis_plane_meet(&across, at, &def.dir())
@@ -64,7 +67,7 @@ pub(super) fn pair_def(
     cap: Handle<Surface>,
     a: Handle<Surface>,
     b: Handle<Surface>,
-    at: &[nacre_exact::Rat; 3],
+    at: &[NumDef; 3],
 ) -> Result<Vertex, OpError> {
     if a == b {
         return Err(OpError::DegenerateGeometry);
@@ -87,7 +90,9 @@ pub(super) fn pair_def(
         return Err(OpError::CylinderWithoutRationalForm);
     };
     let (c0, c1) = (&c0, &c1);
-    // An overflow is a point with no exact form here, the name `pierce_def` gives the same decline.
+    // A corner the placement carried out of `Rat`, or an overflow, is a point with no exact form
+    // here, the name `pierce_def` gives the same decline.
+    let at = &crate::construct::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?;
     let rulings = crate::realize::pair_rulings(c0, c1).ok_or(OpError::PlaneWithoutExactForm)?;
     let across = crate::realize::pair_feet_plane(c0).ok_or(OpError::PlaneWithoutExactForm)?;
     let foot = nacre_exact::axis_plane_meet(&across, at, &c0.dir())

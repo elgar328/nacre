@@ -16,7 +16,7 @@ use nacre_geom::mixed::{
 };
 use nacre_math::{Point2, Point3, Vector3};
 use nacre_store::Handle;
-use nacre_topo::CylinderRat;
+use nacre_topo::CylinderDef;
 use nacre_topo::PointCache;
 use nacre_topo::{Edge, Face, HalfEdge, Loop, Model, Orientation, Shell, Solid, Surface, Vertex};
 use std::borrow::Cow;
@@ -201,10 +201,11 @@ pub enum OpError {
         /// The contained hole's index.
         inner: usize,
     },
-    /// A step of the profile is stated in numbers that are not rationals an extrude can place:
-    /// a vertex, an arc's centre or its squared radius is a radical, or a rational too wide. The
-    /// sketch reads such a ring exactly ([`Profile2d::check`] passes it); it is the solid's walls
-    /// that are stated through rational points.
+    /// A step of a ring with corners ends at a point an extrude cannot place: a coordinate of it
+    /// is written with a radical, or is a rational too wide. The sketch reads such a ring exactly
+    /// ([`Profile2d::check`] passes it); it is the solid's straight walls and the corners on its
+    /// arc walls that are stated through rational points. A whole circle has no corner and
+    /// extrudes as stated.
     ProfileStepNotRational {
         /// The ring the step belongs to.
         ring: ProfileRing,
@@ -230,16 +231,17 @@ pub enum OpError {
     /// A plane the operation builds on or through has no exact form to build in: the sketch plane
     /// or the frame chain carrying it (its axes fell outside the decimal window or were
     /// degenerate, or the placement arithmetic overflowed `i128`), a datum's plane or a vertex it
-    /// is built through, or a corner a prism names where a straight wall meets an arc wall; for
+    /// is built through, or a corner a prism names on an arc wall; for
     /// [`Operation::Fillet`], a step of its exact arithmetic (the radius squared among them) that
     /// has no `Rat` value.
     // A prism built silently in f64 instead would record no exact points and could not survive a
     // motion — a named reject is the honest answer.
     PlaneWithoutExactForm,
     /// A corner a prism names on an arc wall — where the arc meets a straight wall or another
-    /// arc — stands on a cylinder whose statement is not in rationals: a number of it is written
-    /// with a radical, or is wider than `Rat`. Such a cylinder is a cylinder like any other (a
-    /// whole circle of it extrudes); the corner's place about its axis is ranked on rationals.
+    /// arc — stands on a cylinder whose statement is not in rationals: its centre or its squared
+    /// radius is written with a radical, or its centre is wider than `Rat`. Such a cylinder is a
+    /// cylinder like any other (a whole circle of it extrudes); the corner's place about its axis
+    /// is ranked on rationals.
     CylinderWithoutRationalForm,
     /// A [`SketchFrame::named`] coordinate (origin or `ref_dir`) outside the decimal window
     /// (`Rat::from_decimal`), so the frame claim has no exact statement to check. The frame

@@ -1,7 +1,8 @@
 use super::*;
 impl BigRat {
     pub fn from_rat(r: Rat) -> BigRat {
-        BigRat(Ratio::new(
+        // A `Rat` is in lowest terms over a positive denominator, which is the form this holds.
+        BigRat(Ratio::new_raw(
             num_bigint::BigInt::from(r.numer()),
             num_bigint::BigInt::from(r.denom()),
         ))
@@ -32,7 +33,11 @@ impl BigRat {
     /// The `Rat` this is, when both parts fit `i128` — `None` is width, not a value.
     pub fn narrow(&self) -> Option<Rat> {
         use num_traits::ToPrimitive;
-        Rat::new(self.0.numer().to_i128()?, self.0.denom().to_i128()?)
+        // Held in lowest terms over a positive denominator, so the parts are the `Rat`'s as they
+        // stand.
+        let (n, d) = (self.0.numer().to_i128()?, self.0.denom().to_i128()?);
+        debug_assert_eq!(Rat::new(n, d).map(|r| (r.numer(), r.denom())), Some((n, d)));
+        Some(Rat(Ratio::new_raw(n, d)))
     }
 
     pub fn is_positive(&self) -> bool {

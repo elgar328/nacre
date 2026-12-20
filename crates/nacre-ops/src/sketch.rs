@@ -378,6 +378,31 @@ impl Ring2d {
         ))
     }
 
+    /// The whole circle about a stated centre with a stated **squared** radius, counter-clockwise
+    /// — [`Ring2d::circle_rat`] for a circle whose numbers are not rationals: about `(√2, 1)`,
+    /// or of radius `√2` (`r2 = 2`). Its seam is at `center + (√r2, 0)`.
+    pub fn circle_def(center: [NumDef; 2], r2: NumDef) -> Result<Ring2d, SketchError> {
+        let radius = match r2.sqrt() {
+            Some(radius) if r2.sign() == nacre_exact::Orient::Positive => radius,
+            _ => {
+                let r2 = f1(&r2);
+                return Err(SketchError::NonPositiveRadius {
+                    center: f2(&center),
+                    radius: r2.signum() * r2.abs().sqrt(),
+                });
+            }
+        };
+        let seam = [center[0].add(&radius), center[1].clone()];
+        Ok(Ring2d::normalized(
+            vec![seam],
+            vec![Edge2d::Arc {
+                center,
+                r2,
+                ccw: true,
+            }],
+        ))
+    }
+
     /// A ring's view for the predicates.
     pub(crate) fn mixed(&self) -> MixedRing<'_> {
         MixedRing::new(self.vertices(), self.edges())

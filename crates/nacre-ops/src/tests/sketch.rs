@@ -559,9 +559,9 @@ fn a_radius_whose_square_is_wider_than_rat_is_a_circle() {
     }
 }
 
-/// **An extrude names the step it cannot place.** A wall is stated through rational points, so a
-/// ring is placed from its reading in `Rat` — and the ring that has none is refused by the step,
-/// not as an overflow.
+/// **An extrude names the step it cannot place.** A straight wall is a plane, stated through
+/// rational points — and a step of a ring with corners that ends at a point that is none is
+/// refused by its index, not as an overflow.
 #[test]
 fn an_extrude_names_the_step_that_is_not_in_rationals() {
     use crate::{DatumDef, OpError, OpOutput, Operation, ProfileRing, SketchPlane, apply};
@@ -594,30 +594,21 @@ fn an_extrude_names_the_step_that_is_not_in_rationals() {
         out.expect_err("a ring with no rational reading")
     };
     let step = |ring, step| OpError::ProfileStepNotRational { ring, step };
-    assert_eq!(
-        refused(stated_circle([root(2), num(1)], num(2)), vec![]),
-        step(ProfileRing::Outer, 0)
-    );
-    assert_eq!(
-        refused(
-            Ring2d::circle(pt(0.0, 0.0), 8.333333333333334e-6).unwrap(),
-            vec![]
-        ),
-        step(ProfileRing::Outer, 0)
-    );
-    // A triangle whose third corner is the radical: the step that leaves it.
+    // A triangle whose third corner is the radical: the first step that ends there.
     let triangle = Ring2d::new(
         vec![[num(0), num(0)], [num(4), num(0)], [num(0), root(3)]],
         vec![Edge2d::Line; 3],
     )
     .unwrap();
-    assert_eq!(refused(triangle, vec![]), step(ProfileRing::Outer, 2));
-    // A rational square with a radical hole: the hole's step.
+    assert_eq!(refused(triangle, vec![]), step(ProfileRing::Outer, 1));
+    // A rational square with a hole whose corner is the radical: the hole's step.
     let square = Ring2d::polygon_decimal(sq(-9.0, 9.0)).unwrap();
-    assert_eq!(
-        refused(square, vec![stated_circle([root(2), num(1)], num(2))]),
-        step(ProfileRing::Hole(0), 0)
-    );
+    let hole = Ring2d::new(
+        vec![[num(0), num(0)], [num(4), num(0)], [num(0), root(3)]],
+        vec![Edge2d::Line; 3],
+    )
+    .unwrap();
+    assert_eq!(refused(square, vec![hole]), step(ProfileRing::Hole(0), 1));
     // An arc of the radical circle that is no quarter turn keeps its own name.
     let eighth = Ring2d::new(
         vec![[root(2), num(0)], [num(1), num(1)], [num(0), num(0)]],

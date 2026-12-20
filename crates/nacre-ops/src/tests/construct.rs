@@ -239,22 +239,31 @@ fn a_lifted_frames_normal_is_exactly_unit() {
 fn a_split_sweep_lands_on_the_same_points_as_the_whole_one() {
     let f = SketchPlane::world_xy().exact().unwrap();
     let d = |x: f64| Rat::from_decimal(x).unwrap();
-    let ring = f
-        .ring(&[
-            [d(0.0), d(0.0)],
-            [d(3.3), d(0.0)],
-            [d(3.3), d(2.2)],
-            [d(0.0), d(2.2)],
-        ])
-        .unwrap();
+    let ring: Vec<[NumDef; 3]> = [
+        [d(0.0), d(0.0)],
+        [d(3.3), d(0.0)],
+        [d(3.3), d(2.2)],
+        [d(0.0), d(2.2)],
+    ]
+    .iter()
+    .map(|p| f.place(&[p[0].into(), p[1].into()]))
+    .collect();
+    let swept = |base: &[[NumDef; 3]], dist: f64| -> Vec<[NumDef; 3]> {
+        let sweep = f.sweep(d(dist)).unwrap();
+        base.iter().map(|b| moved(b, &sweep)).collect()
+    };
+    let in_rat = |ring: &[[NumDef; 3]]| -> Vec<[Rat; 3]> {
+        ring.iter()
+            .map(|p| narrow3(p).expect("a rational point"))
+            .collect()
+    };
 
-    let whole = swept(&ring, &f.sweep(d(7.7)).unwrap()).unwrap();
-    let lower = swept(&ring, &f.sweep(d(1.1)).unwrap()).unwrap();
-    let split = swept(&lower, &f.sweep(d(6.6)).unwrap()).unwrap();
+    let whole = swept(&ring, 7.7);
+    let split = swept(&swept(&ring, 1.1), 6.6);
 
-    assert_eq!(whole, split, "exact");
-    assert_eq!(points_f64(&whole), points_f64(&split), "realized");
-    assert_eq!(points_f64(&whole)[0][2], 7.7);
+    assert_eq!(in_rat(&whole), in_rat(&split), "exact");
+    assert_eq!(stated_f64(&whole), stated_f64(&split), "realized");
+    assert_eq!(stated_f64(&whole).unwrap()[0][2], 7.7);
 
     // Plain f64 arithmetic does not agree with itself.
     assert_ne!(0.0 + 1.1 + 6.6, 0.0 + 7.7);
@@ -276,4 +285,8 @@ fn a_frame_that_cannot_be_lifted_declines_before_any_arithmetic() {
         parity: 1,
     };
     assert!(stretched.ring(&[[huge, huge]]).is_none());
+    // The point is still placed — as a rational wider than `Rat`, which a wall then declines.
+    let wide = stretched.place(&[huge.into(), huge.into()]);
+    assert!(narrow3(&wide).is_none());
+    assert!(wide.iter().all(|x| x.as_rat().is_some()));
 }

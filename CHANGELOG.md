@@ -15,7 +15,8 @@ While the version is `0.0.z`, every release may break anything.
 - `exact::CylinderDef` is a cylinder's statement with its axis point, seam direction and squared radius as `exact::NumDef`s — a cylinder about a line through `(√2, 1, 0)` is stated, not rounded or refused. Its `==` is the statement's; `same_surface` compares the surfaces.
 - `ops::OpError::CylinderWithoutRationalForm`: a corner a prism names on an arc wall stands on a cylinder whose statement is not in rationals.
 - A sketch ring states its numbers as `exact::NumDef`s: `ops::Ring2d::new` takes vertices of anything that becomes one (`exact::Rat` as before), and an `ops::Edge2d::Arc` states its centre and squared radius so. A ring about `(√2, √3)` is read exactly by `ops::from_paths` and `ops::Profile2d::check`, and so is a circle whose decimal radius squares past `i128` (`ops::Ring2d::circle(…, 8.333333333333334e-6)`), which was refused.
-- `ops::OpError::ProfileStepNotRational { ring, step }`: an extrude places only steps stated in rationals `exact::Rat` holds, and names the first that is not.
+- `ops::Ring2d::circle_def` states a whole circle by a centre and a squared radius that are `exact::NumDef`s, and `ops::Operation::Extrude` builds its cylinder: the circle about `(√2, 1)` extrudes to a solid that validates, measures, meshes, moves and exports. So does a circle whose squared radius is wider than `exact::Rat`. A boolean on a cylinder stated in radicals is refused by name (`ops::RejectReason::CylinderGateUndecided`).
+- `ops::OpError::ProfileStepNotRational { ring, step }`: an extrude places a step of a ring with corners — straight or arc — only between ends stated in rationals `exact::Rat` holds, and names the first that is not.
 - `nacre::prelude` holds `topo::Edge`, which `ops::Operation::Fillet` carries, and `ops::FilletRefusal`.
 
 ### Changed

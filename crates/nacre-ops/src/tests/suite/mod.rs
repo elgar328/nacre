@@ -227,7 +227,10 @@ fn swept_world(base: Vec<Point3>, sweep: Vector3) -> crate::construct::Swept {
         .iter()
         .map(|b| core::array::from_fn(|i| b[i].checked_add(sv[i]).expect("fixture widths")))
         .collect();
-    let top = crate::construct::points_f64(&rt);
+    let top: Vec<Point3> = rt
+        .iter()
+        .map(|p| Point3::from_array(p.map(|x| x.to_f64())))
+        .collect();
     // The fixture's frame normal: the sweep's direction, which these fixtures keep axis-aligned.
     let normal: [nacre_exact::Rat; 3] = {
         let len2 = sv
@@ -272,8 +275,10 @@ fn swept_world(base: Vec<Point3>, sweep: Vector3) -> crate::construct::Swept {
         top,
         normal: Vector3::from_array(normal.map(|c| c.to_f64())),
         exact: crate::construct::SweptRat {
-            base: rb,
-            top: rt,
+            sweep: nacre_exact::vec_sub_rat(&rt[0], &rb[0]).unwrap(),
+            plane: [rb[0], rb[1], rb[2]],
+            base: rb.iter().map(|p| crate::construct::stated3(*p)).collect(),
+            top: rt.iter().map(|p| crate::construct::stated3(*p)).collect(),
             segs: vec![crate::construct::Seg3::Line; n],
             normal,
             winding,
@@ -1330,6 +1335,7 @@ mod ruling_holders;
 mod scoreboard;
 mod shared_cylinder;
 mod sketch_models;
+mod stated_circle;
 mod tangent_junction;
 mod tangent_lumps;
 mod tangent_walls;

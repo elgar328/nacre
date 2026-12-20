@@ -213,8 +213,7 @@ pub(crate) fn build_prism(
     // its own frame — a motion carries them alike, so their dot's sign is the world's.
     let sweep_up = {
         let e = &outer_ring.exact;
-        let sweep = e.sweep().ok_or(OpError::DegenerateGeometry)?;
-        nacre_exact::dot_sign_rat(&e.normal, &sweep) == Orient::Positive
+        nacre_exact::dot_sign_rat(&e.normal, &e.sweep()) == Orient::Positive
     };
     let outer_pts = oriented_ring(outer_ring, sweep_up, true)?;
     let hole_pts: Vec<Swept> = inner_rings
@@ -312,13 +311,9 @@ pub(crate) fn build_prism(
         .cap_points(true)
         .ok_or(OpError::DegenerateGeometry)?;
     // The top cap faces along the sweep; `cap_points` fixes no sense of its own.
-    let top_sense = crate::rotated_vertex::sense_toward(
-        model,
-        top_points,
-        outer_pts.exact.sweep().ok_or(OpError::DegenerateGeometry)?,
-        top_motion,
-    )
-    .ok_or(OpError::DegenerateGeometry)?;
+    let top_sense =
+        crate::rotated_vertex::sense_toward(model, top_points, outer_pts.exact.sweep(), top_motion)
+            .ok_or(OpError::DegenerateGeometry)?;
     let (top_surface, top_flipped) = crate::realize::push_plane_realized(
         model,
         Plane::from_point_normal(outer_pts.top[0], normal).ok_or(OpError::DegenerateGeometry)?,
@@ -541,7 +536,11 @@ fn wall_surfaces(model: &mut Model, ring: &Swept) -> Result<Vec<(Handle<Surface>
                     model,
                     Plane::through_points(ring.base[i], ring.base[j], ring.top[i])
                         .ok_or(OpError::DegenerateGeometry)?,
-                    ring.exact.wall_points(i),
+                    // The profile's own ends are rationals (`prism_rings_in`); what is left is
+                    // a placement too wide for `Rat`.
+                    ring.exact
+                        .wall_points(i)
+                        .ok_or(OpError::PlaneWithoutExactForm)?,
                     ring.exact.motion,
                     Orientation::Forward,
                 )),
@@ -556,11 +555,11 @@ fn wall_surfaces(model: &mut Model, ring: &Swept) -> Result<Vec<(Handle<Surface>
                     cache,
                     ..
                 } => {
-                    let def = CylinderRat::new(
-                        *center,
+                    let def = CylinderDef::new(
+                        center.clone(),
                         ring.exact.normal,
-                        *ref_dir,
-                        nacre_exact::BigRat::from(*r2),
+                        ref_dir.clone(),
+                        r2.clone(),
                     )
                     .ok_or(OpError::DegenerateGeometry)?;
                     Ok((
@@ -650,7 +649,7 @@ fn sweep_ring(
     let define = |model: &Model,
                   i: usize,
                   cap: Handle<Surface>,
-                  at: &[nacre_exact::Rat; 3]|
+                  at: &[NumDef; 3]|
      -> Result<Vertex, OpError> {
         let prev = walls[(i + n - 1) % n].0;
         let here = walls[i].0;
@@ -682,7 +681,7 @@ fn sweep_ring(
     };
     let push_verts = |model: &mut Model,
                       ps: &[Point3],
-                      exact: &[[nacre_exact::Rat; 3]],
+                      exact: &[[NumDef; 3]],
                       cap: Handle<Surface>|
      -> Result<Vec<Handle<Vertex>>, OpError> {
         ps.iter()

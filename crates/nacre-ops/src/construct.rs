@@ -29,8 +29,9 @@
 
 #[cfg(test)]
 use crate::ops::SketchPlane;
-use crate::ops::{OpError, Profile2d, ProfileRing, RatStep};
-use nacre_exact::{Orient, Rat, vec_add_rat, vec_neg_rat, vec_scale_rat, vec_sub_rat};
+use crate::ops::{OpError, Profile2d, ProfileRing};
+use nacre_exact::{NumDef, Orient, Rat, vec_add_rat, vec_neg_rat, vec_scale_rat};
+use nacre_geom::mixed::Edge2d;
 use nacre_math::{Point3, Vector3};
 use nacre_store::Handle;
 use nacre_topo::{Model, MotionNode};
@@ -211,18 +212,81 @@ impl RatFrame {
     }
 }
 
-/// Translate a ring by the sweep — where the two dimensions have to meet.
-pub(crate) fn swept(base: &[[Rat; 3]], sweep: &[Rat; 3]) -> Option<Vec<[Rat; 3]>> {
-    base.iter().map(|b| vec_add_rat(b, sweep)).collect()
+/// A rational point of space as a stated one: each number a leaf.
+pub(crate) fn stated3(p: [Rat; 3]) -> [NumDef; 3] {
+    p.map(NumDef::from)
 }
 
-/// Down to the f64 cache, once, at the end. Equal rationals realize to equal bits —
-/// that is what makes the two extrusion paths meet — and `to_f64` being correctly
-/// rounded is what makes each of them land on the value its decimal named.
-pub(crate) fn points_f64(pts: &[[Rat; 3]]) -> Vec<Point3> {
+/// A stated point in `Rat`, where its three numbers are leaves `Rat` holds.
+pub(crate) fn narrow3(p: &[NumDef; 3]) -> Option<[Rat; 3]> {
+    Some([
+        p[0].as_rat()?.narrow()?,
+        p[1].as_rat()?.narrow()?,
+        p[2].as_rat()?.narrow()?,
+    ])
+}
+
+/// A stated point moved by a rational vector — the sweep, where the two dimensions have to
+/// meet: the sum is exact, so `1.1` then `6.6` lands on the point `7.7` does.
+fn moved(p: &[NumDef; 3], v: &[Rat; 3]) -> [NumDef; 3] {
+    core::array::from_fn(|k| {
+        // In `Rat` where the sum stays there: the same leaf, without the wide arithmetic.
+        let narrow = p[k]
+            .as_rat()
+            .and_then(|x| x.narrow())
+            .and_then(|x| x.checked_add(v[k]));
+        match narrow {
+            Some(sum) => NumDef::from(sum),
+            None => p[k].add(&NumDef::from(v[k])),
+        }
+    })
+}
+
+/// A stated number's `f64`, down to the cache once, at the end: a leaf `Rat` holds reads as that
+/// `Rat` does — equal rationals realize to equal bits, and `to_f64` being correctly rounded is
+/// what lands each on the value its decimal named — and any other number as its nearest. `None`
+/// for a number outside the normal range.
+fn f64_of(x: &NumDef) -> Option<f64> {
+    match x.as_rat().and_then(|r| r.narrow()) {
+        Some(r) => Some(r.to_f64()),
+        None => x.nearest_f64(),
+    }
+}
+
+/// Stated points as their `f64`s ([`f64_of`]).
+fn stated_f64(pts: &[[NumDef; 3]]) -> Option<Vec<Point3>> {
     pts.iter()
-        .map(|p| Point3::from_array([p[0].to_f64(), p[1].to_f64(), p[2].to_f64()]))
+        .map(|p| {
+            Some(Point3::from_array([
+                f64_of(&p[0])?,
+                f64_of(&p[1])?,
+                f64_of(&p[2])?,
+            ]))
+        })
         .collect()
+}
+
+impl RatFrame {
+    /// [`RatFrame::ring`] for a point whose numbers are stated: `origin + x·u + y·v` formed in
+    /// the stated numbers, which holds whatever they are.
+    fn point_stated(&self, p: &[NumDef; 2]) -> [NumDef; 3] {
+        core::array::from_fn(|k| {
+            NumDef::from(self.origin[k])
+                .add(&NumDef::from(self.x[k]).mul(&p[0]))
+                .add(&NumDef::from(self.y[k]).mul(&p[1]))
+        })
+    }
+
+    /// A sketch point placed in space. In `Rat` where the point and the placement stay inside
+    /// it — the road a drawn ring takes, whose numbers then are the leaves they always were —
+    /// and in the stated numbers otherwise.
+    fn place(&self, p: &[NumDef; 2]) -> [NumDef; 3] {
+        let in_rat = || {
+            let p = [p[0].as_rat()?.narrow()?, p[1].as_rat()?.narrow()?];
+            self.ring(&[p])?.pop()
+        };
+        in_rat().map_or_else(|| self.point_stated(p), stated3)
+    }
 }
 
 /// A ring and the ring it sweeps to.
@@ -265,12 +329,12 @@ pub(crate) struct Swept {
 pub(crate) enum Seg3 {
     Line,
     Arc {
-        center: [Rat; 3],
-        r2: Rat,
+        center: [NumDef; 3],
+        r2: NumDef,
         ccw: bool,
         /// The seam direction the wall is stated with: the frame's `x̂`, or for a whole circle the
         /// direction from the centre to its one vertex (which is then the seam, at `+ref_dir`).
-        ref_dir: [Rat; 3],
+        ref_dir: [NumDef; 3],
         cache: nacre_geom::Cylinder,
     },
 }
@@ -287,10 +351,10 @@ impl Seg3 {
                 ref_dir,
                 cache,
             } => Seg3::Arc {
-                center: *center,
-                r2: *r2,
+                center: center.clone(),
+                r2: r2.clone(),
                 ccw: !ccw,
-                ref_dir: *ref_dir,
+                ref_dir: ref_dir.clone(),
                 cache: *cache,
             },
         }
@@ -303,8 +367,10 @@ impl Seg3 {
 
 #[derive(Clone, Debug)]
 pub(crate) struct SweptRat {
-    pub base: Vec<[Rat; 3]>,
-    pub top: Vec<[Rat; 3]>,
+    /// The base ring's vertices as stated: rationals for a ring with corners, and whatever a
+    /// whole circle's seam is.
+    pub base: Vec<[NumDef; 3]>,
+    pub top: Vec<[NumDef; 3]>,
     /// `segs[i]` is the step `base[i] → base[i + 1]` (and the same step on the top ring).
     pub segs: Vec<Seg3>,
     /// The frame's unit normal, exact and in the frame's own coordinates — the axis every arc
@@ -327,6 +393,11 @@ pub(crate) struct SweptRat {
     /// so every plane derived from them states itself *in that frame* and every vertex is written
     /// against it (its planes record the motion).
     pub motion: Option<Handle<MotionNode>>,
+    /// The sweep, in the frame the ring is written in: `top[k] − base[k]` for every `k`.
+    pub sweep: [Rat; 3],
+    /// Three points of the sketch plane — the frame's `[o, o + x̂, o + ŷ]` — which is the plane
+    /// the base ring lies in.
+    pub plane: [[Rat; 3]; 3],
 }
 
 impl Swept {
@@ -350,30 +421,55 @@ impl Swept {
 impl SweptRat {
     /// The sweep in this ring's own frame, exactly: `top[k] − base[k]`, the same for every `k`.
     /// A cap reads its sense against it.
-    pub(crate) fn sweep(&self) -> Option<[Rat; 3]> {
-        vec_sub_rat(&self.top[0], &self.base[0])
+    pub(crate) fn sweep(&self) -> [Rat; 3] {
+        self.sweep
     }
 
-    /// [`SweptRat::sweep`] reversed — the direction the base cap faces.
+    /// [`SweptRat::sweep`] reversed — the direction the base cap faces. `None` is overflow.
     pub(crate) fn sweep_back(&self) -> Option<[Rat; 3]> {
-        vec_sub_rat(&self.base[0], &self.top[0])
+        vec_neg_rat(&self.sweep)
     }
 
     /// **Segment `i → i+1`'s wall, as the three points that define it** — `base[i]`, `base[j]`,
     /// `top[i]`, the same three `Plane::through_points` is given, so the exact record and the f64
-    /// one describe the plane the same way round.
+    /// one describe the plane the same way round. `None` where one of them is not a rational
+    /// `Rat` holds: a plane is stated through rational points.
     ///
     /// **There is no coefficient twin of this.** Coefficients `(b − a) × (c − a)`
     /// canonicalized overflow `i128` far sooner than the points themselves do (measured —
     /// coefficients to 213 bits, ring coordinates to 107) and would leave most walls unnamed. The
     /// name is derived from these points where it is needed, at whatever precision the derivation
     /// takes.
-    pub(crate) fn wall_points(&self, i: usize) -> [[Rat; 3]; 3] {
+    pub(crate) fn wall_points(&self, i: usize) -> Option<[[Rat; 3]; 3]> {
         let j = (i + 1) % self.base.len();
-        [self.base[i], self.base[j], self.top[i]]
+        Some([
+            narrow3(&self.base[i])?,
+            narrow3(&self.base[j])?,
+            narrow3(&self.top[i])?,
+        ])
     }
 
-    /// Three ring points spanning a cap — `base` when `top` is false, the top ring otherwise.
+    /// Three rational points spanning a cap — the base's when `top` is false, the top's
+    /// otherwise: the ring's own where it has them ([`SweptRat::ring_cap_points`]), and the
+    /// sketch plane's otherwise — the frame's `[o, o + x̂, o + ŷ]`, carried by the sweep for the
+    /// top. Both state the one plane the ring lies in; a ring whose vertices are not rationals
+    /// (a circle seamed at `(√2 + 1, 0)`) has only the second.
+    pub(crate) fn cap_points(&self, top: bool) -> Option<[[Rat; 3]; 3]> {
+        if let Some(points) = self.ring_cap_points(top) {
+            return Some(points);
+        }
+        if !top {
+            return Some(self.plane);
+        }
+        let [a, b, c] = &self.plane;
+        Some([
+            vec_add_rat(a, &self.sweep)?,
+            vec_add_rat(b, &self.sweep)?,
+            vec_add_rat(c, &self.sweep)?,
+        ])
+    }
+
+    /// Three points of the ring spanning its cap, where the ring's points are rationals.
     ///
     /// **The indices are chosen on the f64 realization, and that is not a compromise.** Whichever
     /// three indices come out, the points recorded are the exact rationals; the realization only
@@ -381,8 +477,9 @@ impl SweptRat {
     /// plane in the first place (`Plane::through_points` would already have refused it). Picking
     /// exactly, by rational cross products, would risk an `i128` overflow to answer a question
     /// that does not need exactness.
-    pub(crate) fn cap_points(&self, top: bool) -> Option<[[Rat; 3]; 3]> {
-        let ring = if top { &self.top } else { &self.base };
+    fn ring_cap_points(&self, top: bool) -> Option<[[Rat; 3]; 3]> {
+        let stated = if top { &self.top } else { &self.base };
+        let ring = stated.iter().map(narrow3).collect::<Option<Vec<_>>>()?;
         if ring.len() < 3 {
             // Fewer than three vertices: an arc names the plane instead — its centre (lifted to
             // this cap), its vertex, and the vertex's radius turned a quarter about the normal.
@@ -392,13 +489,14 @@ impl SweptRat {
             let Seg3::Arc { center, .. } = seg else {
                 return None;
             };
+            let center = narrow3(center)?;
             let lifted = if top {
-                vec_add_rat(center, &vec_sub_rat(&self.top[k], &self.base[k])?)?
+                vec_add_rat(&center, &self.sweep)?
             } else {
-                *center
+                center
             };
             let v = ring[k];
-            let radial = vec_sub_rat(&v, &lifted)?;
+            let radial = nacre_exact::vec_sub_rat(&v, &lifted)?;
             return Some([
                 lifted,
                 v,
@@ -437,8 +535,10 @@ impl SweptRat {
 /// rationals below are its `(u, v, w)` — the same arithmetic, on numbers that are exact by
 /// construction rather than by luck.
 ///
-/// `None` on i128 overflow in the placement arithmetic. (A dimension outside the decimal window
-/// is not a reason here: the profile constructor names it before it gets here.)
+/// `Err` by name for a profile stated in numbers an extrude cannot place, and
+/// [`OpError::PlaneWithoutExactForm`] on i128 overflow in the placement arithmetic. (A dimension
+/// outside the decimal window is not a reason here: the profile constructor names it before it
+/// gets here.)
 pub(crate) fn prism_rings_in(
     model: &Model,
     f: RatFrame,
@@ -446,42 +546,56 @@ pub(crate) fn prism_rings_in(
     dist: Rat,
     frame: Option<Handle<MotionNode>>,
 ) -> Result<(Swept, Vec<Swept>), OpError> {
-    // A wall is stated through rational points, so a ring is placed from its reading in `Rat`;
-    // the step that has none is named.
-    let read = |ring: ProfileRing, r: &crate::Ring2d| -> Result<RatRing, OpError> {
-        let (vertices, steps) = r
-            .in_rat()
-            .map_err(|step| OpError::ProfileStepNotRational { ring, step })?;
-        Ok(RatRing {
-            vertices,
-            steps,
-            winding: r.winding_sign(),
-        })
+    // What the profile's own numbers rule out is named here, before anything is built: a ring with
+    // corners is placed only on rationals. Each arc of it stands on a cylinder whose rulings are
+    // ranked in rationals — its centre is in `Rat` and its squared radius is a rational — and each
+    // step of it, straight or arc, ends at points `Rat` holds: a straight wall is a plane stated
+    // through them, and a corner on an arc wall is ranked at one. A whole circle has no corner —
+    // its one vertex is the seam — and stands as stated.
+    //
+    // The cylinders are asked over the whole profile before any end is, as the corner's own
+    // definition asks its cylinder first: asked step by step, the name would turn on which vertex
+    // the ring was written from. Only the profile is read. Arithmetic that leaves `Rat` once the
+    // ring is placed and swept is refused where it is done, by then past the first surface.
+    let narrow = |p: &[NumDef; 2]| {
+        p[0].as_rat().and_then(|x| x.narrow()).is_some()
+            && p[1].as_rat().and_then(|y| y.narrow()).is_some()
     };
-    let outer = read(ProfileRing::Outer, profile.outer())?;
-    let holes = profile
-        .holes()
-        .iter()
-        .enumerate()
-        .map(|(h, r)| read(ProfileRing::Hole(h), r))
-        .collect::<Result<Vec<_>, _>>()?;
-    placed_rings(model, f, &outer, &holes, dist, frame).ok_or(OpError::PlaneWithoutExactForm)
+    let cornered = || {
+        core::iter::once((ProfileRing::Outer, profile.outer()))
+            .chain(
+                profile
+                    .holes()
+                    .iter()
+                    .enumerate()
+                    .map(|(h, r)| (ProfileRing::Hole(h), r)),
+            )
+            .filter(|(_, r)| r.len() > 1)
+    };
+    let unranked = |edge: &Edge2d| {
+        matches!(edge, Edge2d::Arc { center, r2, .. }
+            if !(narrow(center) && r2.as_rat().is_some()))
+    };
+    if cornered().any(|(_, r)| r.edges().iter().any(unranked)) {
+        return Err(OpError::CylinderWithoutRationalForm);
+    }
+    for (ring, r) in cornered() {
+        let n = r.len();
+        for step in 0..n {
+            if !(narrow(&r.vertices()[step]) && narrow(&r.vertices()[(step + 1) % n])) {
+                return Err(OpError::ProfileStepNotRational { ring, step });
+            }
+        }
+    }
+    placed_rings(model, f, profile, dist, frame).ok_or(OpError::PlaneWithoutExactForm)
 }
 
-/// A ring read in `Rat`, with the way it runs.
-struct RatRing {
-    vertices: Vec<[Rat; 2]>,
-    steps: Vec<RatStep>,
-    winding: Option<Orient>,
-}
-
-/// [`prism_rings_in`] on rings read in `Rat` — `None` on `i128` overflow in the placement
-/// arithmetic, and for a ring whose winding has no answer.
+/// [`prism_rings_in`] past its named refusals — `None` on `i128` overflow in the frame's own
+/// arithmetic, for a ring whose winding has no answer, and for a number with no `f64`.
 fn placed_rings(
     model: &Model,
     f: RatFrame,
-    outer: &RatRing,
-    holes: &[RatRing],
+    profile: &Profile2d,
     dist: Rat,
     frame: Option<Handle<MotionNode>>,
 ) -> Option<(Swept, Vec<Swept>)> {
@@ -496,10 +610,10 @@ fn placed_rings(
         Some(leaf) => Some(crate::rotated_vertex::motion_chain(model, leaf)?),
         None => None,
     };
-    let out = |pts: &[[Rat; 3]]| -> Option<Vec<Point3>> {
+    let out = |pts: &[[NumDef; 3]]| -> Option<Vec<Point3>> {
         match &chain {
-            None => Some(points_f64(pts)),
-            Some(c) => points_f64(pts)
+            None => stated_f64(pts),
+            Some(c) => stated_f64(pts)?
                 .iter()
                 .map(|f| {
                     // **Rounded to the frame's f64 first, then replayed** — a figure, so only
@@ -514,6 +628,11 @@ fn placed_rings(
         }
     };
     let normal = f.normal()?;
+    let plane = [
+        f.origin,
+        vec_add_rat(&f.origin, &f.x)?,
+        vec_add_rat(&f.origin, &f.y)?,
+    ];
     // The frame's handedness: a reflection reverses the sense of every loop it carries, and the
     // exact winding below and every arc's turn are read on the profile's 2-D coordinates *before*
     // the reflection — so both are turned into the world's sense here, once. On the frame-node road
@@ -524,53 +643,56 @@ fn placed_rings(
     let parity = chain
         .as_deref()
         .map_or(f.parity(), nacre_judge::chain_parity);
-    let ring = |r: &RatRing| -> Option<Swept> {
-        let base = f.ring(&r.vertices)?;
-        let top = swept(&base, &sweep)?;
+    let ring = |r: &crate::Ring2d| -> Option<Swept> {
+        let base: Vec<[NumDef; 3]> = r.vertices().iter().map(|p| f.place(p)).collect();
+        let top: Vec<[NumDef; 3]> = base.iter().map(|b| moved(b, &sweep)).collect();
         let base_f64 = out(&base)?;
-        let normal_world = out(&[vec_add_rat(&base[0], &normal)?])?.pop()? - base_f64[0];
-        let w = r.winding?;
+        let normal_world = out(&[moved(&base[0], &normal)])?.pop()? - base_f64[0];
+        let w = r.winding_sign()?;
         let winding = if parity == 1 { w } else { -w };
         let segs = r
-            .steps
+            .edges()
             .iter()
             .enumerate()
             .map(|(i, seg)| match seg {
-                RatStep::Line => Some(Seg3::Line),
-                RatStep::Arc { center, r2, ccw } => {
-                    let c = f.ring(&[*center])?.pop()?;
+                Edge2d::Line => Some(Seg3::Line),
+                Edge2d::Arc { center, r2, ccw } => {
+                    let c = f.place(center);
                     // The seam reference: a whole circle seams at its one vertex, an arc's wall
                     // is stated with the frame's `x̂` so every arc of one circle interns to one
                     // surface. The circle's chord from centre to vertex is divided by the radius
                     // when there is a rational one (the unit-length statement the cylinder
                     // primitive makes, so the two roads intern alike); otherwise it stands raw —
                     // `ref_dir` is a direction, and the truth does not ask for its length.
-                    let ref_dir = if r.vertices.len() == 1 {
-                        let chord = vec_sub_rat(&base[i], &c)?;
-                        match nacre_exact::sqrt_rat(*r2) {
+                    let ref_dir: [NumDef; 3] = if r.len() == 1 {
+                        let chord: [NumDef; 3] = core::array::from_fn(|k| base[i][k].sub(&c[k]));
+                        match r2.sqrt().filter(|radius| radius.as_rat().is_some()) {
                             Some(radius) => {
-                                vec_scale_rat(&chord, Rat::new(radius.denom(), radius.numer())?)?
+                                let over = |x: &NumDef| x.div(&radius);
+                                [over(&chord[0])?, over(&chord[1])?, over(&chord[2])?]
                             }
                             None => chord,
                         }
                     } else {
-                        f.x
+                        stated3(f.x)
                     };
                     // The f64 cache, realized where the vertices were realized: directions as
                     // differences of realized points, so a motion frame turns them too.
-                    let at = |p: &[Rat; 3]| -> Option<Point3> { out(&[*p])?.pop() };
-                    let c_f64 = at(&c)?;
-                    let axis = at(&vec_add_rat(&c, &normal)?)? - c_f64;
-                    let refd = at(&vec_add_rat(&c, &ref_dir)?)? - c_f64;
-                    let cache = nacre_geom::Cylinder::from_axis(
-                        c_f64,
-                        axis,
-                        refd,
-                        nacre_exact::sqrt_f64(&nacre_exact::BigRat::from(*r2))?,
-                    )?;
+                    let at = |p: [NumDef; 3]| -> Option<Point3> { out(&[p])?.pop() };
+                    let c_f64 = at(c.clone())?;
+                    let axis = at(moved(&c, &normal))? - c_f64;
+                    let tip: [NumDef; 3] = core::array::from_fn(|k| c[k].add(&ref_dir[k]));
+                    let refd = at(tip)? - c_f64;
+                    // The radius: a rational square's root as it always read, a stated one's
+                    // nearest `f64`.
+                    let radius = match r2.as_rat() {
+                        Some(leaf) => nacre_exact::sqrt_f64(leaf)?,
+                        None => r2.sqrt()?.nearest_f64()?,
+                    };
+                    let cache = nacre_geom::Cylinder::from_axis(c_f64, axis, refd, radius)?;
                     Some(Seg3::Arc {
                         center: c,
-                        r2: *r2,
+                        r2: r2.clone(),
                         ccw: *ccw == (parity == 1),
                         ref_dir,
                         cache,
@@ -589,11 +711,17 @@ fn placed_rings(
                 normal,
                 winding,
                 motion: frame,
+                sweep,
+                plane,
             },
         })
     };
-    let outer = ring(outer)?;
-    let holes = holes.iter().map(ring).collect::<Option<Vec<_>>>()?;
+    let outer = ring(profile.outer())?;
+    let holes = profile
+        .holes()
+        .iter()
+        .map(ring)
+        .collect::<Option<Vec<_>>>()?;
     Some((outer, holes))
 }
 

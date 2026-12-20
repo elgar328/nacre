@@ -30,6 +30,7 @@ function ops::Realization::to_f64
 function ops::RejectReason::as_str
 function ops::RejectReason::class
 function ops::Ring2d::circle
+function ops::Ring2d::circle_def
 function ops::Ring2d::circle_rat
 function ops::Ring2d::edges
 function ops::Ring2d::is_empty

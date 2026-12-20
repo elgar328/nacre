@@ -1417,6 +1417,59 @@ fn measure_census() {
             }
         }
     }
+    // ── **A cylinder stated in radicals** (`sc`): the circle about `(√2, 1)` with `r² = 2`,
+    // extruded, against a block it crosses. Its statement has no rational reading, so the gate
+    // refuses every row by name; the row holds that refusal, and `record`'s audits read the
+    // stated cylinder's caches — as built, and one recorded translation along.
+    for moved in [false, true] {
+        for (kn, k) in KINDS {
+            let mut m = Model::new();
+            let block = cuboid(&mut m, [0.0; 3], [2.0, 2.0, 2.0]);
+            let frame = datum_frame(
+                &mut m,
+                SketchPlane::from_axes(
+                    Point3::from_array([0.0, 0.0, -1.0]),
+                    nacre_math::Vector3::from_array([1.0, 0.0, 0.0]),
+                    nacre_math::Vector3::from_array([0.0, 1.0, 0.0]),
+                ),
+            );
+            let two = nacre_exact::NumDef::from(Rat::from_int(2));
+            let ring = nacre_ops::Ring2d::circle_def(
+                [
+                    two.sqrt().expect("√2"),
+                    nacre_exact::NumDef::from(Rat::from_int(1)),
+                ],
+                two,
+            )
+            .expect("a circle stated in radicals");
+            let OpOutput::Extrude { solid: rod, .. } = apply(
+                &mut m,
+                &Operation::Extrude {
+                    frame,
+                    profile: nacre_ops::from_paths(vec![ring])
+                        .expect("one ring is one profile")
+                        .remove(0),
+                    dist: 4.0,
+                },
+            )
+            .expect("a stated circle extrudes") else {
+                unreachable!("an extrude answers with its solid")
+            };
+            let rod = if moved {
+                xf(
+                    &mut m,
+                    rod,
+                    Isometry::translation([Rat::new(1, 10).expect("1/10"); 3]),
+                )
+            } else {
+                rod
+            };
+            let inputs = operands(&m, block, rod);
+            let out = boolean(&mut m, k, block, rod);
+            let tag = if moved { "sc moved" } else { "sc" };
+            record(&format!("{tag} {kn}"), &m, &inputs, &out);
+        }
+    }
     // ── **A cap that lies in another face's plane** (`cap`): the population where a *disk* is a
     // face of the result and the face around it holds the same circle as a hole. The two are
     // adjacent across that circle and nothing else — a disk has no nodes — so a merge that does not
