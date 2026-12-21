@@ -150,7 +150,8 @@ struct Touch {
 /// Exact and total.
 pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
     let pair = Pair::new(c0, c1);
-    let (ee1, ee2, cc) = (&pair.ee1, &pair.ee2, &pair.form[3][3]);
+    let frame = &pair.frame;
+    let (ee1, ee2, cc) = (&frame.ee1, &frame.ee2, &pair.form[3][3]);
     if cc.is_zero() {
         // Any plane across the axes gives the shared rulings; `z = 0` the pair alone states.
         let across = [Q::zero(), Q::zero(), Q::zero(), Q::one()];
@@ -159,19 +160,19 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
             PairMeet::Curve => PairCurve::OneSurface,
         };
     }
-    let c = cross(&pair.m, &pair.mb);
-    let (l0, l1, l2) = (dot(&pair.w0, &c), dot(&pair.e1, &c), dot(&pair.e2, &c));
+    let c = cross(&frame.m, &pair.mb);
+    let (l0, l1, l2) = (dot(&pair.w0, &c), dot(&frame.e1, &c), dot(&frame.e2, &c));
     // `L` on the circle is `l₀ ± ρ` at its ends, `ρ² = r²·(l₁²/E₁ + l₂²/E₂)`.
     let spread = &l1 * &l1 / ee1 + &l2 * &l2 / ee2;
-    let rho2 = &pair.r2 * &spread;
+    let rho2 = &frame.r2 * &spread;
     let k2 = &c1.r2().0 * cc;
     let k = rat_leaf(&k2)
         .sqrt()
         .expect("a positive rational has a root");
 
     let touching = |a: NumDef, b: NumDef| {
-        let at = pair.point(&a, &b, &pair.middle(&a, &b));
-        (at, Ruling::new(a, b))
+        let ruling = Ruling::new(a, b);
+        (frame.point(&ruling, &pair.middle(&ruling)), ruling)
     };
 
     // A line `L = ±K` over the circle: its nearest point to the centre is `κ·(l₁/E₁, l₂/E₂)`
@@ -235,10 +236,8 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
     }
 
     // The seam's place in the same round.
-    let seam_a = rat_leaf(&(&pair.r2 / ee1))
-        .sqrt()
-        .expect("a positive rational has a root");
-    let at_seam = rat_leaf(&l0).add(&l1n.mul(&seam_a));
+    let seam_ruling = frame.seam();
+    let at_seam = rat_leaf(&l0).add(&l1n.mul(seam_ruling.a()));
     let (over, under) = (at_seam.sub(&k).sign(), at_seam.add(&k).sign());
     let seam: u8 = match l2n.sign() {
         Orient::Negative => match (over, under) {
@@ -262,13 +261,12 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
 
     // The two points of the curve on the seam ruling, the lower first, where it cuts twice.
     let on_seam = || -> Vec<CurvePoint> {
-        let seam = Ruling::new(seam_a.clone(), rat_leaf(&Q::zero()));
-        pair.heights(seam.a(), seam.b())
+        pair.heights(&seam_ruling)
             .expect("the axes are not parallel")
             .iter()
             .map(|z| CurvePoint {
-                at: pair.point(seam.a(), seam.b(), z),
-                ruling: seam.clone(),
+                at: frame.point(&seam_ruling, z),
+                ruling: seam_ruling.clone(),
                 kind: PointKind::Anchor,
             })
             .collect()

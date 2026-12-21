@@ -8,7 +8,7 @@
 //! **The frame.** With the first cylinder's origin `O`, axis `m`, `e₁` the part of its `ref_dir`
 //! across the axis and `e₂ = m × e₁`, a point is `O + a·e₁ + b·e₂ + z·m` and the cylinder is
 //! `E₁a² + E₂b² = r²` (`Eᵢ = |eᵢ|²`). The second cylinder is one quadratic form in `(1, a, b, z)`.
-//! All of it is rational ([`Pair`]).
+//! All of it is rational ([`Frame`], [`Pair`]).
 //!
 //! **The pair without a plane.** [`pair_curve`] reads what the two share by
 //! themselves: the rulings of parallel axes, or a curve as its smooth pieces and the points
@@ -18,7 +18,7 @@ mod chart;
 mod curve;
 mod plane;
 
-pub use chart::Ruling;
+pub use chart::{Frame, Ruling};
 pub use curve::{
     AnchorAt, Arc, ArcEnd, Branch, CurvePoint, PairCurve, Piece, PieceEnds, PointKind, pair_curve,
 };
@@ -88,16 +88,9 @@ fn poly_comb(s: &Q, a: &[Q], t: &Q, b: &[Q]) -> Vec<Q> {
 /// **Two cylinders in the frame of the first**: the module doc's frame, and the second cylinder
 /// as one form over it. A plane's conic, a ruling's heights and the height where a ruling
 /// touches are readings of that form.
-struct Pair {
-    o: V3,
-    m: V3,
-    e1: V3,
-    e2: V3,
-    /// `E₁` and `E₂`.
-    ee1: Q,
-    ee2: Q,
-    /// The first cylinder's squared radius.
-    r2: Q,
+#[derive(Clone, Debug)]
+pub struct Pair {
+    frame: Frame,
     /// The first origin from the second, and the second axis.
     w0: V3,
     mb: V3,
@@ -109,14 +102,12 @@ struct Pair {
 }
 
 impl Pair {
-    fn new(c0: &CylinderRat, c1: &CylinderRat) -> Pair {
-        let (o, m, f) = (c0.origin().map(q), c0.dir().map(q), c0.ref_dir().map(q));
-        let e1 = comb(&dot(&m, &m), &f, &dot(&f, &m), &m);
-        let e2 = cross(&m, &e1);
-        let w0 = comb(&Q::one(), &o, &Q::one(), &c1.origin().map(q));
+    pub fn new(c0: &CylinderRat, c1: &CylinderRat) -> Pair {
+        let frame = Frame::new(c0);
+        let w0 = comb(&Q::one(), &frame.o, &Q::one(), &c1.origin().map(q));
         let mb = c1.dir().map(q);
         let mbmb = dot(&mb, &mb);
-        let basis = [&w0, &e1, &e2, &m];
+        let basis = [&w0, &frame.e1, &frame.e2, &frame.m];
         let along = basis.map(|v| dot(v, &mb));
         let mut form: [[Q; 4]; 4] = Default::default();
         for i in 0..4 {
@@ -127,40 +118,25 @@ impl Pair {
         }
         form[0][0] -= &c1.r2().0 * &mbmb;
         Pair {
-            ee1: dot(&e1, &e1),
-            ee2: dot(&e2, &e2),
-            r2: c0.r2().0.clone(),
-            o,
-            m,
-            e1,
-            e2,
+            frame,
             w0,
             mb,
             form,
         }
     }
 
-    /// The point `O + a·e₁ + b·e₂ + z·m`.
-    fn point(&self, a: &NumDef, b: &NumDef, z: &NumDef) -> [NumDef; 3] {
-        core::array::from_fn(|i| {
-            rat_leaf(&self.o[i])
-                .add(&rat_leaf(&self.e1[i]).mul(a))
-                .add(&rat_leaf(&self.e2[i]).mul(b))
-                .add(&rat_leaf(&self.m[i]).mul(z))
-        })
-    }
-
     /// `form[i]` against `(1, a, b, 0)`.
-    fn row(&self, i: usize, a: &NumDef, b: &NumDef) -> NumDef {
+    fn row(&self, i: usize, at: &Ruling) -> NumDef {
         rat_leaf(&self.form[i][0])
-            .add(&rat_leaf(&self.form[i][1]).mul(a))
-            .add(&rat_leaf(&self.form[i][2]).mul(b))
+            .add(&rat_leaf(&self.form[i][1]).mul(at.a()))
+            .add(&rat_leaf(&self.form[i][2]).mul(at.b()))
     }
 
-    /// **The heights at which the ruling through `(a, b)` meets the second cylinder**, ascending:
+    /// **The heights at which a ruling meets the second cylinder**, ascending:
     /// the roots of the form as a quadratic in `z`. `None` where the whole ruling lies in it,
     /// which parallel axes alone allow.
-    fn heights(&self, a: &NumDef, b: &NumDef) -> Option<Vec<NumDef>> {
+    fn heights(&self, at: &Ruling) -> Option<Vec<NumDef>> {
+        let (a, b) = (at.a(), at.b());
         // The two halves of the form agree, so each cross term is stated once, doubled.
         let f = &self.form;
         let twice = |x: &Q| rat_leaf(&(x + x));
@@ -174,15 +150,15 @@ impl Pair {
             // The coefficient of `z` is zero with it: the ruling is in the cylinder or clear of it.
             return (q0.sign() != Orient::Zero).then(Vec::new);
         }
-        let half = self.row(3, a, b);
+        let half = self.row(3, at);
         Some(NumDef::real_roots(&[q0, half.add(&half), rat_leaf(q2)]))
     }
 
     /// The height midway between the two of [`Pair::heights`]: the height of a ruling that
     /// touches, where the two are one. Nothing is decided here — the caller knows it touches.
     /// The axes are not parallel.
-    fn middle(&self, a: &NumDef, b: &NumDef) -> NumDef {
-        self.row(3, a, b).mul(&rat_leaf(&-self.form[3][3].recip()))
+    fn middle(&self, at: &Ruling) -> NumDef {
+        self.row(3, at).mul(&rat_leaf(&-self.form[3][3].recip()))
     }
 }
 

@@ -324,24 +324,6 @@ pub(super) fn read(c0: &CylinderRat, c1: &CylinderRat) -> Read {
     }
 }
 
-/// Is `p` on the ruling of `c` it is given with — and is that a ruling of `c`? With `w` from the
-/// origin, `w·eᵢ` are `E₁a` and `E₂b`.
-fn is_on_ruling(p: &[NumDef; 3], ruling: &Ruling, c: &CylinderRat) -> bool {
-    let m = c.dir().map(NumDef::from);
-    let e1 = crate::off_axis_scaled_rat(&c.ref_dir(), &c.dir())
-        .expect("small numbers")
-        .map(NumDef::from);
-    let e2 = cross_n(&m, &e1);
-    let w = sub3(p, &c.origin());
-    let (ee1, ee2) = (dot_n(&e1, &e1), dot_n(&e2, &e2));
-    let (x, y) = (ee1.mul(ruling.a()), ee2.mul(ruling.b()));
-    let circle = x.mul(ruling.a()).add(&y.mul(ruling.b()));
-    let same = |a: &NumDef, b: &NumDef| a.cmp_value(b) == Ordering::Equal;
-    same(&dot_n(&w, &e1), &x)
-        && same(&dot_n(&w, &e2), &y)
-        && same(&circle, &NumDef::rat(c.r2().clone()))
-}
-
 /// The arcs as chart angles, from and to; `None` for the whole circle.
 fn spans(arcs: &[Arc], points: &[CurvePoint], c0: &CylinderRat) -> Vec<Option<(f64, f64)>> {
     let at = |end: &ArcEnd| match end {

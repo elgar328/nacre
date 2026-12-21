@@ -22,7 +22,7 @@
 //! **No point to name.** `R` zero as a polynomial: the plane holds a whole curve of the pair. A
 //! ruling the plane holds lying whole in the second cylinder — which parallel axes alone allow.
 
-use super::{Pair, Q, at, dot, poly_comb, poly_mul, q, rat_leaf};
+use super::{Pair, Q, Ruling, at, dot, poly_comb, poly_mul, q, rat_leaf};
 use crate::quad::{SeamClass, seam_class};
 use crate::{CylinderRat, NumDef, Orient, Rat};
 use num_bigint::BigInt;
@@ -45,15 +45,16 @@ pub enum PairMeet {
 /// number machine decides.
 pub fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat) -> PairMeet {
     let pair = Pair::new(c0, c1);
+    let frame = &pair.frame;
     let [n0, n1, n2, d] = plane.map(q);
     let n = [n0, n1, n2];
     meet_on(
         &pair,
         &[
-            dot(&n, &pair.o) + d,
-            dot(&n, &pair.e1),
-            dot(&n, &pair.e2),
-            dot(&n, &pair.m),
+            dot(&n, &frame.o) + d,
+            dot(&n, &frame.e1),
+            dot(&n, &frame.e2),
+            dot(&n, &frame.m),
         ],
     )
 }
@@ -61,8 +62,9 @@ pub fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat)
 /// [`plane_cylinder_pair`] for a plane stated over the frame: `p₀ + p₁a + p₂b + p₃z = 0`.
 pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
     let two = Q::from_integer(BigInt::from(2));
+    let frame = &pair.frame;
     // `c = E₁a² − r²`.
-    let c = [-pair.r2.clone(), Q::zero(), pair.ee1.clone()];
+    let c = [-frame.r2.clone(), Q::zero(), frame.ee1.clone()];
     let across = !p[3].is_zero();
     let (g2, g1, g0) = if across {
         // `z` from the plane turns each basis vector into `p₃·vᵢ − pᵢ·m`: the form times `p₃²`.
@@ -84,11 +86,11 @@ pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
         )
     };
     // `h = E₂g₀ − g₂c`, and `R = h² + g₁²·c·E₂`.
-    let h = poly_comb(&pair.ee2, &g0, &-g2, &c);
+    let h = poly_comb(&frame.ee2, &g0, &-g2, &c);
     let r = poly_comb(
         &Q::one(),
         &poly_mul(&h, &h),
-        &pair.ee2,
+        &frame.ee2,
         &poly_mul(&poly_mul(&g1, &g1), &c),
     );
     if r.iter().all(Q::is_zero) {
@@ -97,9 +99,9 @@ pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
     let stated: Vec<NumDef> = r.iter().map(rat_leaf).collect();
     let roots = NumDef::real_roots(&stated);
 
-    // The points of the first cylinder on the conic, as `(a, b)`, keyed by the chart order.
-    let (zero, inv_ee2) = (rat_leaf(&Q::zero()), rat_leaf(&pair.ee2.recip()));
-    let mut on_rim: Vec<((SeamClass, usize), NumDef, NumDef)> = Vec::new();
+    // The points of the first cylinder on the conic, by their rulings, keyed by the chart order.
+    let (zero, inv_ee2) = (rat_leaf(&Q::zero()), rat_leaf(&frame.ee2.recip()));
+    let mut on_rim: Vec<((SeamClass, usize), Ruling)> = Vec::new();
     for (j, a) in roots.iter().enumerate() {
         // `b² = −c/E₂`: a root that makes it negative is off the cylinder.
         let Some(root) = at(&c, a).neg().mul(&inv_ee2).sqrt() else {
@@ -110,20 +112,27 @@ pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
             let Some(sector) = seam_class(Orient::Zero, a.sign()) else {
                 continue;
             };
-            on_rim.push(((sector, j), a.clone(), zero.clone()));
+            on_rim.push(((sector, j), Ruling::new(a.clone(), zero.clone())));
             continue;
         }
         // The quotient is refused exactly where `g₁` is zero at this root, and there the conic
         // holds both points of the cylinder over `a`.
-        match at(&h, a).neg().div(&at(&g1, a).mul(&rat_leaf(&pair.ee2))) {
+        match at(&h, a).neg().div(&at(&g1, a).mul(&rat_leaf(&frame.ee2))) {
             Some(b) if b.sign() == Orient::Negative => {
-                on_rim.push(((SeamClass::Lower, j), a.clone(), b));
+                on_rim.push(((SeamClass::Lower, j), Ruling::new(a.clone(), b)));
             }
             // Descending in `a`.
-            Some(b) => on_rim.push(((SeamClass::Upper, usize::MAX - j), a.clone(), b)),
+            Some(b) => on_rim.push((
+                (SeamClass::Upper, usize::MAX - j),
+                Ruling::new(a.clone(), b),
+            )),
             None => {
-                on_rim.push(((SeamClass::Upper, usize::MAX - j), a.clone(), root.clone()));
-                on_rim.push(((SeamClass::Lower, j), a.clone(), root.neg()));
+                let below = Ruling::new(a.clone(), root.neg());
+                on_rim.push((
+                    (SeamClass::Upper, usize::MAX - j),
+                    Ruling::new(a.clone(), root),
+                ));
+                on_rim.push(((SeamClass::Lower, j), below));
             }
         }
     }
@@ -132,21 +141,21 @@ pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
     let mut points = Vec::new();
     if across {
         let inv = rat_leaf(&-p[3].recip());
-        for (_, a, b) in &on_rim {
+        for (_, at) in &on_rim {
             let z = rat_leaf(&p[0])
-                .add(&rat_leaf(&p[1]).mul(a))
-                .add(&rat_leaf(&p[2]).mul(b))
+                .add(&rat_leaf(&p[1]).mul(at.a()))
+                .add(&rat_leaf(&p[2]).mul(at.b()))
                 .mul(&inv);
-            points.push(pair.point(a, b, &z));
+            points.push(frame.point(at, &z));
         }
         return PairMeet::Points(points);
     }
-    // The plane holds the ruling at `(a, b)`.
-    for (_, a, b) in &on_rim {
-        let Some(heights) = pair.heights(a, b) else {
+    // The plane holds the whole ruling.
+    for (_, at) in &on_rim {
+        let Some(heights) = pair.heights(at) else {
             return PairMeet::Curve;
         };
-        points.extend(heights.iter().map(|z| pair.point(a, b, z)));
+        points.extend(heights.iter().map(|z| frame.point(at, z)));
     }
     PairMeet::Points(points)
 }

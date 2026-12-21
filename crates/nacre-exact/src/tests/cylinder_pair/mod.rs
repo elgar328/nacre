@@ -1,6 +1,7 @@
 //! Gates for what two cylinders share, one file a question, and what they share: the model's
 //! corpus, and readings of a point, a ruling and an order from coordinates alone.
 
+mod chart;
 mod curve;
 mod plane;
 
@@ -70,21 +71,43 @@ fn sector(p: &[NumDef; 3], c: &CylinderRat) -> u8 {
     }
 }
 
-/// Does `q` come strictly after `p` in `c`'s chart order — the angle about the axis from the
-/// seam, then the height along the stated axis direction? Read from the coordinates alone.
-fn follows(p: &[NumDef; 3], q: &[NumDef; 3], c: &CylinderRat) -> bool {
+/// The order of `p` and `q` about `c`'s axis from the seam, read from the coordinates alone.
+fn about(p: &[NumDef; 3], q: &[NumDef; 3], c: &CylinderRat) -> Ordering {
     let (sp, sq) = (sector(p, c), sector(q, c));
     if sp != sq {
-        return sp < sq;
+        return sp.cmp(&sq);
     }
     let m = c.dir().map(NumDef::from);
     let (wp, wq) = (sub3(p, &c.origin()), sub3(q, &c.origin()));
     // Within one open half the turn from `p` to `q` about the axis is the angle's order.
-    match dot_n(&cross_n(&wp, &wq), &m).sign() {
-        Orient::Positive => true,
-        Orient::Negative => false,
-        Orient::Zero => dot_n(&wq, &m).cmp_value(&dot_n(&wp, &m)) == Ordering::Greater,
-    }
+    int(0).cmp_value(&dot_n(&cross_n(&wp, &wq), &m))
+}
+
+/// Does `q` come strictly after `p` in `c`'s chart order — the angle about the axis from the
+/// seam, then the height along the stated axis direction?
+fn follows(p: &[NumDef; 3], q: &[NumDef; 3], c: &CylinderRat) -> bool {
+    let m = c.dir().map(NumDef::from);
+    let height = |p: &[NumDef; 3]| dot_n(&sub3(p, &c.origin()), &m);
+    let order = about(p, q, c).then_with(|| height(p).cmp_value(&height(q)));
+    order == Ordering::Less
+}
+
+/// Is `p` on the ruling of `c` it is given with — and is that a ruling of `c`? With `w` from the
+/// origin, `w·eᵢ` are `E₁a` and `E₂b`.
+fn is_on_ruling(p: &[NumDef; 3], ruling: &Ruling, c: &CylinderRat) -> bool {
+    let m = c.dir().map(NumDef::from);
+    let e1 = crate::off_axis_scaled_rat(&c.ref_dir(), &c.dir())
+        .expect("small numbers")
+        .map(NumDef::from);
+    let e2 = cross_n(&m, &e1);
+    let w = sub3(p, &c.origin());
+    let (ee1, ee2) = (dot_n(&e1, &e1), dot_n(&e2, &e2));
+    let (x, y) = (ee1.mul(ruling.a()), ee2.mul(ruling.b()));
+    let circle = x.mul(ruling.a()).add(&y.mul(ruling.b()));
+    let same = |a: &NumDef, b: &NumDef| a.cmp_value(b) == Ordering::Equal;
+    same(&dot_n(&w, &e1), &x)
+        && same(&dot_n(&w, &e2), &y)
+        && same(&circle, &NumDef::rat(c.r2().clone()))
 }
 
 /// The meet, with every point checked to lie on the three carriers exactly and to follow the

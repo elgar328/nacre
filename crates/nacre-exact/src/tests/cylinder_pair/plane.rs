@@ -354,12 +354,13 @@ fn a_rulings_heights_are_its_quadratics_roots() {
     );
     let s3 = root(&int(3));
     for (b, zero_at) in [(s3.clone(), 0), (s3.neg(), 1)] {
-        let heights = pair.heights(&int(1), &b).expect("the axes cross");
+        let at = Ruling::new(int(1), b.clone());
+        let heights = pair.heights(&at).expect("the axes cross");
         assert_eq!(heights.len(), 2);
         assert!(heights[zero_at].as_rat().is_some_and(BigRat::is_zero));
         let other = &heights[1 - zero_at];
         assert_eq!(other.cmp_value(&b.add(&b)), Ordering::Equal);
-        assert_eq!(pair.middle(&int(1), &b).cmp_value(&b), Ordering::Equal);
+        assert_eq!(pair.middle(&at).cmp_value(&b), Ordering::Equal);
     }
 }
 
@@ -371,10 +372,11 @@ fn a_rulings_heights_are_its_quadratics_roots() {
 fn a_rulings_points_are_stated_by_its_heights() {
     let first = |r2| cyl([0; 3], [0, 0, 1], [1, 0, 0], r2);
     let second = cyl([0; 3], [1, 1, 1], [1, 0, 0], 4);
-    let stated = |pair: &Pair, a: &NumDef, b: &NumDef| -> Vec<[NumDef; 3]> {
-        let heights = pair.heights(a, b).expect("the axes cross");
+    let stated = |pair: &Pair, a: NumDef, b: NumDef| -> Vec<[NumDef; 3]> {
+        let at = Ruling::new(a, b);
+        let heights = pair.heights(&at).expect("the axes cross");
         assert_eq!(heights.len(), 2);
-        heights.iter().map(|z| pair.point(a, b, z)).collect()
+        heights.iter().map(|z| pair.frame.point(&at, z)).collect()
     };
     let same = |got: &[NumDef; 3], want: &[NumDef; 3]| {
         got.iter().zip(want).all(|(g, w)| g.same_statement(w))
@@ -384,15 +386,15 @@ fn a_rulings_points_are_stated_by_its_heights() {
     let c0 = first(4);
     let pair = Pair::new(&c0, &second);
     let got = points([1, 0, 0, -1], &c0, &second);
-    let mut want = stated(&pair, &int(1), &s3);
-    want.extend(stated(&pair, &int(1), &s3.neg()));
+    let mut want = stated(&pair, int(1), s3.clone());
+    want.extend(stated(&pair, int(1), s3.neg()));
     assert_eq!(got.len(), want.len());
     assert!(got.iter().zip(&want).all(|(g, w)| same(g, w)));
 
     let c0 = first(3);
     let read = read(&c0, &second);
     let anchors = read.kinds(PointKind::Anchor);
-    let want = stated(&Pair::new(&c0, &second), &s3, &int(0));
+    let want = stated(&Pair::new(&c0, &second), s3, int(0));
     assert_eq!(anchors.len(), want.len());
     assert!(anchors.iter().zip(&want).all(|(g, w)| same(g, w)));
 }
