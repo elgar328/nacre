@@ -427,9 +427,9 @@ impl Model {
         Ok(out)
     }
 
-    /// [`Model::world_cylinder_rat`] without its postcondition — for the one reader whose job is
-    /// to **measure** how far the cache stands from the truth (the derived cache), where a
-    /// disagreement is the measurement, not a defect: a planted lie must reach `validate`.
+    /// [`Model::world_cylinder_rat`] without its postcondition — for a reader that answers from the
+    /// truth alone, where a cache that disagrees with it is what `validate` measures, not a defect
+    /// here: a planted lie must reach `validate`.
     pub(super) fn world_cylinder_rat_unchecked(
         &self,
         surf: Handle<Surface>,
@@ -688,6 +688,41 @@ impl Model {
             self.world_cylinder_rat(b).ok()?,
         );
         Some(nacre_exact::parallel_rat(&wa.dir(), &wb.dir()))
+    }
+
+    /// **The frame a pair's two statements are read in together** — the statements as written
+    /// where the two share one motion, with the chain that carries that frame to the world (`None`:
+    /// it is the world); else both carried whole to the world, with no chain. `None` where neither:
+    /// a statement off the rationals, a chain with no fold, or a handle that is not a cylinder.
+    ///
+    /// The world door reads the statements without the debug check against the caches: `validate`
+    /// reads this frame, and a planted lie in a cylinder's cache must reach it.
+    #[doc(hidden)]
+    pub fn pair_frame(
+        &self,
+        cylinders: [Handle<Surface>; 2],
+    ) -> Option<(CylinderRat, CylinderRat, Option<Handle<MotionNode>>)> {
+        let (
+            Surface::Cylinder {
+                def: c0,
+                motion: m0,
+            },
+            Surface::Cylinder {
+                def: c1,
+                motion: m1,
+            },
+        ) = (self.surface(cylinders[0]), self.surface(cylinders[1]))
+        else {
+            return None;
+        };
+        if m0 == m1 {
+            return Some((c0.rat().ok()?, c1.rat().ok()?, *m0));
+        }
+        Some((
+            self.world_cylinder_rat_unchecked(cylinders[0]).ok()?,
+            self.world_cylinder_rat_unchecked(cylinders[1]).ok()?,
+            None,
+        ))
     }
 
     /// A plane's name normal, in the frame its truth is written in.

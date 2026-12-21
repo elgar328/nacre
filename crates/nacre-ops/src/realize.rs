@@ -2540,39 +2540,9 @@ fn stated_in_world(
     .ok_or(RealizeError::NoCurvedPoint)
 }
 
-/// **The frame a pair's two statements are read in together**: the statements as written, where
-/// the two share one motion — with the chain that carries that frame to the world (`None`: it is
-/// the world). `None` where the motions differ or a statement is off the rationals. A motion that
-/// folds leaves no node (the transform restates the surface), so two cylinders stated in the world
-/// already share this frame.
-fn pair_frame(
-    model: &Model,
-    cylinders: [Handle<Surface>; 2],
-) -> Option<(
-    nacre_topo::CylinderRat,
-    nacre_topo::CylinderRat,
-    Option<Handle<nacre_topo::MotionNode>>,
-)> {
-    let (
-        Surface::Cylinder {
-            def: c0,
-            motion: m0,
-        },
-        Surface::Cylinder {
-            def: c1,
-            motion: m1,
-        },
-    ) = (model.surface(cylinders[0]), model.surface(cylinders[1]))
-    else {
-        return None;
-    };
-    (m0 == m1).then_some(())?;
-    Some((c0.rat().ok()?, c1.rat().ok()?, *m0))
-}
-
 /// **A cylinder-pair vertex is the `rank`-th point its plane and its two cylinders share**, in the
 /// order of [`nacre_exact::cylinder_pair::plane_cylinder_pair`] — one order for every pair. The
-/// pair is read in one frame ([`pair_frame`]); a pair without one names no point here.
+/// pair is read in one frame ([`Model::pair_frame`]); a pair without one names no point here.
 ///
 /// How the plane enters follows the pair's geometry. **Parallel axes**: what the two share is
 /// rulings, whose order no plane across them changes, so the ruling is ranked on the plane of the
@@ -2589,7 +2559,9 @@ fn pair_point(
     bits: usize,
 ) -> Result<Realization, RealizeError> {
     use nacre_exact::cylinder_pair::{PairMeet, plane_cylinder_pair};
-    let (c0, c1, chain) = pair_frame(model, cylinders).ok_or(RealizeError::NoCurvedPoint)?;
+    let (c0, c1, chain) = model
+        .pair_frame(cylinders)
+        .ok_or(RealizeError::NoCurvedPoint)?;
     let ranked = |mut points: Vec<[nacre_exact::NumDef; 3]>| {
         (usize::from(rank) < points.len())
             .then(|| points.swap_remove(usize::from(rank)))

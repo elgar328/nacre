@@ -1740,3 +1740,170 @@ fn a_small_rims_normal_does_not_overflow() {
     assert_eq!(m.as_array(), [-1.0, 0.0, 1e-160]);
     assert!(nu.upper_f64() < 1e-14, "{nu:?}");
 }
+
+/// A cylinder of radius `rad` about `dir` through `at`, stated in its own frame and cached where
+/// `motion` carries it (`cache_at`, `cache_dir`): the state `transform` writes.
+fn stated_cylinder(
+    m: &mut Model,
+    at: [i128; 3],
+    dir: [i128; 3],
+    ref_dir: [i128; 3],
+    rad: i128,
+    motion: Option<Handle<MotionNode>>,
+    cache: ([f64; 3], [f64; 3], [f64; 3]),
+) -> Handle<Surface> {
+    use nacre_exact::{BigRat, CylinderRat, Rat};
+    let r = |v: [i128; 3]| v.map(Rat::from_int);
+    m.push_cylinder(
+        nacre_geom::Cylinder::from_axis(
+            Point3::from_array(cache.0),
+            Vector3::from_array(cache.1),
+            Vector3::from_array(cache.2),
+            rad as f64,
+        )
+        .expect("a cylinder"),
+        CylinderRat::new(
+            r(at),
+            r(dir),
+            r(ref_dir),
+            BigRat::square_of(Rat::from_int(rad)),
+        )
+        .expect("a statement"),
+        motion,
+    )
+}
+
+/// **A pair is read in the frame its two statements share, else in the world.** Two cylinders on
+/// one translation node are read as stated, with that node; one moved and one not are both
+/// carried whole to the world (the move folds), with no chain; a cylinder turned 30° has no world
+/// statement, so a pair with it and one not turned has no frame.
+#[test]
+fn a_pair_is_read_in_its_shared_frame_or_the_world() {
+    use nacre_exact::{Angle, Axis, Rat};
+    let mut m = Model::new();
+    let r = Rat::from_int;
+    let shift = m.push_motion(
+        Motion::Translate {
+            offset: [r(2), r(0), r(0)],
+        },
+        None,
+    );
+    let (z, x) = ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let a = stated_cylinder(
+        &mut m,
+        [0; 3],
+        [0, 0, 1],
+        [1, 0, 0],
+        1,
+        Some(shift),
+        ([2.0, 0.0, 0.0], z, x),
+    );
+    let b = stated_cylinder(
+        &mut m,
+        [0; 3],
+        [1, 0, 0],
+        [0, 0, 1],
+        1,
+        Some(shift),
+        ([2.0, 0.0, 0.0], x, z),
+    );
+    let c = stated_cylinder(
+        &mut m,
+        [0; 3],
+        [1, 0, 0],
+        [0, 0, 1],
+        1,
+        None,
+        ([0.0; 3], x, z),
+    );
+    let turn = m.push_motion(
+        Motion::Rotate {
+            axis: Axis::Z,
+            pivot: [r(0), r(0), r(0)],
+            angle: Angle::from_deg(r(30)).expect("an angle"),
+        },
+        None,
+    );
+    let (cs, sn) = (0.75f64.sqrt(), 0.5);
+    let d = stated_cylinder(
+        &mut m,
+        [0; 3],
+        [1, 0, 0],
+        [0, 0, 1],
+        1,
+        Some(turn),
+        ([0.0; 3], [cs, sn, 0.0], z),
+    );
+    let stated = |m: &Model, h| match m.surface(h) {
+        Surface::Cylinder { def, .. } => def.rat().expect("rational"),
+        _ => unreachable!("a cylinder"),
+    };
+
+    let shared = m.pair_frame([a, b]).expect("one motion is a frame");
+    assert_eq!(shared, (stated(&m, a), stated(&m, b), Some(shift)));
+
+    let world = m.pair_frame([a, c]).expect("both fold to the world");
+    assert_eq!(
+        world,
+        (
+            m.world_cylinder_rat(a).expect("a folds"),
+            m.world_cylinder_rat(c).expect("c is the world"),
+            None
+        )
+    );
+    assert_eq!(
+        world.0.origin(),
+        [r(2), r(0), r(0)],
+        "read where the move carried it"
+    );
+
+    assert_eq!(
+        m.pair_frame([d, c]),
+        None,
+        "a 30° turn has no world statement"
+    );
+}
+
+/// **A planted lie in a cylinder's cache does not stop the pair's frame.** The world door is read
+/// without its debug check against the cache, so a pair with a lying cylinder still has a frame —
+/// and `validate`, which reads this frame, still runs and catches the lie itself.
+#[test]
+fn a_planted_cylinder_cache_does_not_stop_the_pair_frame() {
+    use nacre_exact::{BigRat, CylinderRat, Rat};
+    let mut m = Model::new();
+    let r = Rat::from_int;
+    let shift = m.push_motion(
+        Motion::Translate {
+            offset: [r(2), r(0), r(0)],
+        },
+        None,
+    );
+    let cache = nacre_geom::Cylinder::from_axis(
+        Point3::from_array([2.0, 0.0, 0.0]),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+        Vector3::from_array([1.0, 0.0, 0.0]),
+        1.0,
+    )
+    .expect("a cylinder");
+    let lying = CylinderRat::new(
+        [r(0), r(0), r(0)],
+        [r(0), r(0), r(1)],
+        [r(1), r(0), r(0)],
+        BigRat::square_of(r(2)), // the lie: radius 2, where the cache's is 1
+    )
+    .expect("a statement");
+    let liar = m.push_cylinder_unregistered(cache, lying, Some(shift));
+    let x = [1.0, 0.0, 0.0];
+    let c = stated_cylinder(
+        &mut m,
+        [0; 3],
+        [1, 0, 0],
+        [0, 0, 1],
+        1,
+        None,
+        ([0.0; 3], x, [0.0, 0.0, 1.0]),
+    );
+    let (w, _, chain) = m.pair_frame([liar, c]).expect("the pair has a frame");
+    assert_eq!(chain, None);
+    assert_eq!(w.radius_rat(), Some(r(2)), "the statement, not the cache");
+}

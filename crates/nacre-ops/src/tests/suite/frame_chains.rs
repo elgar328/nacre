@@ -691,3 +691,87 @@ fn a_cylinder_with_a_lost_origin_is_unstated_for_its_seam() {
         );
     }
 }
+
+/// **A frame cylinder and a world cylinder are read together in the world.** The datum cylinder's
+/// lateral stands behind a frame node and the world cylinder on no motion, so the two share no
+/// frame as stated; both have world statements, and the pair is read there. The world cylinder's
+/// base cap, `z = 0`, crosses both: its points with the pair are realized by rank, on both world
+/// statements, and the rank past the last names no point.
+#[test]
+fn a_frame_cylinder_and_a_world_cylinder_are_read_in_the_world() {
+    use nacre_topo::{PointCache, Vertex};
+    let mut m = Model::new();
+    let datum = datum_cylinder(&mut m, [0.0; 3], NORMAL_SEVEN, [0.0, 0.0]);
+    let tilted = lateral(&m, datum);
+    let upright = crate::fixtures::cylinder(
+        &mut m,
+        Point3::origin(),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+        1.1,
+        3.0,
+    );
+    let (straight, cap) = (
+        m.face(upright.lateral).surface,
+        m.face(upright.base).surface,
+    );
+    let (mt, ms) = (m.surface_motion(tilted), m.surface_motion(straight));
+    assert!(
+        through_a_frame(&m, mt) && ms.is_none(),
+        "the premise: no frame stated in common"
+    );
+    assert!(m.world_cylinder_rat(tilted).is_ok() && m.world_cylinder_rat(straight).is_ok());
+
+    let cylinders = if tilted.index() < straight.index() {
+        [tilted, straight]
+    } else {
+        [straight, tilted]
+    };
+    let mut realized = 0;
+    for rank in 0..8 {
+        let vh = crate::realize::push_vertex_realized(
+            &mut m,
+            Vertex::CylinderPair {
+                plane: cap,
+                cylinders,
+                rank,
+            },
+            PointCache::Unrealized {
+                value: Point3::origin(),
+            },
+            crate::realize::ChainLink::Fresh,
+        );
+        if matches!(m.vertex_cache(vh), PointCache::Unrealized { .. }) {
+            assert_eq!(
+                crate::realize_vertex(&m, vh, crate::Precision::NearestF64).err(),
+                Some(crate::RealizeError::NoCurvedPoint),
+                "rank {rank}"
+            );
+            break;
+        }
+        assert!(
+            matches!(m.vertex_cache(vh), PointCache::Realized { .. }),
+            "rank {rank}"
+        );
+        let p = m.vertex_point(vh).as_array();
+        let deep = crate::realize_vertex(&m, vh, crate::Precision::Bits(256))
+            .expect("realized at 256 bits")
+            .to_f64()
+            .map(|(x, _)| x);
+        assert_eq!(deep, Some(p), "rank {rank}");
+        for c in cylinders {
+            let w = m.world_cylinder_rat(c).expect("a world statement");
+            let f = |r: Rat| r.to_f64();
+            let (o, d) = (w.origin().map(f), w.dir().map(f));
+            let v = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
+            let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+            let across = (dot(v, v) - dot(v, d) * dot(v, d) / dot(d, d)).sqrt();
+            assert!(
+                (across - w.radius_f64().expect("a radius")).abs() < 1e-9,
+                "rank {rank}"
+            );
+        }
+        assert!(p[2].abs() < 1e-12, "rank {rank}: on the cap");
+        realized += 1;
+    }
+    assert!(realized > 0, "the pair is read");
+}
