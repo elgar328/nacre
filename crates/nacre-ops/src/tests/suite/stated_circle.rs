@@ -322,6 +322,63 @@ fn a_boolean_on_a_stated_cylinder_is_refused_at_the_gate() {
     }
 }
 
+/// **An operation that changes nothing is in no truth.** One circle about `(√2, 1)`, its centre
+/// written three ways, is one surface, and what stands on the axis-aligned frame is what was
+/// sketched: placing a point adds `0·y` and multiplies by `1`.
+#[test]
+fn a_placed_circle_is_the_numbers_sketched() {
+    let mut m = Model::new();
+    let frame = xy_frame(&mut m, 0.0);
+    let walls = [root(2), root(2).add(&num(0)), num(1).mul(&root(2))].map(|x| {
+        let ring = Ring2d::circle_def([x, num(1)], num(2)).expect("a circle");
+        let s = extruded(&mut m, frame, ring, 3.0);
+        lateral(&m, s)
+    });
+    assert!(walls[1] == walls[0] && walls[2] == walls[0]);
+    let Surface::Cylinder { def, .. } = m.surface(walls[0]) else {
+        unreachable!("the lateral is a cylinder")
+    };
+    for (at, sketched) in def.origin().iter().zip([root(2), num(1), num(0)]) {
+        assert!(at.same_statement(&sketched), "{at:?}");
+    }
+}
+
+/// **A rational written with a radical that adds nothing is that rational**: `3 + 0·√2` centres a
+/// circle the boolean reads, and a polygon with such a corner extrudes — each the body its
+/// rational twin is.
+#[test]
+fn a_rational_with_an_idle_radical_builds_as_its_twin() {
+    let idle = |k: i128| root(2).mul(&num(0)).add(&num(k));
+    let boss = |x: NumDef| {
+        let mut m = Model::new();
+        let frame = xy_frame(&mut m, 0.0);
+        let ring = Ring2d::circle_def([x, num(1)], num(4)).expect("a circle");
+        let c = extruded(&mut m, frame, ring, 2.0);
+        assert!(statement(&m, c).0.rat().is_ok());
+        let b = crate::fixtures::cuboid(&mut m, [3.0, 0.0, 0.0], [6.0, 2.0, 1.0]);
+        let made = boolean(&mut m, BoolKind::Fuse, c, b).expect("a rational cylinder and a box");
+        assert_eq!(made.len(), 1);
+        clean(&m, "the fuse");
+        volume(&m, made[0])
+    };
+    assert_eq!(boss(idle(3)), boss(num(3)));
+    let prism = |x: NumDef| {
+        let mut m = Model::new();
+        let frame = xy_frame(&mut m, 0.0);
+        let corners = vec![
+            [x, num(0)],
+            [num(2), num(0)],
+            [num(2), num(2)],
+            [num(0), num(2)],
+        ];
+        let ring = Ring2d::new(corners, vec![Edge2d::Line; 4]).expect("a square");
+        let s = extruded(&mut m, frame, ring, 1.0);
+        clean(&m, "the prism");
+        volume(&m, s)
+    };
+    assert_eq!(prism(idle(0)), prism(num(0)));
+}
+
 /// **A circle whose decimal radius squares past `i128` extrudes.** Its squared radius is a wider
 /// rational, which the statement holds, and its centre and seam are the decimals they were.
 #[test]

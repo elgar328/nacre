@@ -25,8 +25,10 @@
 //! exactly, so every `NumDef` is one real number. Operands that are all rational give a rational
 //! leaf (a root, when the radicand is a square or the polynomial's root is rational), a radicand
 //! that is zero gives the leaf zero, and a polynomial root that shows itself rational is that
-//! leaf; nothing else is normalized — whether an expression with radicals or roots happens to be
-//! rational is the tower's question, not the spelling's.
+//! leaf. An operation whose answer one rational leaf decides as the other operand or as zero is
+//! not stated: `x + 0`, `x − 0`, `1·x` and `x/1` are `x`, `0·x` and `0/x` the leaf zero. Nothing
+//! else is normalized — `x − x` stands as written, and whether an expression with radicals or
+//! roots happens to be rational is the tower's question, not the spelling's.
 //!
 //! **Cost.** A sign compiles the expression to a fraction of two tower elements; with `k`
 //! distinct radicals under it an element is `2ᵏ` integers, and a polynomial root of degree `d`
@@ -41,6 +43,7 @@ mod roots;
 pub(crate) mod tower;
 
 use crate::{BigRat, Orient, QuadVal, Rat};
+use num_traits::One;
 use std::sync::Arc;
 
 /// **A real number as its definition** — an expression over rationals with `+ − × ÷ √` and
@@ -115,8 +118,9 @@ impl NumDef {
         NumDef::node(Node::Rat(r))
     }
 
-    /// The rational this is, when it is stated as one — a leaf. An expression with a radical in it
-    /// answers `None` even where its value is rational.
+    /// The rational this is, when it is stated as one — a leaf. A radical that an operation leaves
+    /// out (`0·√2`) is not in the statement; an expression with one still in it answers `None` even
+    /// where its value is rational (`√2·√2`).
     pub fn as_rat(&self) -> Option<&BigRat> {
         match &*self.0 {
             Node::Rat(r) => Some(r),
@@ -124,31 +128,34 @@ impl NumDef {
         }
     }
 
-    fn both<'a>(&'a self, o: &'a NumDef) -> Option<(&'a BigRat, &'a BigRat)> {
-        Some((self.as_rat()?, o.as_rat()?))
-    }
-
     #[allow(clippy::should_implement_trait)]
     pub fn add(&self, o: &NumDef) -> NumDef {
-        match self.both(o) {
-            Some((a, b)) => NumDef::rat(BigRat(&a.0 + &b.0)),
-            None => NumDef::node(Node::Add(self.clone(), o.clone())),
+        match (self.as_rat(), o.as_rat()) {
+            (Some(a), Some(b)) => NumDef::rat(BigRat(&a.0 + &b.0)),
+            (Some(a), None) if a.is_zero() => o.clone(),
+            (None, Some(b)) if b.is_zero() => self.clone(),
+            _ => NumDef::node(Node::Add(self.clone(), o.clone())),
         }
     }
 
     #[allow(clippy::should_implement_trait)]
     pub fn sub(&self, o: &NumDef) -> NumDef {
-        match self.both(o) {
-            Some((a, b)) => NumDef::rat(BigRat(&a.0 - &b.0)),
-            None => NumDef::node(Node::Sub(self.clone(), o.clone())),
+        match (self.as_rat(), o.as_rat()) {
+            (Some(a), Some(b)) => NumDef::rat(BigRat(&a.0 - &b.0)),
+            (None, Some(b)) if b.is_zero() => self.clone(),
+            _ => NumDef::node(Node::Sub(self.clone(), o.clone())),
         }
     }
 
     #[allow(clippy::should_implement_trait)]
     pub fn mul(&self, o: &NumDef) -> NumDef {
-        match self.both(o) {
-            Some((a, b)) => NumDef::rat(BigRat(&a.0 * &b.0)),
-            None => NumDef::node(Node::Mul(self.clone(), o.clone())),
+        match (self.as_rat(), o.as_rat()) {
+            (Some(a), Some(b)) => NumDef::rat(BigRat(&a.0 * &b.0)),
+            (Some(a), None) if a.is_zero() => self.clone(),
+            (None, Some(b)) if b.is_zero() => o.clone(),
+            (Some(a), None) if a.0.is_one() => o.clone(),
+            (None, Some(b)) if b.0.is_one() => self.clone(),
+            _ => NumDef::node(Node::Mul(self.clone(), o.clone())),
         }
     }
 
@@ -164,9 +171,11 @@ impl NumDef {
         if o.sign() == Orient::Zero {
             return None;
         }
-        Some(match self.both(o) {
-            Some((a, b)) => NumDef::rat(BigRat(&a.0 / &b.0)),
-            None => NumDef::node(Node::Div(self.clone(), o.clone())),
+        Some(match (self.as_rat(), o.as_rat()) {
+            (Some(a), Some(b)) => NumDef::rat(BigRat(&a.0 / &b.0)),
+            (Some(a), None) if a.is_zero() => self.clone(),
+            (None, Some(b)) if b.0.is_one() => self.clone(),
+            _ => NumDef::node(Node::Div(self.clone(), o.clone())),
         })
     }
 
@@ -205,7 +214,8 @@ impl NumDef {
     /// **Are the two the same statement** — the same operations on the same operands in the same
     /// order, down to the same rational leaves (for a root of a polynomial of degree three or more:
     /// the same coefficients as written and the same index)? This is the equality of *definitions*: `√8` and
-    /// `2√2` are two statements of one value, and [`NumDef::cmp_value`] is what says so. A
+    /// `2√2` are two statements of one value, and [`NumDef::cmp_value`] is what says so. An
+    /// operation that changes nothing is in no statement, so `√2 + 0` is `√2`. A
     /// container that stores statements (a cylinder's, a sketch's) keys and compares itself by
     /// this, so two things are merged only where they are written alike.
     pub fn same_statement(&self, o: &NumDef) -> bool {

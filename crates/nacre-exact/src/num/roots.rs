@@ -509,8 +509,8 @@ impl NumDef {
     /// it, and one of degree two its radicals, as [`NumDef::sqrt`] states them: the upper root of
     /// `x² − 2` is the statement `√2`, and a root that is zero is the leaf. Past degree two, a
     /// root that shows itself rational is the rational leaf: zero, a root the isolation lands on,
-    /// and — when every coefficient is a rational leaf — every rational root. Nothing else is
-    /// normalized.
+    /// and — when every coefficient is a rational leaf — every rational root. Any other
+    /// root stays a root.
     ///
     /// **Cost.** The sign of an expression over one root is cheap. One that mixes two
     /// independent roots is slow, and steeply slower as their degrees grow. So the coordinates of

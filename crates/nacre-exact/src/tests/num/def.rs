@@ -106,6 +106,74 @@ fn rational_operands_fold_to_a_leaf() {
     assert!(root(&frac(9, 2)).as_rat().is_none());
 }
 
+/// No operation in `e` has a rational leaf that makes it the other operand or zero.
+fn idle_free(e: &NumDef) -> bool {
+    fn walk(e: &NumDef, seen: &mut std::collections::HashSet<*const Node>) -> bool {
+        if !seen.insert(std::sync::Arc::as_ptr(&e.0)) {
+            return true;
+        }
+        let (zero, one) = (|x: &NumDef| is_leaf(x, 0, 1), |x: &NumDef| is_leaf(x, 1, 1));
+        let (idle, operands): (bool, Vec<&NumDef>) = match &*e.0 {
+            Node::Rat(_) => (false, vec![]),
+            Node::Add(a, b) => (zero(a) || zero(b), vec![a, b]),
+            Node::Sub(a, b) => (zero(b), vec![a, b]),
+            Node::Mul(a, b) => (zero(a) || zero(b) || one(a) || one(b), vec![a, b]),
+            Node::Div(a, b) => (zero(a) || one(b), vec![a, b]),
+            Node::Sqrt(a) => (false, vec![a]),
+            Node::Root { coeffs, .. } => (false, coeffs.iter().collect()),
+        };
+        !idle && operands.into_iter().all(|x| walk(x, seen))
+    }
+    walk(e, &mut std::collections::HashSet::new())
+}
+
+/// **An operation that changes nothing is not in the statement.** With a zero or a one beside it
+/// a number is that number, as written, or the leaf zero; what a leaf only turns — `0 − x`, `1/x`
+/// — is stated. A zero divisor is refused before any of it.
+#[test]
+fn an_operation_that_changes_nothing_is_not_stated() {
+    let (zero, one) = (int(0), int(1));
+    let (s2, s3) = (root(&int(2)), root(&int(3)));
+    for x in [s2.clone(), nth(&[-2, 0, 0, 1], 0), s2.add(&s3)] {
+        for same in [
+            x.add(&zero),
+            zero.add(&x),
+            x.sub(&zero),
+            x.mul(&one),
+            one.mul(&x),
+            quot(&x, &one),
+        ] {
+            assert!(same.same_statement(&x), "{same:?}");
+            assert_eq!(statement_hash(&same), statement_hash(&x));
+        }
+        for none in [x.mul(&zero), zero.mul(&x), quot(&zero, &x)] {
+            assert!(is_leaf(&none, 0, 1), "{none:?}");
+        }
+        let (minus, over) = (zero.sub(&x), quot(&one, &x));
+        assert!(!minus.same_statement(&x) && minus.as_rat().is_none());
+        assert!(!over.same_statement(&x) && over.as_rat().is_none());
+        assert_eq!(minus.add(&x).sign(), Orient::Zero);
+        assert_eq!(over.mul(&x).cmp_value(&one), Ordering::Equal);
+        assert!(x.div(&zero).is_none());
+    }
+    assert!(zero.div(&zero).is_none());
+    assert!(zero.div(&s2.mul(&s2).sub(&int(2))).is_none());
+}
+
+/// A polynomial's coefficient written with an idle radical is the rational it is, so its rational
+/// roots are leaves: `x³ − 1` and `(x − 1)(x − 2)(x − 3)`.
+#[test]
+fn a_coefficient_with_an_idle_radical_keeps_the_rational_roots() {
+    let idle = |k: i128| int(k).add(&int(0).mul(&root(&int(2))));
+    let one = NumDef::root_of(&[int(-1), idle(0), idle(0), idle(1)], 0).expect("one real root");
+    assert!(is_leaf(&one, 1, 1));
+    let roots = NumDef::real_roots(&[idle(-6), int(11), int(-6), int(1)]);
+    assert_eq!(roots.len(), 3);
+    for (r, k) in roots.iter().zip(1..) {
+        assert!(is_leaf(r, k, 1), "{r:?}");
+    }
+}
+
 #[test]
 fn a_square_wider_than_a_rat_has_its_root() {
     let big = BigRat(num_rational::Ratio::from_integer(BigInt::from(1) << 130));
@@ -382,6 +450,54 @@ proptest::proptest! {
             t1.mul(&k.mul(&c2)).sub(&k.mul(&t1).mul(&c2)).sign(),
             Orient::Zero
         );
+    }
+}
+
+proptest::proptest! {
+    #![proptest_config(proptest::test_runner::Config::with_failure_persistence(
+        proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions")
+    ))]
+
+    /// Sums, products and quotients drawn at random over small integers, `√2`, `√3` and `∛2`: the
+    /// value is the one carried beside the expression, operation by operation, and no operation in
+    /// the statement is idle.
+    #[test]
+    fn a_random_expression_keeps_its_value_and_states_no_idle_operation(
+        steps in proptest::collection::vec((0u8..4, 0usize..16, 0usize..16), 1..6),
+    ) {
+        const PREC: usize = 256;
+        static DRAWN_FROM: std::sync::LazyLock<Vec<(NumDef, HpBounded)>> =
+            std::sync::LazyLock::new(|| {
+                (-2..=2)
+                    .map(int)
+                    .chain([root(&int(2)), root(&int(3)), nth(&[-2, 0, 0, 1], 0)])
+                    .map(|x| (x.clone(), realize(&x, PREC).expect("a leaf or a root")))
+                    .collect()
+            });
+        let mut made = DRAWN_FROM.clone();
+        for (op, i, j) in steps {
+            let ((a, va), (b, vb)) = (&made[i % made.len()], &made[j % made.len()]);
+            let next = match op {
+                0 => (a.add(b), va.add(vb, PREC)),
+                1 => (a.sub(b), va.sub(vb, PREC)),
+                2 => (a.mul(b), va.mul(vb, PREC)),
+                _ => {
+                    let (q, v) = (a.div(b), va.div(vb, PREC));
+                    proptest::prop_assert_eq!(q.is_none(), b.sign() == Orient::Zero);
+                    let Some(next) = q.zip(v) else { continue };
+                    next
+                }
+            };
+            made.push(next);
+        }
+        for (x, v) in &made[DRAWN_FROM.len()..] {
+            proptest::prop_assert!(idle_free(x), "{:?}", x);
+            let again = x.hp(PREC).expect("its divisors are off zero");
+            proptest::prop_assert_eq!(again.sub(v, PREC).sign(), None, "{:?}", x);
+            if let Some(s) = v.sign() {
+                proptest::prop_assert_eq!(x.sign(), Orient::from_positive(s), "{:?}", x);
+            }
+        }
     }
 }
 
@@ -1008,7 +1124,7 @@ fn a_remainder_that_leads_with_a_zero_value_is_trimmed() {
             [(0, 0), (1, 3), (0, -3), (-2, 1)],
         ),
     ] {
-        let (mut e, mut pw) = (z.mul(&int(0)), int(1));
+        let (mut e, mut pw) = (int(0), int(1));
         for (a, b) in co {
             e = e.add(&int(a).add(&int(b).mul(&z)).mul(&pw));
             pw = pw.mul(&y);
