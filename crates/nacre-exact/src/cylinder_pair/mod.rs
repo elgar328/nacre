@@ -10,12 +10,16 @@
 //! `E₁a² + E₂b² = r²` (`Eᵢ = |eᵢ|²`). The second cylinder is one quadratic form in `(1, a, b, z)`.
 //! All of it is rational ([`Frame`], [`Pair`]).
 //!
+//! **Heights on one ruling.** [`Pair::section_beside_branch`] and [`Pair::branch_beside_branch`]
+//! say which of two curves of the first cylinder is higher on a ruling, or just beside it.
+//!
 //! **The pair without a plane.** [`pair_curve`] reads what the two share by
 //! themselves: the rulings of parallel axes, or a curve as its smooth pieces and the points
 //! that are its vertices, in the same chart order.
 
 mod chart;
 mod curve;
+mod height;
 mod plane;
 
 pub use chart::{Frame, Ruling};
@@ -136,15 +140,7 @@ impl Pair {
     /// the roots of the form as a quadratic in `z`. `None` where the whole ruling lies in it,
     /// which parallel axes alone allow.
     fn heights(&self, at: &Ruling) -> Option<Vec<NumDef>> {
-        let (a, b) = (at.a(), at.b());
-        // The two halves of the form agree, so each cross term is stated once, doubled.
-        let f = &self.form;
-        let twice = |x: &Q| rat_leaf(&(x + x));
-        let over_a = twice(&f[0][1]).add(&rat_leaf(&f[1][1]).mul(a));
-        let over_b = twice(&f[0][2])
-            .add(&twice(&f[1][2]).mul(a))
-            .add(&rat_leaf(&f[2][2]).mul(b));
-        let q0 = rat_leaf(&f[0][0]).add(&over_a.mul(a)).add(&over_b.mul(b));
+        let q0 = self.at_zero().at(at);
         let q2 = &self.form[3][3];
         if q2.is_zero() {
             // The coefficient of `z` is zero with it: the ruling is in the cylinder or clear of it.

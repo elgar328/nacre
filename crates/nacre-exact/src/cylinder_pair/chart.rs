@@ -9,7 +9,7 @@
 
 use super::{Q, V3, comb, cross, dot, q, rat_leaf};
 use crate::quad::{SeamClass, seam_class};
-use crate::{CylinderRat, HpBounded, NumDef, Orient};
+use crate::{CylinderRat, HpBounded, NumDef, Orient, Rat};
 use core::cmp::Ordering;
 use num_bigint::BigInt;
 use num_traits::{One, Zero};
@@ -19,7 +19,7 @@ use std::sync::{Arc, OnceLock};
 const NEAR_BITS: usize = 32;
 
 /// The bits the arithmetic over two readings is done at.
-const NEAR_WORK_BITS: usize = 64;
+pub(super) const NEAR_WORK_BITS: usize = 64;
 
 /// **A ruling of the first cylinder**, by the place it crosses the frame's `z = 0`: the point
 /// `O + a·e₁ + b·e₂`, with `E₁a² + E₂b² = r²`.
@@ -49,7 +49,7 @@ impl Ruling {
         &self.b
     }
 
-    fn near(&self) -> Option<&[HpBounded; 2]> {
+    pub(super) fn near(&self) -> Option<&[HpBounded; 2]> {
         self.near
             .get_or_init(|| {
                 NumDef::hp_all(&[self.a.clone(), self.b.clone()], NEAR_BITS)?
@@ -109,7 +109,7 @@ impl Ruling {
 
 /// **The frame of a cylinder**: its origin `o` and axis `m`, `e₁` the part of its `ref_dir` across
 /// the axis and `e₂ = m × e₁`, as the module doc has them. All of it is rational.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Frame {
     pub(super) o: V3,
     pub(super) m: V3,
@@ -146,6 +146,18 @@ impl Frame {
                 .add(&rat_leaf(&self.e2[i]).mul(&at.b))
                 .add(&rat_leaf(&self.m[i]).mul(z))
         })
+    }
+
+    /// `plane` over the frame: `p₀ + p₁a + p₂b + p₃z = 0`.
+    pub(super) fn plane(&self, plane: &[Rat; 4]) -> [Q; 4] {
+        let [n0, n1, n2, d] = plane.map(q);
+        let n = [n0, n1, n2];
+        [
+            dot(&n, &self.o) + d,
+            dot(&n, &self.e1),
+            dot(&n, &self.e2),
+            dot(&n, &self.m),
+        ]
     }
 
     /// **The ruling a stated point of the cylinder is on, and the point's height along the axis**

@@ -3,6 +3,7 @@
 
 mod chart;
 mod curve;
+mod height;
 mod plane;
 
 use super::*;
@@ -108,6 +109,88 @@ fn is_on_ruling(p: &[NumDef; 3], ruling: &Ruling, c: &CylinderRat) -> bool {
     same(&dot_n(&w, &e1), &x)
         && same(&dot_n(&w, &e2), &y)
         && same(&circle, &NumDef::rat(c.r2().clone()))
+}
+
+/// A cylinder about the `z` axis with its seam toward `ref_dir`.
+fn upright(r2: i128, ref_dir: [i128; 3]) -> CylinderRat {
+    cyl([0, 0, 0], [0, 0, 1], ref_dir, r2)
+}
+
+fn f3(p: &[NumDef; 3]) -> [f64; 3] {
+    core::array::from_fn(|k| p[k].nearest_f64().unwrap_or(0.0))
+}
+
+fn fdot(a: [f64; 3], b: [f64; 3]) -> f64 {
+    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
+}
+
+fn fcross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
+    [
+        a[1] * b[2] - a[2] * b[1],
+        a[2] * b[0] - a[0] * b[2],
+        a[0] * b[1] - a[1] * b[0],
+    ]
+}
+
+/// `c`'s frame in `f64`: origin, axis, and the two unit directions across it, the seam's first.
+fn frame_f64(c: &CylinderRat) -> ([f64; 3], [f64; 3], [f64; 3], [f64; 3]) {
+    let unit = |v: [f64; 3]| {
+        let n = fdot(v, v).sqrt();
+        v.map(|x| x / n)
+    };
+    let (o, m, f) = (
+        c.origin().map(Rat::to_f64),
+        c.dir().map(Rat::to_f64),
+        c.ref_dir().map(Rat::to_f64),
+    );
+    let along = fdot(f, m) / fdot(m, m);
+    let e1 = unit(core::array::from_fn(|k| f[k] - along * m[k]));
+    let e2 = unit(fcross(m, e1));
+    (o, m, e1, e2)
+}
+
+/// The chart angle of a point of `c`, in `[0, 2π)`, from its nearest `f64` coordinates.
+fn angle(p: &[NumDef; 3], c: &CylinderRat) -> f64 {
+    let (o, _, e1, e2) = frame_f64(c);
+    let p = f3(p);
+    let w = core::array::from_fn(|k| p[k] - o[k]);
+    let (x, y) = (fdot(w, e1), fdot(w, e2));
+    if y.abs() < 1e-12 && x > 0.0 {
+        return 0.0;
+    }
+    y.atan2(x).rem_euclid(core::f64::consts::TAU)
+}
+
+/// `c0`'s ruling at chart angle `theta` against `c1`, in `f64` from the two statements alone: the
+/// quadratic `a·z² + b·z + c` in the height over the axis of `c0`.
+fn quadratic_f64(c0: &CylinderRat, c1: &CylinderRat, theta: f64) -> [f64; 3] {
+    let (o, m, e1, e2) = frame_f64(c0);
+    let r0 = c0.r2().narrow().expect("a small radius").to_f64().sqrt();
+    let (o1, mb) = (c1.origin().map(Rat::to_f64), c1.dir().map(Rat::to_f64));
+    let r1r1 = c1.r2().narrow().expect("a small radius").to_f64();
+    let w: [f64; 3] =
+        core::array::from_fn(|k| o[k] + r0 * (theta.cos() * e1[k] + theta.sin() * e2[k]) - o1[k]);
+    let (wm, mm) = (fcross(w, mb), fcross(m, mb));
+    [
+        fdot(mm, mm),
+        2.0 * fdot(wm, mm),
+        fdot(wm, wm) - r1r1 * fdot(mb, mb),
+    ]
+}
+
+/// Does `c0`'s ruling at chart angle `theta` cut `c1` twice? `None` too near a ruling that
+/// touches.
+fn cuts_twice(c0: &CylinderRat, c1: &CylinderRat, theta: f64) -> Option<bool> {
+    let [a, b, c] = quadratic_f64(c0, c1, theta);
+    let (disc, scale) = (b * b - 4.0 * a * c, b * b + 4.0 * a * c.abs());
+    (disc.abs() > 1e-7 * scale.max(1e-300)).then_some(disc > 0.0)
+}
+
+/// The two heights at which `c0`'s ruling at chart angle `theta` meets `c1`, the lower first.
+fn heights_f64(c0: &CylinderRat, c1: &CylinderRat, theta: f64) -> [f64; 2] {
+    let [a, b, c] = quadratic_f64(c0, c1, theta);
+    let root = (b * b - 4.0 * a * c).max(0.0).sqrt();
+    [(-b - root) / (2.0 * a), (-b + root) / (2.0 * a)]
 }
 
 /// The meet, with every point checked to lie on the three carriers exactly and to follow the

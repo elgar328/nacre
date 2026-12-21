@@ -3,70 +3,6 @@
 use super::*;
 use crate::dot_rat;
 
-fn f3(p: &[NumDef; 3]) -> [f64; 3] {
-    core::array::from_fn(|k| p[k].nearest_f64().unwrap_or(0.0))
-}
-
-fn fdot(a: [f64; 3], b: [f64; 3]) -> f64 {
-    a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
-}
-
-fn fcross(a: [f64; 3], b: [f64; 3]) -> [f64; 3] {
-    [
-        a[1] * b[2] - a[2] * b[1],
-        a[2] * b[0] - a[0] * b[2],
-        a[0] * b[1] - a[1] * b[0],
-    ]
-}
-
-/// `c`'s frame in `f64`: origin, axis, and the two unit directions across it, the seam's first.
-fn frame_f64(c: &CylinderRat) -> ([f64; 3], [f64; 3], [f64; 3], [f64; 3]) {
-    let unit = |v: [f64; 3]| {
-        let n = fdot(v, v).sqrt();
-        v.map(|x| x / n)
-    };
-    let (o, m, f) = (
-        c.origin().map(Rat::to_f64),
-        c.dir().map(Rat::to_f64),
-        c.ref_dir().map(Rat::to_f64),
-    );
-    let along = fdot(f, m) / fdot(m, m);
-    let e1 = unit(core::array::from_fn(|k| f[k] - along * m[k]));
-    let e2 = unit(fcross(m, e1));
-    (o, m, e1, e2)
-}
-
-/// The chart angle of a point of `c`, in `[0, 2π)`, from its nearest `f64` coordinates.
-fn angle(p: &[NumDef; 3], c: &CylinderRat) -> f64 {
-    let (o, _, e1, e2) = frame_f64(c);
-    let p = f3(p);
-    let w = core::array::from_fn(|k| p[k] - o[k]);
-    let (x, y) = (fdot(w, e1), fdot(w, e2));
-    if y.abs() < 1e-12 && x > 0.0 {
-        return 0.0;
-    }
-    y.atan2(x).rem_euclid(core::f64::consts::TAU)
-}
-
-/// Does `c0`'s ruling at chart angle `theta` cut `c1` twice? Read in `f64` from the two
-/// statements alone; `None` too near a ruling that touches.
-fn cuts_twice(c0: &CylinderRat, c1: &CylinderRat, theta: f64) -> Option<bool> {
-    let (o, m, e1, e2) = frame_f64(c0);
-    let r0 = c0.r2().narrow().expect("a small radius").to_f64().sqrt();
-    let (o1, mb) = (c1.origin().map(Rat::to_f64), c1.dir().map(Rat::to_f64));
-    let r1r1 = c1.r2().narrow().expect("a small radius").to_f64();
-    let w: [f64; 3] =
-        core::array::from_fn(|k| o[k] + r0 * (theta.cos() * e1[k] + theta.sin() * e2[k]) - o1[k]);
-    let (wm, mm) = (fcross(w, mb), fcross(m, mb));
-    let (a, b, c) = (
-        fdot(mm, mm),
-        2.0 * fdot(wm, mm),
-        fdot(wm, wm) - r1r1 * fdot(mb, mb),
-    );
-    let (disc, scale) = (b * b - 4.0 * a * c, b * b + 4.0 * a * c.abs());
-    (disc.abs() > 1e-7 * scale.max(1e-300)).then_some(disc > 0.0)
-}
-
 /// The plane through `c`'s axis and its seam, and the points of the pair on the seam ruling as
 /// `plane_cylinder_pair` reads them from it, the lower first.
 fn on_the_seam(c0: &CylinderRat, c1: &CylinderRat) -> Vec<[NumDef; 3]> {
@@ -336,11 +272,6 @@ fn spans(arcs: &[Arc], points: &[CurvePoint], c0: &CylinderRat) -> Vec<Option<(f
             Arc::Between([from, to]) => Some((at(from), at(to))),
         })
         .collect()
-}
-
-/// A cylinder about the `z` axis with its seam toward `ref_dir`.
-fn upright(r2: i128, ref_dir: [i128; 3]) -> CylinderRat {
-    cyl([0, 0, 0], [0, 0, 1], ref_dir, r2)
 }
 
 fn branch(arc: usize, upper: bool) -> Branch {

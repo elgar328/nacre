@@ -22,10 +22,9 @@
 //! **No point to name.** `R` zero as a polynomial: the plane holds a whole curve of the pair. A
 //! ruling the plane holds lying whole in the second cylinder — which parallel axes alone allow.
 
-use super::{Pair, Q, Ruling, at, dot, poly_comb, poly_mul, q, rat_leaf};
+use super::{Pair, Q, Ruling, at, poly_comb, poly_mul, rat_leaf};
 use crate::quad::{SeamClass, seam_class};
 use crate::{CylinderRat, NumDef, Orient, Rat};
-use num_bigint::BigInt;
 use num_traits::{One, Zero};
 
 /// What a plane and two cylinders have in common.
@@ -45,39 +44,18 @@ pub enum PairMeet {
 /// number machine decides.
 pub fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat) -> PairMeet {
     let pair = Pair::new(c0, c1);
-    let frame = &pair.frame;
-    let [n0, n1, n2, d] = plane.map(q);
-    let n = [n0, n1, n2];
-    meet_on(
-        &pair,
-        &[
-            dot(&n, &frame.o) + d,
-            dot(&n, &frame.e1),
-            dot(&n, &frame.e2),
-            dot(&n, &frame.m),
-        ],
-    )
+    meet_on(&pair, &pair.frame.plane(plane))
 }
 
 /// [`plane_cylinder_pair`] for a plane stated over the frame: `p₀ + p₁a + p₂b + p₃z = 0`.
 pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
-    let two = Q::from_integer(BigInt::from(2));
     let frame = &pair.frame;
     // `c = E₁a² − r²`.
     let c = [-frame.r2.clone(), Q::zero(), frame.ee1.clone()];
     let across = !p[3].is_zero();
     let (g2, g1, g0) = if across {
-        // `z` from the plane turns each basis vector into `p₃·vᵢ − pᵢ·m`: the form times `p₃²`.
-        let f = &pair.form;
-        let g = |i: usize, j: usize| {
-            &p[3] * (&p[3] * &f[i][j] - &p[i] * &f[3][j] - &p[j] * &f[i][3])
-                + &p[i] * &p[j] * &f[3][3]
-        };
-        (
-            g(2, 2),
-            vec![&two * g(0, 2), &two * g(1, 2)],
-            vec![g(0, 0), &two * g(0, 1), g(1, 1)],
-        )
+        let [one, a, b, aa, ab, bb] = pair.on_plane(p).0;
+        (bb, vec![b, ab], vec![one, a, aa])
     } else {
         (
             Q::zero(),
