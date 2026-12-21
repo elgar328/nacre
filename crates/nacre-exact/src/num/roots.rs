@@ -506,9 +506,11 @@ impl NumDef {
     /// constant (a negative one included) or by itself.
     ///
     /// A polynomial of degree one in value gives the quotient `−c₀/c₁`, as [`NumDef::div`] states
-    /// it. Past degree one, a root that shows itself rational is the rational leaf: zero, a root
-    /// the isolation lands on, and — when every coefficient is a rational leaf — every rational
-    /// root. Nothing else is normalized.
+    /// it, and one of degree two its radicals, as [`NumDef::sqrt`] states them: the upper root of
+    /// `x² − 2` is the statement `√2`, and a root that is zero is the leaf. Past degree two, a
+    /// root that shows itself rational is the rational leaf: zero, a root the isolation lands on,
+    /// and — when every coefficient is a rational leaf — every rational root. Nothing else is
+    /// normalized.
     ///
     /// **Cost.** The sign of an expression over one root is cheap. One that mixes two
     /// independent roots is slow, and steeply slower as their degrees grow. So the coordinates of
@@ -528,6 +530,7 @@ impl NumDef {
         match stated.degree()? {
             0 => None,
             1 => (index == 0).then(|| linear_root(coeffs)).flatten(),
+            2 => quadratic_roots(coeffs).into_iter().nth(index),
             _ => stated_root(&stated, &stated.rooted(), coeffs, index),
         }
     }
@@ -554,6 +557,7 @@ impl NumDef {
         match stated.degree() {
             None | Some(0) => Vec::new(),
             Some(1) => linear_root(coeffs).into_iter().collect(),
+            Some(2) => quadratic_roots(coeffs),
             Some(_) => {
                 let rooted = stated.rooted();
                 (0..rooted.total())
@@ -569,7 +573,61 @@ fn linear_root(coeffs: &[NumDef]) -> Option<NumDef> {
     coeffs[0].neg().div(&coeffs[1])
 }
 
-/// **The `index`-th distinct real root of a polynomial of degree two at least**, as the leaf it
+/// **The distinct real roots of `c₂·x² + c₁·x + c₀`, ascending, as radicals** — `c₂` is not zero
+/// in value, and coefficients past it are zero in value and unread.
+///
+/// The arithmetic already states these numbers, so no root storey is built for them:
+/// - `c₀ = 0`: zero, as the leaf, and `−c₁/c₂`;
+/// - `c₁ = 0`: `±√(−c₀/c₂)`, which makes the upper root of `x² − 2` the statement `√2`;
+/// - otherwise, over `D = c₁² − 4c₀c₂`: `t/c₂` and `c₀/t` for `t = −(c₁ + sgn(c₁)·√D)/2`. The two
+///   terms of `t` have one sign, so neither root is a difference of near-equal numbers and a
+///   root far smaller than the other is as narrow as the larger.
+///
+/// The order is read off the signs already taken, never compared: `t/c₂ − c₀/t = −sgn(c₁)·√D/c₂`,
+/// and `−c₁/c₂` is below zero exactly where `c₁` and `c₂` agree in sign.
+fn quadratic_roots(coeffs: &[NumDef]) -> Vec<NumDef> {
+    let (c0, c1, c2) = (&coeffs[0], &coeffs[1], &coeffs[2]);
+    let leaf = |v: i64| NumDef::rat(crate::BigRat(Q::from_integer(v.into())));
+    let (s1, s2) = (c1.sign(), c2.sign());
+    let ascending = |below: Option<NumDef>, above: Option<NumDef>| -> Vec<NumDef> {
+        let pair = if s1 == s2 {
+            [below, above]
+        } else {
+            [above, below]
+        };
+        pair.into_iter().flatten().collect()
+    };
+    if c0.sign() == Orient::Zero {
+        if s1 == Orient::Zero {
+            return vec![leaf(0)];
+        }
+        return ascending(c1.neg().div(c2), Some(leaf(0)));
+    }
+    if s1 == Orient::Zero {
+        let Some(root) = c0.neg().div(c2).and_then(|q| q.sqrt()) else {
+            return Vec::new();
+        };
+        return vec![root.neg(), root];
+    }
+    let disc = c1.mul(c1).sub(&leaf(4).mul(c0).mul(c2));
+    let Some(root) = disc.sqrt() else {
+        return Vec::new();
+    };
+    if root.sign() == Orient::Zero {
+        return c1.neg().div(&leaf(2).mul(c2)).into_iter().collect();
+    }
+    let same_signed = if s1 == Orient::Positive {
+        c1.add(&root)
+    } else {
+        c1.sub(&root)
+    };
+    let Some(t) = same_signed.neg().div(&leaf(2)) else {
+        return Vec::new();
+    };
+    ascending(t.div(c2), c0.div(&t))
+}
+
+/// **The `index`-th distinct real root of a polynomial of degree three at least**, as the leaf it
 /// shows itself to be or as the root's statement.
 fn stated_root(
     stated: &Stated,

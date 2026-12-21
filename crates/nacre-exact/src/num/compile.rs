@@ -12,9 +12,9 @@
 //! Each node is compiled once (the memo is the node's address), so a shared sub-expression costs
 //! what one costs. A generator is found by its *compiled definition* — a radical's radicand, a
 //! root's monic polynomial and index: `√2` written twice, or `√2` and `√(1+1)`, are one
-//! generator, and so are the upper roots of `x² − 2` and of `−x² + 2`. Definitions that are equal
+//! generator, and so are the roots of `x³ − 2` and of `−x³ + 2`. Definitions that are equal
 //! or dependent as values under different elements (`√2` and `√8`, `√2` and the root of
-//! `x² − 2`) become two generators, which costs a storey and changes no answer.
+//! `x⁴ − 4`) become two generators, which costs a storey and changes no answer.
 
 use super::roots::{Poly, pprim, ptrim};
 use super::tower::{El, Tower, add, neg, same, sub};
@@ -73,7 +73,7 @@ impl Compiler {
                 (self.tower.root(r), ad)
             }
             Node::Root { coeffs, index, at } => {
-                // The constructor kept only polynomials of degree two at least in value.
+                // The storey takes a polynomial of degree two at least in value.
                 let poly = self.poly(coeffs);
                 let lead = poly.last().cloned().unwrap_or_else(|| vec![1.into()]);
                 // monic[i] = Aᵢ·Aₙⁿ⁻¹⁻ⁱ, built from the top down.

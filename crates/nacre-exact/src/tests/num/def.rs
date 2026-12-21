@@ -396,8 +396,8 @@ fn a_root_that_shows_itself_rational_is_a_leaf() {
     assert!(is_leaf(&nth(&[-1, 0, 9], 1), 1, 3));
     assert!(is_leaf(&nth(&[-8, 0, 0, 27], 0), 2, 3));
     assert!(is_leaf(&nth(&[1, -6, 9], 0), 1, 3));
-    // Irrational roots are not.
-    assert!(is_root_node(&nth(&[-2, 0, 1], 1)));
+    // Irrational roots are not: a radical at degree two, a root's statement past it.
+    assert!(nth(&[-2, 0, 1], 1).same_statement(&root(&int(2))));
     assert!(is_root_node(&nth(&[-7, 0, 0, 216], 0)));
     assert!(is_root_node(&nth(&[4, 0, -4, 0, 1], 0)));
 }
@@ -440,14 +440,18 @@ fn a_polynomial_of_degree_one_in_value_is_its_quotient() {
 
 #[test]
 fn a_rational_root_of_stated_coefficients_stays_a_statement() {
-    // √2·x² − √2: the roots are ±1, and nothing but the tower says so.
+    // √2·x³ − √2: the root is 1, and nothing but the tower says so.
     let s2 = root(&int(2));
+    let one = NumDef::root_of(&[s2.neg(), int(0), int(0), s2.clone()], 0).expect("a root");
+    assert!(is_root_node(&one) && equal(&one, &int(1)));
+    // √2·x² − √2: the roots are ±1, as radicals over the quotient of the coefficients.
     let p = [s2.neg(), int(0), s2];
     let (lo, hi) = (
         NumDef::root_of(&p, 0).expect("a root"),
         NumDef::root_of(&p, 1).expect("a root"),
     );
-    assert!(is_root_node(&lo) && is_root_node(&hi));
+    assert!(lo.as_rat().is_none() && hi.as_rat().is_none());
+    assert!(!is_root_node(&lo) && !is_root_node(&hi));
     assert!(equal(&lo, &int(-1)) && equal(&hi, &int(1)));
 }
 
@@ -467,24 +471,73 @@ fn a_root_is_the_radical_it_equals() {
     let cube = sixth.mul(&sixth).mul(&sixth);
     assert!(equal(&cube.mul(&cube), &int(2)));
     assert_eq!(generators(&cube.mul(&cube).sub(&int(2))), 2);
+    // The same over a root's statement: x⁴ − 2 beside √√2, and x³ − ∛2.
+    let fourth = nth(&[-2, 0, 0, 0, 1], 1);
+    assert!(is_root_node(&fourth) && equal(&fourth, &root(&s2)));
+    let ninth = NumDef::root_of(&[cbrt.neg(), int(0), int(0), int(1)], 0).expect("a root");
+    assert!(is_root_node(&ninth));
+    let cube = ninth.mul(&ninth).mul(&ninth);
+    assert!(equal(&cube.mul(&cube).mul(&cube), &int(2)));
+    assert_eq!(generators(&cube.mul(&cube).mul(&cube).sub(&int(2))), 2);
 }
 
 #[test]
 fn one_monic_and_index_is_one_generator_whatever_the_leading_coefficient() {
-    let (a, b) = (nth(&[-2, 0, 1], 1), nth(&[2, 0, -1], 1));
-    // x² − 2 and −x² + 2 have the same roots in the same order.
+    let (a, b) = (nth(&[1, -3, 0, 1], 2), nth(&[-1, 3, 0, -1], 2));
+    assert!(is_root_node(&a) && is_root_node(&b));
+    // x³ − 3x + 1 and −x³ + 3x − 1 have the same roots in the same order.
     assert_eq!(generators(&a.sub(&b)), 1);
     assert!(equal(&a, &b));
-    // The two roots of one polynomial are two generators, and each other's negative here.
-    let low = nth(&[-2, 0, 1], 0);
+    // The roots of one polynomial are a generator apiece, and the three sum to zero here.
+    let (low, mid) = (nth(&[1, -3, 0, 1], 0), nth(&[1, -3, 0, 1], 1));
     assert_eq!(generators(&a.add(&low)), 2);
-    assert_eq!(a.add(&low).sign(), Orient::Zero);
+    assert_eq!(a.add(&low).add(&mid).sign(), Orient::Zero);
     assert_eq!(a.sub(&low).sign(), Orient::Positive);
-    // 2x² − 1 and x² − 2: one generator `y`, `y² = 2`, read as `y/2` and as `y`.
-    let half = nth(&[-1, 0, 2], 1);
-    assert_eq!(generators(&half.mul(&a)), 1);
-    assert!(equal(&half.mul(&a), &int(1)));
-    assert!(equal(&half.add(&half), &a));
+    // 4x³ − 1 and x³ − 16: one generator `y`, `y³ = 16`, read as `y/4` and as `y`.
+    let (quarter, whole) = (nth(&[-1, 0, 0, 4], 0), nth(&[-16, 0, 0, 1], 0));
+    assert!(is_root_node(&quarter) && is_root_node(&whole));
+    assert_eq!(generators(&quarter.mul(&whole)), 1);
+    assert!(equal(&quarter.mul(&int(4)), &whole));
+}
+
+/// **A quadratic's roots are radicals, written one way**: the polynomial times a constant, or
+/// under a zero written on top, states the same numbers the same way.
+#[test]
+fn a_quadratics_root_is_stated_as_its_radical() {
+    let s2 = root(&int(2));
+    for p in [
+        ints_of(&[-2, 0, 1]),
+        ints_of(&[2, 0, -1]),
+        ints_of(&[-4, 0, 2]),
+        ints_of(&[-2, 0, 1, 0]),
+    ] {
+        let r = NumDef::real_roots(&p);
+        assert_eq!(r.len(), 2);
+        assert!(r[1].same_statement(&s2) && r[0].same_statement(&s2.neg()));
+        assert!(!is_root_node(&r[0]) && !is_root_node(&r[1]));
+    }
+    // x² − x − 1: one radical under both roots.
+    let r = NumDef::real_roots(&ints_of(&[-1, -1, 1]));
+    assert_eq!(r.len(), 2);
+    assert_eq!(generators(&r[0].add(&r[1])), 1);
+    assert!(equal(&r[0].add(&r[1]), &int(1)) && equal(&r[0].mul(&r[1]), &int(-1)));
+    assert_eq!(r[0].cmp_value(&r[1]), Ordering::Less);
+    // A constant term that is zero in value only, over coefficients that are no rationals:
+    // x² − √3·x + (√8 − 2√2) has the leaf zero and one radical.
+    let (s3, z) = (root(&int(3)), root(&int(8)).sub(&int(2).mul(&s2)));
+    for (lead, want) in [
+        (int(1), [int(0), s3.clone()]),
+        (int(-1), [s3.neg(), int(0)]),
+    ] {
+        let r = NumDef::real_roots(&[z.clone(), s3.neg(), lead]);
+        assert_eq!(r.len(), 2);
+        assert!(is_leaf(&r[0], 0, 1) || is_leaf(&r[1], 0, 1));
+        assert!(equal(&r[0], &want[0]) && equal(&r[1], &want[1]));
+    }
+    // A double root is there once, and a negative discriminant leaves none.
+    let r = NumDef::real_roots(&[int(3), s3.mul(&int(-2)), int(1)]);
+    assert!(r.len() == 1 && equal(&r[0], &s3));
+    assert!(NumDef::real_roots(&[int(4), s3.mul(&int(-2)), int(1)]).is_empty());
 }
 
 #[test]
@@ -544,7 +597,7 @@ fn two_independent_roots_are_compared() {
 
 #[test]
 fn a_roots_statement_is_its_coefficients_and_its_index() {
-    let (a, b) = (nth(&[-2, 0, 1], 1), nth(&[-2, 0, 1], 1));
+    let (a, b) = (nth(&[1, -3, 0, 1], 2), nth(&[1, -3, 0, 1], 2));
     assert!(a.same_statement(&b));
     assert_eq!(statement_hash(&a), statement_hash(&b));
     // The interval is a cache: the same statement under a narrower one.
@@ -552,8 +605,8 @@ fn a_roots_statement_is_its_coefficients_and_its_index() {
         panic!("a root");
     };
     let narrow = (
-        BigRat::from_rat(Rat::new(7, 5).expect("a rational")),
         BigRat::from_rat(Rat::new(3, 2).expect("a rational")),
+        BigRat::from_rat(Rat::new(8, 5).expect("a rational")),
     );
     let c = NumDef::node(Node::Root {
         coeffs: coeffs.clone(),
@@ -564,17 +617,19 @@ fn a_roots_statement_is_its_coefficients_and_its_index() {
     assert_eq!(statement_hash(&a), statement_hash(&c));
     assert_eq!(generators(&a.sub(&c)), 1);
     // The index is the statement.
-    let low = nth(&[-2, 0, 1], 0);
+    let low = nth(&[1, -3, 0, 1], 0);
     assert!(!a.same_statement(&low));
     assert_ne!(statement_hash(&a), statement_hash(&low));
     // So are the coefficients as written: a zero written on top is another statement of the
     // same value, and so is the polynomial times two.
-    for other in [nth(&[-2, 0, 1, 0], 1), nth(&[-4, 0, 2], 1)] {
+    for other in [nth(&[1, -3, 0, 1, 0], 2), nth(&[2, -6, 0, 2], 2)] {
         assert!(!a.same_statement(&other) && equal(&a, &other));
         assert_ne!(statement_hash(&a), statement_hash(&other));
     }
-    // A root is not the radical it equals.
-    assert!(!a.same_statement(&root(&int(2))));
+    // A root is not the radical it equals: x⁴ − 4 beside √2.
+    let fourth = nth(&[-4, 0, 0, 0, 1], 1);
+    assert!(is_root_node(&fourth));
+    assert!(!fourth.same_statement(&root(&int(2))) && equal(&fourth, &root(&int(2))));
 }
 
 /// `real_roots` against `root_of` index by index: the same statements, and as many.
@@ -622,7 +677,9 @@ fn all_the_roots_are_the_roots_one_by_one() {
     let r = roots_at_once(&ints_of(&[-1, 0, 9]));
     assert!(r.len() == 2 && is_leaf(&r[0], -1, 3) && is_leaf(&r[1], 1, 3));
     let r = roots_at_once(&ints_of(&[-2, 0, 1]));
-    assert!(r.len() == 2 && r.iter().all(is_root_node));
+    assert!(r.len() == 2 && r[0].same_statement(&s2.neg()) && r[1].same_statement(&s2));
+    let r = roots_at_once(&ints_of(&[-2, 0, 0, 1]));
+    assert!(r.len() == 1 && is_root_node(&r[0]));
     assert!(roots_at_once(&ints_of(&[1, 0, 1])).is_empty());
     // Coefficients that are statements: zero is a leaf, a rational root stays a statement.
     let r = roots_at_once(&[int(0), s2.neg(), int(1)]);
@@ -632,8 +689,10 @@ fn all_the_roots_are_the_roots_one_by_one() {
     let r = roots_at_once(&[z, int(1), int(0), int(1)]);
     assert!(r.len() == 1 && is_leaf(&r[0], 0, 1));
     let r = roots_at_once(&[s2.neg(), int(0), s2.clone()]);
-    assert!(r.len() == 2 && r.iter().all(is_root_node));
+    assert!(r.len() == 2 && r.iter().all(|x| x.as_rat().is_none()));
     assert!(equal(&r[0], &int(-1)) && equal(&r[1], &int(1)));
+    let r = roots_at_once(&[s2.neg(), int(0), int(0), s2.clone()]);
+    assert!(r.len() == 1 && is_root_node(&r[0]) && equal(&r[0], &int(1)));
     // A product of factors, one of them twice: ascending, each once.
     let s3 = root(&int(3));
     let r = roots_at_once(&from_roots(&[int(1), s2.clone(), s3.neg(), s2.clone()]));
@@ -782,6 +841,42 @@ proptest::proptest! {
         }
     }
 
+    /// A quadratic over `ℚ(√2)`: every root is a root, they ascend, and their number is the
+    /// discriminant's sign — a leading coefficient of either sign, a middle or a constant term
+    /// that is zero included.
+    #[test]
+    fn a_quadratic_over_a_radical_has_its_roots(
+        a in (small(), small()), b in (small(), small()), c in (small(), small()),
+        drop_b in proptest::bool::ANY, drop_c in proptest::bool::ANY,
+    ) {
+        let s2 = root(&int(2));
+        let over = |(p, q): (Rat, Rat)| NumDef::from(p).add(&NumDef::from(q).mul(&s2));
+        let zero = root(&int(8)).sub(&int(2).mul(&s2));
+        let (a, b, c) = (
+            over(a),
+            if drop_b { zero.clone() } else { over(b) },
+            if drop_c { zero } else { over(c) },
+        );
+        proptest::prop_assume!(a.sign() != Orient::Zero);
+        let disc = b.mul(&b).sub(&int(4).mul(&a).mul(&c));
+        let want = match disc.sign() {
+            Orient::Negative => 0,
+            Orient::Zero => 1,
+            Orient::Positive => 2,
+        };
+        let p = [c.clone(), b.clone(), a.clone()];
+        let roots = roots_at_once(&p);
+        proptest::prop_assert_eq!(roots.len(), want);
+        for r in &roots {
+            proptest::prop_assert!(!is_root_node(r));
+            let value = a.mul(r).add(&b).mul(r).add(&c);
+            proptest::prop_assert_eq!(value.sign(), Orient::Zero);
+        }
+        for pair in roots.windows(2) {
+            proptest::prop_assert_eq!(pair[0].cmp_value(&pair[1]), Ordering::Less);
+        }
+    }
+
     /// A biquadratic's roots are its nested radicals, in order and in number.
     #[test]
     fn a_biquadratics_roots_are_its_nested_radicals(b in small(), c in small()) {
@@ -841,8 +936,11 @@ fn the_interval_oracle_decides_a_sign_over_a_root() {
 /// and `y − 2y³`.
 #[test]
 fn a_remainder_that_leads_with_a_zero_value_is_trimmed() {
-    // The two radicals are stated as roots, `√2` first, so every storey takes the root step.
-    let z = int(-2).mul(&nth(&[-2, 0, 1], 1)).add(&nth(&[-8, 0, 1], 1));
+    // The two radicals are stated as roots — of `x⁴ − 4` and `x⁴ − 64` — `√2` first, so every
+    // storey takes the root step.
+    let (s2, s8) = (nth(&[-4, 0, 0, 0, 1], 1), nth(&[-64, 0, 0, 0, 1], 1));
+    assert!(is_root_node(&s2) && is_root_node(&s8));
+    let z = int(-2).mul(&s2).add(&s8);
     let y = int(8).mul(&nth(&[1, 0, -8, 0, 8], 2));
     let y3 = y.mul(&y).mul(&y);
     for (want, value, co) in [

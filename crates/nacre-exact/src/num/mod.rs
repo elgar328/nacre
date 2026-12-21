@@ -74,7 +74,8 @@ enum Node {
     Div(NumDef, NumDef),
     Sqrt(NumDef),
     /// The `index`-th distinct real root, ascending from 0, of `Σ coeffs[i]·xⁱ` — a polynomial of
-    /// degree two at least in value, and a root that is not zero.
+    /// degree three at least in value as the constructors state one, and a root that is not zero.
+    /// A root of a polynomial of degree two is a radical, and of degree one a quotient.
     ///
     /// `coeffs` and `index` are the statement. `at` is a cache of it: an open interval with
     /// rational ends, neither a root, that holds this root and no other.
@@ -202,8 +203,8 @@ impl NumDef {
     }
 
     /// **Are the two the same statement** — the same operations on the same operands in the same
-    /// order, down to the same rational leaves (for a polynomial's root: the same coefficients as
-    /// written and the same index)? This is the equality of *definitions*: `√8` and
+    /// order, down to the same rational leaves (for a root of a polynomial of degree three or more:
+    /// the same coefficients as written and the same index)? This is the equality of *definitions*: `√8` and
     /// `2√2` are two statements of one value, and [`NumDef::cmp_value`] is what says so. A
     /// container that stores statements (a cylinder's, a sketch's) keys and compares itself by
     /// this, so two things are merged only where they are written alike.

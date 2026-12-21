@@ -451,6 +451,43 @@ fn a_small_root_is_as_narrow_as_a_large_one() {
     let p = [s3.mul(&int(-2)), int(0), s3.mul(&pow2(600))];
     let y = NumDef::root_of(&p, 1).expect("a root");
     assert_eq!(y.cmp_value(&x), Ordering::Equal);
+    is_nearest(&y, y.nearest_f64().expect("a normal f64"));
+    // A radical over a quotient of radicals: its width against its size is the width the same
+    // expression has at size one — `√3·(x² − 2)` — within the rounding of the last place.
+    let unit = NumDef::root_of(&[s3.mul(&int(-2)), int(0), s3.clone()], 1).expect("a root");
+    let (small, unit) = (
+        y.hp(128).expect("a realization"),
+        unit.hp(128).expect("a realization"),
+    );
+    assert!(small.sign().is_some());
+    assert!(
+        small.error.times(crate::Mag::above(&unit.value)).lt(unit
+            .error
+            .times(crate::Mag::above(&small.value))
+            .times(crate::Mag::pow2(2))),
+        "the small root is wider against its size than the root at size one"
+    );
+}
+
+#[test]
+fn a_small_root_of_a_cubic_is_as_narrow_as_a_large_one() {
+    // 2⁹⁰⁰x³ − 2: the root is 2⁻³⁰⁰∛2, stated as a root and narrowed against its own size.
+    let cubed_is_two = |x: &NumDef| {
+        assert!(matches!(&*x.0, Node::Root { .. }));
+        let cube = x.mul(x).mul(x).mul(&pow2(900));
+        assert_eq!(cube.cmp_value(&int(2)), Ordering::Equal);
+    };
+    let x = NumDef::root_of(&[int(-2), int(0), int(0), pow2(900)], 0).expect("a root");
+    cubed_is_two(&x);
+    is_relatively_narrow(&x, 128);
+    ends_are_close(&x, 2);
+    is_nearest(&x, x.nearest_f64().expect("a normal f64"));
+    // Under coefficients that are no rationals, so that the constructor's search for a rational
+    // root has not already narrowed the interval.
+    let s3 = root(&int(3));
+    let p = [s3.mul(&int(-2)), int(0), int(0), s3.mul(&pow2(900))];
+    let y = NumDef::root_of(&p, 0).expect("a root");
+    cubed_is_two(&y);
     is_relatively_narrow(&y, 128);
     is_nearest(&y, y.nearest_f64().expect("a normal f64"));
 }
@@ -505,14 +542,38 @@ fn a_root_far_below_and_far_above_one_is_realized() {
 }
 
 #[test]
+fn a_cubics_root_far_below_and_far_above_one_is_realized() {
+    // x³ + 2⁴⁰⁹⁶x² − 1: the positive root is just under 2⁻²⁰⁴⁸.
+    let small = NumDef::root_of(&[int(-1), int(0), pow2(4096), int(1)], 2).expect("a root");
+    assert!(matches!(&*small.0, Node::Root { .. }));
+    is_relatively_narrow(&small, 128);
+    assert_eq!(small.cmp_value(&pow2(-2048)), Ordering::Less);
+    assert_eq!(small.cmp_value(&pow2(-2049)), Ordering::Greater);
+    assert_eq!(small.nearest_f64(), None);
+    assert_eq!(
+        (small.lower_f64(), small.upper_f64()),
+        (0.0, f64::MIN_POSITIVE)
+    );
+    // x³ − 2⁴⁰⁹⁶x² − 1: the one real root is just over 2⁴⁰⁹⁶.
+    let large = NumDef::root_of(&[int(-1), int(0), pow2(4096).neg(), int(1)], 0).expect("a root");
+    assert!(matches!(&*large.0, Node::Root { .. }));
+    is_relatively_narrow(&large, 128);
+    assert_eq!(large.cmp_value(&pow2(4096)), Ordering::Greater);
+    assert_eq!(
+        (large.lower_f64(), large.upper_f64()),
+        (f64::MAX, f64::INFINITY)
+    );
+}
+
+#[test]
 fn a_root_under_the_floor_is_refused_once() {
-    // x² + 2ᴺx − 1 for `N` past the ceiling: the positive root is under `2^-(2²⁰)`. It is stated
-    // with its interval — isolating it would walk the statement's whole bit length.
+    // x³ + 2²ᴺx² − 1 for `N` past the ceiling: the positive root is under `2^-(2²⁰)`. It is
+    // stated with its interval — isolating it would walk the statement's whole bit length.
     let n = (PREC_CEILING + 8) as i64;
     let at = (BigRat::zero(), BigRat::from_rat(Rat::from_int(1)));
     let x = NumDef::node(Node::Root {
-        coeffs: [int(-1), pow2(n), int(1)].into(),
-        index: 1,
+        coeffs: [int(-1), int(0), pow2(2 * n), int(1)].into(),
+        index: 2,
         at,
     });
     // No precision follows it, and the first try says so.
