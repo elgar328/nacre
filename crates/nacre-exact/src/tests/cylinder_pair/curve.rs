@@ -86,7 +86,7 @@ fn on_the_seam(c0: &CylinderRat, c1: &CylinderRat) -> Vec<[NumDef; 3]> {
 /// coordinates and against an `f64` reading of the two statements.
 pub(super) struct Read {
     points: Vec<CurvePoint>,
-    branches: Vec<Branch>,
+    arcs: Vec<Arc>,
     pieces: Vec<Piece>,
     /// The turns: the ends of arcs where a ruling touches and the curve does not cross itself.
     turns: usize,
@@ -101,14 +101,13 @@ impl Read {
             .collect()
     }
 
-    /// (singular, isolated, turns, arcs, branches, pieces, anchors).
-    fn counts(&self) -> [usize; 7] {
+    /// (singular, isolated, turns, arcs, pieces, anchors).
+    fn counts(&self) -> [usize; 6] {
         [
             self.kinds(PointKind::Singular).len(),
             self.kinds(PointKind::Isolated).len(),
             self.turns,
-            self.branches.len() / 2,
-            self.branches.len(),
+            self.arcs.len(),
             self.pieces.len(),
             self.kinds(PointKind::Anchor).len(),
         ]
@@ -141,7 +140,7 @@ fn tangencies(c0: &CylinderRat, c1: &CylinderRat) -> (usize, usize) {
 pub(super) fn read(c0: &CylinderRat, c1: &CylinderRat) -> Read {
     let PairCurve::Curve {
         points,
-        branches,
+        arcs,
         pieces,
     } = pair_curve(c0, c1)
     else {
@@ -161,6 +160,7 @@ pub(super) fn read(c0: &CylinderRat, c1: &CylinderRat) -> Read {
     };
     for p in &points {
         on_both(&p.at);
+        assert!(is_on_ruling(&p.at, &p.ruling, c0), "a point off its ruling");
         if p.kind != PointKind::Anchor {
             assert_eq!(
                 touch(&p.at),
@@ -183,49 +183,36 @@ pub(super) fn read(c0: &CylinderRat, c1: &CylinderRat) -> Read {
     );
 
     // The arcs, as chart angles, against the `f64` reading of every ruling.
-    let end_angle = |end: &BranchEnd| match end {
-        BranchEnd::Turn(p) => Some(angle(p, c0)),
-        BranchEnd::Singular(i) => Some(angle(&points[*i].at, c0)),
-        BranchEnd::Winds => None,
-    };
     let mut turns = 0;
-    let mut arcs: Vec<Option<(f64, f64)>> = Vec::new();
-    for (k, pair) in branches.chunks(2).enumerate() {
-        let [lower, upper] = pair else {
-            panic!("an arc with one branch");
-        };
-        assert!(!lower.upper && upper.upper && lower.arc == k && upper.arc == k);
-        for (a, b) in lower.ends.iter().zip(&upper.ends) {
-            match (a, b) {
-                (BranchEnd::Turn(p), BranchEnd::Turn(q)) => {
-                    assert!(same_point(p, q));
-                    on_both(p);
-                    assert_eq!(touch(p), Orient::Zero, "a turn where no ruling touches");
+    for arc in &arcs {
+        let Arc::Between(ends) = arc else { continue };
+        for end in ends {
+            match end {
+                ArcEnd::Turn { at, ruling } => {
+                    on_both(at);
+                    assert!(is_on_ruling(at, ruling, c0), "a turn off its ruling");
+                    assert_eq!(touch(at), Orient::Zero, "a turn where no ruling touches");
                     turns += 1;
                 }
-                (BranchEnd::Singular(i), BranchEnd::Singular(j)) => {
-                    assert!(i == j && points[*i].kind == PointKind::Singular);
-                }
-                (BranchEnd::Winds, BranchEnd::Winds) => {}
-                _ => panic!("the two branches of an arc end apart"),
+                ArcEnd::Singular(i) => assert_eq!(points[*i].kind, PointKind::Singular),
             }
         }
-        arcs.push(end_angle(&lower.ends[0]).zip(end_angle(&lower.ends[1])));
     }
-    let starts: Vec<f64> = arcs.iter().flatten().map(|a| a.0).collect();
+    let spans = spans(&arcs, &points, c0);
+    let starts: Vec<f64> = spans.iter().flatten().map(|a| a.0).collect();
     assert!(
         starts.windows(2).all(|w| w[0] < w[1]),
         "arcs not numbered from the seam"
     );
     let inside = |theta: f64| {
-        arcs.iter().any(|arc| match *arc {
+        spans.iter().any(|arc| match *arc {
             None => true,
             Some((from, to)) if from < to => from < theta && theta < to,
             Some((from, to)) => theta > from || theta < to,
         })
     };
     let near_an_end = |theta: f64| {
-        arcs.iter().flatten().any(|&(from, to)| {
+        spans.iter().flatten().any(|&(from, to)| {
             [from, to].iter().any(|e| {
                 let d = (theta - e).rem_euclid(core::f64::consts::TAU);
                 d.min(core::f64::consts::TAU - d) < 1e-6
@@ -249,80 +236,124 @@ pub(super) fn read(c0: &CylinderRat, c1: &CylinderRat) -> Read {
     // one ends the next starts, and the piece starts and ends at the singular points it names,
     // or comes back to where it started. A closed piece through no singular point has an anchor:
     // on the seam the lowest point the piece has there, and off it the turn its arc starts at.
-    let joined = |a: &BranchEnd, b: &BranchEnd| match (a, b) {
-        (BranchEnd::Turn(p), BranchEnd::Turn(q)) => same_point(p, q),
-        (BranchEnd::Singular(i), BranchEnd::Singular(j)) => i == j,
-        (BranchEnd::Winds, BranchEnd::Winds) => true,
-        _ => false,
+    let at_end = |end: &ArcEnd| match end {
+        ArcEnd::Turn { at, .. } => (at.clone(), false),
+        ArcEnd::Singular(i) => (points[*i].at.clone(), true),
     };
-    let mut used = vec![0; branches.len()];
-    let mut anchors = 0;
+    let joined =
+        |a: &([NumDef; 3], bool), b: &([NumDef; 3], bool)| a.1 == b.1 && same_point(&a.0, &b.0);
+    let mut used = vec![[0; 2]; arcs.len()];
+    let mut anchors = vec![0; points.len()];
     for piece in &pieces {
         for (b, _) in &piece.branches {
-            used[*b] += 1;
+            used[b.arc][usize::from(b.upper)] += 1;
         }
-        let run: Vec<[&BranchEnd; 2]> = piece
+        let first = piece.branches[0].0;
+        let singular = |i: usize| {
+            assert_eq!(points[i].kind, PointKind::Singular);
+            (points[i].at.clone(), true)
+        };
+        // Where the piece starts and where it ends; `None` where it winds.
+        let run: Vec<_> = piece
             .branches
             .iter()
-            .map(|&(b, forward)| {
-                let [from, to] = &branches[b].ends;
-                if forward { [from, to] } else { [to, from] }
+            .filter_map(|&(b, forward)| match &arcs[b.arc] {
+                Arc::Round => None,
+                Arc::Between([from, to]) if forward => Some([at_end(from), at_end(to)]),
+                Arc::Between([from, to]) => Some([at_end(to), at_end(from)]),
             })
             .collect();
         for pair in run.windows(2) {
-            assert!(joined(pair[0][1], pair[1][0]), "a piece that jumps");
+            assert!(joined(&pair[0][1], &pair[1][0]), "a piece that jumps");
         }
-        let (start, finish) = (run[0][0], run[run.len() - 1][1]);
-        assert_eq!(piece.anchor.is_some(), piece.ends.is_none());
-        let Some(anchor) = piece.anchor else {
-            let [from, to] = piece.ends.expect("ends where there is no anchor");
-            assert_eq!(points[from].kind, PointKind::Singular);
-            assert_eq!(points[to].kind, PointKind::Singular);
-            assert!(
-                joined(start, &BranchEnd::Singular(from)),
-                "a piece's first end"
-            );
-            assert!(
-                joined(finish, &BranchEnd::Singular(to)),
-                "a piece's last end"
-            );
-            continue;
-        };
-        assert!(joined(finish, start), "a closed piece that does not close");
-        anchors += 1;
-        assert_eq!(points[anchor].kind, PointKind::Anchor);
-        let at = &points[anchor].at;
-        if sector(at, c0) == 0 {
-            // Two pieces that wind have a point of the seam each, the lower piece the lower.
-            let first = &branches[piece.branches[0].0];
-            let winds = matches!(first.ends[0], BranchEnd::Winds);
-            let place = usize::from(winds && first.upper);
-            assert!(
-                same_point(at, &on_the_seam(c0, c1)[place]),
-                "a piece anchored off its lowest point on the seam"
-            );
-            continue;
+        let ends = run.first().zip(run.last()).map(|(a, b)| (&a[0], &b[1]));
+        if ends.is_none() {
+            assert_eq!(piece.branches.len(), 1);
         }
-        let [BranchEnd::Turn(from), BranchEnd::Turn(to)] = &branches[piece.branches[0].0].ends
-        else {
-            panic!("a closed piece off the seam runs between two turns");
-        };
-        assert!(same_point(at, from) && follows(from, to, c0));
+        match piece.ends {
+            PieceEnds::Open { from, to } => {
+                let (start, finish) = ends.expect("two ends");
+                assert!(from != to);
+                assert!(joined(start, &singular(from)), "a piece's first end");
+                assert!(joined(finish, &singular(to)), "a piece's last end");
+            }
+            PieceEnds::Returns(point) => {
+                let (start, finish) = ends.expect("one end twice");
+                assert!(joined(start, &singular(point)) && joined(finish, &singular(point)));
+            }
+            PieceEnds::Closed { anchor, at } => {
+                assert!(ends.is_none_or(|(a, b)| joined(a, b) && !a.1), "not closed");
+                anchors[anchor] += 1;
+                let point = &points[anchor];
+                assert_eq!(point.kind, PointKind::Anchor);
+                let place = match (at, &arcs[first.arc]) {
+                    (AnchorAt::ArcStart, Arc::Between([from, _])) => at_end(from).0,
+                    (AnchorAt::ArcEnd, Arc::Between([_, to])) => at_end(to).0,
+                    (AnchorAt::Seam, arc) => {
+                        // The seam is inside the arc, and the first branch crosses it here.
+                        if let Arc::Between(ends) = arc {
+                            assert!(ends.iter().all(|e| sector(&at_end(e).0, c0) != 0));
+                        }
+                        on_the_seam(c0, c1)[usize::from(first.upper)].clone()
+                    }
+                    (_, Arc::Round) => panic!("a turn on an arc that has none"),
+                };
+                assert!(same_point(&point.at, &place), "an anchor somewhere else");
+                match (sector(&point.at, c0) == 0, &arcs[first.arc]) {
+                    // Two pieces that wind have a point of the seam each.
+                    (true, Arc::Round) => assert_eq!(at, AnchorAt::Seam),
+                    (true, _) => assert!(same_point(&point.at, &on_the_seam(c0, c1)[0])),
+                    (false, Arc::Between([from, to])) => {
+                        assert_eq!(at, AnchorAt::ArcStart);
+                        assert!(follows(&at_end(from).0, &at_end(to).0, c0));
+                    }
+                    (false, Arc::Round) => panic!("a piece that winds crosses the seam"),
+                }
+            }
+        }
     }
-    assert!(used.iter().all(|n| *n == 1));
-    assert_eq!(
-        anchors,
-        points
-            .iter()
-            .filter(|p| p.kind == PointKind::Anchor)
-            .count()
-    );
+    assert!(used.iter().flatten().all(|n| *n == 1));
+    for (point, times) in points.iter().zip(anchors) {
+        assert_eq!(times, usize::from(point.kind == PointKind::Anchor));
+    }
     Read {
         points,
-        branches,
+        arcs,
         pieces,
         turns,
     }
+}
+
+/// Is `p` on the ruling of `c` it is given with — and is that a ruling of `c`? With `w` from the
+/// origin, `w·eᵢ` are `E₁a` and `E₂b`.
+fn is_on_ruling(p: &[NumDef; 3], ruling: &Ruling, c: &CylinderRat) -> bool {
+    let m = c.dir().map(NumDef::from);
+    let e1 = crate::off_axis_scaled_rat(&c.ref_dir(), &c.dir())
+        .expect("small numbers")
+        .map(NumDef::from);
+    let e2 = cross_n(&m, &e1);
+    let w = sub3(p, &c.origin());
+    let (ee1, ee2) = (dot_n(&e1, &e1), dot_n(&e2, &e2));
+    let (x, y) = (ee1.mul(ruling.a()), ee2.mul(ruling.b()));
+    let circle = x.mul(ruling.a()).add(&y.mul(ruling.b()));
+    let same = |a: &NumDef, b: &NumDef| a.cmp_value(b) == Ordering::Equal;
+    same(&dot_n(&w, &e1), &x)
+        && same(&dot_n(&w, &e2), &y)
+        && same(&circle, &NumDef::rat(c.r2().clone()))
+}
+
+/// The arcs as chart angles, from and to; `None` for the whole circle.
+fn spans(arcs: &[Arc], points: &[CurvePoint], c0: &CylinderRat) -> Vec<Option<(f64, f64)>> {
+    let at = |end: &ArcEnd| match end {
+        ArcEnd::Turn { at, .. } => angle(at, c0),
+        ArcEnd::Singular(i) => angle(&points[*i].at, c0),
+    };
+    arcs.iter()
+        .map(|arc| match arc {
+            Arc::Round => None,
+            Arc::Between([from, to]) => Some((at(from), at(to))),
+        })
+        .collect()
 }
 
 /// A cylinder about the `z` axis with its seam toward `ref_dir`.
@@ -330,12 +361,23 @@ fn upright(r2: i128, ref_dir: [i128; 3]) -> CylinderRat {
     cyl([0, 0, 0], [0, 0, 1], ref_dir, r2)
 }
 
+fn branch(arc: usize, upper: bool) -> Branch {
+    Branch { arc, upper }
+}
+
+fn anchored(piece: &Piece) -> (usize, AnchorAt) {
+    match piece.ends {
+        PieceEnds::Closed { anchor, at } => (anchor, at),
+        ends => panic!("a closed piece: {ends:?}"),
+    }
+}
+
 fn is_at(p: &[NumDef; 3], want: [NumDef; 3]) -> bool {
     same_point(p, &want)
 }
 
 /// **Each way two crossing cylinders meet, by its counts** — singular points, isolated points,
-/// turns, arcs, branches, pieces, anchors — in both orders of the pair, with the number of
+/// turns, arcs, pieces, anchors — in both orders of the pair, with the number of
 /// pieces the same either way.
 #[test]
 fn a_pairs_curve_is_its_points_and_pieces() {
@@ -345,64 +387,64 @@ fn a_pairs_curve_is_its_points_and_pieces() {
             "apart",
             upright(1, x),
             cyl([5, 0, 0], [0, 1, 0], x, 1),
-            [0, 0, 0, 0, 0, 0, 0],
-            [0, 0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0],
+            [0, 0, 0, 0, 0, 0],
         ),
         (
             "touching from outside",
             upright(1, x),
             cyl([2, 0, 0], [0, 1, 0], x, 1),
-            [0, 1, 0, 0, 0, 0, 0],
-            [0, 1, 0, 0, 0, 0, 0],
+            [0, 1, 0, 0, 0, 0],
+            [0, 1, 0, 0, 0, 0],
         ),
         (
             "partly through",
             upright(1, x),
             cyl([1, 0, 0], [0, 1, 0], x, 1),
-            [0, 0, 2, 1, 2, 1, 1],
-            [0, 0, 2, 1, 2, 1, 1],
+            [0, 0, 2, 1, 1, 1],
+            [0, 0, 2, 1, 1, 1],
         ),
         (
             "through, the thinner first",
             upright(1, x),
             cyl([0, 0, 0], [1, 0, 0], [0, 1, 0], 4),
-            [0, 0, 0, 1, 2, 2, 2],
-            [0, 0, 4, 2, 4, 2, 2],
+            [0, 0, 0, 1, 2, 2],
+            [0, 0, 4, 2, 2, 2],
         ),
         (
             "touching from inside, the thinner first",
             upright(1, x),
             cyl([1, 0, 0], [0, 1, 0], x, 4),
-            [1, 0, 0, 1, 2, 2, 0],
-            [1, 0, 2, 2, 4, 2, 0],
+            [1, 0, 0, 1, 2, 0],
+            [1, 0, 2, 2, 2, 0],
         ),
         (
             "one radius, axes that meet",
             upright(1, x),
             cyl([0, 0, 0], [0, 1, 0], x, 1),
-            [2, 0, 0, 2, 4, 4, 0],
-            [2, 0, 0, 2, 4, 4, 0],
+            [2, 0, 0, 2, 4, 0],
+            [2, 0, 0, 2, 4, 0],
         ),
         (
             "one radius, a seam turned off the singular points",
             upright(1, [1, 1, 0]),
             cyl([0, 0, 0], [0, 1, 0], [1, 0, 1], 1),
-            [2, 0, 0, 2, 4, 4, 0],
-            [2, 0, 0, 2, 4, 4, 0],
+            [2, 0, 0, 2, 4, 0],
+            [2, 0, 0, 2, 4, 0],
         ),
         (
             "through, the thicker first with its seam turned",
             upright(4, [1, 2, 0]),
             cyl([0, 0, 0], [1, 0, 0], [0, 1, 1], 1),
-            [0, 0, 4, 2, 4, 2, 2],
-            [0, 0, 0, 1, 2, 2, 2],
+            [0, 0, 4, 2, 2, 2],
+            [0, 0, 0, 1, 2, 2],
         ),
         (
             "partly through, an axis of another length and a slanted seam",
             cyl([0, 0, 0], [0, 0, 3], [1, 1, 2], 1),
             cyl([1, 1, 0], [2, -2, 0], [0, 0, 1], 1),
-            [0, 0, 2, 1, 2, 1, 1],
-            [0, 0, 2, 1, 2, 1, 1],
+            [0, 0, 2, 1, 1, 1],
+            [0, 0, 2, 1, 1, 1],
         ),
     ] {
         let (there, back) = (read(&c0, &c1), read(&c1, &c0));
@@ -443,7 +485,7 @@ fn a_closed_piece_is_anchored_at_its_first_point() {
         assert!(anchors.len() == 1 && seam.len() == 2);
         assert!(sector(anchors[0], &c0) == 0 && same_point(anchors[0], &seam[0]));
         assert!(is_at(anchors[0], low));
-        assert_eq!(got.pieces[0].anchor, Some(0));
+        assert_eq!(anchored(&got.pieces[0]), (0, AnchorAt::Seam));
     }
     // Two pieces that wind about the first cylinder: one point of the seam each, the lower
     // piece first.
@@ -453,8 +495,8 @@ fn a_closed_piece_is_anchored_at_its_first_point() {
     assert!(anchors.len() == 2 && seam.len() == 2);
     for (k, (a, s)) in anchors.iter().zip(&seam).enumerate() {
         assert!(sector(a, &c0) == 0 && same_point(a, s));
-        assert_eq!(got.pieces[k].anchor, Some(k));
-        assert_eq!(got.branches[got.pieces[k].branches[0].0].upper, k == 1);
+        assert_eq!(anchored(&got.pieces[k]), (k, AnchorAt::Seam));
+        assert_eq!(got.pieces[k].branches[0].0.upper, k == 1);
     }
     assert!(is_at(anchors[0], [int(1), int(0), int(-2)]));
     // The thicker first: the piece across the seam is anchored on it, the other at the turn
@@ -466,6 +508,8 @@ fn a_closed_piece_is_anchored_at_its_first_point() {
     assert!(sector(anchors[0], &c0) == 0 && same_point(anchors[0], &seam[0]));
     assert!(is_at(anchors[0], [int(2), int(0), int(-1)]));
     assert!(is_at(anchors[1], [s3.neg(), int(1), int(0)]));
+    assert_eq!(anchored(&got.pieces[0]), (1, AnchorAt::ArcStart));
+    assert_eq!(anchored(&got.pieces[1]), (0, AnchorAt::Seam));
     // The seam is the turn the arc starts at, and the turn it ends at.
     for (centre, seam_starts) in [(1, true), (-1, false)] {
         let (c0, c1) = (upright(1, x), cyl([0, centre, 0], [1, 0, 0], [0, 1, 0], 1));
@@ -475,10 +519,17 @@ fn a_closed_piece_is_anchored_at_its_first_point() {
         assert!(sector(anchors[0], &c0) == 0 && same_point(anchors[0], &seam[0]));
         assert!(is_at(anchors[0], [int(1), int(0), int(0)]));
         // The arc is the half past the seam, from it, or the other half, back to it.
-        let [BranchEnd::Turn(from), BranchEnd::Turn(to)] = &got.branches[0].ends else {
+        let Arc::Between([ArcEnd::Turn { at: from, .. }, ArcEnd::Turn { at: to, .. }]) =
+            &got.arcs[0]
+        else {
             panic!("two turns");
         };
-        let (seam_end, other) = if seam_starts { (from, to) } else { (to, from) };
+        let (seam_end, other, at) = if seam_starts {
+            (from, to, AnchorAt::ArcStart)
+        } else {
+            (to, from, AnchorAt::ArcEnd)
+        };
+        assert_eq!(anchored(&got.pieces[0]), (0, at));
         assert!(sector(seam_end, &c0) == 0 && sector(other, &c0) == 2);
     }
     // A piece in one half, clear of the seam: the turn nearer the seam, `(√3, 1, 0)`.
@@ -506,18 +557,21 @@ fn a_tangency_is_singular_or_isolated() {
     let singular = got.kinds(PointKind::Singular);
     assert!(singular.len() == 1 && is_at(singular[0], [int(-1), int(0), int(0)]));
     for (k, piece) in got.pieces.iter().enumerate() {
-        assert_eq!(piece.ends, Some([0, 0]));
-        assert_eq!(piece.branches, vec![(k, true)]);
+        assert_eq!(piece.ends, PieceEnds::Returns(0));
+        assert_eq!(piece.branches, vec![(branch(0, k == 1), true)]);
     }
     // The thicker first touches on its seam, with a turn on either side: each piece leaves the
     // point by one branch and comes back by the other.
     let got = read(&upright(4, x), &cyl([1, 0, 0], [0, 1, 0], x, 1));
-    assert_eq!(got.counts(), [1, 0, 2, 2, 4, 2, 0]);
+    assert_eq!(got.counts(), [1, 0, 2, 2, 2, 0]);
     assert!(got.points[0].kind == PointKind::Singular);
     assert!(is_at(&got.points[0].at, [int(2), int(0), int(0)]));
-    assert_eq!(got.pieces[0].branches, vec![(0, true), (1, false)]);
-    assert_eq!(got.pieces[1].branches, vec![(2, false), (3, true)]);
-    assert!(got.pieces.iter().all(|p| p.ends == Some([0, 0])));
+    let run = |arc: usize, forward: bool| {
+        vec![(branch(arc, false), forward), (branch(arc, true), !forward)]
+    };
+    assert_eq!(got.pieces[0].branches, run(0, true));
+    assert_eq!(got.pieces[1].branches, run(1, false));
+    assert!(got.pieces.iter().all(|p| p.ends == PieceEnds::Returns(0)));
     // One radius: the two points in the chart order of a seam turned an eighth, and four pieces
     // from the first to the second.
     let got = read(
@@ -528,11 +582,9 @@ fn a_tangency_is_singular_or_isolated() {
     assert!(is_at(singular[0], [int(-1), int(0), int(0)]));
     assert!(is_at(singular[1], [int(1), int(0), int(0)]));
     // The arc from the first point to the second, and the one from the second back to it.
-    let ends: Vec<Option<[usize; 2]>> = got.pieces.iter().map(|p| p.ends).collect();
-    assert_eq!(
-        ends,
-        [Some([0, 1]), Some([0, 1]), Some([1, 0]), Some([1, 0])]
-    );
+    let ends: Vec<PieceEnds> = got.pieces.iter().map(|p| p.ends).collect();
+    let open = |from: usize, to: usize| PieceEnds::Open { from, to };
+    assert_eq!(ends, [open(0, 1), open(0, 1), open(1, 0), open(1, 0)]);
 }
 
 /// **Parallel axes share rulings, and one surface is said to be one**: the list is the one a
@@ -580,19 +632,7 @@ fn the_models_corpus_has_its_curves() {
         }
         let got = read(&case.c0, &case.c1);
         crossing += 1;
-        let arcs: Vec<Option<(f64, f64)>> = got
-            .branches
-            .iter()
-            .step_by(2)
-            .map(|b| {
-                let at = |end: &BranchEnd| match end {
-                    BranchEnd::Turn(p) => Some(angle(p, &case.c0)),
-                    BranchEnd::Singular(i) => Some(angle(&got.points[*i].at, &case.c0)),
-                    BranchEnd::Winds => None,
-                };
-                at(&b.ends[0]).zip(at(&b.ends[1]))
-            })
-            .collect();
+        let arcs = spans(&got.arcs, &got.points, &case.c0);
         let Some(found) = meet(&case.plane, &case.c0, &case.c1) else {
             continue;
         };

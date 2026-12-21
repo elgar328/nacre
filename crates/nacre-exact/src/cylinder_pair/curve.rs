@@ -1,7 +1,7 @@
 //! The curve two cylinders share by themselves ([`pair_curve`]).
 
 use super::plane::{PairMeet, meet_on};
-use super::{Pair, Q, cross, dot, rat_leaf};
+use super::{Pair, Q, Ruling, cross, dot, rat_leaf};
 use crate::{CylinderRat, NumDef, Orient};
 use num_traits::{One, Zero};
 
@@ -34,10 +34,9 @@ pub enum PairCurve {
     Curve {
         /// The points that are vertices, in the first cylinder's chart order.
         points: Vec<CurvePoint>,
-        /// Two for each arc of the circle whose rulings cut the second cylinder twice: the lower
-        /// crossing and the upper, along the first axis. The arcs are numbered from the seam by
-        /// where they start.
-        branches: Vec<Branch>,
+        /// The arcs of the circle whose rulings cut the second cylinder twice, numbered from the
+        /// seam by where they start.
+        arcs: Vec<Arc>,
         /// The smooth pieces of the curve, each the edge it will be.
         pieces: Vec<Piece>,
     },
@@ -47,6 +46,8 @@ pub enum PairCurve {
 #[derive(Clone, Debug)]
 pub struct CurvePoint {
     pub at: [NumDef; 3],
+    /// The ruling of the first cylinder it is on.
+    pub ruling: Ruling,
     pub kind: PointKind,
 }
 
@@ -63,26 +64,32 @@ pub enum PointKind {
     Anchor,
 }
 
-/// One crossing of the rulings over one arc.
+/// The rulings between two that touch, going about the axis; each cuts the second cylinder twice.
 #[derive(Clone, Debug)]
-pub struct Branch {
-    pub arc: usize,
-    /// The upper crossing along the first axis, or the lower.
-    pub upper: bool,
-    /// Where the arc starts and where it ends, going about the axis.
-    pub ends: [BranchEnd; 2],
+pub enum Arc {
+    /// Every ruling: none touches.
+    Round,
+    /// From where the arc starts to where it ends — one ruling twice where the arc is the circle
+    /// but for that ruling.
+    Between([ArcEnd; 2]),
 }
 
-/// What a branch comes to at an end of its arc.
+/// The ruling an arc comes to at an end: it touches the second cylinder.
 #[derive(Clone, Debug)]
-pub enum BranchEnd {
-    /// The ruling touches the second cylinder: the arc's other branch goes on from this point.
-    /// It cuts nothing, and is a vertex only where it is a piece's anchor.
-    Turn([NumDef; 3]),
+pub enum ArcEnd {
+    /// The arc's two crossings go on into each other from this point. It cuts nothing, and is a
+    /// vertex only where it is a piece's anchor.
+    Turn { at: [NumDef; 3], ruling: Ruling },
     /// A singular point, by its index in the points.
     Singular(usize),
-    /// The arc is the whole circle: the branch closes on itself.
-    Winds,
+}
+
+/// One crossing of the rulings over one arc: the upper along the first axis, or the lower.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Branch {
+    /// The arc, by its index.
+    pub arc: usize,
+    pub upper: bool,
 }
 
 /// A smooth piece of the curve: branches joined at their turns, cut at singular points.
@@ -90,12 +97,30 @@ pub enum BranchEnd {
 pub struct Piece {
     /// The branches in the order the piece runs through them, each with whether it is run in
     /// the direction of its arc.
-    pub branches: Vec<(usize, bool)>,
-    /// The singular points it runs from and to, by index — one twice where it comes back to the
-    /// point it left. `None`: a closed piece through no singular point.
-    pub ends: Option<[usize; 2]>,
-    /// The anchor of a closed piece through no singular point, by its index in the points.
-    pub anchor: Option<usize>,
+    pub branches: Vec<(Branch, bool)>,
+    pub ends: PieceEnds,
+}
+
+/// Where a piece starts and ends. The points are named by their index.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PieceEnds {
+    /// From one singular point to the other.
+    Open { from: usize, to: usize },
+    /// From a singular point back to it.
+    Returns(usize),
+    /// Closed through no singular point, and given one vertex.
+    Closed { anchor: usize, at: AnchorAt },
+}
+
+/// Where on a closed piece its anchor is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum AnchorAt {
+    /// The turn the piece's arc starts at.
+    ArcStart,
+    /// The turn the piece's arc ends at.
+    ArcEnd,
+    /// Inside the piece's first branch, where that crosses the seam.
+    Seam,
 }
 
 /// The places a ruling can touch at, in the round about the axis from the highest ruling, two
@@ -114,6 +139,7 @@ struct Touch {
     /// Its place in the round.
     place: u8,
     at: [NumDef; 3],
+    ruling: Ruling,
     /// A line touching the circle here, where two rulings would cross it.
     tangent: bool,
     /// The arc that starts here has `|L| < K`.
@@ -143,7 +169,10 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
         .sqrt()
         .expect("a positive rational has a root");
 
-    let touching = |a: &NumDef, b: &NumDef| pair.point(a, b, &pair.middle(a, b));
+    let touching = |a: NumDef, b: NumDef| {
+        let at = pair.point(&a, &b, &pair.middle(&a, &b));
+        (at, Ruling::new(a, b))
+    };
 
     // A line `L = ±K` over the circle: its nearest point to the centre is `κ·(l₁/E₁, l₂/E₂)`
     // for `κ = (±K − l₀)/spread`, and its two points are that `∓ τ·(l₂, −l₁)`.
@@ -168,9 +197,11 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
                 // The line touches the circle at the highest ruling or the lowest, and the
                 // curve crosses itself there exactly where `|L| < K` on both sides.
                 let highest = level.sign() == Orient::Positive;
+                let (at, ruling) = touching(fa, fb);
                 touches.push(Touch {
                     place: if highest { HIGHEST } else { LOWEST },
-                    at: touching(&fa, &fb),
+                    at,
+                    ruling,
                     tangent: true,
                     opens: upper_line == highest,
                 });
@@ -183,15 +214,19 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
                 // `L` falls about the axis at the point `−τ·(l₂, −l₁)` from the foot and rises
                 // at the other.
                 let (ta, tb) = (tau.mul(&l2n), tau.mul(&l1n));
+                let (at, ruling) = touching(fa.sub(&ta), fb.add(&tb));
                 touches.push(Touch {
                     place: if upper_line { FALLS_OVER } else { FALLS_UNDER },
-                    at: touching(&fa.sub(&ta), &fb.add(&tb)),
+                    at,
+                    ruling,
                     tangent: false,
                     opens: upper_line,
                 });
+                let (at, ruling) = touching(fa.add(&ta), fb.sub(&tb));
                 touches.push(Touch {
                     place: if upper_line { RISES_OVER } else { RISES_UNDER },
-                    at: touching(&fa.add(&ta), &fb.sub(&tb)),
+                    at,
+                    ruling,
                     tangent: false,
                     opens: !upper_line,
                 });
@@ -226,17 +261,17 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
     touches.sort_by_key(|t| (t.place + ROUND - seam) % ROUND);
 
     // The two points of the curve on the seam ruling, the lower first, where it cuts twice.
-    let on_seam = || -> Vec<[NumDef; 3]> {
-        let zero = rat_leaf(&Q::zero());
-        pair.heights(&seam_a, &zero)
+    let on_seam = || -> Vec<CurvePoint> {
+        let seam = Ruling::new(seam_a.clone(), rat_leaf(&Q::zero()));
+        pair.heights(seam.a(), seam.b())
             .expect("the axes are not parallel")
             .iter()
-            .map(|z| pair.point(&seam_a, &zero, z))
+            .map(|z| CurvePoint {
+                at: pair.point(seam.a(), seam.b(), z),
+                ruling: seam.clone(),
+                kind: PointKind::Anchor,
+            })
             .collect()
-    };
-    let anchor = |at: [NumDef; 3]| CurvePoint {
-        at,
-        kind: PointKind::Anchor,
     };
 
     let count = touches.len();
@@ -245,24 +280,21 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
         if rat_leaf(&(&k2 - &l0 * &l0)).sign() != Orient::Positive {
             return PairCurve::Curve {
                 points: Vec::new(),
-                branches: Vec::new(),
+                arcs: Vec::new(),
                 pieces: Vec::new(),
             };
         }
-        let winds = |upper: bool| Branch {
-            arc: 0,
-            upper,
-            ends: [BranchEnd::Winds, BranchEnd::Winds],
-        };
-        let piece = |branch: usize| Piece {
-            branches: vec![(branch, true)],
-            ends: None,
-            anchor: Some(branch),
+        let piece = |upper: bool| Piece {
+            branches: vec![(Branch { arc: 0, upper }, true)],
+            ends: PieceEnds::Closed {
+                anchor: usize::from(upper),
+                at: AnchorAt::Seam,
+            },
         };
         return PairCurve::Curve {
-            points: on_seam().into_iter().map(anchor).collect(),
-            branches: vec![winds(false), winds(true)],
-            pieces: vec![piece(0), piece(1)],
+            points: on_seam(),
+            arcs: vec![Arc::Round],
+            pieces: vec![piece(false), piece(true)],
         };
     }
 
@@ -283,7 +315,7 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
     let mut points: Vec<CurvePoint> = Vec::new();
     let across_seam = closes(count - 1) && !first_on_seam;
     if across_seam {
-        points.extend(on_seam().into_iter().next().map(anchor));
+        points.extend(on_seam().into_iter().next());
     }
     // Per touch: the point it is, if it is one.
     let mut point_of: Vec<Option<usize>> = Vec::with_capacity(count);
@@ -301,59 +333,68 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
         point_of.push(Some(points.len()));
         points.push(CurvePoint {
             at: touch.at.clone(),
+            ruling: touch.ruling.clone(),
             kind,
         });
     }
 
-    let end = |e: usize| match point_of[e] {
-        Some(index) if touches[e].tangent => BranchEnd::Singular(index),
-        _ => BranchEnd::Turn(touches[e].at.clone()),
-    };
     let singular = |e: usize| point_of[e].filter(|_| touches[e].tangent);
-    let (mut branches, mut pieces): (Vec<Branch>, Vec<Piece>) = (Vec::new(), Vec::new());
+    let end = |e: usize| match singular(e) {
+        Some(index) => ArcEnd::Singular(index),
+        None => ArcEnd::Turn {
+            at: touches[e].at.clone(),
+            ruling: touches[e].ruling.clone(),
+        },
+    };
+    let (mut arcs, mut pieces): (Vec<Arc>, Vec<Piece>) = (Vec::new(), Vec::new());
     for i in (0..count).filter(|&i| touches[i].opens) {
-        let (next, arc, lower) = ((i + 1) % count, branches.len() / 2, branches.len());
-        let upper = lower + 1;
-        for upper in [false, true] {
-            branches.push(Branch {
-                arc,
-                upper,
-                ends: [end(i), end(next)],
-            });
-        }
+        let next = (i + 1) % count;
+        let [lower, upper] = [false, true].map(|upper| Branch {
+            arc: arcs.len(),
+            upper,
+        });
+        arcs.push(Arc::Between([end(i), end(next)]));
+        let (out, back) = (
+            vec![(lower, true), (upper, false)],
+            vec![(lower, false), (upper, true)],
+        );
         match (singular(i), singular(next)) {
-            (None, None) => pieces.push(Piece {
-                branches: vec![(lower, true), (upper, false)],
-                ends: None,
-                anchor: match anchored_at(i) {
-                    Some(e) => point_of[e],
-                    None => Some(0),
-                },
-            }),
+            (None, None) => {
+                let (anchor, at) = match anchored_at(i) {
+                    Some(e) if e == i => (point_of[e], AnchorAt::ArcStart),
+                    Some(e) => (point_of[e], AnchorAt::ArcEnd),
+                    None => (Some(0), AnchorAt::Seam),
+                };
+                let anchor = anchor.expect("the turn a closed piece is anchored at is a point");
+                pieces.push(Piece {
+                    branches: out,
+                    ends: PieceEnds::Closed { anchor, at },
+                });
+            }
             (Some(s), None) => pieces.push(Piece {
-                branches: vec![(lower, true), (upper, false)],
-                ends: Some([s, s]),
-                anchor: None,
+                branches: out,
+                ends: PieceEnds::Returns(s),
             }),
             (None, Some(s)) => pieces.push(Piece {
-                branches: vec![(lower, false), (upper, true)],
-                ends: Some([s, s]),
-                anchor: None,
+                branches: back,
+                ends: PieceEnds::Returns(s),
             }),
             (Some(from), Some(to)) => {
-                for branch in [lower, upper] {
-                    pieces.push(Piece {
-                        branches: vec![(branch, true)],
-                        ends: Some([from, to]),
-                        anchor: None,
-                    });
-                }
+                let ends = if from == to {
+                    PieceEnds::Returns(from)
+                } else {
+                    PieceEnds::Open { from, to }
+                };
+                pieces.extend([lower, upper].map(|branch| Piece {
+                    branches: vec![(branch, true)],
+                    ends,
+                }));
             }
         }
     }
     PairCurve::Curve {
         points,
-        branches,
+        arcs,
         pieces,
     }
 }

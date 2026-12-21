@@ -14,10 +14,14 @@
 //! themselves: the rulings of parallel axes, or a curve as its smooth pieces and the points
 //! that are its vertices, in the same chart order.
 
+mod chart;
 mod curve;
 mod plane;
 
-pub use curve::{Branch, BranchEnd, CurvePoint, PairCurve, Piece, PointKind, pair_curve};
+pub use chart::Ruling;
+pub use curve::{
+    AnchorAt, Arc, ArcEnd, Branch, CurvePoint, PairCurve, Piece, PieceEnds, PointKind, pair_curve,
+};
 pub use plane::{PairMeet, plane_cylinder_pair};
 
 use crate::{BigRat, CylinderRat, NumDef, Orient, Rat};
