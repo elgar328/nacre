@@ -1,0 +1,152 @@
+//! The points a plane and two cylinders share ([`plane_cylinder_pair`]).
+//!
+//! **One coordinate carries the order.** The second cylinder, with `z` taken from the plane, is
+//! a conic `G(a, b) = g₂b² + g₁(a)·b + g₀(a)`; where the plane runs along the axis and has no `z`
+//! to give, `G` is the plane itself. On the first cylinder `b² = −c/E₂` with `c = E₁a² − r²`, so
+//! `G = 0` reads `h + E₂g₁·b = 0` for `h = E₂g₀ − g₂c`, and a shared point's `a` is a root of
+//! `R(a) = h² + g₁²·c·E₂`, of degree four at most. Its distinct real roots, ascending, are the
+//! candidates; each is one stated number, and `b` and `z` are expressions over it.
+//!
+//! **At a root `a`.** `−c/E₂` negative: no point, the root is off the cylinder. Zero: `b = 0`,
+//! the seam (`a > 0`) or the ruling opposite it. Positive: `b = −h/(E₂g₁)` where `g₁(a) ≠ 0`,
+//! and both `b = ±√(−c/E₂)` where it is zero — the one place a root sits under `b`, and there
+//! `a` is a root of a polynomial of degree two at most.
+//!
+//! **The order.** The seam; the half `b > 0` by `a` descending; the opposite ruling; the half
+//! `b < 0` by `a` ascending. Two roots are never compared: their index is their order.
+//!
+//! **The height.** A plane across the axis gives `z` from `(a, b)`. A plane along it holds the
+//! whole ruling at `(a, b)`, and the second cylinder cuts that ruling in the roots of a quadratic
+//! in `z` ([`Pair::heights`]), the lower first.
+//!
+//! **No point to name.** `R` zero as a polynomial: the plane holds a whole curve of the pair. A
+//! ruling the plane holds lying whole in the second cylinder — which parallel axes alone allow.
+
+use super::{Pair, Q, at, dot, poly_comb, poly_mul, q, rat_leaf};
+use crate::quad::{SeamClass, seam_class};
+use crate::{CylinderRat, NumDef, Orient, Rat};
+use num_bigint::BigInt;
+use num_traits::{One, Zero};
+
+/// What a plane and two cylinders have in common.
+#[derive(Clone, Debug)]
+pub enum PairMeet {
+    /// The points, in the chart order of the first cylinder.
+    Points(Vec<[NumDef; 3]>),
+    /// The plane holds a whole curve of the pair: there is no point to name.
+    Curve,
+}
+
+/// **The points `plane`, `c0` and `c1` share, in `c0`'s chart order** — the angle about its axis,
+/// the seam first, and at one angle the height along its stated axis direction.
+///
+/// `plane` is `[n, d]` for `n·x + d = 0`, `n` not zero. Coordinates are in the frame the three
+/// are stated in. Exact and total: the arithmetic is unbounded, and every branch is a sign the
+/// number machine decides.
+pub fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat) -> PairMeet {
+    let pair = Pair::new(c0, c1);
+    let [n0, n1, n2, d] = plane.map(q);
+    let n = [n0, n1, n2];
+    meet_on(
+        &pair,
+        &[
+            dot(&n, &pair.o) + d,
+            dot(&n, &pair.e1),
+            dot(&n, &pair.e2),
+            dot(&n, &pair.m),
+        ],
+    )
+}
+
+/// [`plane_cylinder_pair`] for a plane stated over the frame: `p₀ + p₁a + p₂b + p₃z = 0`.
+pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
+    let two = Q::from_integer(BigInt::from(2));
+    // `c = E₁a² − r²`.
+    let c = [-pair.r2.clone(), Q::zero(), pair.ee1.clone()];
+    let across = !p[3].is_zero();
+    let (g2, g1, g0) = if across {
+        // `z` from the plane turns each basis vector into `p₃·vᵢ − pᵢ·m`: the form times `p₃²`.
+        let f = &pair.form;
+        let g = |i: usize, j: usize| {
+            &p[3] * (&p[3] * &f[i][j] - &p[i] * &f[3][j] - &p[j] * &f[i][3])
+                + &p[i] * &p[j] * &f[3][3]
+        };
+        (
+            g(2, 2),
+            vec![&two * g(0, 2), &two * g(1, 2)],
+            vec![g(0, 0), &two * g(0, 1), g(1, 1)],
+        )
+    } else {
+        (
+            Q::zero(),
+            vec![p[2].clone()],
+            vec![p[0].clone(), p[1].clone()],
+        )
+    };
+    // `h = E₂g₀ − g₂c`, and `R = h² + g₁²·c·E₂`.
+    let h = poly_comb(&pair.ee2, &g0, &-g2, &c);
+    let r = poly_comb(
+        &Q::one(),
+        &poly_mul(&h, &h),
+        &pair.ee2,
+        &poly_mul(&poly_mul(&g1, &g1), &c),
+    );
+    if r.iter().all(Q::is_zero) {
+        return PairMeet::Curve;
+    }
+    let stated: Vec<NumDef> = r.iter().map(rat_leaf).collect();
+    let roots = NumDef::real_roots(&stated);
+
+    // The points of the first cylinder on the conic, as `(a, b)`, keyed by the chart order.
+    let (zero, inv_ee2) = (rat_leaf(&Q::zero()), rat_leaf(&pair.ee2.recip()));
+    let mut on_rim: Vec<((SeamClass, usize), NumDef, NumDef)> = Vec::new();
+    for (j, a) in roots.iter().enumerate() {
+        // `b² = −c/E₂`: a root that makes it negative is off the cylinder.
+        let Some(root) = at(&c, a).neg().mul(&inv_ee2).sqrt() else {
+            continue;
+        };
+        if root.sign() == Orient::Zero {
+            // `a` is not zero where `b` is: the point is on the circle.
+            let Some(sector) = seam_class(Orient::Zero, a.sign()) else {
+                continue;
+            };
+            on_rim.push(((sector, j), a.clone(), zero.clone()));
+            continue;
+        }
+        // The quotient is refused exactly where `g₁` is zero at this root, and there the conic
+        // holds both points of the cylinder over `a`.
+        match at(&h, a).neg().div(&at(&g1, a).mul(&rat_leaf(&pair.ee2))) {
+            Some(b) if b.sign() == Orient::Negative => {
+                on_rim.push(((SeamClass::Lower, j), a.clone(), b));
+            }
+            // Descending in `a`.
+            Some(b) => on_rim.push(((SeamClass::Upper, usize::MAX - j), a.clone(), b)),
+            None => {
+                on_rim.push(((SeamClass::Upper, usize::MAX - j), a.clone(), root.clone()));
+                on_rim.push(((SeamClass::Lower, j), a.clone(), root.neg()));
+            }
+        }
+    }
+    on_rim.sort_by_key(|(key, ..)| *key);
+
+    let mut points = Vec::new();
+    if across {
+        let inv = rat_leaf(&-p[3].recip());
+        for (_, a, b) in &on_rim {
+            let z = rat_leaf(&p[0])
+                .add(&rat_leaf(&p[1]).mul(a))
+                .add(&rat_leaf(&p[2]).mul(b))
+                .mul(&inv);
+            points.push(pair.point(a, b, &z));
+        }
+        return PairMeet::Points(points);
+    }
+    // The plane holds the ruling at `(a, b)`.
+    for (_, a, b) in &on_rim {
+        let Some(heights) = pair.heights(a, b) else {
+            return PairMeet::Curve;
+        };
+        points.extend(heights.iter().map(|z| pair.point(a, b, z)));
+    }
+    PairMeet::Points(points)
+}
