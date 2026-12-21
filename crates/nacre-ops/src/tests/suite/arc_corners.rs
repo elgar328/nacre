@@ -211,6 +211,42 @@ fn the_rank_follows_the_seam_of_the_first_cylinder() {
     }
 }
 
+/// **Two statements of one surface have no list of feet, and that is no overflow.** A pair that
+/// shares every ruling answers the empty list, as a pair that shares none does; a pair that
+/// touches shares one.
+#[test]
+fn one_surface_stated_twice_has_no_feet() {
+    let r = Rat::from_int;
+    let cyl = |o: [i128; 3], d: [i128; 3], e: [i128; 3], r2: i128| {
+        nacre_topo::CylinderRat::new(
+            o.map(r),
+            d.map(r),
+            e.map(r),
+            nacre_exact::BigRat::from(r(r2)),
+        )
+        .expect("a cylinder")
+    };
+    let feet = |a: &nacre_topo::CylinderRat, b: &nacre_topo::CylinderRat| {
+        crate::realize::pair_feet(a, b).expect("no overflow")
+    };
+    let first = cyl([5, 0, 0], [0, 0, 1], [1, 0, 0], 25);
+    // The same surface from another point of its axis, along the axis the other way and three
+    // times as long, with another seam; and the same statement twice.
+    let again = cyl([5, 0, 7], [0, 0, -3], [1, 2, 0], 25);
+    assert!(feet(&first, &again).is_empty() && feet(&again, &first).is_empty());
+    assert!(feet(&first, &first).is_empty());
+    // No ruling shared: one inside the other about one axis, and two apart.
+    assert!(feet(&first, &cyl([5, 0, 0], [0, 0, 1], [1, 0, 0], 9)).is_empty());
+    assert!(feet(&first, &cyl([100, 0, 0], [0, 0, 1], [1, 0, 0], 25)).is_empty());
+    // One ruling shared: the two touch along `x = 10, y = 0`.
+    let touching = feet(&first, &cyl([15, 0, 0], [0, 0, 2], [0, 1, 0], 25));
+    assert_eq!(touching.len(), 1);
+    assert_eq!(
+        crate::realize::narrow3(&touching[0]),
+        Some([r(10), r(0), r(0)])
+    );
+}
+
 /// **A moved leaf keeps its corners' names, and the realization finds them where the motion put
 /// them.** Moved, turned a quarter (both fold, so the corners stay exact), turned 30° (no fold: the
 /// met road) about `y` and about the caps' normal, and moved twice — a turn about the caps' normal

@@ -2299,8 +2299,8 @@ fn seam_point_met(
 /// The order is the one every pair is read in ([`nacre_exact::cylinder_pair::plane_cylinder_pair`]),
 /// asked of the plane of the feet: on parallel axes any plane across them gives the same rulings
 /// in the same order, so this one — which the pair alone states — stands for whichever plane the
-/// vertex names. Empty where the two share no ruling (concentric, apart, one surface); `None` on
-/// overflow.
+/// vertex names. Empty where the two have no list of shared rulings: they share none (concentric,
+/// apart), or they are one surface stated twice and share every one. `None` on overflow.
 pub(crate) fn pair_feet(
     c0: &nacre_topo::CylinderRat,
     c1: &nacre_topo::CylinderRat,

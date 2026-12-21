@@ -99,8 +99,9 @@ pub(super) fn pair_def(
     let foot = nacre_exact::axis_plane_meet(&across, at, &c0.dir())
         .ok_or(OpError::PlaneWithoutExactForm)?
         .map(NumDef::from);
-    // No ruling is this corner's only if the sketch put the corner off one of the circles, which
-    // `ArcEndOffCircle` refuses before a prism is asked.
+    // No ruling is this corner's where the sketch put the corner off one of the circles, which
+    // `ArcEndOffCircle` refuses before a prism is asked, or where the two handles state one
+    // surface, which has no list of rulings.
     let rank = feet
         .iter()
         .position(|f| (0..3).all(|k| f[k].cmp_value(&foot[k]) == core::cmp::Ordering::Equal))
