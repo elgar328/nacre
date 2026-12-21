@@ -1,7 +1,8 @@
 //! The curve two cylinders share by themselves ([`pair_curve`]).
 
+use super::height::Conic;
 use super::plane::{PairMeet, meet_on};
-use super::{Pair, Q, Ruling, cross, dot, rat_leaf};
+use super::{Pair, Q, Ruling, rat_leaf};
 use crate::{CylinderRat, NumDef, Orient};
 use num_traits::{One, Zero};
 
@@ -72,6 +73,21 @@ pub enum Arc {
     /// From where the arc starts to where it ends — one ruling twice where the arc is the circle
     /// but for that ruling.
     Between([ArcEnd; 2]),
+}
+
+impl Arc {
+    /// The rulings it starts and ends at, among the curve's points where it ends at one; `None`
+    /// where it is every ruling.
+    pub fn ends<'a>(&'a self, points: &'a [CurvePoint]) -> Option<[&'a Ruling; 2]> {
+        let ruling = |end: &'a ArcEnd| match end {
+            ArcEnd::Turn { ruling, .. } => ruling,
+            ArcEnd::Singular(i) => &points[*i].ruling,
+        };
+        match self {
+            Arc::Round => None,
+            Arc::Between([from, to]) => Some([ruling(from), ruling(to)]),
+        }
+    }
 }
 
 /// The ruling an arc comes to at an end: it touches the second cylinder.
@@ -149,23 +165,26 @@ struct Touch {
 /// **The curve two cylinders share**: what it is made of, and where it gets its vertices.
 /// Exact and total.
 pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
-    let pair = Pair::new(c0, c1);
+    curve_of(&Pair::new(c0, c1))
+}
+
+/// [`pair_curve`] for a pair already read.
+pub(super) fn curve_of(pair: &Pair) -> PairCurve {
     let frame = &pair.frame;
     let (ee1, ee2, cc) = (&frame.ee1, &frame.ee2, &pair.form[3][3]);
     if cc.is_zero() {
         // Any plane across the axes gives the shared rulings; `z = 0` the pair alone states.
         let across = [Q::zero(), Q::zero(), Q::zero(), Q::one()];
-        return match meet_on(&pair, &across) {
+        return match meet_on(pair, &across) {
             PairMeet::Points(feet) => PairCurve::Lines(feet),
             PairMeet::Curve => PairCurve::OneSurface,
         };
     }
-    let c = cross(&frame.m, &pair.mb);
-    let (l0, l1, l2) = (dot(&pair.w0, &c), dot(&frame.e1, &c), dot(&frame.e2, &c));
+    let Conic([l0, l1, l2, ..]) = pair.offset();
     // `L` on the circle is `l₀ ± ρ` at its ends, `ρ² = r²·(l₁²/E₁ + l₂²/E₂)`.
     let spread = &l1 * &l1 / ee1 + &l2 * &l2 / ee2;
     let rho2 = &frame.r2 * &spread;
-    let k2 = &c1.r2().0 * cc;
+    let k2 = &pair.rb2 * cc;
     let k = rat_leaf(&k2)
         .sqrt()
         .expect("a positive rational has a root");

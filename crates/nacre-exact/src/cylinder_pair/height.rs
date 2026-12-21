@@ -41,7 +41,7 @@ impl Conic {
         ])
     }
 
-    fn linear(g: impl Fn(usize) -> Q) -> Conic {
+    pub(super) fn linear(g: impl Fn(usize) -> Q) -> Conic {
         Conic([g(0), g(1), g(2), Q::zero(), Q::zero(), Q::zero()])
     }
 
@@ -73,7 +73,7 @@ impl Conic {
     }
 
     /// The derivative about the axis, times `√(E₁E₂)`.
-    fn turned(&self, frame: &Frame) -> Conic {
+    pub(super) fn turned(&self, frame: &Frame) -> Conic {
         let [_, a, b, aa, ab, bb] = &self.0;
         let (ee1, ee2) = (&frame.ee1, &frame.ee2);
         let two = Q::from_integer(BigInt::from(2));

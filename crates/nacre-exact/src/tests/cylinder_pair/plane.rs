@@ -160,14 +160,6 @@ fn the_two_orders_about_the_seam_are_one() {
     }
 }
 
-/// `p` slid along `c`'s axis onto the plane across it through its origin.
-fn foot(p: &[NumDef; 3], c: &CylinderRat) -> [NumDef; 3] {
-    let m = c.dir().map(NumDef::from);
-    let w = sub3(p, &c.origin());
-    let t = dot_n(&w, &m).div(&dot_n(&m, &m)).expect("an axis");
-    core::array::from_fn(|k| p[k].sub(&t.mul(&m[k])))
-}
-
 #[test]
 fn a_parallel_pairs_order_does_not_read_the_plane() {
     let mut seen = 0;

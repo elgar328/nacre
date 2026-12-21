@@ -21,9 +21,9 @@ fn on_the_seam(c0: &CylinderRat, c1: &CylinderRat) -> Vec<[NumDef; 3]> {
 /// What `pair_curve` says of a pair with axes that are not parallel, checked against the
 /// coordinates and against an `f64` reading of the two statements.
 pub(super) struct Read {
-    points: Vec<CurvePoint>,
-    arcs: Vec<Arc>,
-    pieces: Vec<Piece>,
+    pub(super) points: Vec<CurvePoint>,
+    pub(super) arcs: Vec<Arc>,
+    pub(super) pieces: Vec<Piece>,
     /// The turns: the ends of arcs where a ruling touches and the curve does not cross itself.
     turns: usize,
 }

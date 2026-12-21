@@ -49,6 +49,24 @@ impl Ruling {
         &self.b
     }
 
+    /// Read rulings and a height on each in one walk, and give the heights' readings — `None`
+    /// where the list cannot be read. The points of one plane are stated over the roots of one
+    /// polynomial, isolated once here and once a ruling by [`Ruling::near`].
+    pub(super) fn read_together(points: &[(Ruling, NumDef)]) -> Option<Vec<HpBounded>> {
+        let places: Vec<NumDef> = points
+            .iter()
+            .flat_map(|(ruling, z)| [ruling.a.clone(), ruling.b.clone(), z.clone()])
+            .collect();
+        let read = NumDef::hp_all(&places, NEAR_BITS)?;
+        let mut heights = Vec::with_capacity(points.len());
+        for ((ruling, _), near) in points.iter().zip(read.as_chunks::<3>().0) {
+            // A ruling already read keeps its reading.
+            let _ = ruling.near.set(Some([near[0].clone(), near[1].clone()]));
+            heights.push(near[2].clone());
+        }
+        Some(heights)
+    }
+
     pub(super) fn near(&self) -> Option<&[HpBounded; 2]> {
         self.near
             .get_or_init(|| {

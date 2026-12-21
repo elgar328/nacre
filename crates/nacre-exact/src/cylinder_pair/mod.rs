@@ -13,6 +13,10 @@
 //! **Heights on one ruling.** [`Pair::section_beside_branch`] and [`Pair::branch_beside_branch`]
 //! say which of two curves of the first cylinder is higher on a ruling, or just beside it.
 //!
+//! **Two statements.** The answers are read on the first cylinder as stated. [`chart_ranks`] and
+//! [`restate()`] say which point and which piece is which where the two are exchanged or stated
+//! another way.
+//!
 //! **The pair without a plane.** [`pair_curve`] reads what the two share by
 //! themselves: the rulings of parallel axes, or a curve as its smooth pieces and the points
 //! that are its vertices, in the same chart order.
@@ -21,12 +25,17 @@ mod chart;
 mod curve;
 mod height;
 mod plane;
+mod restate;
 
 pub use chart::{Frame, Ruling};
 pub use curve::{
     AnchorAt, Arc, ArcEnd, Branch, CurvePoint, PairCurve, Piece, PieceEnds, PointKind, pair_curve,
 };
 pub use plane::{PairMeet, plane_cylinder_pair};
+pub use restate::{Restated, chart_ranks, restate};
+
+use curve::curve_of;
+use height::Conic;
 
 use crate::{BigRat, CylinderRat, NumDef, Orient, Rat};
 use num_bigint::BigInt;
@@ -98,6 +107,8 @@ pub struct Pair {
     /// The first origin from the second, and the second axis.
     w0: V3,
     mb: V3,
+    /// The second squared radius.
+    rb2: Q,
     /// Symmetric: `Σ form[i][j]·xᵢxⱼ` at `x = (1, a, b, z)` is `|w|²|m′|² − (w·m′)² − r′²|m′|²`
     /// for the point's offset `w` from the second origin and the second axis `m′` — zero on the
     /// second cylinder. `form[3][3] = |m × m′|²`, zero exactly where the axes are parallel, and
@@ -120,11 +131,13 @@ impl Pair {
                 form[j][i] = form[i][j].clone();
             }
         }
-        form[0][0] -= &c1.r2().0 * &mbmb;
+        let rb2 = c1.r2().0.clone();
+        form[0][0] -= &rb2 * &mbmb;
         Pair {
             frame,
             w0,
             mb,
+            rb2,
             form,
         }
     }
@@ -148,6 +161,19 @@ impl Pair {
         }
         let half = self.row(3, at);
         Some(NumDef::real_roots(&[q0, half.add(&half), rat_leaf(q2)]))
+    }
+
+    /// `(q₁/2) + q₂·z`, half the derivative of the form along the ruling: at a height of the second
+    /// cylinder, positive at the upper of the two and negative at the lower.
+    fn steepness(&self, at: &Ruling, z: &NumDef) -> NumDef {
+        self.row(3, at).add(&rat_leaf(&self.form[3][3]).mul(z))
+    }
+
+    /// `L = u·(m × m′)` for the ruling's foot `u` from the second origin ([`PairCurve`]).
+    fn offset(&self) -> Conic {
+        let c = cross(&self.frame.m, &self.mb);
+        let along = [&self.w0, &self.frame.e1, &self.frame.e2].map(|v| dot(v, &c));
+        Conic::linear(|i| along[i].clone())
     }
 
     /// The height midway between the two of [`Pair::heights`]: the height of a ruling that

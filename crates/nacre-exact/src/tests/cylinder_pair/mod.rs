@@ -5,6 +5,7 @@ mod chart;
 mod curve;
 mod height;
 mod plane;
+mod restate;
 
 use super::*;
 use crate::cylinder_radial_side_stated;
@@ -191,6 +192,14 @@ fn heights_f64(c0: &CylinderRat, c1: &CylinderRat, theta: f64) -> [f64; 2] {
     let [a, b, c] = quadratic_f64(c0, c1, theta);
     let root = (b * b - 4.0 * a * c).max(0.0).sqrt();
     [(-b - root) / (2.0 * a), (-b + root) / (2.0 * a)]
+}
+
+/// `p` slid along `c`'s axis onto the plane across it through its origin.
+fn foot(p: &[NumDef; 3], c: &CylinderRat) -> [NumDef; 3] {
+    let m = c.dir().map(NumDef::from);
+    let w = sub3(p, &c.origin());
+    let t = dot_n(&w, &m).div(&dot_n(&m, &m)).expect("an axis");
+    core::array::from_fn(|k| p[k].sub(&t.mul(&m[k])))
 }
 
 /// The meet, with every point checked to lie on the three carriers exactly and to follow the

@@ -1,0 +1,176 @@
+//! **One thing under two statements**: the places a list of points takes on another cylinder
+//! ([`chart_ranks`]), and the pieces and points of one curve in two readings of it ([`restate`]).
+
+use super::chart::NEAR_WORK_BITS;
+use super::height::Conic;
+use super::{
+    Arc, Branch, CurvePoint, Frame, Pair, PairCurve, PieceEnds, PointKind, Ruling, curve_of,
+};
+use crate::{CylinderRat, NumDef, Orient};
+
+/// **The place of each point in `c`'s chart order** — the angle about its axis, the seam first,
+/// and on one ruling the height along its stated axis direction. The points are on `c`, no two
+/// the same.
+///
+/// The points a plane shares with two cylinders are ranked by the first of the two; asked of the
+/// second cylinder, or of another statement of the first, this is where each goes in the list
+/// [`super::plane_cylinder_pair`] gives there. So it is for the feet of the rulings a parallel
+/// pair shares. Exact and total.
+pub fn chart_ranks(c: &CylinderRat, points: &[[NumDef; 3]]) -> Vec<usize> {
+    let frame = Frame::new(c);
+    let read: Vec<(Ruling, NumDef)> = points.iter().map(|p| frame.ruling_of(p)).collect();
+    let heights = Ruling::read_together(&read);
+    let above = |i: usize, j: usize| {
+        let near = heights.as_ref()?;
+        near[i].sub(&near[j], NEAR_WORK_BITS).sign()
+    };
+    let mut order: Vec<usize> = (0..points.len()).collect();
+    order.sort_by(|&i, &j| {
+        let ((at, z), (at_j, z_j)) = (&read[i], &read[j]);
+        at.about_seam(at_j).then_with(|| {
+            above(i, j).map_or_else(
+                || z.cmp_value(z_j),
+                |above| Orient::from_positive(above).into(),
+            )
+        })
+    });
+    let mut ranks = vec![0; points.len()];
+    for (rank, i) in order.into_iter().enumerate() {
+        ranks[i] = rank;
+    }
+    ranks
+}
+
+/// How the pieces and the points of one curve are named in another reading of it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Restated {
+    /// For each piece, the piece it is in the other reading, and whether the two run the same way.
+    pub pieces: Vec<(usize, bool)>,
+    /// For each point, the point it is in the other reading. `None` for an anchor: each reading
+    /// puts its own on a closed piece, by its own seam.
+    pub points: Vec<Option<usize>>,
+}
+
+/// **The curve of `from` in the reading of `to`** — [`super::pair_curve`]'s answer for the two cylinders
+/// in one order and stated one way, against its answer for the same two surfaces in either order
+/// and stated any way. `None` where the two are not the same two surfaces, or their axes are
+/// parallel; both lists are empty where the two do not meet. Exact and total.
+///
+/// **A piece is found by one point of it.** Over `to`'s first cylinder the curve has two crossings
+/// a ruling, told apart by the sign of `∂F/∂z`, and an arc or two. Two arcs are there only where
+/// `L` reaches both `K` and `−K` ([`PairCurve`]): it falls all along the one and rises all along
+/// the other, and the one it falls along is the one that starts at `L = K`. Any point inside a
+/// branch will do: `L` turns inside neither of two arcs, and where `∂F/∂z` is zero the point is a
+/// turn of the other reading, on both its crossings — one piece, run opposite ways along the arc —
+/// so either name gives the same answer.
+///
+/// **The way a piece runs needs no sign of its own.** With `n` the normal of each cylinder at a
+/// point and `m` its axis, `(n_A × n_B)·(m_A × n_A) = −|n_A|²·(n_B·m_A)`: whether the tangent
+/// `n_A × n_B` runs right-handed about `A` is the sign of `n_B·m_A`, which is that of `∂F/∂z` —
+/// the upper crossing or the lower. Exchanging the two cylinders turns the tangent round. So the
+/// two readings count the angle the same way along the curve where the crossings are alike,
+/// unless the two are exchanged.
+pub fn restate(from: [&CylinderRat; 2], to: [&CylinderRat; 2]) -> Option<Restated> {
+    let same = |i: usize, j: usize| from[i].same_surface(to[j]);
+    let swapped = if same(0, 0) && same(1, 1) {
+        false
+    } else if same(0, 1) && same(1, 0) {
+        true
+    } else {
+        return None;
+    };
+    let read = |pair: &Pair| match curve_of(pair) {
+        PairCurve::Curve {
+            points,
+            arcs,
+            pieces,
+        } => Some((points, arcs, pieces)),
+        PairCurve::OneSurface | PairCurve::Lines(_) => None,
+    };
+    let [pair, pair_to] = [from, to].map(|[a, b]| Pair::new(a, b));
+    let (points, arcs, pieces) = read(&pair)?;
+    let (points_to, arcs_to, pieces_to) = read(&pair_to)?;
+    let finder = Finder::new(&pair_to, &arcs_to, &points_to);
+
+    let isolated = |p: &CurvePoint| p.kind == PointKind::Isolated;
+    let mut points_out: Vec<Option<usize>> = points
+        .iter()
+        .map(|p| points_to.iter().position(isolated).filter(|_| isolated(p)))
+        .collect();
+    let mut pieces_out = Vec::with_capacity(pieces.len());
+    for piece in &pieces {
+        let (branch, forward) = piece.branches[0];
+        let ruling = pair.frame.ruling_between(arcs[branch.arc].ends(&points));
+        let heights = pair.heights(&ruling).expect("the axes are not parallel");
+        let z = &heights[usize::from(branch.upper)];
+        let there = finder.branch_of(&pair.frame.point(&ruling, z));
+        let (index, forward_to) = pieces_to
+            .iter()
+            .enumerate()
+            .find_map(|(k, p)| {
+                let run = p.branches.iter().find(|(b, _)| *b == there)?;
+                Some((k, run.1))
+            })
+            .expect("every branch is in a piece");
+        let same_turn = (branch.upper == there.upper) != swapped;
+        let same_way = same_turn == (forward == forward_to);
+        match (piece.ends, pieces_to[index].ends) {
+            (PieceEnds::Open { from, to }, PieceEnds::Open { from: f, to: t }) => {
+                let (f, t) = if same_way { (f, t) } else { (t, f) };
+                points_out[from] = Some(f);
+                points_out[to] = Some(t);
+            }
+            (PieceEnds::Returns(p), PieceEnds::Returns(q)) => points_out[p] = Some(q),
+            (PieceEnds::Closed { .. }, PieceEnds::Closed { .. }) => {}
+            _ => unreachable!("one piece, ending in two ways"),
+        }
+        pieces_out.push((index, same_way));
+    }
+    Some(Restated {
+        pieces: pieces_out,
+        points: points_out,
+    })
+}
+
+/// The branches of one reading, to be found by a point.
+struct Finder<'a> {
+    pair: &'a Pair,
+    /// Where `L` rises and falls about the axis.
+    slope: Conic,
+    /// Where there are two arcs: the one `L` falls along, and the other.
+    falls_and_rises: Option<[usize; 2]>,
+}
+
+impl<'a> Finder<'a> {
+    fn new(pair: &'a Pair, arcs: &[Arc], points: &[CurvePoint]) -> Finder<'a> {
+        let l = pair.offset();
+        let falls_and_rises = (arcs.len() == 2).then(|| {
+            let [start, _] = arcs[0].ends(points).expect("one of two arcs has ends");
+            match l.at(start).sign() {
+                Orient::Positive => [0, 1],
+                _ => [1, 0],
+            }
+        });
+        Finder {
+            pair,
+            slope: l.turned(&pair.frame),
+            falls_and_rises,
+        }
+    }
+
+    /// The branch a point of the curve is on, the point not singular. A turn is on two, and the
+    /// lower is named.
+    fn branch_of(&self, p: &[NumDef; 3]) -> Branch {
+        let (ruling, z) = self.pair.frame.ruling_of(p);
+        let arc = match self.falls_and_rises {
+            None => 0,
+            Some([falls, rises]) => match self.slope.at(&ruling).sign() {
+                Orient::Negative => falls,
+                Orient::Positive => rises,
+                Orient::Zero => unreachable!("`L` turns inside neither of two arcs"),
+            },
+        };
+        let upper = self.pair.steepness(&ruling, &z).sign() == Orient::Positive;
+        Branch { arc, upper }
+    }
+}
