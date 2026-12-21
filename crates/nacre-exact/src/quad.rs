@@ -1705,11 +1705,12 @@ fn plane_side_big(plane: &[BigQ; 4], line: &MeetLine, s: &QuadVal) -> Orient {
 }
 
 /// Where a point sits on the seam-cut circle `(0, 2π)` — the four classes the circular order
-/// speaks in. `θ` is measured right-handed about the axis from the seam (`+e₁`, the
-/// axis-perpendicular part of `ref_dir`).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum SeamClass {
-    /// On the seam generator itself (θ = 0) — **outside** the chart, surfaced by name.
+/// speaks in, declared in that order. `θ` is measured right-handed about the axis from the seam
+/// (`+e₁`, the axis-perpendicular part of `ref_dir`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum SeamClass {
+    /// On the seam generator itself (θ = 0): the chart's cut, and the first place of the order.
+    /// [`circular_order_about_seam`] orders the open chart and answers this class by name.
     Seam,
     /// θ ∈ (0, π): the `w·e₂ > 0` half.
     Upper,
@@ -1717,6 +1718,18 @@ enum SeamClass {
     Pi,
     /// θ ∈ (π, 2π).
     Lower,
+}
+
+/// **The class of a point off the axis**, from the signs of its components along `e₂` and along
+/// `e₁` — `None` where both are zero, which is the axis and no point of the surface.
+pub(crate) fn seam_class(along_e2: Orient, along_e1: Orient) -> Option<SeamClass> {
+    Some(match (along_e2, along_e1) {
+        (Orient::Positive, _) => SeamClass::Upper,
+        (Orient::Negative, _) => SeamClass::Lower,
+        (Orient::Zero, Orient::Positive) => SeamClass::Seam,
+        (Orient::Zero, Orient::Negative) => SeamClass::Pi,
+        (Orient::Zero, Orient::Zero) => return None,
+    })
 }
 
 /// The circular order of two cylinder-surface points about the seam — the comparator a
@@ -1797,19 +1810,13 @@ pub fn circular_order_about_seam(
         QuadVal::from_rat(dot_rat(&u, e)?).checked_add(&s.checked_mul_rat(dot_rat(&line.dir, e)?)?)
     };
     let class = |p: (&MeetLine, &QuadVal)| -> Option<SeamClass> {
-        Some(match dot_w(p, &e2)?.sign() {
-            Orient::Positive => SeamClass::Upper,
-            Orient::Negative => SeamClass::Lower,
-            Orient::Zero => match dot_w(p, &e1)?.sign() {
-                Orient::Positive => SeamClass::Seam,
-                Orient::Negative => SeamClass::Pi,
-                Orient::Zero => {
-                    // w ⊥-part vanishes: the point is on the axis, not the surface.
-                    debug_assert!(false, "circular order asked about a point off the surface");
-                    return None;
-                }
-            },
-        })
+        let class = seam_class(dot_w(p, &e2)?.sign(), dot_w(p, &e1)?.sign());
+        // No class: w's ⊥-part vanishes, so the point is on the axis, not the surface.
+        debug_assert!(
+            class.is_some(),
+            "circular order asked about a point off the surface"
+        );
+        class
     };
     let (c1, c2) = (class(first)?, class(second)?);
     if c1 == SeamClass::Seam || c2 == SeamClass::Seam {
@@ -1819,14 +1826,8 @@ pub fn circular_order_about_seam(
         });
     }
     use core::cmp::Ordering;
-    let rank = |c: SeamClass| match c {
-        SeamClass::Upper => 0u8,
-        SeamClass::Pi => 1,
-        SeamClass::Lower => 2,
-        SeamClass::Seam => unreachable!("surfaced above"),
-    };
     if c1 != c2 {
-        return Some(SeamOrder::Ordered(rank(c1).cmp(&rank(c2))));
+        return Some(SeamOrder::Ordered(c1.cmp(&c2)));
     }
     if c1 == SeamClass::Pi {
         return Some(SeamOrder::Ordered(Ordering::Equal));

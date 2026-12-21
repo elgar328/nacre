@@ -30,6 +30,7 @@
 //! **No point to name.** `R` zero as a polynomial: the plane holds a whole curve of the pair. A
 //! ruling the plane holds lying whole in the second cylinder — which parallel axes alone allow.
 
+use crate::quad::{SeamClass, seam_class};
 use crate::{BigRat, CylinderRat, NumDef, Orient, Rat};
 use num_bigint::BigInt;
 use num_traits::{One, Zero};
@@ -108,15 +109,6 @@ fn dot_stated(u: &V3, x: &[NumDef; 3]) -> NumDef {
         .add(&rat_leaf(&u[2]).mul(&x[2]))
 }
 
-/// Where about the first cylinder's axis a point is: the keys of the chart order.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Sector {
-    Seam,
-    Upper,
-    Opposite,
-    Lower,
-}
-
 /// **The points `plane`, `c0` and `c1` share, in `c0`'s chart order** — the angle about its axis,
 /// the seam first, and at one angle the height along its stated axis direction.
 ///
@@ -185,17 +177,16 @@ pub fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat)
 
     // The points of the first cylinder on the conic, as `(a, b)`, keyed by the chart order.
     let (zero, inv_ee2) = (rat_leaf(&Q::zero()), rat_leaf(&ee2.recip()));
-    let mut on_rim: Vec<((Sector, usize), NumDef, NumDef)> = Vec::new();
+    let mut on_rim: Vec<((SeamClass, usize), NumDef, NumDef)> = Vec::new();
     for (j, a) in roots.iter().enumerate() {
         // `b² = −c/E₂`: a root that makes it negative is off the cylinder.
         let Some(root) = at(&c, a).neg().mul(&inv_ee2).sqrt() else {
             continue;
         };
         if root.sign() == Orient::Zero {
-            let sector = if a.sign() == Orient::Positive {
-                Sector::Seam
-            } else {
-                Sector::Opposite
+            // `a` is not zero where `b` is: the point is on the circle.
+            let Some(sector) = seam_class(Orient::Zero, a.sign()) else {
+                continue;
             };
             on_rim.push(((sector, j), a.clone(), zero.clone()));
             continue;
@@ -204,13 +195,13 @@ pub fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat)
         // holds both points of the cylinder over `a`.
         match at(&h, a).neg().div(&at(&g1, a).mul(&rat_leaf(&ee2))) {
             Some(b) if b.sign() == Orient::Negative => {
-                on_rim.push(((Sector::Lower, j), a.clone(), b));
+                on_rim.push(((SeamClass::Lower, j), a.clone(), b));
             }
             // Descending in `a`.
-            Some(b) => on_rim.push(((Sector::Upper, usize::MAX - j), a.clone(), b)),
+            Some(b) => on_rim.push(((SeamClass::Upper, usize::MAX - j), a.clone(), b)),
             None => {
-                on_rim.push(((Sector::Upper, usize::MAX - j), a.clone(), root.clone()));
-                on_rim.push(((Sector::Lower, j), a.clone(), root.neg()));
+                on_rim.push(((SeamClass::Upper, usize::MAX - j), a.clone(), root.clone()));
+                on_rim.push(((SeamClass::Lower, j), a.clone(), root.neg()));
             }
         }
     }

@@ -3,7 +3,8 @@
 //! named edges of the rule keep their answers.
 
 use super::*;
-use crate::cylinder_radial_side_stated;
+use crate::quad::{plane_plane_cylinder, seam_ranked};
+use crate::{QuadVal, cylinder_radial_side_stated, dot_rat, vec_sub_rat};
 use core::cmp::Ordering;
 
 fn ri(v: i128) -> Rat {
@@ -200,6 +201,134 @@ fn the_models_corpus_keeps_its_points_and_their_order() {
         total += got.len();
     }
     assert_eq!((cases, total), (360, 843));
+}
+
+/// The plane of equal power of two cylinders with parallel axes — the plane their shared rulings
+/// lie in — or `None` where they share an axis. Built here in rationals.
+fn radical_wall(c0: &CylinderRat, c1: &CylinderRat) -> Option<[Rat; 4]> {
+    let ok = |r: Option<Rat>| r.expect("small numbers");
+    let (o0, o1, m) = (c0.origin(), c1.origin(), c0.dir());
+    let dot = |a: &[Rat; 3], b: &[Rat; 3]| ok(dot_rat(a, b));
+    let (mm, delta) = (dot(&m, &m), vec_sub_rat(&o0, &o1).expect("small numbers"));
+    let along = dot(&delta, &m);
+    let n: [Rat; 3] = core::array::from_fn(|k| {
+        let part = ok(ok(along.checked_mul(m[k])).checked_sub(ok(mm.checked_mul(delta[k]))));
+        ok(part.checked_add(part))
+    });
+    if n.iter().all(|x| *x == ri(0)) {
+        return None;
+    }
+    let sq = |x: Rat| ok(x.checked_mul(x));
+    let (r0, r1) = (
+        c0.r2().narrow().expect("a small radius"),
+        c1.r2().narrow().expect("a small radius"),
+    );
+    let norms = ok(dot(&o0, &o0).checked_sub(dot(&o1, &o1)));
+    let alongs = ok(sq(dot(&o0, &m)).checked_sub(sq(dot(&o1, &m))));
+    let radii = ok(r0.checked_sub(r1));
+    let d =
+        ok(ok(ok(mm.checked_mul(norms)).checked_sub(alongs))
+            .checked_sub(ok(mm.checked_mul(radii))));
+    Some([n[0], n[1], n[2], d])
+}
+
+/// The rulings two parallel cylinders share, as the feet `pl` puts on them, by the other road:
+/// the radical wall, the checked meet of two planes and a cylinder, and its seam ranking.
+fn ranked_by_the_radical_wall(
+    pl: &[Rat; 4],
+    c0: &CylinderRat,
+    c1: &CylinderRat,
+) -> Vec<[NumDef; 3]> {
+    let Some(wall) = radical_wall(c0, c1) else {
+        return Vec::new();
+    };
+    let found =
+        plane_plane_cylinder(pl, &wall, &c0.origin(), &c0.dir(), c0.r2()).expect("small numbers");
+    seam_ranked(found, &c0.origin(), &c0.dir(), &c0.ref_dir())
+        .expect("small numbers")
+        .iter()
+        .map(|(line, s): &(_, QuadVal)| {
+            let s = NumDef::from(s);
+            core::array::from_fn(|k| {
+                NumDef::from(line.base()[k]).add(&s.mul(&NumDef::from(line.dir()[k])))
+            })
+        })
+        .collect()
+}
+
+/// **The two functions that order points about a cylinder's axis give one order.** A parallel
+/// pair's shared rulings, cut by a plane, are ranked by the pair's meet and by the checked meet
+/// with the seam ranking; both lists are also the order read from the coordinates (`meet`
+/// asserts `follows`), so the two reading one class type cannot agree on a wrong order.
+#[test]
+fn the_two_orders_about_the_seam_are_one() {
+    use std::collections::BTreeSet;
+    let mut seen: BTreeSet<Vec<u8>> = BTreeSet::new();
+    let mut both = |pl: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat| -> usize {
+        let got = meet(pl, c0, c1).expect("points");
+        let want = ranked_by_the_radical_wall(pl, c0, c1);
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().zip(&want) {
+            assert!(same_point(g, w));
+        }
+        seen.insert(got.iter().map(|p| sector(p, c0)).collect());
+        got.len()
+    };
+    let (mut pairs, mut total) = (0, 0);
+    for case in corpus().iter().filter(|c| c.kind == "parallel") {
+        total += both(&case.plane, &case.c0, &case.c1);
+        pairs += 1;
+    }
+    assert_eq!((pairs, total), (60, 76));
+    // Built rows: a unit cylinder about `z` and a second one placed for each pair of classes.
+    let unit = || cyl([0, 0, 0], [0, 0, 1], [1, 0, 0], 1);
+    let beside = |x: i128, y: i128| cyl([x, y, 0], [0, 0, 1], [1, 0, 0], 1);
+    for (c0, c1, want) in [
+        // Tangent on the seam and on the ruling opposite.
+        (unit(), beside(2, 0), vec![0]),
+        (unit(), beside(-2, 0), vec![2]),
+        // One `a` over both halves, and two `a`s in one half.
+        (unit(), beside(1, 0), vec![1, 3]),
+        (unit(), beside(0, 1), vec![1, 1]),
+        (unit(), beside(0, -1), vec![3, 3]),
+        // The seam, and the ruling opposite, beside a point of a half.
+        (unit(), beside(1, 1), vec![0, 1]),
+        (unit(), beside(-1, 1), vec![1, 2]),
+        (unit(), beside(1, -1), vec![0, 3]),
+        (unit(), beside(-1, -1), vec![2, 3]),
+        // An axis of another length and a seam direction slanted to it and turned.
+        (
+            cyl([0, 0, 0], [0, 0, 3], [1, 1, 2], 1),
+            cyl([1, 1, 5], [0, 0, -2], [1, 0, 0], 1),
+            vec![1, 3],
+        ),
+    ] {
+        for pl in [plane([0, 0, 1, 0]), plane([1, 2, 3, 1])] {
+            both(&pl, &c0, &c1);
+            assert_eq!(
+                meet(&pl, &c0, &c1)
+                    .expect("points")
+                    .iter()
+                    .map(|p| sector(p, &c0))
+                    .collect::<Vec<_>>(),
+                want
+            );
+        }
+    }
+    for classes in [
+        vec![0],
+        vec![2],
+        vec![1, 1],
+        vec![3, 3],
+        vec![1, 3],
+        vec![0, 1],
+        vec![2, 3],
+    ] {
+        assert!(
+            seen.contains(&classes),
+            "no row with the classes {classes:?}"
+        );
+    }
 }
 
 /// `p` slid along `c`'s axis onto the plane across it through its origin.
