@@ -202,7 +202,7 @@ fn the_rank_follows_the_seam_of_the_first_cylinder() {
         ([0, -1, 0], [far, near]), // seam −y: π, then 3π/2
     ] {
         // The rulings' feet are on `z = 0`, the plane across the axis through `(5, 0, 0)`.
-        let got = crate::realize::pair_feet(&cyl([5, 0, 0], seam), &other).expect("no overflow");
+        let got = crate::realize::pair_feet(&cyl([5, 0, 0], seam), &other);
         assert_eq!(
             got.iter().map(corner).collect::<Vec<_>>(),
             want.to_vec(),
@@ -211,9 +211,8 @@ fn the_rank_follows_the_seam_of_the_first_cylinder() {
     }
 }
 
-/// **Two statements of one surface have no list of feet, and that is no overflow.** A pair that
-/// shares every ruling answers the empty list, as a pair that shares none does; a pair that
-/// touches shares one.
+/// **Two statements of one surface have no list of feet.** A pair that shares every ruling
+/// answers the empty list, as a pair that shares none does; a pair that touches shares one.
 #[test]
 fn one_surface_stated_twice_has_no_feet() {
     let r = Rat::from_int;
@@ -226,9 +225,7 @@ fn one_surface_stated_twice_has_no_feet() {
         )
         .expect("a cylinder")
     };
-    let feet = |a: &nacre_topo::CylinderRat, b: &nacre_topo::CylinderRat| {
-        crate::realize::pair_feet(a, b).expect("no overflow")
-    };
+    let feet = crate::realize::pair_feet;
     let first = cyl([5, 0, 0], [0, 0, 1], [1, 0, 0], 25);
     // The same surface from another point of its axis, along the axis the other way and three
     // times as long, with another seam; and the same statement twice.

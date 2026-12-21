@@ -615,6 +615,60 @@ fn a_parallel_pair_is_its_rulings() {
     }
 }
 
+/// **The feet are those of the plane across the first axis through its origin**, read from that
+/// plane: as many, in the same order, and the same to a reader — the value, whether it is a
+/// rational and the nearest `f64`. The statement is not the same: the plane's has the squared
+/// length of the axis in it. The corpus, and rational feet about axes of five lengths.
+#[test]
+fn a_parallel_pairs_feet_are_those_of_the_plane_through_its_origin() {
+    let scaled = |v: [i128; 3], s: Rat| v3(v).map(|x| x.checked_mul(s).expect("small numbers"));
+    let mut rows: Vec<(CylinderRat, CylinderRat)> = corpus()
+        .into_iter()
+        .filter(|c| c.kind == "parallel")
+        .map(|c| (c.c0, c.c1))
+        .collect();
+    // Radius 5 about two axes 6 apart: the feet are 3 along and 4 across, in units of `|s|/n`.
+    for (axis, s, t) in [
+        ([0, 0, 1], [1, 0, 0], [0, 1, 0]),
+        ([0, 0, 3], [1, 0, 0], [0, 1, 0]),
+        ([2, 2, 1], [1, -2, 2], [2, -1, -2]),
+        ([-4, -4, -2], [1, -2, 2], [2, -1, -2]),
+        ([3, 4, 0], [-4, 3, 0], [0, 0, 5]),
+    ] {
+        for n in [1, 7] {
+            let unit = Rat::new(1, n).expect("a rational");
+            let across = dot_rat(&scaled(s, unit), &scaled(s, unit)).expect("small numbers");
+            let r2 = BigRat::from_rat(across.checked_mul(ri(25)).expect("small numbers"));
+            let six = Rat::new(6, n).expect("a rational");
+            for seam in [s, t, s.map(|x| -x)] {
+                let make = |o: [Rat; 3], f: [i128; 3]| {
+                    CylinderRat::new(o, v3(axis), v3(f), r2.clone()).expect("a cylinder")
+                };
+                rows.push((make(v3([0; 3]), seam), make(scaled(s, six), t)));
+            }
+        }
+    }
+    let (mut feet, mut rational, mut restated) = (0, 0, 0);
+    for (c0, c1) in &rows {
+        let across = crate::plane_coeffs_at_rat(&c0.dir(), &c0.origin()).expect("small numbers");
+        let want = meet(&across, c0, c1).expect("points");
+        let PairCurve::Lines(got) = pair_curve(c0, c1) else {
+            panic!("parallel axes");
+        };
+        assert_eq!(got.len(), want.len());
+        for (g, w) in got.iter().flatten().zip(want.iter().flatten()) {
+            assert_eq!(g.cmp_value(w), Ordering::Equal);
+            assert_eq!(g.as_rat(), w.as_rat());
+            assert_eq!(g.nearest_f64(), w.nearest_f64());
+            rational += usize::from(g.as_rat().is_some());
+            restated += usize::from(!g.same_statement(w));
+        }
+        feet += got.len();
+    }
+    assert_eq!(feet, 76 + 60);
+    assert!(rational >= 180 && restated > 0, "{rational} {restated}");
+}
+
 /// **The model's corpus, every row**: the pair's curve is read without a panic, a parallel
 /// row is rulings, and a point the row's plane puts on both cylinders is on a ruling that
 /// cuts twice or touches.

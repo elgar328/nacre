@@ -94,7 +94,7 @@ pub(super) fn pair_def(
     // A corner the placement carried out of `Rat`, or an overflow, is a point with no exact form
     // here, the name `pierce_def` gives the same decline.
     let at = &crate::realize::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?;
-    let feet = crate::realize::pair_feet(c0, c1).ok_or(OpError::PlaneWithoutExactForm)?;
+    let feet = crate::realize::pair_feet(c0, c1);
     let across = crate::realize::pair_feet_plane(c0).ok_or(OpError::PlaneWithoutExactForm)?;
     let foot = nacre_exact::axis_plane_meet(&across, at, &c0.dir())
         .ok_or(OpError::PlaneWithoutExactForm)?

@@ -2296,20 +2296,19 @@ fn seam_point_met(
 /// through `c0`'s origin ([`pair_feet_plane`]), a stated point: a leaf in each coordinate where the
 /// ruling holds a rational point.
 ///
-/// The order is the one every pair is read in ([`nacre_exact::cylinder_pair::plane_cylinder_pair`]),
-/// asked of the plane of the feet: on parallel axes any plane across them gives the same rulings
-/// in the same order, so this one — which the pair alone states — stands for whichever plane the
-/// vertex names. Empty where the two have no list of shared rulings: they share none (concentric,
-/// apart), or they are one surface stated twice and share every one. `None` on overflow.
+/// The pair's own answer, no plane asked ([`nacre_exact::cylinder_pair::pair_curve`]): any plane
+/// across parallel axes gives the same rulings in the same order, so this list stands for
+/// whichever plane the vertex names. Empty where the two have no list of shared rulings: they
+/// share none (concentric, apart), or they are one surface stated twice and share every one.
 pub(crate) fn pair_feet(
     c0: &nacre_topo::CylinderRat,
     c1: &nacre_topo::CylinderRat,
-) -> Option<Vec<[nacre_exact::NumDef; 3]>> {
-    use nacre_exact::cylinder_pair::{PairMeet, plane_cylinder_pair};
-    Some(match plane_cylinder_pair(&pair_feet_plane(c0)?, c0, c1) {
-        PairMeet::Points(feet) => feet,
-        PairMeet::Curve => Vec::new(),
-    })
+) -> Vec<[nacre_exact::NumDef; 3]> {
+    use nacre_exact::cylinder_pair::{PairCurve, pair_curve};
+    match pair_curve(c0, c1) {
+        PairCurve::Lines(feet) => feet,
+        PairCurve::OneSurface | PairCurve::Curve { .. } => Vec::new(),
+    }
 }
 
 /// The plane a ruling's foot is given on: across `c`'s axis, through its origin.
@@ -2597,7 +2596,7 @@ fn pair_point(
             .ok_or(RealizeError::NoCurvedPoint)
     };
     if nacre_exact::parallel_rat(&c0.dir(), &c1.dir()) {
-        let foot = ranked(pair_feet(&c0, &c1).ok_or(RealizeError::NoCurvedPoint)?)?;
+        let foot = ranked(pair_feet(&c0, &c1))?;
         return stated_ruling_point(model, &c0, chain, plane, &foot, bits);
     }
     let read = match chain {
