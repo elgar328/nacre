@@ -511,6 +511,63 @@ fn a_plane_along_the_axis_with_a_rational_a_stacks_two_roots() {
     assert!(same_point(&got[1], &[int(1), s3, z]));
 }
 
+/// **A ruling's heights are the roots `real_roots` states, and the middle is midway between
+/// them.** Radius 2 about the z axis and the axis `(0, 1, 1)` through one origin: over
+/// `(1, ±√3)` the second cylinder is `z² ∓ 2√3·z = 0`. The root that is zero is the leaf, which
+/// `(−q₁ ± √D)/2q₂` does not state under a radical `q₁`.
+#[test]
+fn a_rulings_heights_are_its_quadratics_roots() {
+    let r2 = BigRat::from_rat(Rat::new(5, 2).expect("a rational"));
+    let slanted = CylinderRat::new(v3([0; 3]), v3([0, 1, 1]), v3([1, 0, 0]), r2);
+    let pair = Pair::new(
+        &cyl([0; 3], [0, 0, 1], [1, 0, 0], 4),
+        &slanted.expect("a cylinder"),
+    );
+    let s3 = root(&int(3));
+    for (b, zero_at) in [(s3.clone(), 0), (s3.neg(), 1)] {
+        let heights = pair.heights(&int(1), &b).expect("the axes cross");
+        assert_eq!(heights.len(), 2);
+        assert!(heights[zero_at].as_rat().is_some_and(BigRat::is_zero));
+        let other = &heights[1 - zero_at];
+        assert_eq!(other.cmp_value(&b.add(&b)), Ordering::Equal);
+        assert_eq!(pair.middle(&int(1), &b).cmp_value(&b), Ordering::Equal);
+    }
+}
+
+/// **Both doors state a ruling's points by [`Pair::heights`]**, as written and not only in value:
+/// a plane along the axis, and the seam's points that anchor the two pieces of a pair that winds.
+/// The radical under each `q₁` is what makes another way to solve the quadratic another
+/// statement.
+#[test]
+fn a_rulings_points_are_stated_by_its_heights() {
+    let first = |r2| cyl([0; 3], [0, 0, 1], [1, 0, 0], r2);
+    let second = cyl([0; 3], [1, 1, 1], [1, 0, 0], 4);
+    let stated = |pair: &Pair, a: &NumDef, b: &NumDef| -> Vec<[NumDef; 3]> {
+        let heights = pair.heights(a, b).expect("the axes cross");
+        assert_eq!(heights.len(), 2);
+        heights.iter().map(|z| pair.point(a, b, z)).collect()
+    };
+    let same = |got: &[NumDef; 3], want: &[NumDef; 3]| {
+        got.iter().zip(want).all(|(g, w)| g.same_statement(w))
+    };
+    let s3 = root(&int(3));
+
+    let c0 = first(4);
+    let pair = Pair::new(&c0, &second);
+    let got = points([1, 0, 0, -1], &c0, &second);
+    let mut want = stated(&pair, &int(1), &s3);
+    want.extend(stated(&pair, &int(1), &s3.neg()));
+    assert_eq!(got.len(), want.len());
+    assert!(got.iter().zip(&want).all(|(g, w)| same(g, w)));
+
+    let c0 = first(3);
+    let read = read(&c0, &second);
+    let anchors = read.kinds(PointKind::Anchor);
+    let want = stated(&Pair::new(&c0, &second), &s3, &int(0));
+    assert_eq!(anchors.len(), want.len());
+    assert!(anchors.iter().zip(&want).all(|(g, w)| same(g, w)));
+}
+
 #[test]
 fn an_axis_of_any_length_and_a_slanted_seam_keep_the_rule() {
     // The axis (1, 2, 2) is not a unit and the seam direction (1, 0, 1) is not across it.
