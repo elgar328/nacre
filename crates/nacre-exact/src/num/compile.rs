@@ -2,7 +2,9 @@
 //! is always positive, so the expression's sign is the numerator's.
 //!
 //! - a rational leaf `p/q` is `(p, q)`, `q > 0`;
-//! - `±` and `×` cross-multiply, and a product of positive denominators is positive;
+//! - `±` stands on the two denominators' least common multiple where one is a rational multiple
+//!   of the other as an element ([`common_multiple`]), and cross-multiplies elsewhere; `×`
+//!   multiplies. A product of positive denominators is positive;
 //! - `√(n/d)` is `√(n·d) / d` with `d > 0`, so the generator's radicand is the element `n·d`;
 //! - `÷` alone asks a sign — the divisor's numerator — and flips both parts when it is negative;
 //! - a root of `Σ cᵢxⁱ` is `y / Aₙ`: the coefficients' denominators are cleared to `Σ Aᵢxⁱ` with
@@ -20,10 +22,45 @@ use super::roots::{Poly, pprim, ptrim};
 use super::tower::{El, Tower, add, neg, same, sub};
 use super::{Node, NumDef};
 use crate::Orient;
+use num_bigint::{BigInt, Sign};
+use num_integer::Integer;
+use num_traits::Zero;
 use std::collections::HashMap;
 
 /// A numerator and a positive denominator.
 type Frac = (El, El);
+
+/// **The least common multiple of two denominators that differ by a rational factor**:
+/// `(s, t, s·a)` with `s·a = t·b`, `s` and `t` positive integers without a common factor. `None`
+/// where the elements are not proportional as written.
+///
+/// The coordinates of one point are sums over one divisor whose rational factors differ, so
+/// their denominators meet here where [`same`] tells them apart; a cross product would square
+/// the divisor.
+///
+/// The ratio is read at the last coefficient that is not zero, which the two share if they are
+/// proportional: the first may be zero (`6√2`), and an element's tail is not cut. That
+/// coefficient may be negative (`2 − √2`), so `s` is made positive; `t` is then positive with it,
+/// because both denominators are positive in value.
+pub(super) fn common_multiple(a: &El, b: &El) -> Option<(BigInt, BigInt, El)> {
+    let last = |x: &El| x.iter().rposition(|c| !c.is_zero());
+    let k = last(a).filter(|&k| last(b) == Some(k))?;
+    let g = a[k].gcd(&b[k]);
+    let (mut s, mut t) = (&b[k] / &g, &a[k] / &g);
+    if s.sign() == Sign::Minus {
+        (s, t) = (-s, -t);
+    }
+    (a[..k].iter().zip(&b[..k]))
+        .all(|(x, y)| x * &s == y * &t)
+        .then(|| {
+            let d = scaled(a, &s);
+            (s, t, d)
+        })
+}
+
+fn scaled(x: &El, k: &BigInt) -> El {
+    x.iter().map(|c| c * k).collect()
+}
 
 #[derive(Default)]
 pub(super) struct Compiler {
@@ -48,6 +85,8 @@ impl Compiler {
                 };
                 if same(&ad, &bd) {
                     (op(&an, &bn), ad)
+                } else if let Some((s, t, d)) = common_multiple(&ad, &bd) {
+                    (op(&scaled(&an, &s), &scaled(&bn, &t)), d)
                 } else {
                     let t = &self.tower;
                     (op(&t.mul(&an, &bd), &t.mul(&bn, &ad)), t.mul(&ad, &bd))
@@ -101,7 +140,9 @@ impl Compiler {
     pub(super) fn poly(&mut self, coeffs: &[NumDef]) -> Poly {
         let fracs: Vec<Frac> = coeffs.iter().map(|c| self.frac(c)).collect();
         let t = &self.tower;
-        // Aᵢ = nᵢ·Π_{j≠i} dⱼ, as the products of the denominators before and after `i`.
+        // Aᵢ = nᵢ·Π_{j≠i} dⱼ, as the products of the denominators before and after `i`. Not over
+        // their `common_multiple`: on the cylinder pairs' corpus that saves the best row about 1%
+        // and costs the worst 12%.
         let one: El = vec![1.into()];
         let mut after = vec![one.clone(); fracs.len()];
         for i in (1..fracs.len()).rev() {

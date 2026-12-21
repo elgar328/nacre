@@ -1,7 +1,7 @@
 //! Gates for [`NumDef`]: what its constructors fold and refuse, and its sign against values known
 //! by construction, against [`QuadVal`], and against an interval realization where that decides.
 
-use super::compile::Compiler;
+use super::compile::{Compiler, common_multiple};
 use super::*;
 use crate::HpBounded;
 use core::cmp::Ordering;
@@ -202,6 +202,59 @@ fn a_shared_expression_is_compiled_once() {
         x.cmp_value(&int(1 << 30).mul(&root(&int(2)))),
         Ordering::Equal
     );
+}
+
+/// **A sum of two fractions stands on the least common multiple of their denominators** where
+/// those differ by a rational factor, and on their product elsewhere; either way the denominator
+/// is positive.
+#[test]
+fn a_sum_stands_on_the_least_common_multiple() {
+    let big = |v: &[i64]| v.iter().map(|&c| BigInt::from(c)).collect::<Vec<_>>();
+    let s2 = root(&int(2));
+    let over = |n: i128, x: &NumDef| quot(&int(1), &int(n).mul(x));
+    // √2 itself, 1 + √2, and 2 − √2, whose last coefficient is negative.
+    let (up, down) = (int(1).add(&s2), int(2).sub(&s2));
+    let cases = [
+        (over(6, &up), over(4, &up), big(&[12, 12]), 5, 1),
+        (over(6, &down), over(4, &down), big(&[24, -12]), 5, 1),
+        (over(6, &s2), over(4, &s2), big(&[0, 12]), 5, 1),
+        // One a whole multiple of the other.
+        (over(3, &up), over(1, &up), big(&[3, 3]), 4, 2),
+        // (6 + 6√2)(4 + 8√2) = 120 + 72√2: not proportional.
+        (
+            over(6, &up),
+            quot(&int(1), &int(4).add(&int(8).mul(&s2))),
+            big(&[120, 72]),
+            10,
+            2,
+        ),
+    ];
+    for (a, b, want, sum, difference) in cases {
+        for (e, lead) in [(a.add(&b), sum), (a.sub(&b), difference)] {
+            let mut c = Compiler::default();
+            let (n, d) = c.frac(&e);
+            assert!(tower::same(&d, &want), "{e:?}: {d:?}");
+            assert_eq!(c.tower.sign(&d), Orient::Positive, "{e:?}");
+            assert_eq!(n[0].magnitude(), &(lead as u32).into(), "{e:?}: {n:?}");
+            assert_eq!(Some(e.sign()), interval_sign(&e), "{e:?}");
+        }
+    }
+    // Rational denominators under two radicals: √2/6 + √3/4 is (2√2 + 3√3)/12.
+    let e = quot(&s2, &int(6)).add(&quot(&root(&int(3)), &int(4)));
+    let (n, d) = Compiler::default().frac(&e);
+    assert!(tower::same(&d, &big(&[12])) && tower::same(&n, &big(&[0, 2, 3, 0])));
+
+    // The ratio is the elements', whatever storey each was written at.
+    let lcm = |a: &[i64], b: &[i64]| common_multiple(&big(a), &big(b));
+    let twelve = lcm(&[6, 0], &[4]).expect("two integers");
+    assert_eq!((twelve.0, twelve.1), (2.into(), 3.into()));
+    assert!(tower::same(&twelve.2, &big(&[12])));
+    assert!(lcm(&[6], &[4, 1]).is_none() && lcm(&[1, 2], &[2, 2]).is_none());
+    // Every coefficient is held to the ratio, one between the first and the last included.
+    assert!(lcm(&[1, 2, 0, 3], &[2, 3, 0, 6]).is_none());
+    let threes = lcm(&[2, 4, 0, 6], &[3, 6, 0, 9]).expect("two and three times one element");
+    assert_eq!((threes.0, threes.1), (3.into(), 2.into()));
+    assert!(tower::same(&threes.2, &big(&[6, 12, 0, 18])));
 }
 
 fn statement_hash(x: &NumDef) -> u64 {
