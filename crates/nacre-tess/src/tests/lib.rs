@@ -2514,7 +2514,8 @@ fn a_facet_whose_normal_its_points_do_not_determine_is_outside() {
 }
 
 /// **An angular budget that is not a finite positive angle asks nothing of the angle** — of the
-/// curves, which fall back on `tol` alone, nor of the mesh: a box and a cylinder of radius 1 mesh
+/// curves, which fall back on `tol` alone, and of the mesh no more than the coarsest circle's step
+/// ([`widest_turn`]): a box and a cylinder of radius 1 mesh
 /// at `0`, `−1` and `NaN`, the cylinder's rims cut into the 23 pieces the chord budget alone asks
 /// for (`⌈π / acos(1 − 0.01)⌉`).
 #[test]

@@ -21,6 +21,12 @@ const FINE: TessConfig = TessConfig {
     max_angle_deg: 0.5,
 };
 
+/// Neither budget asks: the coarsest circle's step alone.
+const UNASKED: TessConfig = TessConfig {
+    tol: f64::NAN,
+    max_angle_deg: f64::NAN,
+};
+
 fn r(n: i128, d: i128) -> Rat {
     Rat::new(n, d).expect("in range")
 }
@@ -323,7 +329,8 @@ fn curves_that_come_near_each_other_are_drawn() {
     }
 }
 
-/// **Any pair, where it stands and turned and moved away.**
+/// **Any pair, where it stands and turned and moved away**, at the budgets a mesh has by itself and
+/// with neither asked.
 #[test]
 fn random_pairs_are_drawn() {
     let mut x = 0x9E37_79B9_7F4A_7C15_u64;
@@ -352,7 +359,45 @@ fn random_pairs_are_drawn() {
             moved(&mut m, s, Isometry::translation(far));
             name += &format!(" turned {deg}° about {axis:?} and moved");
         }
-        drawn(&name, &m, &TessConfig::default());
+        for cfg in [TessConfig::default(), UNASKED] {
+            drawn(&name, &m, &cfg);
+        }
+    }
+}
+
+/// **With neither budget asked no triangle of a bored trunk faces in**: three slanted bores through a
+/// trunk far wider than any of them, where a diagonal wider than the coarsest circle's step would
+/// carry a triangle over.
+#[test]
+fn slanted_bores_are_drawn_with_neither_budget_asked() {
+    let bore = |dir, off, radius, z| RodOf {
+        seam: [0, 1, 0],
+        ..hole(dir, [int(0), r(off, 1000), r(z, 1000)], r(radius, 1000))
+    };
+    let bores = [
+        bore([40, 0, 9], 15_700, 5, 5_857),
+        bore([3, 0, -4], 15_117, 1, 46_383),
+        bore([3, 0, -4], 16_573, 131, 116_183),
+    ];
+    let mut m = Model::new();
+    drilled(&mut m, int(26), [r(-1, 10), r(1_513, 10)], &bores, true);
+    faultless("three bores", &m, &UNASKED);
+}
+
+/// **A diagonal another face has drawn is parted where no flip avoids it**: a wide hole near a trunk's
+/// side, whose laterals hold the same samples of its rim at a coarse budget.
+#[test]
+fn a_wide_hole_near_the_side_does_not_leak() {
+    let at = [r(-80_428, 5_000), r(60_321, 5_000), r(6_854, 1_000)];
+    let wide = hole([3, 4, 0], at, r(6_853, 1_000));
+    let thirty = TessConfig {
+        max_angle_deg: 30.0,
+        ..UNASKED
+    };
+    for cfg in [UNASKED, thirty] {
+        let mut m = Model::new();
+        drilled(&mut m, int(27), [r(-1, 10), r(138, 10)], &[wide], true);
+        faultless(&format!("{cfg:?}"), &m, &cfg);
     }
 }
 

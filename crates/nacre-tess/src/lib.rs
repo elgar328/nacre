@@ -206,8 +206,9 @@ pub struct TessConfig {
     /// — so it bounds both how polygonal a silhouette looks and how banded its shading
     /// is. `2°` puts a circle that fills an 800px viewport within 0.06px of round. Every facet's
     /// normal, at its centroid, stays within it of its surface's too. An angle that is not finite
-    /// and positive asks nothing: the curves fall back on `tol`, and a facet keeps only to the
-    /// eighth of a turn no curve steps past.
+    /// and positive asks nothing, and one past 45° no more than 45° does: the curves fall back on
+    /// `tol`, and every edge and facet inside a face keeps to the eighth of a turn no curve steps
+    /// past.
     pub max_angle_deg: f64,
 }
 
@@ -1915,7 +1916,7 @@ fn sample_curve(
 const FINEST_CIRCLE: usize = 4096;
 
 /// The fewest segments a whole circle or ellipse is cut into, whatever the budget — [`per_turn`]'s
-/// floor; its step bounds a pair arc's too, and a facet's lean ([`facet_in_budget`]).
+/// floor; its step bounds every other turn of the mesh too ([`widest_turn`]).
 const COARSEST_CIRCLE: usize = 8;
 
 /// The ceiling of a θ set's unit count a turn ([`FaceThetas::grid`]): `2⁴⁹`, so a made column's
@@ -3504,11 +3505,24 @@ fn asked(budget: f64) -> Option<f64> {
     (budget.is_finite() && budget > 0.0).then_some(budget)
 }
 
-/// The angular budget in radians, with [`BUDGET_SLACK`], or `None` when
-/// [`TessConfig::max_angle_deg`] asks nothing ([`asked`]) — then nothing
-/// is asked of an edge's angle, and of a facet's only the coarsest step ([`facet_in_budget`]).
-fn angle_budget(cfg: &TessConfig) -> Option<f64> {
-    asked(cfg.max_angle_deg).map(|deg| deg.to_radians() * BUDGET_SLACK)
+/// **The most a surface's normal may turn along one step, in radians**: what
+/// [`TessConfig::max_angle_deg`] asks, and never more than the step of the coarsest circle
+/// ([`COARSEST_CIRCLE`]) — where the budget asks nothing ([`asked`]), or for less, that step.
+///
+/// One number for the curves of a pair ([`pair::lay_pairs`]) and for the edges and facets of the
+/// mesh ([`edge_in_budget`], [`facet_in_budget`]), as [`per_turn`]'s floor is for a circle: no
+/// boundary chord turns more, so what turns more follows no surface. An edge asked nothing let the
+/// flips keep a diagonal wider than that, and its facets lean past the step or face in:
+/// with both budgets off, 58 of 12,000 bored rods were refused and one came back with a triangle
+/// facing in, all of which are drawn (measured).
+fn widest_turn(cfg: &TessConfig) -> f64 {
+    let coarsest = std::f64::consts::TAU / COARSEST_CIRCLE as f64;
+    asked(cfg.max_angle_deg).map_or(coarsest, |deg| deg.to_radians().min(coarsest))
+}
+
+/// [`widest_turn`], with [`BUDGET_SLACK`].
+fn angle_budget(cfg: &TessConfig) -> f64 {
+    widest_turn(cfg) * BUDGET_SLACK
 }
 
 /// The chord budget, with [`BUDGET_SLACK`], or `None` when [`TessConfig::tol`] asks nothing
@@ -3518,8 +3532,8 @@ fn chord_budget(cfg: &TessConfig) -> Option<f64> {
 }
 
 /// **Whether the edge `a — b` keeps both budgets on `surface`**: its midpoint within `tol` of it,
-/// and the surface's normals at its ends within the angular budget of each other — each where its
-/// budget asks ([`asked`]).
+/// where that budget asks ([`asked`]), and the surface's normals at its ends within the angular
+/// budget of each other ([`angle_budget`]).
 ///
 /// This and [`facet_in_budget`] are the one spelling of the question [`within_budget`] asks of the
 /// finished mesh and the flip pass asks before it flips (`polygon::triangulate_uv`'s `weight`).
@@ -3532,13 +3546,10 @@ fn edge_in_budget(cfg: &TessConfig, surface: &Surface, mut ends: [(usize, Point3
     if chord_budget(cfg).is_some_and(|tol| surface.distance(a + (b - a) * 0.5) > tol) {
         return false;
     }
-    let Some(limit) = angle_budget(cfg) else {
-        return true;
-    };
     let (Some(na), Some(nb)) = (surface.normal_at(a), surface.normal_at(b)) else {
         return true; // a normal with no name (a point on the axis) is not a budget failure
     };
-    na.dot(nb).clamp(-1.0, 1.0).acos() <= limit
+    na.dot(nb).clamp(-1.0, 1.0).acos() <= angle_budget(cfg)
 }
 
 /// **Whether the facet `a b c` keeps the angular budget** (in [`edge_in_budget`]'s spelling): the
@@ -3563,12 +3574,9 @@ fn edge_in_budget(cfg: &TessConfig, surface: &Surface, mut ends: [(usize, Point3
 /// [`edge_in_budget`] asks of an interior edge and the sampler lays down on a boundary one. A new
 /// surface kind is where to ask again.
 ///
-/// **The angle is asked whatever the budget says, to the step of the coarsest circle**
-/// ([`COARSEST_CIRCLE`]): no chord turns more than that, so a facet that leans further than it from
-/// its surface follows no surface. Where the angular budget asks nothing, or asks for less, the
-/// flips and the check still have this to go by. Both arguments above rest on it. The lean is read
-/// without its sign: which way a face's triangles wind is its rings' to say, and this crate reads no
-/// face's orientation ([`tessellate`]).
+/// **The angle is asked whatever the budget says** ([`widest_turn`]). Both arguments above rest on
+/// it. The lean is read without its sign: which way a face's triangles wind is its rings' to say, and
+/// this crate reads no face's orientation ([`tessellate`]).
 fn facet_in_budget(cfg: &TessConfig, surface: &Surface, mut corners: [(usize, Point3); 3]) -> bool {
     corners.sort_unstable_by_key(|&(i, _)| i);
     let [a, b, c] = corners.map(|(_, p)| p);
@@ -3579,12 +3587,10 @@ fn facet_in_budget(cfg: &TessConfig, surface: &Surface, mut corners: [(usize, Po
     if !unsure.is_finite() || unsure >= 1.0 {
         return false;
     }
-    let step = std::f64::consts::TAU / COARSEST_CIRCLE as f64 * BUDGET_SLACK;
-    let limit = angle_budget(cfg).map_or(step, |asked| asked.min(step));
     let Some(normal) = surface.normal_at(a + (d1 + d2) * (1.0 / 3.0)) else {
         return false;
     };
-    (n * (1.0 / len)).dot(normal).abs().clamp(0.0, 1.0).acos() + unsure.asin() <= limit
+    (n * (1.0 / len)).dot(normal).abs().clamp(0.0, 1.0).acos() + unsure.asin() <= angle_budget(cfg)
 }
 
 #[cfg(test)]

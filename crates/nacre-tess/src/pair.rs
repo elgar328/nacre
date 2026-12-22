@@ -10,9 +10,9 @@
 //! turns out to need it asks for when it is drawn ([`ThetaSets::sample`]).
 
 use crate::{
-    BUDGET_SLACK, COARSEST_CIRCLE, FINEST_CIRCLE, FaceThetas, LiveFaces, ON_RULING, TessConfig,
-    TessError, TessOrigin, TessVertex, Tessellation, ThetaSets, Traced, angle_about, asked,
-    loops_of, turn_between, twins, vertex_of,
+    BUDGET_SLACK, FINEST_CIRCLE, FaceThetas, LiveFaces, ON_RULING, TessConfig, TessError,
+    TessOrigin, TessVertex, Tessellation, ThetaSets, Traced, angle_about, asked, loops_of,
+    turn_between, twins, vertex_of, widest_turn,
 };
 use nacre_geom::{Curve, Cylinder, PairArc};
 use nacre_math::Point3;
@@ -235,15 +235,14 @@ fn lay_pair(
 /// has: the two laterals' normals part by no more than the angular budget; the chord parts from the
 /// curve's direction at either end by no more than half of it, so two chords in a row turn by no
 /// more than the whole; and the curve stands off the chord by no more than the chord budget. The
-/// angular budget is held to the step of the coarsest circle ([`COARSEST_CIRCLE`]).
+/// angular budget here is [`widest_turn`].
 ///
 /// **The step is tested where it is read, not bounded**: the curve's points at a quarter, a half and
 /// three quarters of it, and its directions at the ends. What is laid is measured from outside
 /// (`kinked_edges`, `sagging_edges`).
 fn walk_depths(cfg: &TessConfig, c: &PairArc) -> Option<Vec<f64>> {
     const RUNS: [[bool; 2]; 4] = [[false, false], [false, true], [true, false], [true, true]];
-    let coarsest = TAU / COARSEST_CIRCLE as f64;
-    let angle = asked(cfg.max_angle_deg).map_or(coarsest, |deg| deg.to_radians().min(coarsest));
+    let angle = widest_turn(cfg);
     let tol = asked(cfg.tol).unwrap_or(f64::INFINITY);
     let fits = |u: f64, v: f64| {
         let (a, b) = (c.angles_at_depth(u), c.angles_at_depth(v));

@@ -227,15 +227,15 @@ fn a_hole_between_a_rims_arc_and_its_chord_is_drawn_inside() {
 }
 
 /// **With no budget asked, a mesh still follows its surfaces**: rods cut by a slanted plane, drawn
-/// with neither budget, have no leak and no triangle facing in — what is not drawn so is refused.
-/// An eighth of a turn, no more than a chord of the coarsest circle, is as far as a facet leans.
+/// with neither budget, are all drawn, with no leak and no triangle facing in. An eighth of a turn,
+/// no more than a chord of the coarsest circle, is as far as an edge turns and a facet leans.
 #[test]
 fn with_no_budget_no_triangle_faces_in() {
     let cfg = TessConfig {
         tol: f64::NAN,
         max_angle_deg: f64::NAN,
     };
-    let (mut right, mut refused) = (0, 0);
+    let mut drawn = 0;
     for seam in [[1.0, 0.0], [57.0, 1.0]] {
         for slope in [0.05, 1.0, 10.0] {
             for x in [-3.0, 0.0, 1.0, 1.9] {
@@ -251,17 +251,14 @@ fn with_no_budget_no_triangle_faces_in() {
                     if solids.is_empty() {
                         continue;
                     }
-                    let Ok(t) = tessellate(&m, &cfg) else {
-                        refused += 1;
-                        continue;
-                    };
-                    let faults = drawing_faults(&m, &t, &cfg);
                     let name = format!("seam {seam:?}, slope {slope}, x {x}, {kind:?}");
+                    let t = tessellate(&m, &cfg).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+                    let faults = drawing_faults(&m, &t, &cfg);
                     assert!(faults.is_empty(), "{name}: {faults:?}");
-                    right += 1;
+                    drawn += 1;
                 }
             }
         }
     }
-    assert!(right > 10 * refused, "{right} drawn, {refused} refused");
+    assert!(drawn > 40, "the premise: {drawn} rods cut");
 }
