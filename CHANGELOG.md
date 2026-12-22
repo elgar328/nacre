@@ -21,6 +21,7 @@ While the version is `0.0.z`, every release may break anything.
 - `ops::OpError::ProfileStepNotRational { ring, step }`: an extrude places a step of a ring with corners — straight or arc — only between ends stated in rationals `exact::Rat` holds, and names the first that is not.
 - `nacre::prelude` holds `topo::Edge`, which `ops::Operation::Fillet` carries, and `ops::FilletRefusal`.
 - `topo::Vertex::PairCurve { cylinders, rank }` names a point two cylinders share with no plane through it — where their curve crosses itself, or the one point a closed piece of it is given — by its place in the order `topo::Vertex::CylinderPair`'s rank reads on `cylinders[0]`. A rank with no such point is refused as `ops::RealizeError::NoPoint` and reported by `validate::Violation::VertexNoPoint`. No operation makes one yet.
+- `topo::EdgePiece` says which piece of its two surfaces' intersection an edge is on, where that has several its ends cannot tell apart: `Of { about_second, place }` on two cylinders whose axes are not parallel, `Only` everywhere else. No operation makes an `Of` yet.
 
 ### Changed
 
@@ -30,6 +31,7 @@ While the version is `0.0.z`, every release may break anything.
 - **Breaking:** `topo::Surface::Cylinder`'s `def` is an `exact::CylinderDef`, where it was the rational statement (`exact::CylinderRat`, which `topo::Model::world_cylinder_rat` still returns).
 - **Breaking:** `exact::CylinderDef` is renamed `exact::CylinderRat` (and `topo::CylinderDef` `topo::CylinderRat`), and `topo::Model::world_cylinder_def` `topo::Model::world_cylinder_rat`: the name says the statement is in rationals.
 - `ops::RealizeError::NoPoint` and `validate::Violation::VertexNoPoint` speak of any definition that names no point, not only three planes; `ops::RealizeError::NoPoint` reads "the vertex definition names no point".
+- **Breaking:** `topo::Edge` has a field `piece`. A literal of it needs the new field, and an exhaustive pattern the new binding.
 - **Breaking:** `topo::Vertex` has a variant `PairCurve`. An exhaustive `match` on it needs the new arm.
 - **Breaking:** `ops::Operation`, `ops::OpOutput` and `ops::OpError` have a variant `Fillet`, and `ops::LogCell` a variant `Edge` (a log naming an edge this model does not have). An exhaustive `match` on any of them needs the new arm.
 

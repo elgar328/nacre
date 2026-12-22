@@ -1,6 +1,7 @@
 enum topo::Cache
 enum topo::CacheStanding
 enum topo::EdgeCache
+enum topo::EdgePiece
 enum topo::FramePlacement
 enum topo::Motion
 enum topo::Orientation
@@ -76,6 +77,7 @@ impl Clone for topo::CacheStanding
 impl Clone for topo::CylinderBound
 impl Clone for topo::Edge
 impl Clone for topo::EdgeCache
+impl Clone for topo::EdgePiece
 impl Clone for topo::EllipseBound
 impl Clone for topo::Face
 impl Clone for topo::FramePlacement
@@ -98,6 +100,7 @@ impl Copy for topo::Cache<V, B>
 impl Copy for topo::CacheStanding
 impl Copy for topo::CylinderBound
 impl Copy for topo::Edge
+impl Copy for topo::EdgePiece
 impl Copy for topo::EllipseBound
 impl Copy for topo::FramePlacement
 impl Copy for topo::HalfEdge
@@ -114,6 +117,7 @@ impl Debug for topo::CacheStanding
 impl Debug for topo::CylinderBound
 impl Debug for topo::Edge
 impl Debug for topo::EdgeCache
+impl Debug for topo::EdgePiece
 impl Debug for topo::EllipseBound
 impl Debug for topo::Face
 impl Debug for topo::FramePlacement
@@ -138,6 +142,7 @@ impl Default for topo::Model
 impl Default for topo::Reachable
 impl Display for topo::WorldFail
 impl Eq for topo::CacheStanding
+impl Eq for topo::EdgePiece
 impl Eq for topo::FramePlacement
 impl Eq for topo::HalfEdge
 impl Eq for topo::Motion
@@ -145,6 +150,7 @@ impl Eq for topo::MotionNode
 impl Eq for topo::Orientation
 impl Eq for topo::WorldFail
 impl Error for topo::WorldFail
+impl Hash for topo::EdgePiece
 impl Hash for topo::FramePlacement
 impl Hash for topo::HalfEdge
 impl Hash for topo::Motion
@@ -156,6 +162,7 @@ impl PartialEq for topo::CacheStanding
 impl PartialEq for topo::CylinderBound
 impl PartialEq for topo::Edge
 impl PartialEq for topo::EdgeCache
+impl PartialEq for topo::EdgePiece
 impl PartialEq for topo::EllipseBound
 impl PartialEq for topo::Face
 impl PartialEq for topo::FramePlacement
@@ -180,6 +187,7 @@ impl StructuralPartialEq for topo::CacheStanding
 impl StructuralPartialEq for topo::CylinderBound
 impl StructuralPartialEq for topo::Edge
 impl StructuralPartialEq for topo::EdgeCache
+impl StructuralPartialEq for topo::EdgePiece
 impl StructuralPartialEq for topo::EllipseBound
 impl StructuralPartialEq for topo::Face
 impl StructuralPartialEq for topo::FramePlacement
@@ -219,10 +227,13 @@ struct_field topo::CylinderBound::axis
 struct_field topo::CylinderBound::origin
 struct_field topo::CylinderBound::radius
 struct_field topo::CylinderBound::ref_dir
+struct_field topo::Edge::piece
 struct_field topo::Edge::surfaces
 struct_field topo::Edge::vertices
 struct_field topo::EdgeCache::Ellipse::cache
 struct_field topo::EdgeCache::Line::cache
+struct_field topo::EdgePiece::Of::about_second
+struct_field topo::EdgePiece::Of::place
 struct_field topo::EllipseBound::axis
 struct_field topo::EllipseBound::centre
 struct_field topo::EllipseBound::radius
@@ -295,6 +306,8 @@ variant topo::CacheStanding::Realized
 variant topo::CacheStanding::Unrealized
 variant topo::EdgeCache::Ellipse
 variant topo::EdgeCache::Line
+variant topo::EdgePiece::Of
+variant topo::EdgePiece::Only
 variant topo::FramePlacement::Canonical
 variant topo::FramePlacement::Named
 variant topo::FramePlacement::World

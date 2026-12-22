@@ -147,7 +147,9 @@ fn an_edge_on_one_cylinder_twice_is_refused() {
     };
     let (vb, vt) = (rim(&m, c.base), rim(&m, c.top));
     assert_eq!(
-        m.push_edge([lat, lat], [vb, vt], |_| nacre_topo::EdgeGiven::NONE),
+        m.push_edge([lat, lat], [vb, vt], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        }),
         Err(nacre_topo::EdgeDecline::TwoCylinders)
     );
 }

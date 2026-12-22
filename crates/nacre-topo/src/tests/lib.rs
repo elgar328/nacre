@@ -1323,7 +1323,9 @@ fn a_plane_a_hair_off_either_relation_is_oblique() {
                 value: Point3::from_array([1.0, 0.0, 0.0]),
             },
         );
-        let curve = m.derive_edge_curve([plane, cyl], [v, v], |_| crate::EdgeGiven::NONE);
+        let curve = m.derive_edge_curve([plane, cyl], [v, v], crate::EdgePiece::Only, |_| {
+            crate::EdgeGiven::NONE
+        });
         assert!(
             matches!(curve, Ok(nacre_geom::Curve::Ellipse(e)) if !e.is_circle()),
             "{name}: an oblique section is an ellipse, no circle and no ruling: {curve:?}"
@@ -1384,7 +1386,9 @@ fn a_plane_the_turn_fixes_meets_a_turned_cylinder_along_a_ruling() {
     let (a, b) = (at(0.0), at(2.0));
     assert!(
         matches!(
-            m.derive_edge_curve([plane, cyl], [a, b], |_| crate::EdgeGiven::NONE),
+            m.derive_edge_curve([plane, cyl], [a, b], crate::EdgePiece::Only, |_| {
+                crate::EdgeGiven::NONE
+            }),
             Ok(Curve::Line(_))
         ),
         "the plane square to the turn's axis meets the turned `x` cylinder along a ruling"

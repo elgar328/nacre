@@ -128,8 +128,9 @@ impl Model {
     }
 
     /// Push an edge: canonicalize the carrier pair, derive its curve, fill the cache — the one
-    /// write road. Refused, by cause ([`EdgeDecline`]), when the curve does not derive; the
-    /// caller says what that cause means for it. A rim is `[v, v]` and NOT degenerate — the
+    /// write road. `piece` is named over `surfaces` as given; where the pair is stored the other way
+    /// round, its name is turned with it here. Refused, by cause ([`EdgeDecline`]), when the curve
+    /// does not derive; the caller says what that cause means for it. A rim is `[v, v]` and NOT degenerate — the
     /// circle arm never reads the endpoints (see [`Model::derive_edge_curve`]).
     ///
     /// `given` asks the pusher for what it can realize of the truth where this crate cannot
@@ -141,16 +142,21 @@ impl Model {
         &mut self,
         surfaces: [Handle<Surface>; 2],
         vertices: [Handle<Vertex>; 2],
+        piece: EdgePiece,
         given: impl FnOnce(&Model) -> EdgeGiven,
     ) -> Result<Handle<Edge>, EdgeDecline> {
-        let surfaces = Edge::carrier_pair(surfaces[0], surfaces[1]);
+        let (surfaces, piece) = Edge::stored(surfaces, piece);
         let mut asked = EdgeGiven::NONE;
-        let cache = self.derive_edge_cache(surfaces, vertices, |m| {
+        let cache = self.derive_edge_cache(surfaces, vertices, piece, |m| {
             asked = given(m);
             asked
         })?;
         self.keep_given(surfaces, asked);
-        let h = self.edges.push(Edge { surfaces, vertices });
+        let h = self.edges.push(Edge {
+            surfaces,
+            vertices,
+            piece,
+        });
         self.edge_cache.push(cache);
         Ok(h)
     }
@@ -250,7 +256,7 @@ impl Model {
                 true => {
                     let mut got = EdgeGiven::NONE;
                     let cache = self
-                        .derive_edge_cache(e.surfaces, e.vertices, |m| {
+                        .derive_edge_cache(e.surfaces, e.vertices, e.piece, |m| {
                             got = given(m, eh);
                             got
                         })
@@ -291,8 +297,8 @@ impl Model {
     }
 
     /// **An edge's curve, derived from what the model already holds** — the edge's
-    /// truth/cache split: the carriers and the endpoints decide the curve, so the stored one
-    /// is a cache that can be discarded and regenerated.
+    /// truth/cache split: the carriers, the piece and the endpoints decide the curve, so the
+    /// stored one is a cache that can be discarded and regenerated.
     ///
     /// Dispatch by carrier type:
     /// * **Plane × Plane**: the line through the start
@@ -348,9 +354,10 @@ impl Model {
         &self,
         surfaces: [Handle<Surface>; 2],
         vertices: [Handle<Vertex>; 2],
+        piece: EdgePiece,
         given: impl FnOnce(&Model) -> EdgeGiven,
     ) -> Result<Curve, EdgeDecline> {
-        self.derive_edge_cache(surfaces, vertices, given)
+        self.derive_edge_cache(surfaces, vertices, piece, given)
             .map(|c| c.to_geom())
     }
 
@@ -360,6 +367,7 @@ impl Model {
         &self,
         surfaces: [Handle<Surface>; 2],
         vertices: [Handle<Vertex>; 2],
+        _piece: EdgePiece,
         given: impl FnOnce(&Model) -> EdgeGiven,
     ) -> Result<EdgeCache, EdgeDecline> {
         // The pusher is asked at most once, and only where this crate's own roads do not answer;

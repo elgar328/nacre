@@ -757,7 +757,9 @@ fn a_stored_pierce_name_its_meet_does_not_offer_refuses_the_face() {
         }
         let vertices = edge.vertices.map(|v| if v == old { bad } else { v });
         he.edge = m
-            .push_edge(edge.surfaces, vertices, |_| nacre_topo::EdgeGiven::NONE)
+            .push_edge(edge.surfaces, vertices, edge.piece, |_| {
+                nacre_topo::EdgeGiven::NONE
+            })
             .expect("the edge on the restated corner");
     }
     let read = |f: &nacre_topo::Face| {

@@ -1892,9 +1892,10 @@ pub(crate) fn push_edge_realized(
     model: &mut Model,
     surfaces: [Handle<Surface>; 2],
     vertices: [Handle<Vertex>; 2],
+    piece: nacre_topo::EdgePiece,
     memo: &mut PlaneMemo,
 ) -> Result<Handle<Edge>, nacre_topo::EdgeDecline> {
-    model.push_edge(surfaces, vertices, |m| {
+    model.push_edge(surfaces, vertices, piece, |m| {
         edge_given(m, surfaces, Budget::Cheap, memo)
     })
 }

@@ -2616,9 +2616,12 @@ fn ruling_break_place(
     if cylinder != face.surface {
         return None;
     }
-    let derived = |plane| match model
-        .derive_edge_curve([cylinder, plane], [vh, vh], |_| nacre_topo::EdgeGiven::NONE)
-    {
+    let derived = |plane| match model.derive_edge_curve(
+        [cylinder, plane],
+        [vh, vh],
+        nacre_topo::EdgePiece::Only,
+        |_| nacre_topo::EdgeGiven::NONE,
+    ) {
         Ok(Curve::Ellipse(c)) => Some(c),
         _ => None,
     };

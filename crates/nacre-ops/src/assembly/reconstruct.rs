@@ -174,8 +174,14 @@ pub(crate) fn reconstruct(
                     PointCache::Unrealized { value: point },
                     crate::realize::ChainLink::Fresh,
                 );
-                let e = crate::realize::push_edge_realized(model, [lat, plane], [v, v], memo)
-                    .map_err(edge_refused)?;
+                let e = crate::realize::push_edge_realized(
+                    model,
+                    [lat, plane],
+                    [v, v],
+                    nacre_topo::EdgePiece::Only,
+                    memo,
+                )
+                .map_err(edge_refused)?;
                 rim.insert((g, k, c), (v, e));
             }
         }
@@ -266,6 +272,7 @@ pub(crate) fn reconstruct(
                 model,
                 [cyls[cyl].surf, rim_plane],
                 [from, to],
+                nacre_topo::EdgePiece::Only,
                 memo,
             )
             .map_err(edge_refused)?;
@@ -301,8 +308,14 @@ pub(crate) fn reconstruct(
                 }));
             }
         };
-        let e = crate::realize::push_edge_realized(model, surfaces, [va, vb], memo)
-            .map_err(edge_refused)?;
+        let e = crate::realize::push_edge_realized(
+            model,
+            surfaces,
+            [va, vb],
+            nacre_topo::EdgePiece::Only,
+            memo,
+        )
+        .map_err(edge_refused)?;
         edge_of.insert(key, e);
         Ok(e)
     };

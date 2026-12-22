@@ -95,6 +95,7 @@ fn an_edge_stated_on_a_pair_its_faces_do_not_keep_is_refused() {
         .push_edge(
             [m.face(bottom).surface, m.face(side).surface],
             m.edge(shared).vertices,
+            nacre_topo::EdgePiece::Only,
             |_| nacre_topo::EdgeGiven::NONE,
         )
         .expect("a line of two planes");
@@ -193,7 +194,9 @@ fn a_vertex_named_by_a_face_away_from_it_is_refused() {
         }
         let ends = vertices.map(|v| if v == origin { restated } else { v });
         let new = m
-            .push_edge(surfaces, ends, |_| nacre_topo::EdgeGiven::NONE)
+            .push_edge(surfaces, ends, nacre_topo::EdgePiece::Only, |_| {
+                nacre_topo::EdgeGiven::NONE
+            })
             .expect("a line of two planes");
         swapped.insert(e, new);
     }

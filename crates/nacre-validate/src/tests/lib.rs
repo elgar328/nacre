@@ -416,8 +416,13 @@ fn push_tetra(m: &mut Model, t: [f64; 3], opts: &TetraOpts) -> Vec<Handle<Face>>
             let [ca, cb] = carriers[..] else {
                 panic!("a tetra edge is on exactly 2 faces")
             };
-            m.push_edge([ca, cb], [vh[a], vh[b]], |_| nacre_topo::EdgeGiven::NONE)
-                .expect("distinct tetra corners")
+            m.push_edge(
+                [ca, cb],
+                [vh[a], vh[b]],
+                nacre_topo::EdgePiece::Only,
+                |_| nacre_topo::EdgeGiven::NONE,
+            )
+            .expect("distinct tetra corners")
         })
         .collect();
     let mut faces = Vec::new();
@@ -655,19 +660,29 @@ fn edge_carrier_mismatch_is_flagged() {
     let v3 = v(&mut m, [0.0, -1.0, 0.0]);
     // The shared edge states carriers [sa, sc] — but the faces using it are on sa and sb.
     let e_shared = m
-        .push_edge([sa, sc], [v0, v1], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sc], [v0, v1], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let ea1 = m
-        .push_edge([sa, sb], [v1, v2], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sb], [v1, v2], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let ea2 = m
-        .push_edge([sa, sb], [v2, v0], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sb], [v2, v0], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let eb1 = m
-        .push_edge([sa, sb], [v1, v3], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sb], [v1, v3], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let eb2 = m
-        .push_edge([sa, sb], [v3, v0], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sb], [v3, v0], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let he = |edge, forward| HalfEdge { edge, forward };
     let face = |m: &mut nacre_topo::Model, surface, hes: Vec<HalfEdge>| {
@@ -694,19 +709,29 @@ fn edge_carrier_mismatch_is_flagged() {
     let v5 = v(&mut m, [2.0, 1.0, 0.0]);
     let v6 = v(&mut m, [2.0, -1.0, 0.0]);
     let e_self = m
-        .push_edge([sa, sa], [v1, v4], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sa], [v1, v4], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let ec1 = m
-        .push_edge([sa, sb], [v4, v5], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sb], [v4, v5], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let ec2 = m
-        .push_edge([sa, sb], [v5, v1], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sb], [v5, v1], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let ed1 = m
-        .push_edge([sa, sb], [v4, v6], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sb], [v4, v6], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let ed2 = m
-        .push_edge([sa, sb], [v6, v1], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge([sa, sb], [v6, v1], nacre_topo::EdgePiece::Only, |_| {
+            nacre_topo::EdgeGiven::NONE
+        })
         .unwrap();
     let fc = face(
         &mut m,
@@ -804,19 +829,29 @@ fn same_surface_users_check_membership_not_equality() {
             [sb, sc]
         };
         let e_shared = m
-            .push_edge(stated, [v0, v1], |_| nacre_topo::EdgeGiven::NONE)
+            .push_edge(stated, [v0, v1], nacre_topo::EdgePiece::Only, |_| {
+                nacre_topo::EdgeGiven::NONE
+            })
             .unwrap();
         let ea1 = m
-            .push_edge([sa, sb], [v1, v2], |_| nacre_topo::EdgeGiven::NONE)
+            .push_edge([sa, sb], [v1, v2], nacre_topo::EdgePiece::Only, |_| {
+                nacre_topo::EdgeGiven::NONE
+            })
             .unwrap();
         let ea2 = m
-            .push_edge([sa, sb], [v2, v0], |_| nacre_topo::EdgeGiven::NONE)
+            .push_edge([sa, sb], [v2, v0], nacre_topo::EdgePiece::Only, |_| {
+                nacre_topo::EdgeGiven::NONE
+            })
             .unwrap();
         let eb1 = m
-            .push_edge([sa, sb], [v1, v3], |_| nacre_topo::EdgeGiven::NONE)
+            .push_edge([sa, sb], [v1, v3], nacre_topo::EdgePiece::Only, |_| {
+                nacre_topo::EdgeGiven::NONE
+            })
             .unwrap();
         let eb2 = m
-            .push_edge([sa, sb], [v3, v0], |_| nacre_topo::EdgeGiven::NONE)
+            .push_edge([sa, sb], [v3, v0], nacre_topo::EdgePiece::Only, |_| {
+                nacre_topo::EdgeGiven::NONE
+            })
             .unwrap();
         let he = |edge, forward| HalfEdge { edge, forward };
         let face = |m: &mut nacre_topo::Model, surface, hes: Vec<HalfEdge>| {
@@ -1164,7 +1199,12 @@ fn a_pierce_vertex_is_held_to_its_cylinder() {
         realized(Point3::from_array([0.0, -2.0, 0.0])),
     );
     let edge = m
-        .push_edge([bottom, x0], [anchor, bad], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge(
+            [bottom, x0],
+            [anchor, bad],
+            nacre_topo::EdgePiece::Only,
+            |_| nacre_topo::EdgeGiven::NONE,
+        )
         .expect("a line");
     let face = m.push_face_unchecked(Face {
         surface: x0,
@@ -1303,7 +1343,12 @@ fn vertex_off_its_rim_circle() {
         realized(Point3::from_array([2.001, 0.0, 0.0])),
     );
     let rim = m
-        .push_edge([lateral, cap], [bad, bad], |_| nacre_topo::EdgeGiven::NONE)
+        .push_edge(
+            [lateral, cap],
+            [bad, bad],
+            nacre_topo::EdgePiece::Only,
+            |_| nacre_topo::EdgeGiven::NONE,
+        )
         .expect("a rim derives from its carriers, not its vertices");
     let face = m.push_face(Face {
         surface: cap,
@@ -1374,9 +1419,12 @@ fn a_vertex_off_its_tilted_rim_is_caught_at_every_size() {
             realized(Point3::from_array([s, 0.0, 1.5 * s + nudge])),
         );
         let rim = m
-            .push_edge([lateral, plane], [seam, seam], |_| {
-                nacre_topo::EdgeGiven::NONE
-            })
+            .push_edge(
+                [lateral, plane],
+                [seam, seam],
+                nacre_topo::EdgePiece::Only,
+                |_| nacre_topo::EdgeGiven::NONE,
+            )
             .expect("a tilted rim derives from its carriers");
         assert!(
             m.edge_cache(rim).ellipse().and_then(|e| e.tilt()) == Some([0.5 * s, 0.0]),

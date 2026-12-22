@@ -1664,7 +1664,9 @@ fn the_armed_assembly_welds_the_panels() {
             continue;
         }
         let curve = m
-            .derive_edge_curve(e.surfaces, e.vertices, |_| nacre_topo::EdgeGiven::NONE)
+            .derive_edge_curve(e.surfaces, e.vertices, e.piece, |_| {
+                nacre_topo::EdgeGiven::NONE
+            })
             .unwrap();
         if matches!(curve, nacre_geom::Curve::Line(_)) {
             rulings += 1;

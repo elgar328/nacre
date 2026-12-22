@@ -18,7 +18,7 @@ mod model;
 mod topology;
 
 pub use adjacency::{Adjacency, nonmanifold_vertices};
-pub use topology::{Edge, EdgeDecline, Face, HalfEdge, Loop, Shell, Solid};
+pub use topology::{Edge, EdgeDecline, EdgePiece, Face, HalfEdge, Loop, Shell, Solid};
 
 use nacre_exact::{Angle, Axis, HpBounded, Mag, MagLo, Rat};
 use nacre_geom::{Curve, Cylinder, Ellipse, Line, Plane};

@@ -11,7 +11,7 @@ use nacre_store::Handle;
 
 /// A 1-cell: a segment of the carriers' intersection, trimmed by its two endpoint vertices.
 /// The realized curve is a cache beside the store (`Model::edge_cache`), not a field — the
-/// carriers and endpoints decide it.
+/// carriers, the piece and the endpoints decide it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edge {
     /// **The two surfaces whose faces this edge bounds** — the carriers.
@@ -41,6 +41,34 @@ pub struct Edge {
     /// type has no spelling for it: it says what the kernel requires.
     // Wireframe and open shells are a v1 non-goal.
     pub vertices: [Handle<Vertex>; 2],
+    /// Which piece of the carriers' intersection this is, where that has several the endpoints
+    /// cannot tell apart.
+    pub piece: EdgePiece,
+}
+
+/// **Which piece of its carriers' intersection an [`Edge`] is on.**
+///
+/// Two planes meet in one line and a plane meets a cylinder in one circle or ellipse, or in rulings
+/// an endpoint tells apart, so there the carriers and the endpoints say everything. Two cylinders
+/// whose axes are not parallel meet in a curve of several smooth pieces, and a closed piece's one
+/// vertex — or two points where the curve crosses itself — does not say which.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum EdgePiece {
+    /// The carriers and the endpoints say it: every edge but one on two cylinders whose axes are
+    /// not parallel.
+    Only,
+    /// The `place`-th smooth piece of the curve two cylinders share, in the order the pieces stand
+    /// in about one of the two — `surfaces[0]`, or `surfaces[1]` where `about_second`.
+    ///
+    /// The edge is the stretch from `vertices[0]` to `vertices[1]` the way the piece runs. On a
+    /// closed piece the two orders of two vertices are each other's remainder, and `[v, v]` is the
+    /// whole piece. The order reads only the two statements, so moving the solid keeps the place.
+    Of {
+        /// Whether the pieces are counted about `surfaces[1]`.
+        about_second: bool,
+        /// The piece's place among them.
+        place: u8,
+    },
 }
 
 /// **Why an edge's curve does not derive** ([`crate::Model::derive_edge_curve`]) — one name per
@@ -86,6 +114,26 @@ impl Edge {
         } else {
             [a, b]
         }
+    }
+
+    /// The carriers `stated` in their stored order ([`Edge::carrier_pair`]) and `piece`, named over
+    /// `stated`, named over that order — the one place a piece's name turns with its carriers.
+    pub(crate) fn stored(
+        stated: [Handle<Surface>; 2],
+        piece: EdgePiece,
+    ) -> ([Handle<Surface>; 2], EdgePiece) {
+        let surfaces = Edge::carrier_pair(stated[0], stated[1]);
+        let piece = match piece {
+            EdgePiece::Of {
+                about_second,
+                place,
+            } if surfaces != stated => EdgePiece::Of {
+                about_second: !about_second,
+                place,
+            },
+            piece => piece,
+        };
+        (surfaces, piece)
     }
 }
 
@@ -196,12 +244,35 @@ mod tests {
             Orientation::Reversed,
         );
         let e = m
-            .push_edge([sb, sa], [v0, v1], |_| crate::EdgeGiven::NONE)
+            .push_edge([sb, sa], [v0, v1], EdgePiece::Only, |_| {
+                crate::EdgeGiven::NONE
+            })
             .expect("distinct endpoints");
 
         let stored = *m.edge(e);
-        assert_eq!(stored.surfaces, [sa, sb], "already ascending — kept as-is");
+        assert_eq!(stored.surfaces, [sa, sb], "stored ascending");
         assert_eq!(stored.vertices, [v0, v1]);
+        assert_eq!(stored.piece, EdgePiece::Only);
+
+        // A piece names the carrier its place is counted about, whichever way round they are stated.
+        for about_second in [false, true] {
+            let of = |about_second| EdgePiece::Of {
+                about_second,
+                place: 1,
+            };
+            assert_eq!(
+                Edge::stored([sa, sb], of(about_second)),
+                ([sa, sb], of(about_second))
+            );
+            assert_eq!(
+                Edge::stored([sb, sa], of(about_second)),
+                ([sa, sb], of(!about_second))
+            );
+        }
+        assert_eq!(
+            Edge::stored([sb, sa], EdgePiece::Only),
+            ([sa, sb], EdgePiece::Only)
+        );
 
         // HalfEdge is Copy + Eq + Hash (Handle + bool only).
         let he = HalfEdge {

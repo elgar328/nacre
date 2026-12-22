@@ -1,5 +1,5 @@
 use super::{Adjacency, nonmanifold_vertices};
-use crate::topology::{Edge, Face, HalfEdge, Loop};
+use crate::topology::{Edge, EdgePiece, Face, HalfEdge, Loop};
 use crate::{Handle, Model, Orientation, PointCache, Shell, Solid, Vertex};
 use nacre_geom::Plane;
 use nacre_math::Point3;
@@ -45,6 +45,7 @@ impl Cells {
         self.m.edges.push(Edge {
             surfaces: [self.surface, self.surface],
             vertices: [a, b],
+            piece: EdgePiece::Only,
         })
     }
 
@@ -190,6 +191,7 @@ fn rebuild_indexes_a_shared_edge() {
             // dummy surface above.
             surfaces: [surface, surface],
             vertices: [a, b],
+            piece: EdgePiece::Only,
         })
     };
     let e_shared = mk_e(&mut m, v0, v1);

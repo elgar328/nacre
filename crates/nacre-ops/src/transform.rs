@@ -785,6 +785,7 @@ fn transform_solid(
             model,
             [surf_map[&e.surfaces[0]], surf_map[&e.surfaces[1]]],
             e.vertices.map(|v| vert_map[&v]),
+            e.piece,
             &mut memo,
         )
         .map_err(|_| OpError::DegenerateGeometry)?;

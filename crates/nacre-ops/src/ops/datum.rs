@@ -120,7 +120,7 @@ pub(super) fn push_line_edge(
     carriers: [Handle<Surface>; 2],
     memo: &mut crate::realize::PlaneMemo,
 ) -> Result<Handle<Edge>, OpError> {
-    crate::realize::push_edge_realized(model, carriers, [a, b], memo)
+    crate::realize::push_edge_realized(model, carriers, [a, b], nacre_topo::EdgePiece::Only, memo)
         .map_err(|_| OpError::DegenerateGeometry)
 }
 
