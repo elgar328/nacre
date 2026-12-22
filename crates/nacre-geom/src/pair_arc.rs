@@ -1,0 +1,680 @@
+//! `PairArc` — a stretch of the curve two cylinders share, the axes not parallel.
+
+use crate::Cylinder;
+use core::f64::consts::{FRAC_PI_2, PI, TAU};
+use nacre_math::{Point3, Vector3};
+use std::num::NonZeroUsize;
+
+/// The degree of the spans [`PairArc::fit`] gives, odd: half of a span's control points come from
+/// each of its ends.
+#[doc(hidden)]
+pub const PAIR_FIT_DEGREE: usize = 5;
+
+/// How many derivatives a span of that degree matches at an end.
+#[doc(hidden)]
+pub const PAIR_FIT_ORDER: usize = (PAIR_FIT_DEGREE - 1) / 2;
+
+const _: () = assert!(PAIR_FIT_DEGREE % 2 == 1);
+
+/// **Which of the two angles comes to one end of the curve's cosines** ([`PairArc`]): at the
+/// highest end an angle comes to `0`, at the lowest to `π`.
+///
+/// `Both` is a singular point: the two cylinders touch and cross there, and a stretch ends at it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+pub enum PairReach {
+    First,
+    Second,
+    Both,
+}
+
+/// **One run of a stretch**: a part of it where neither sine changes sign, and which way it goes.
+///
+/// Both angles are monotone over a run, and a pair of signs names at most one run of the whole
+/// curve ([`PairArc`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+pub struct PairRun {
+    /// `sin φ > 0` on the first cylinder.
+    pub first: bool,
+    /// `sin φ > 0` on the second cylinder. The crossing of a ruling of the first that is the upper
+    /// along the first axis has it, and the lower has not.
+    pub second: bool,
+    /// The first cylinder's angle grows along the stretch.
+    pub forward: bool,
+}
+
+/// An end of a stretch, and the coordinates it is given there.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[doc(hidden)]
+pub enum PairEnd {
+    /// Where its run starts or stops by itself: a singular point, or a place one of the two sines
+    /// is zero.
+    Joint(Point3),
+    /// Inside its run.
+    Inside(Point3),
+}
+
+impl PairEnd {
+    fn point(self) -> Point3 {
+        match self {
+            PairEnd::Joint(p) | PairEnd::Inside(p) => p,
+        }
+    }
+}
+
+/// **A stretch of the curve two cylinders share**, evaluated from the two cylinders themselves:
+/// nothing in it is sampled or fitted.
+///
+/// **The angles.** With unit axes `u₁`, `u₂`, take `n = u₁ × u₂` normalized, the direction of the
+/// common perpendicular, and its feet on the axes, the second `δ·n` from the first. On cylinder
+/// `i` the angle `φᵢ` is measured from `n`, right-handed about `uᵢ`: its sine is along `uᵢ × n`.
+/// A pair of angles is a point of the curve exactly where the two cylinders agree along `n`,
+///
+/// ```text
+/// r₁ cos φ₁ − r₂ cos φ₂ = δ,
+/// ```
+///
+/// and across `n` they agree at the height `(r₂ sin φ₂ − r₁ sin φ₁ cos α)/sin α` on the first
+/// axis, `α` the angle between the axes — no root is taken for it.
+///
+/// **The runs.** In the two cosines that is one segment of the square `[−1, 1]²`, rising, and the
+/// curve lies over it once for each pair of signs of the sines: at most four runs. The segment
+/// leaves the square at its highest end where an angle is `0` and at its lowest where one is `π`,
+/// and the run goes on into the one with that angle's sine reversed. [`PairReach`] says which
+/// angle it is at each end, and with it what the whole curve is made of:
+/// - one angle at both ends: it goes round, the other stays on its side, and the curve is two
+///   loops of two runs;
+/// - one at the highest end and the other at the lowest: neither goes round, and the curve is one
+///   loop of all four runs;
+/// - `Both` at an end cuts the loops there.
+///
+/// **The parameter** is regular over every run, through the joints and up to a singular point,
+/// because the equation is a conic in the half angles. With `x` and `y` the two angles, either
+/// way round, and `δ′` the equation's right-hand side for `y` less `x`,
+///
+/// ```text
+/// r_y sin²(y/2) = (r_y − r_x − δ′)/2 + r_x sin²(x/2)
+/// r_y cos²(y/2) = (r_y − r_x + δ′)/2 + r_x cos²(x/2).
+/// ```
+///
+/// Where one angle goes round it is `x`, the smaller cylinder's, and the parameter. Both constants
+/// are positive, but one is zero where the curve has a singular point: the root is then `x`'s own
+/// sine or cosine times `√(r_x/r_y)`, and stays smooth. Where neither goes round, with `y` about
+/// `0` and `x` about `π`, the sum `r_y sin²(y/2) + r_x cos²(x/2) = (r_y + r_x − δ′)/2` is an
+/// ellipse, and its angle the parameter. Both sine and cosine of a half angle are roots of a sum of what is not negative,
+/// so neither is got from the other.
+///
+/// **What is given and what is read.** The [`PairReach`]es, the runs, and whether an end is a joint
+/// are handed in, from the exact pair: nothing here compares `δ` with the radii to choose a curve,
+/// a branch or a direction, or to call an end singular. The numbers are the two cylinders'; an end
+/// inside its run is placed by its angles and held to that run.
+#[derive(Clone, Copy, Debug, PartialEq)]
+#[doc(hidden)]
+pub struct PairArc {
+    cylinders: [Cylinder; 2],
+    ends: [Point3; 2],
+    /// Per cylinder, whether the stretch has a run with a negative sine and one with a positive.
+    sides: [[bool; 2]; 2],
+    frame: Frame,
+    chart: Chart,
+    /// The chart's parameter where the stretch starts, which way it goes (`±1`), and how far.
+    from: f64,
+    way: f64,
+    length: f64,
+}
+
+/// A chain of spans over a [`PairArc`]: Bézier control points, each span's last the next one's
+/// first, so `spans · degree + 1` of them.
+#[derive(Clone, Debug, PartialEq)]
+#[doc(hidden)]
+pub struct PairFit {
+    pub degree: usize,
+    pub control_points: Vec<Point3>,
+}
+
+/// The two axes about their common perpendicular ([`PairArc`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Frame {
+    /// The feet of the common perpendicular.
+    feet: [Point3; 2],
+    n: Vector3,
+    /// `uᵢ × n`.
+    across: [Vector3; 2],
+    /// Of the angle between the axes.
+    cos: f64,
+    sin: f64,
+    delta: f64,
+}
+
+impl Frame {
+    /// `None` where the cross product of the axes has no direction in `f64`, or a foot is not
+    /// finite.
+    fn new([a, b]: &[Cylinder; 2]) -> Option<Frame> {
+        let [ua, ub] = [a, b].map(|c| c.axis().direction());
+        // The cross product is what a small angle between the axes makes small, and its rounding is
+        // then all of the answer's: at 1e-6 rad a product of `f64`s and a difference move the
+        // points by 1e-11 of their size along the curve.
+        let c = cross(ua, ub);
+        let (n, c2) = (c.normalize()?, c.norm_squared());
+        let w = b.axis().origin() - a.axis().origin();
+        // The feet by the cross form. Solving for them with the dot products of `w` and the axes
+        // subtracts two numbers `1/c²` times their difference.
+        let feet = [
+            a.axis().point_at(w.cross(ub).dot(c) / c2),
+            b.axis().point_at(w.cross(ua).dot(c) / c2),
+        ];
+        let frame = Frame {
+            feet,
+            n,
+            across: [ua.cross(n), ub.cross(n)],
+            cos: ua.dot(ub),
+            sin: c2.sqrt(),
+            delta: w.dot(n),
+        };
+        feet.iter()
+            .all(|p| p.as_array().iter().all(|x| x.is_finite()))
+            .then_some(frame)
+    }
+
+    /// The size in `[0, π]` of `p`'s angle on cylinder `i`, `p` being on the side of it whose sine
+    /// is positive where `positive`. What rounding puts across that side is held to its edge.
+    fn angle(&self, i: usize, p: Point3, positive: bool) -> f64 {
+        let w = p - self.feet[i];
+        let sine = w.dot(self.across[i]);
+        let sine = if positive { sine } else { -sine };
+        sine.max(0.0).atan2(w.dot(self.n))
+    }
+}
+
+/// `a × b`, each component to a relative rounding however much its two products cancel: the second
+/// is taken with what its own rounding lost (Kahan's difference of products).
+fn cross(a: Vector3, b: Vector3) -> Vector3 {
+    Vector3::from_array([(1, 2), (2, 0), (0, 1)].map(|(j, k)| {
+        let taken = a[k] * b[j];
+        let lost = (-a[k]).mul_add(b[j], taken);
+        a[j].mul_add(b[k], -taken) + lost
+    }))
+}
+
+/// The half angles over the parameter ([`PairArc`]); `x` and `y` are cylinders by index.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Chart {
+    x: usize,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Kind {
+    /// The parameter is `x`. `y` keeps the sign `side` of its sine, and `sin(y/2)`, `cos(y/2)`
+    /// are the two rows over `x/2`.
+    Round { side: f64, rows: [Row; 2] },
+    /// The parameter is the ellipse's angle `t`: `sin(y/2) = big[0]·sin t` and
+    /// `cos(x/2) = big[1]·cos t`, and `cos(y/2)`, `sin(x/2)` are rows over `cos t`, `sin t`.
+    Oval { big: [f64; 2], rows: [Row; 2] },
+}
+
+/// `√(constant + scale·s²)` for a sine or cosine `s`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Row {
+    Clear {
+        constant: f64,
+        scale: f64,
+    },
+    /// The constant is zero in truth: the root is `factor·s`, `factor` with the sign `s` keeps.
+    Singular {
+        factor: f64,
+    },
+}
+
+impl Row {
+    fn over(self, s: Series) -> Series {
+        match self {
+            Row::Clear { constant, scale } => (s * s * scale + constant).sqrt(),
+            Row::Singular { factor } => s * factor,
+        }
+    }
+}
+
+impl Chart {
+    /// How far the parameter goes over one run.
+    fn width(&self) -> f64 {
+        match self.kind {
+            Kind::Round { .. } => PI,
+            Kind::Oval { .. } => FRAC_PI_2,
+        }
+    }
+
+    /// The cosine and sine of the first cylinder's angle, then the second's, about `t` along a
+    /// parameter that goes at `way`.
+    fn angles(&self, t: f64, way: f64) -> [[Series; 2]; 2] {
+        // The cosine and sine from the half angle's.
+        let whole = |s: Series, c: Series| [c * c - s * s, s * c * 2.0];
+        let (x, y) = match self.kind {
+            Kind::Round { side, rows } => {
+                let (s, c) = Series::sin_cos(t / 2.0, way / 2.0);
+                let (sin, cos) = Series::sin_cos(t, way);
+                let [cos_y, sin_y] = whole(rows[0].over(s), rows[1].over(c));
+                ([cos, sin], [cos_y, sin_y * side])
+            }
+            Kind::Oval { big, rows } => {
+                let (s, c) = Series::sin_cos(t, way);
+                (
+                    whole(rows[1].over(s), c * big[1]),
+                    whole(s * big[0], rows[0].over(c)),
+                )
+            }
+        };
+        if self.x == 0 { [x, y] } else { [y, x] }
+    }
+}
+
+impl PairArc {
+    /// The stretch of the curve `first` and `second` share that goes through `runs` in order, from
+    /// `ends[0]` to `ends[1]`. `reach` is the [`PairReach`] at the highest end of the cosines, then
+    /// at the lowest.
+    ///
+    /// The first run holds the start and the last the end: a stretch inside one run names it once,
+    /// one that goes past the end of a run names the next, and one that comes round into its first
+    /// run again names that run twice. A whole loop is all of its runs between two joints, or all
+    /// of them and the first again from a point inside to itself.
+    ///
+    /// **From an exact reading.** For stated axis directions `m`, `m′`, each a positive multiple
+    /// of its cylinder's, origins `o`, `o′`, `c = m × m′`, and a point `P` of the curve:
+    /// `cos φ₁` has the sign of `(P − o)·c` and `sin φ₁` of `(P − o)·(m × c)`; `cos φ₂` that of
+    /// `(P − o′)·c` and `sin φ₂` of `(P − o′)·(m′ × c)`. The arcs of `nacre_exact`'s `pair_curve`
+    /// are of the first cylinder's rulings, in the direction `φ₁` grows, and `Branch::upper` is
+    /// `second`. Then:
+    /// - an arc's turn is where `sin φ₂ = 0`: it is at the highest end where `cos φ₂ > 0` and at the
+    ///   lowest where `cos φ₂ < 0`, and that end's reach is `Second`. A singular point is at the
+    ///   highest end where `cos φ₁ > 0`, else at the lowest, and the reach there is `Both`. An end
+    ///   with neither is `First`;
+    /// - a branch is one run where its arc goes between the two ends, and two, parted at the
+    ///   ruling `sin φ₁ = 0` inside the arc, where the arc is every ruling or comes back to the
+    ///   end it left. In the arc's direction `first` holds going from the highest end to the
+    ///   lowest and not going back, and a branch run against its arc has its runs in the opposite
+    ///   order. `forward` is the piece's own flag for the branch;
+    /// - the ruling that parts two runs is an end's joint as a turn is.
+    ///
+    /// `None` where the numbers do not carry what is given:
+    /// - the axes' cross product is zero or not finite in `f64`;
+    /// - the radii and `δ` do not leave the constants above positive where `reach` says they are —
+    ///   a pair too near a singular one for its numbers to be told from it;
+    /// - the two ends of a stretch inside one run are not in the stated order;
+    /// - the runs do not follow one another, or go through a singular point or more than once
+    ///   round.
+    pub fn new(
+        first: Cylinder,
+        second: Cylinder,
+        reach: [PairReach; 2],
+        runs: &[PairRun],
+        ends: [PairEnd; 2],
+    ) -> Option<PairArc> {
+        let cylinders = [first, second];
+        let frame = Frame::new(&cylinders)?;
+        let start = *runs.first()?;
+        // Towards the lowest end both cosines fall.
+        let falls = |run: &PairRun| run.forward == run.first;
+        let sides_of = |run: &PairRun| [run.first, run.second];
+
+        let round = !matches!(
+            reach,
+            [PairReach::First, PairReach::Second] | [PairReach::Second, PairReach::First]
+        );
+        let x = match reach {
+            [PairReach::First, PairReach::Second] => 1,
+            [PairReach::Second, PairReach::First] => 0,
+            _ => usize::from(reach.contains(&PairReach::Second)),
+        };
+        let y = 1 - x;
+
+        // The parameter's runs are the intervals `[k, k + 1]` of its width; it leaves the highest
+        // end upwards in an even one and comes to it in an odd one.
+        let side = |i: usize| sides_of(&start)[i];
+        let k: i32 = match (round, side(x), side(y)) {
+            (true, true, _) => 0,
+            // A loop cut at the lowest end alone goes through the highest.
+            (true, false, _) if reach[1] == PairReach::Both && reach[0] != PairReach::Both => -1,
+            (true, false, _) => 1,
+            (false, true, true) => 0,
+            (false, false, true) => 1,
+            (false, false, false) => 2,
+            (false, true, false) => 3,
+        };
+        let even = |k: i32| k.rem_euclid(2) == 0;
+        let step: i32 = if falls(&start) == even(k) { 1 } else { -1 };
+        let last = k + step * i32::try_from(runs.len() - 1).ok()?;
+        for (i, run) in (0..).zip(runs) {
+            let k = k + step * i;
+            let expected = if round {
+                [even(k), side(y)]
+            } else {
+                [matches!(k.rem_euclid(4), 0 | 3), k.rem_euclid(4) < 2]
+            };
+            let [on_x, on_y] = expected;
+            let goes_down = (step > 0) == even(k);
+            if [sides_of(run)[x], sides_of(run)[y]] != [on_x, on_y] || falls(run) != goes_down {
+                return None;
+            }
+            if k != last && reach[usize::from(goes_down)] == PairReach::Both {
+                return None;
+            }
+        }
+        let loop_runs = if round { 2 } else { 4 };
+        let again = runs.len() > loop_runs;
+        let inside = ends.iter().all(|e| matches!(e, PairEnd::Inside(_)));
+        if runs.len() > loop_runs + 1 || (again && !inside) {
+            return None;
+        }
+
+        let (rx, ry) = (cylinders[x].radius(), cylinders[y].radius());
+        let delta = if y == 0 { frame.delta } else { -frame.delta };
+        let positive = |v: f64| (v > 0.0 && v.is_finite()).then_some(v);
+        let kind = if round {
+            // The half of the parameter's sine and cosine over the middle of the first run, which
+            // is their sign up to a singular point.
+            let (s, c) = ((f64::from(k) + 0.5) * FRAC_PI_2).sin_cos();
+            let ratio = rx / ry;
+            let clear = |constant: f64| {
+                positive(constant / ry).map(|constant| Row::Clear {
+                    constant,
+                    scale: ratio,
+                })
+            };
+            let singular = |of: f64| Row::Singular {
+                factor: ratio.sqrt().copysign(of),
+            };
+            let rows = match reach.map(|r| r == PairReach::Both) {
+                [false, false] => [
+                    clear((ry - rx - delta) / 2.0)?,
+                    clear((ry - rx + delta) / 2.0)?,
+                ],
+                [true, false] => [singular(s), clear(ry - rx)?],
+                [false, true] => [clear(ry - rx)?, singular(c)],
+                [true, true] => [singular(s), singular(c)],
+            };
+            Kind::Round {
+                side: if side(y) { 1.0 } else { -1.0 },
+                rows,
+            }
+        } else {
+            let sum = positive((ry + rx - delta) / 2.0)?;
+            let row = |constant: f64, r: f64| {
+                positive(constant / 2.0 / r).map(|constant| Row::Clear {
+                    constant,
+                    scale: sum / r,
+                })
+            };
+            Kind::Oval {
+                big: [(sum / ry).sqrt(), (sum / rx).sqrt()],
+                rows: [row(ry - rx + delta, ry)?, row(rx - ry + delta, rx)?],
+            }
+        };
+        let chart = Chart { x, kind };
+
+        let width = chart.width();
+        // How far from the highest end a point of a run is, in the parameter.
+        let depth = |p: Point3, run: &PairRun| {
+            let on = |i: usize| frame.angle(i, p, sides_of(run)[i]);
+            if round {
+                on(x)
+            } else {
+                let (sin, cos) = ((on(y) / 2.0).sin(), (on(x) / 2.0).cos());
+                (sin * ry.sqrt()).atan2(cos * rx.sqrt())
+            }
+        };
+        let place = |end: PairEnd, k: i32, run: &PairRun, starts: bool| {
+            let edge = |up: bool| f64::from(k + i32::from(up)) * width;
+            match end {
+                PairEnd::Joint(_) => edge((step > 0) != starts),
+                PairEnd::Inside(p) if even(k) => edge(false) + depth(p, run),
+                PairEnd::Inside(p) => edge(true) - depth(p, run),
+            }
+        };
+        let from = place(ends[0], k, &start, true);
+        let to = place(ends[1], last, &runs[runs.len() - 1], false);
+        let way = f64::from(step);
+        let mut length = positive((to - from) * way)?;
+        if again {
+            // The end is not past the start in truth.
+            length = length.min(TAU);
+        }
+        Some(PairArc {
+            cylinders,
+            ends: ends.map(PairEnd::point),
+            sides: [0, 1].map(|i| [false, true].map(|s| runs.iter().any(|r| sides_of(r)[i] == s))),
+            frame,
+            chart,
+            from,
+            way,
+            length,
+        })
+    }
+
+    /// The two cylinders, in the order given.
+    #[inline]
+    pub fn cylinders(&self) -> [Cylinder; 2] {
+        self.cylinders
+    }
+
+    /// The coordinates the stretch was given at its start and its end.
+    #[inline]
+    pub fn ends(&self) -> [Point3; 2] {
+        self.ends
+    }
+
+    /// The parameter where the stretch ends; it starts at `0`. A whole loop is `2π` long.
+    #[inline]
+    pub fn length(&self) -> f64 {
+        self.length
+    }
+
+    /// The point at `t`, for `t` from `0` to [`PairArc::length`].
+    pub fn point_at(&self, t: f64) -> Point3 {
+        let p = self.at(t);
+        Point3::from_array(p.map(|c| c.0[0]))
+    }
+
+    /// The derivatives of [`PairArc::point_at`] in `t`, the first, the second and so on. The first
+    /// is not zero anywhere on the stretch.
+    pub fn derivatives_at(&self, t: f64) -> [Vector3; PAIR_FIT_ORDER] {
+        let p = self.at(t);
+        let mut factorial = 1.0;
+        core::array::from_fn(|j| {
+            factorial *= (j + 1) as f64;
+            Vector3::from_array(p.map(|c| c.0[j + 1] * factorial))
+        })
+    }
+
+    /// The three coordinates about `t`.
+    fn at(&self, t: f64) -> [Series; 3] {
+        let f = &self.frame;
+        let [[cos1, sin1], [_, sin2]] = self.chart.angles(self.from + self.way * t, self.way);
+        let [r1, r2] = self.cylinders.map(|c| c.radius());
+        let height = (sin2 * r2 - sin1 * (r1 * f.cos)) * (1.0 / f.sin);
+        let axis = self.cylinders[0].axis().direction();
+        core::array::from_fn(|i| {
+            cos1 * (r1 * f.n[i])
+                + sin1 * (r1 * f.across[0][i])
+                + height * axis[i]
+                + f.feet[0].as_array()[i]
+        })
+    }
+
+    /// The larger of `p`'s distances to the two cylinders. This is how far `p` is from the two
+    /// surfaces the curve is on, not from the stretch: it is zero anywhere on the whole curve they
+    /// share. Closed-form and always finite.
+    #[inline]
+    pub fn distance(&self, p: Point3) -> f64 {
+        let [a, b] = self.cylinders.map(|c| c.distance(p));
+        a.max(b)
+    }
+
+    /// The stretch translated by `offset`. The angles and `δ` are kept as they are: read again from
+    /// the translated origins they would round again.
+    pub fn translated(self, offset: Vector3) -> PairArc {
+        PairArc {
+            cylinders: self.cylinders.map(|c| c.translated(offset)),
+            ends: self.ends.map(|p| p + offset),
+            frame: Frame {
+                feet: self.frame.feet.map(|p| p + offset),
+                ..self.frame
+            },
+            ..self
+        }
+    }
+
+    /// **A box that holds the stretch**: its least and greatest coordinates.
+    ///
+    /// The height on the first axis put into the point leaves, on world axis `e`,
+    ///
+    /// ```text
+    /// foot₁ + r₁ cos φ₁ n + (r₂ sin φ₂ u₁ − r₁ sin φ₁ u₂)/sin α,
+    /// ```
+    ///
+    /// or the same with `foot₂ + r₂ cos φ₂ n`. In either, the cosine and sine of one angle reach
+    /// the root of the squares of what they are multiplied by, or `|r n|` alone where that sine
+    /// keeps the sign that lowers it, and the other sine reaches one or zero. The two are both
+    /// bounds, so the nearer holds.
+    ///
+    /// Each bound is moved out by what the rounding of [`PairArc::point_at`] and of the bound
+    /// itself can be. The components of a unit vector, a sine and a cosine err by a few halves of
+    /// `ε`, the largest being the second axis as the frame has it, `cos α u₁ − sin α (u₁ × n)`,
+    /// under `12·ε/2`; the terms they go into are at most `|foot₁|`, `|δ|`, and `r₁` and `r₂` over
+    /// `sin α` twice. All of it together is under `32·ε/2` of the sum of those, and is held here
+    /// at `32ε` — loose, the safe direction.
+    ///
+    /// It holds the stretch, not the control points of [`PairArc::fit`].
+    pub fn bounds(&self) -> [Point3; 2] {
+        let f = &self.frame;
+        let [r1, r2] = self.cylinders.map(|c| c.radius());
+        let [u1, u2] = self.cylinders.map(|c| c.axis().direction());
+        let foot = f.feet[0].as_array();
+        let bound = |i: usize, sign: f64| {
+            // What `sin φ₁`, `sin φ₂` and the cosines are multiplied by, outward positive.
+            let sines = [-sign * r1 * u2[i] / f.sin, sign * r2 * u1[i] / f.sin];
+            // The most a sine alone, or with its cosine beside it, comes to.
+            let open = |j: usize| self.sides[j][usize::from(sines[j] > 0.0)];
+            let alone = |j: usize| if open(j) { sines[j].abs() } else { 0.0 };
+            let with = |j: usize, r: f64| (r * f.n[i]).hypot(alone(j));
+            let first = with(0, r1) + alone(1);
+            let second = sign * f.delta * f.n[i] + with(1, r2) + alone(0);
+            let room =
+                32.0 * f64::EPSILON * (foot[i].abs() + f.delta.abs() + 2.0 * (r1 + r2) / f.sin);
+            foot[i] + sign * (first.min(second) + room)
+        };
+        [-1.0, 1.0].map(|sign| Point3::from_array([0, 1, 2].map(|i| bound(i, sign))))
+    }
+
+    /// **The stretch as a chain of `spans` Bézier spans** of degree [`PAIR_FIT_DEGREE`], equal in
+    /// the parameter, each with the stretch's point and [`PAIR_FIT_ORDER`] derivatives at its two
+    /// ends. The first and the last control point are [`PairArc::ends`] bit for bit.
+    ///
+    /// How far the chain is from the two cylinders is not claimed: it falls with the span's
+    /// `PAIR_FIT_DEGREE + 1`st power once a span is short beside the sharpest turn the stretch
+    /// makes, and near a singular pair that turn is sharp.
+    pub fn fit(&self, spans: NonZeroUsize) -> PairFit {
+        let count = spans.get();
+        let h = self.length / count as f64;
+        // Control points `0..=PAIR_FIT_ORDER` from an end, a step `h` away from the other:
+        // `P_k = Σ_j C(k, j)·(n − j)!/n!·hʲ·Dʲ`, and `Dʲ` is `j!` times the series' coefficient.
+        let beside = |at: &[Series; 3], h: f64, k: usize| {
+            Point3::from_array(at.map(|c| {
+                let (mut sum, mut weight) = (0.0, 1.0);
+                for (j, c) in c.0.iter().enumerate().take(k + 1) {
+                    sum += weight * c;
+                    weight *= h * (k - j) as f64 / (PAIR_FIT_DEGREE - j) as f64;
+                }
+                sum
+            }))
+        };
+        let mut control_points = Vec::with_capacity(count * PAIR_FIT_DEGREE + 1);
+        let mut here = self.at(0.0);
+        control_points.push(self.ends[0]);
+        for i in 1..=count {
+            let next = self.at(self.length * (i as f64 / count as f64));
+            control_points.extend((1..=PAIR_FIT_ORDER).map(|k| beside(&here, h, k)));
+            control_points.extend((1..=PAIR_FIT_ORDER).rev().map(|k| beside(&next, -h, k)));
+            control_points.push(if i == count {
+                self.ends[1]
+            } else {
+                beside(&next, -h, 0)
+            });
+            here = next;
+        }
+        PairFit {
+            degree: PAIR_FIT_DEGREE,
+            control_points,
+        }
+    }
+}
+
+/// A value and its derivatives, each over its factorial: the start of its Taylor series.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Series([f64; PAIR_FIT_ORDER + 1]);
+
+impl Series {
+    /// The sine and cosine of an angle at `at` that grows at `rate`.
+    fn sin_cos(at: f64, rate: f64) -> (Series, Series) {
+        let (mut sin, mut cos) = ([0.0; PAIR_FIT_ORDER + 1], [0.0; PAIR_FIT_ORDER + 1]);
+        (sin[0], cos[0]) = at.sin_cos();
+        for j in 1..=PAIR_FIT_ORDER {
+            sin[j] = rate * cos[j - 1] / j as f64;
+            cos[j] = -rate * sin[j - 1] / j as f64;
+        }
+        (Series(sin), Series(cos))
+    }
+
+    /// The value is positive.
+    fn sqrt(self) -> Series {
+        let mut root = [0.0; PAIR_FIT_ORDER + 1];
+        root[0] = self.0[0].sqrt();
+        for j in 1..=PAIR_FIT_ORDER {
+            let known: f64 = (1..j).map(|i| root[i] * root[j - i]).sum();
+            root[j] = (self.0[j] - known) / (2.0 * root[0]);
+        }
+        Series(root)
+    }
+}
+
+impl core::ops::Add for Series {
+    type Output = Series;
+    fn add(self, o: Series) -> Series {
+        Series(core::array::from_fn(|j| self.0[j] + o.0[j]))
+    }
+}
+
+impl core::ops::Sub for Series {
+    type Output = Series;
+    fn sub(self, o: Series) -> Series {
+        Series(core::array::from_fn(|j| self.0[j] - o.0[j]))
+    }
+}
+
+impl core::ops::Mul for Series {
+    type Output = Series;
+    fn mul(self, o: Series) -> Series {
+        Series(core::array::from_fn(|j| {
+            (0..=j).map(|i| self.0[i] * o.0[j - i]).sum()
+        }))
+    }
+}
+
+impl core::ops::Mul<f64> for Series {
+    type Output = Series;
+    fn mul(self, s: f64) -> Series {
+        Series(self.0.map(|c| c * s))
+    }
+}
+
+impl core::ops::Add<f64> for Series {
+    type Output = Series;
+    fn add(mut self, s: f64) -> Series {
+        self.0[0] += s;
+        self
+    }
+}
+
+#[cfg(test)]
+#[path = "tests/pair_arc.rs"]
+mod tests;

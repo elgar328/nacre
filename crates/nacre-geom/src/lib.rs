@@ -17,6 +17,7 @@ mod cylinder;
 mod ellipse;
 mod line;
 mod nurbs;
+mod pair_arc;
 mod plane;
 
 pub mod intersect;
@@ -29,6 +30,10 @@ pub use ellipse::{Ellipse, Written};
 pub use line::Line;
 // The standalone rational B-spline evaluators wait for a producer, `#[doc(hidden)]` until then.
 pub use nurbs::{NurbsCurve, NurbsSurface};
+// The curve two cylinders share is no variant of `Curve`: `#[doc(hidden)]` until one holds it.
+pub use pair_arc::{
+    PAIR_FIT_DEGREE, PAIR_FIT_ORDER, PairArc, PairEnd, PairFit, PairReach, PairRun,
+};
 pub use plane::Plane;
 pub use region::planar_region_area_centroid;
 
