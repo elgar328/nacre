@@ -725,6 +725,26 @@ impl Model {
         ))
     }
 
+    /// **What a [`Vertex::PairCurve`] definition names** — the `rank`-th vertex point of the two
+    /// cylinders' curve, read in the pair's frame ([`Model::pair_frame`]), or
+    /// [`PairPoint::NoPoint`] where the curve has none there. `None` where the pair has no frame.
+    ///
+    /// `validate` and the realization read this, so "does this definition name a point" is decided
+    /// here alone. A point where the two only touch is no vertex: no edge ends there.
+    #[doc(hidden)]
+    pub fn pair_curve_point(&self, cylinders: [Handle<Surface>; 2], rank: u8) -> Option<PairPoint> {
+        use nacre_exact::cylinder_pair::{PairCurve, PointKind, pair_curve};
+        let (c0, c1, chain) = self.pair_frame(cylinders)?;
+        let PairCurve::Curve { mut points, .. } = pair_curve(&c0, &c1) else {
+            return Some(PairPoint::NoPoint);
+        };
+        let rank = usize::from(rank);
+        if rank >= points.len() || points[rank].kind == PointKind::Isolated {
+            return Some(PairPoint::NoPoint);
+        }
+        Some(PairPoint::Point(points.swap_remove(rank).at, chain))
+    }
+
     /// A plane's name normal, in the frame its truth is written in.
     fn name_normal(&self, plane: Handle<Surface>) -> Option<LineDir> {
         Some(LineDir::normal_of(self.surface_name(plane)?))

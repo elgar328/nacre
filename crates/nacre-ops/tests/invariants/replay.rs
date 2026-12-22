@@ -138,6 +138,11 @@ fn arena_sig(m: &Model) -> Vec<SigItem> {
                     cylinders[0].index(),
                     cylinders[1].index()
                 ),
+                Vertex::PairCurve { cylinders, rank } => format!(
+                    "paircurve[{},{};{rank}]",
+                    cylinders[0].index(),
+                    cylinders[1].index()
+                ),
             },
         );
     }

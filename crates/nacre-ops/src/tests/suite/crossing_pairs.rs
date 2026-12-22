@@ -638,3 +638,368 @@ fn a_lens_at_a_trillionth_extrudes() {
     )
     .expect("the lens extrudes");
 }
+
+/// Push a pair-curve definition through the funnel and hand back the vertex.
+fn curve_vertex(m: &mut Model, cylinders: [Handle<Surface>; 2], rank: u8) -> Handle<Vertex> {
+    crate::realize::push_vertex_realized(
+        m,
+        Vertex::PairCurve { cylinders, rank },
+        PointCache::Unrealized {
+            value: Point3::from_array([0.0; 3]),
+        },
+        crate::realize::ChainLink::Fresh,
+    )
+}
+
+/// The lateral of a closed cylinder of `radius` from `base` along `axis` — a world statement.
+fn world_lateral(m: &mut Model, base: [f64; 3], axis: [f64; 3], radius: f64) -> Handle<Surface> {
+    let c = crate::fixtures::cylinder(
+        m,
+        Point3::from_array(base),
+        Vector3::from_array(axis),
+        radius,
+        3.0,
+    );
+    m.face(c.lateral).surface
+}
+
+/// A cylinder of radius `rad` about `dir` through `at`, stated in the world and carried by
+/// `motion`, its cache the world one `cache_at`/`cache_dir`/`cache_ref` — pushed directly, for a
+/// chain `transform` does not write.
+fn stated_lateral(
+    m: &mut Model,
+    (at, dir, ref_dir): ([i128; 3], [i128; 3], [i128; 3]),
+    rad: i128,
+    motion: Option<Handle<nacre_topo::MotionNode>>,
+    cache_at: [f64; 3],
+) -> Handle<Surface> {
+    let r = |v: [i128; 3]| v.map(Rat::from_int);
+    let f = |v: [i128; 3]| Vector3::from_array(v.map(|x| x as f64));
+    m.push_cylinder(
+        nacre_geom::Cylinder::from_axis(
+            Point3::from_array(cache_at),
+            f(dir),
+            f(ref_dir),
+            rad as f64,
+        )
+        .expect("a cylinder"),
+        nacre_topo::CylinderRat::new(
+            r(at),
+            r(dir),
+            r(ref_dir),
+            nacre_exact::BigRat::square_of(Rat::from_int(rad)),
+        )
+        .expect("a statement"),
+        motion,
+    )
+}
+
+/// The world pair's vertex points as `pair_curve` lists them — read here from the two world
+/// statements, apart from the door the realization reads.
+fn curve_points(m: &Model, c: [Handle<Surface>; 2]) -> Vec<nacre_exact::cylinder_pair::CurvePoint> {
+    use nacre_exact::cylinder_pair::{PairCurve, pair_curve};
+    let w = |h| m.world_cylinder_rat(h).expect("a world statement");
+    match pair_curve(&w(c[0]), &w(c[1])) {
+        PairCurve::Curve { points, .. } => points,
+        other => panic!("not a curve: {other:?}"),
+    }
+}
+
+/// **A pair-curve vertex is its curve's point at its rank.** Three world pairs read by
+/// `pair_curve`: radius 2 about `z` and about `x`, whose curve crosses itself at `(0, ±2, 0)`;
+/// radius 5 about `z` and 2 about `x`, two closed loops with one anchor each, irrational; radius 2
+/// about `z` and 1 about the line `y = 3`, which touch at one point and nowhere else. Each point
+/// the curve has for a vertex is realized — the same at 256 bits, on both cylinders, the nearest
+/// `f64` of the point the curve lists — and the touching point and the rank past the last name
+/// no point.
+#[test]
+fn a_pair_curve_vertex_is_its_curves_point_by_rank() {
+    use nacre_exact::cylinder_pair::PointKind;
+    let (z, x) = ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let (mut exact, mut approached) = (0, 0);
+    for (what, (rz, rx, xat), want) in [
+        ("crossing", (2.0, 2.0, [0.0; 3]), 2),
+        ("through", (5.0, 2.0, [0.0; 3]), 2),
+        ("touching", (2.0, 1.0, [0.0, 3.0, 0.0]), 0),
+    ] {
+        let mut m = Model::new();
+        let c = [
+            world_lateral(&mut m, [0.0; 3], z, rz),
+            world_lateral(&mut m, xat, x, rx),
+        ];
+        let listed = curve_points(&m, c);
+        let mut realized = Vec::new();
+        for rank in 0..=listed.len() {
+            let vh = curve_vertex(&mut m, c, rank as u8);
+            let named = listed.get(rank).filter(|p| p.kind != PointKind::Isolated);
+            let Some(point) = named else {
+                assert!(
+                    matches!(m.vertex_cache(vh), PointCache::Unrealized { .. }),
+                    "{what} {rank}"
+                );
+                assert_eq!(
+                    crate::realize_vertex(&m, vh, crate::Precision::NearestF64).err(),
+                    Some(crate::RealizeError::NoPoint),
+                    "{what} {rank}"
+                );
+                continue;
+            };
+            assert!(
+                matches!(m.vertex_cache(vh), PointCache::Realized { .. }),
+                "{what} {rank}"
+            );
+            let p = m.vertex_point(vh).as_array();
+            let deep = crate::realize_vertex(&m, vh, crate::Precision::Bits(256))
+                .expect("realized at 256 bits")
+                .to_f64()
+                .map(|(x, _)| x);
+            assert_eq!(deep, Some(p), "{what} {rank}");
+            let nearest = point
+                .at
+                .each_ref()
+                .map(|c| c.nearest_f64().expect("a coordinate"));
+            assert_eq!(
+                p.map(f64::to_bits),
+                nearest.map(f64::to_bits),
+                "{what} {rank}"
+            );
+            assert!(off_cylinder(&m, c[0], p) < 1e-9 && off_cylinder(&m, c[1], p) < 1e-9);
+            if is_exact(&m, vh) {
+                exact += 1;
+            } else {
+                approached += 1;
+            }
+            realized.push(vh);
+        }
+        assert_eq!(realized.len(), want, "{what}");
+        let audit = crate::realize::audit_vertex_caches(&m, realized.iter().copied());
+        assert!(
+            audit.mismatches.is_empty(),
+            "{what}: {:?}",
+            audit.mismatches
+        );
+    }
+    assert!(
+        exact > 0 && approached > 0,
+        "exact {exact}, approached {approached}"
+    );
+}
+
+/// **A pair-curve vertex moves with its pair.** The crossing pair of radius 2 about `z` and `x`:
+/// - both on one translation node, pushed so (a `transform` would restate them in the world):
+///   read in their own frame through that node, exact, at the moved points;
+/// - both turned 30° about `z` by one `transform`: read in their frame and replayed, on both
+///   moved caches;
+/// - both behind a 30° turn and 69 or 199 translations — past the cost cap by the carriers' sum,
+///   or by one carrier: the points the cheap road must replay stop at `Ceiling`, by name, and the
+///   paid road answers; the rank past the last names no point at any depth;
+/// - one cylinder behind such a chain and one in the world: no frame reads the pair, at any depth;
+/// - one cylinder behind 70 or 200 translation nodes, which fold, and one in the world: read in
+///   the world with no replay, at the points the unmoved pair has.
+#[test]
+fn a_pair_curve_vertex_moves_with_its_pair() {
+    use nacre_topo::Motion;
+    let (z, x) = ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let (zs, xs) = (
+        ([0; 3], [0, 0, 1], [1, 0, 0]),
+        ([0; 3], [1, 0, 0], [0, 0, 1]),
+    );
+
+    // One translation node.
+    let mut m = Model::new();
+    let node = m.push_motion(
+        Motion::Translate {
+            offset: [1, 2, 3].map(Rat::from_int),
+        },
+        None,
+    );
+    let c = [
+        stated_lateral(&mut m, zs, 2, Some(node), [1.0, 2.0, 3.0]),
+        stated_lateral(&mut m, xs, 2, Some(node), [1.0, 2.0, 3.0]),
+    ];
+    assert!(matches!(
+        m.pair_curve_point(c, 0),
+        Some(nacre_topo::PairPoint::Point(_, Some(n))) if n == node
+    ));
+    let got: Vec<_> = (0..2)
+        .map(|rank| {
+            let vh = curve_vertex(&mut m, c, rank);
+            assert!(is_exact(&m, vh), "rank {rank}");
+            (vh, m.vertex_point(vh).as_array())
+        })
+        .collect();
+    assert!(
+        same_set(&got, &[[1.0, 4.0, 3.0], [1.0, 0.0, 3.0]]),
+        "{got:?}"
+    );
+
+    // One turn off the quarters, by `transform`.
+    let mut m = Model::new();
+    let (a, b) = crossing_cylinders(&mut m, 2.0, 2.0);
+    let a = fixtures::xf(&mut m, a, turn(Axis::Z, 30));
+    let b = fixtures::xf(&mut m, b, turn(Axis::Z, 30));
+    let c = [lateral_of(&m, a), lateral_of(&m, b)];
+    assert!(m.surface_motion(c[0]).is_some() && m.surface_motion(c[0]) == m.surface_motion(c[1]));
+    for rank in 0..2 {
+        let vh = curve_vertex(&mut m, c, rank);
+        assert!(matches!(m.vertex_cache(vh), PointCache::Realized { .. }));
+        let p = m.vertex_point(vh);
+        for h in c {
+            let cyl = *m.surface_cache(h).cylinder().expect("a cylinder cache");
+            assert!(
+                (cyl.axis().distance(p) - cyl.radius()).abs() < 1e-9,
+                "rank {rank}"
+            );
+        }
+        assert!(
+            p.as_array()[2].abs() < 1e-12 && (p.as_array()[1].abs() - 3f64.sqrt()).abs() < 1e-9
+        );
+    }
+
+    for (steps, past) in [(69, "sum"), (199, "one")] {
+        // A chain of one turn and then translations, recorded node by node.
+        let deep = |m: &mut Model, s: Handle<Solid>| {
+            let mut s = fixtures::xf(m, s, turn(Axis::Z, 30));
+            for _ in 0..steps {
+                s = fixtures::xf(m, s, shift([0, 0, 1]));
+            }
+            s
+        };
+        let depth_premise = |m: &Model, h: Handle<Surface>| {
+            let leaf = m.surface_motion(h).expect("a chain");
+            assert_eq!(m.chain_deeper_than(leaf, 192), past == "one", "{past}");
+            assert!(m.chain_deeper_than(leaf, 64), "{past}");
+        };
+
+        // Both behind it.
+        let mut m = Model::new();
+        let (a, b) = crossing_cylinders(&mut m, 2.0, 2.0);
+        let (a, b) = (deep(&mut m, a), deep(&mut m, b));
+        let c = [lateral_of(&m, a), lateral_of(&m, b)];
+        depth_premise(&m, c[0]);
+        assert_eq!(m.surface_motion(c[0]), m.surface_motion(c[1]));
+        for rank in 0..3 {
+            let vh = curve_vertex(&mut m, c, rank);
+            if rank == 2 {
+                assert!(
+                    matches!(m.vertex_cache(vh), PointCache::Unrealized { .. }),
+                    "{past}: no point, at any depth"
+                );
+                continue;
+            }
+            assert!(
+                matches!(m.vertex_cache(vh), PointCache::Ceiling { .. }),
+                "{past} {rank}: {:?}",
+                m.vertex_cache(vh)
+            );
+            assert_eq!(
+                crate::realize_vertex_cache(&m, m.vertex(vh)).err(),
+                Some(crate::CacheDecline::CostCap),
+                "{past} {rank}: by name"
+            );
+            assert!(
+                crate::realize_vertex(&m, vh, crate::Precision::NearestF64)
+                    .expect("the paid road walks the chain")
+                    .to_f64()
+                    .is_some()
+            );
+        }
+
+        // One behind it, one in the world: no frame.
+        let mut m = Model::new();
+        let (a, b) = crossing_cylinders(&mut m, 2.0, 2.0);
+        let a = deep(&mut m, a);
+        let c = [lateral_of(&m, a), lateral_of(&m, b)];
+        depth_premise(&m, c[0]);
+        assert!(m.surface_motion(c[1]).is_none());
+        for rank in 0..3 {
+            let vh = curve_vertex(&mut m, c, rank);
+            assert!(
+                matches!(m.vertex_cache(vh), PointCache::Unrealized { .. }),
+                "{past} {rank}: {:?}",
+                m.vertex_cache(vh)
+            );
+            assert_eq!(
+                crate::realize_vertex(&m, vh, crate::Precision::NearestF64).err(),
+                Some(crate::RealizeError::NoCurvedPoint)
+            );
+        }
+
+        // One behind translation nodes, which fold, and one in the world: read in the world.
+        let mut m = Model::new();
+        let mut leaf = None;
+        for _ in 0..=steps {
+            leaf = Some(m.push_motion(
+                Motion::Translate {
+                    offset: [0, 0, 1].map(Rat::from_int),
+                },
+                leaf,
+            ));
+        }
+        let c = [
+            stated_lateral(&mut m, zs, 5, leaf, [0.0, 0.0, (steps + 1) as f64]),
+            world_lateral(&mut m, [0.0; 3], x, 2.0),
+        ];
+        depth_premise(&m, c[0]);
+        assert!(m.surface_motion(c[1]).is_none());
+        let mut unmoved = Model::new();
+        let u = [
+            world_lateral(&mut unmoved, [0.0; 3], z, 5.0),
+            world_lateral(&mut unmoved, [0.0; 3], x, 2.0),
+        ];
+        for rank in 0..2 {
+            let vh = curve_vertex(&mut m, c, rank);
+            assert!(
+                matches!(m.vertex_cache(vh), PointCache::Realized { .. }),
+                "{past} {rank}: {:?}",
+                m.vertex_cache(vh)
+            );
+            let uh = curve_vertex(&mut unmoved, u, rank);
+            assert_eq!(
+                m.vertex_point(vh).as_array().map(f64::to_bits),
+                unmoved.vertex_point(uh).as_array().map(f64::to_bits),
+                "{past} {rank}"
+            );
+        }
+    }
+}
+
+/// **Two cylinders whose curve has no vertex name no point.** Parallel axes share rulings, which a
+/// plane picks a point on (`CylinderPair`), and two statements of one surface share all of it:
+/// both name no point — the realization refuses it as such. A pair no frame reads names nothing
+/// either way.
+#[test]
+fn pair_curve_vertices_name_no_point_off_a_curve() {
+    let z = [0.0, 0.0, 1.0];
+    let mut m = Model::new();
+    let parallel = [
+        world_lateral(&mut m, [0.0; 3], z, 2.0),
+        world_lateral(&mut m, [3.0, 0.0, 0.0], z, 2.0),
+    ];
+    // One surface, stated twice: the same axis and radius, the seam on another side.
+    let one = [
+        stated_lateral(&mut m, ([0; 3], [0, 0, 1], [1, 0, 0]), 1, None, [0.0; 3]),
+        stated_lateral(&mut m, ([0; 3], [0, 0, 1], [0, 1, 0]), 1, None, [0.0; 3]),
+    ];
+    assert_ne!(one[0], one[1]);
+    for c in [parallel, one] {
+        for rank in 0..2 {
+            let vh = curve_vertex(&mut m, c, rank);
+            assert!(matches!(m.vertex_cache(vh), PointCache::Unrealized { .. }));
+            assert_eq!(
+                crate::realize_vertex(&m, vh, crate::Precision::NearestF64).err(),
+                Some(crate::RealizeError::NoPoint)
+            );
+        }
+    }
+
+    let mut m = Model::new();
+    let (a, b) = crossing_cylinders(&mut m, 2.0, 2.0);
+    let a = fixtures::xf(&mut m, a, turn(Axis::Y, 30));
+    let c = [lateral_of(&m, a), lateral_of(&m, b)];
+    let vh = curve_vertex(&mut m, c, 0);
+    assert_eq!(
+        crate::realize_vertex(&m, vh, crate::Precision::NearestF64).err(),
+        Some(crate::RealizeError::NoCurvedPoint)
+    );
+}

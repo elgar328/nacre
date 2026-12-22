@@ -739,6 +739,11 @@ fn transform_solid(
                 cylinders: cylinders.map(remap),
                 rank,
             },
+            // The same reading: the rank is read about `cylinders[0]` from its statement alone.
+            Vertex::PairCurve { cylinders, rank } => Vertex::PairCurve {
+                cylinders: cylinders.map(remap),
+                rank,
+            },
         };
         let coord = motion.point(model.vertex_point(vh));
         // **The moved figure is a fallback, and only a fallback.** A *measured residual* would

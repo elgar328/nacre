@@ -79,6 +79,7 @@ fn brep_digest(m: &Model, s: Handle<Solid>) -> BrepDigest {
                                 Vertex::CylinderPair { rank, .. } => {
                                     format!("cylinder pair {rank}")
                                 }
+                                Vertex::PairCurve { rank, .. } => format!("pair curve {rank}"),
                             });
                         }
                     }

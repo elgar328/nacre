@@ -735,7 +735,9 @@ fn the_push_funnel_realizes_and_keeps_the_fallback_only_on_refusal() {
                 planes, cylinder, ..
             } => pierces.push((planes, cylinder)),
             Vertex::OnSeam(_) => seams += 1,
-            Vertex::ThreePlane(_) | Vertex::CylinderPair { .. } => continue,
+            Vertex::ThreePlane(_) | Vertex::CylinderPair { .. } | Vertex::PairCurve { .. } => {
+                continue;
+            }
         }
         assert!(
             matches!(m.vertex_cache(vh), nacre_topo::PointCache::Realized { .. }),

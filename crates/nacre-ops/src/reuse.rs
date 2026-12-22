@@ -101,9 +101,12 @@ fn solid_points(model: &Model, s: Handle<Solid>) -> Option<Vec<WitnessPoint>> {
                     let tri = match *model.vertex(vh) {
                         Vertex::ThreePlane(tri) => tri,
                         // No three-plane base point: OnSeam and Pierce coordinates are not
-                        // rational and a CylinderPair point is met on cylinders, so reuse declines
-                        // and the boolean takes the slower road.
-                        Vertex::OnSeam(_) | Vertex::Pierce { .. } | Vertex::CylinderPair { .. } => {
+                        // rational and a CylinderPair or PairCurve point is met on cylinders, so
+                        // reuse declines and the boolean takes the slower road.
+                        Vertex::OnSeam(_)
+                        | Vertex::Pierce { .. }
+                        | Vertex::CylinderPair { .. }
+                        | Vertex::PairCurve { .. } => {
                             return None;
                         }
                     };

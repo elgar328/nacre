@@ -1686,3 +1686,177 @@ fn a_boundary_split_between_two_shells_is_flagged() {
         .collect();
     assert_eq!(across.len(), 4, "{v:?}");
 }
+
+/// The lateral of a fixture cylinder of radius `r` from `base` along `axis`, pushed into `m`.
+fn lateral_in(m: &mut Model, base: [f64; 3], axis: [f64; 3], r: f64) -> Handle<Surface> {
+    let c = nacre_ops::fixtures::cylinder(
+        m,
+        Point3::from_array(base),
+        Vector3::from_array(axis),
+        r,
+        3.0,
+    );
+    m.face(c.lateral).surface
+}
+
+/// The violations `validate` reports about `vh`.
+fn about(m: &Model, vh: Handle<Vertex>) -> Vec<Violation> {
+    validate(m)
+        .into_iter()
+        .filter(|v| match *v {
+            Violation::VertexNoPoint { vertex } | Violation::VertexCarrierMismatch { vertex } => {
+                vertex == vh
+            }
+            _ => false,
+        })
+        .collect()
+}
+
+/// **A pair-curve vertex names a point on its curve, or `validate` says it names none.** Two
+/// cylinders of radius 2 about `z` and `x` cross at two points: ranks 0 and 1 name them, rank 2
+/// nothing. Radius 2 about `z` and 1 about `y = 3` only touch: the touching point is no vertex.
+/// Parallel axes share rulings, no curve. A plane among the carriers is the wrong kind; a pair no
+/// frame reads is not asked.
+#[test]
+fn a_pair_curve_vertex_names_a_point_on_its_curve() {
+    let (z, x) = ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let figure = PointCache::Unrealized {
+        value: Point3::origin(),
+    };
+    let no_point = |vh| vec![Violation::VertexNoPoint { vertex: vh }];
+
+    let mut m = Model::new();
+    let crossing = [
+        lateral_in(&mut m, [0.0; 3], z, 2.0),
+        lateral_in(&mut m, [0.0; 3], x, 2.0),
+    ];
+    let touching = [
+        lateral_in(&mut m, [0.0; 3], z, 2.0),
+        lateral_in(&mut m, [0.0, 3.0, 0.0], x, 1.0),
+    ];
+    let parallel = [
+        lateral_in(&mut m, [0.0; 3], z, 2.0),
+        lateral_in(&mut m, [3.0, 0.0, 0.0], z, 2.0),
+    ];
+    let at = |m: &mut Model, cylinders, rank| {
+        m.push_vertex(Vertex::PairCurve { cylinders, rank }, figure)
+    };
+    let named: Vec<_> = (0..2).map(|rank| at(&mut m, crossing, rank)).collect();
+    let past = at(&mut m, crossing, 2);
+    let touch = at(&mut m, touching, 0);
+    let rulings = at(&mut m, parallel, 0);
+    for vh in named {
+        assert_eq!(about(&m, vh), vec![], "a point on the curve");
+    }
+    assert_eq!(about(&m, past), no_point(past), "past the last point");
+    assert_eq!(about(&m, touch), no_point(touch), "a touching point");
+    assert_eq!(about(&m, rulings), no_point(rulings), "parallel axes");
+
+    let cap = {
+        let c = nacre_ops::fixtures::cylinder(
+            &mut m,
+            Point3::origin(),
+            Vector3::from_array(z),
+            1.0,
+            1.0,
+        );
+        m.face(c.base).surface
+    };
+    let planar = at(&mut m, [cap, crossing[1]], 0);
+    assert_eq!(
+        about(&m, planar),
+        vec![Violation::VertexCarrierMismatch { vertex: planar }],
+        "a plane is not a cylinder, and is not asked for a point"
+    );
+
+    let mut m = Model::new();
+    let turned = {
+        let c = nacre_ops::fixtures::cylinder(
+            &mut m,
+            Point3::origin(),
+            Vector3::from_array(z),
+            2.0,
+            3.0,
+        );
+        let iso = nacre_exact::Isometry::rotation(nacre_exact::Rotation {
+            axis: nacre_exact::Axis::Y,
+            pivot: [nacre_exact::Rat::from_int(0); 3],
+            angle: nacre_exact::Angle::from_deg(nacre_exact::Rat::from_int(30)).expect("an angle"),
+        });
+        let nacre_ops::OpOutput::Transform { solid: moved } = nacre_ops::apply(
+            &mut m,
+            &nacre_ops::Operation::Transform {
+                solid: c.solid,
+                isometry: iso,
+            },
+        )
+        .expect("a turn") else {
+            unreachable!("a transform answers with its solid")
+        };
+        let faces = m.shell(m.solid(moved).outer).faces.clone();
+        faces
+            .into_iter()
+            .map(|f| m.face(f).surface)
+            .find(|&s| matches!(m.surface(s), Surface::Cylinder { .. }))
+            .expect("the lateral")
+    };
+    let world = lateral_in(&mut m, [0.0; 3], x, 2.0);
+    let unread = at(&mut m, [turned, world], 9);
+    assert_eq!(
+        m.pair_curve_point([turned, world], 9).map(|_| ()),
+        None,
+        "no frame"
+    );
+    assert_eq!(
+        about(&m, unread),
+        vec![],
+        "a pair no frame reads is not asked"
+    );
+}
+
+/// **A planted lie in a cylinder's cache reaches `validate` past a pair-curve vertex.** The pair's
+/// frame reads the world statements without their debug check against the caches, so `validate`
+/// walks a model with a lying cylinder and a pair-curve vertex on it, and still answers the
+/// vertex.
+#[test]
+fn a_planted_cylinder_cache_reaches_validate_past_a_pair_curve_vertex() {
+    use nacre_exact::{BigRat, Rat};
+    let mut m = Model::new();
+    let shift = m.push_motion(
+        nacre_topo::Motion::Translate {
+            offset: [Rat::from_int(0), Rat::from_int(0), Rat::from_int(1)],
+        },
+        None,
+    );
+    let cache = nacre_geom::Cylinder::from_axis(
+        Point3::from_array([0.0, 0.0, 1.0]),
+        Vector3::from_array([0.0, 0.0, 1.0]),
+        Vector3::from_array([1.0, 0.0, 0.0]),
+        1.0,
+    )
+    .expect("a cylinder");
+    let lying = nacre_topo::CylinderRat::new(
+        [Rat::from_int(0); 3],
+        [Rat::from_int(0), Rat::from_int(0), Rat::from_int(1)],
+        [Rat::from_int(1), Rat::from_int(0), Rat::from_int(0)],
+        BigRat::square_of(Rat::from_int(2)), // the lie: radius 2, where the cache's is 1
+    )
+    .expect("a statement");
+    let liar = m.push_cylinder_unregistered(cache, lying, Some(shift));
+    let world = lateral_in(&mut m, [0.0; 3], [1.0, 0.0, 0.0], 2.0);
+    let figure = PointCache::Unrealized {
+        value: Point3::origin(),
+    };
+    let past = m.push_vertex(
+        Vertex::PairCurve {
+            cylinders: [liar, world],
+            rank: 9,
+        },
+        figure,
+    );
+    assert_eq!(
+        about(&m, past),
+        vec![Violation::VertexNoPoint { vertex: past }],
+        "read through the lying cylinder's statement"
+    );
+}

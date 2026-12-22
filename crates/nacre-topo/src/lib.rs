@@ -102,6 +102,21 @@ pub enum Vertex {
         /// The point's place in the line of points on `cylinders[0]`.
         rank: u8,
     },
+    /// One of the points two cylinders' curve has for vertices, with no plane through it — where
+    /// the curve crosses itself, or the one point a closed piece of it is given.
+    ///
+    /// **`rank` picks the point**: its place in the line the points stand in on `cylinders[0]`, in
+    /// the order [`Vertex::CylinderPair`]'s rank reads — first by angle about that cylinder's
+    /// stated axis from its `ref_dir` ray, then by height along it. A point where the two
+    /// cylinders only touch is not a vertex: no edge ends there. The line reads only the two
+    /// statements, so moving the solid keeps the rank; `cylinders` is in the order the rank is
+    /// read in, not sorted.
+    PairCurve {
+        /// The two cylinders; the rank is read about `cylinders[0]`.
+        cylinders: [Handle<Surface>; 2],
+        /// The point's place in the line of points on `cylinders[0]`.
+        rank: u8,
+    },
 }
 
 /// **What a [`Vertex::ThreePlane`] definition's plane names say about its point** — the answer of
@@ -125,6 +140,22 @@ pub enum NamedMeet {
     NoPoint,
 }
 
+/// **What a [`Vertex::PairCurve`] definition names** — the answer of [`Model::pair_curve_point`]
+/// where the pair is read in a frame.
+///
+/// Two answers, not an `Option`, for the reason [`NamedMeet`] gives. No `PartialEq`: the point is
+/// in [`nacre_exact::NumDef`], which has none.
+#[derive(Clone, Debug)]
+#[doc(hidden)]
+pub enum PairPoint {
+    /// The point as the pair's frame states it, and the chain that carries that frame to the world
+    /// (`None`: it is the world).
+    Point([nacre_exact::NumDef; 3], Option<Handle<MotionNode>>),
+    /// The pair's curve has no vertex at the rank: the two are one surface, or run parallel, the
+    /// rank is past the last point, or the point there is one where the two only touch.
+    NoPoint,
+}
+
 impl Vertex {
     /// Every carrier handle the definition references, in stored order — the surfaces this
     /// vertex is defined by.
@@ -144,6 +175,9 @@ impl Vertex {
                 cylinders: [a, b],
                 ..
             } => ([plane, a, b], 3),
+            Vertex::PairCurve {
+                cylinders: [a, b], ..
+            } => ([a, b, b], 2),
         };
         arr.into_iter().take(n)
     }
@@ -862,7 +896,8 @@ impl<V, B> Cache<V, B> {
 ///   what lifts these.
 /// - [`Cache::Unrealized`] — **no realization stands behind the coordinate**: the kernel has no road
 ///   to it (the realization declines by name), the definition names no point (three planes that
-///   meet in none — a producer's bug `validate` reports). The figure is the construction's own,
+///   meet in none, two cylinders whose curve has no vertex at the rank — a producer's bug
+///   `validate` reports). The figure is the construction's own,
 ///   and it states no bound to hold it to.
 ///
 /// **There is no stored tolerance.** A residual is **not** a bound: it is one distance,

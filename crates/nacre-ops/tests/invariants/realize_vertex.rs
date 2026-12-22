@@ -378,7 +378,7 @@ fn leaf() -> Model {
 #[test]
 fn every_vertex_variant_answers() {
     use nacre_topo::Vertex;
-    let (mut seam, mut pierce, mut three, mut pair) = (0usize, 0usize, 0usize, 0usize);
+    let (mut seam, mut pierce, mut three, mut pair, mut curve) = (0usize, 0, 0, 0, 0);
     for m in [cylinder(), bored_plate(), boolean_corner(), leaf()] {
         for vh in live_vertices(&m) {
             let kind = *m.vertex(vh);
@@ -393,7 +393,38 @@ fn every_vertex_variant_answers() {
                 Vertex::Pierce { .. } => pierce += 1,
                 Vertex::ThreePlane(_) => three += 1,
                 Vertex::CylinderPair { .. } => pair += 1,
+                Vertex::PairCurve { .. } => curve += 1,
             }
+        }
+    }
+    // `PairCurve` has no producer yet, so its population is stated here too: two cylinders of
+    // radius 2 about the world `z` and `x` axes cross at `(0, ±2, 0)`, and a rank past those two
+    // names no point.
+    let mut m = Model::new();
+    let lateral = |m: &mut Model, axis: [f64; 3]| {
+        let c =
+            nacre_ops::fixtures::cylinder(m, Point3::origin(), Vector3::from_array(axis), 2.0, 3.0);
+        m.face(c.lateral).surface
+    };
+    let cylinders = [
+        lateral(&mut m, [0.0, 0.0, 1.0]),
+        lateral(&mut m, [1.0, 0.0, 0.0]),
+    ];
+    for rank in 0..4 {
+        let vh = m.push_vertex(
+            Vertex::PairCurve { cylinders, rank },
+            PointCache::Unrealized {
+                value: Point3::from_array([0.0; 3]),
+            },
+        );
+        match realize_vertex_decimal(&m, vh, 25) {
+            Ok(d) => {
+                for s in &d {
+                    assert_eq!(s.split_once('.').expect("a point").1.len(), 25);
+                }
+                curve += 1;
+            }
+            Err(e) => assert_eq!(e, RealizeError::NoPoint, "rank {rank}"),
         }
     }
     // The refusing half of `Pierce` has no producer, so that population is stated here.
@@ -436,8 +467,9 @@ fn every_vertex_variant_answers() {
     }
     println!(
         "answered: three_plane={three} on_seam={seam} pierce={pierce} cylinder_pair={pair} \
-         (refused {refused})"
+         pair_curve={curve} (refused {refused})"
     );
+    assert_eq!(curve, 2, "the two crossings of the stated pair answer");
     assert!(three > 0, "no three-plane vertex answered");
     assert!(
         pair > 0,

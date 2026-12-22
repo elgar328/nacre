@@ -597,6 +597,7 @@ fn bounded_corner(
         Vertex::OnSeam(s) => [planar(s[0]), planar(s[1]), None],
         Vertex::Pierce { planes, .. } => [planar(planes[0]), planar(planes[1]), None],
         Vertex::CylinderPair { plane, .. } => [planar(plane), None, None],
+        Vertex::PairCurve { .. } => [None, None, None],
     };
     Some(Corner::Bounded {
         centre,

@@ -67,6 +67,12 @@ impl Model {
                 a != b && plane != a && plane != b,
                 "a cylinder-pair definition needs two distinct cylinders and a distinct plane"
             ),
+            Vertex::PairCurve {
+                cylinders: [a, b], ..
+            } => debug_assert!(
+                a != b,
+                "a pair-curve definition needs two distinct cylinders"
+            ),
         }
         let h = self.vertices.push(def);
         self.vertex_cache.push(cache);

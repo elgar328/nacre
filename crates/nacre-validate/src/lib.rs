@@ -115,10 +115,11 @@ pub enum Violation {
     /// [`Self::VertexNamesAbsentSurface`].
     VertexCarrierMismatch { vertex: Handle<Vertex> },
 
-    /// A `ThreePlane` vertex whose three planes meet in **no point** — parallel, or sharing a line
-    /// — decided exactly from their names. A vertex is a point, so
-    /// such a definition is a producer bug however close its cached figure sits to all three
-    /// planes; the realization refuses it by the same rule (`nacre::ops::RealizeError::NoPoint`).
+    /// A vertex whose definition names **no point**, decided exactly: a `ThreePlane` whose three
+    /// planes are parallel or share a line (from their names), or a `PairCurve` whose two
+    /// cylinders' curve has no vertex at its rank. A vertex is a point, so such a definition is a
+    /// producer bug however close its cached figure sits to its carriers; the realization refuses
+    /// it by the same rule (`nacre::ops::RealizeError::NoPoint`).
     VertexNoPoint { vertex: Handle<Vertex> },
 
     /// An edge's stated carriers disagree with adjacency: the multiset of the two face
@@ -588,6 +589,10 @@ fn check_vertex_def_carriers(m: &Model, out: &mut Vec<Violation>) {
                         .iter()
                         .any(|&s| !matches!(m.surface(s), Surface::Cylinder { .. }))
             }
+            // Two cylinders. Whether `rank` names a point is `check_vertex_names_a_point`'s.
+            Vertex::PairCurve { cylinders, .. } => cylinders
+                .iter()
+                .any(|&s| !matches!(m.surface(s), Surface::Cylinder { .. })),
         };
         if bad {
             out.push(Violation::VertexCarrierMismatch { vertex: vh });
@@ -628,18 +633,27 @@ fn check_vertex_carriers_at_its_faces(
 }
 
 /// Each three-plane definition must name a point: its planes' names, read in the one frame they
-/// speak, have a nonzero determinant. Full-arena, like [`check_vertex_def_carriers`] and for the
-/// same reason.
+/// speak, have a nonzero determinant. Each pair-curve definition too: its two cylinders, read in
+/// the frame they are read in together, have a curve with a vertex at its rank. Full-arena, like
+/// [`check_vertex_def_carriers`] and for the same reason.
 ///
-/// **Asked only where the names answer.** A definition whose carriers share no frame the names
-/// speak — a mixed-frame `Through` carrier, or histories that part with no world name to meet in —
-/// is not asked: no exact question here tells its "no point" from "not yet", and the judgement
-/// that could (`nacre-judge`) is above this crate.
+/// **Asked only where the carriers answer.** A three-plane definition whose carriers share no
+/// frame the names speak — a mixed-frame `Through` carrier, or histories that part with no world
+/// name to meet in — is not asked: no exact question here tells its "no point" from "not yet", and
+/// the judgement that could (`nacre-judge`) is above this crate. Nor is a pair of cylinders read in
+/// no frame.
 fn check_vertex_names_a_point(m: &Model, out: &mut Vec<Violation>) {
     let mut i = 0u32;
     while let Some(vh) = m.vertex_handle_at(i) {
         i += 1;
-        if m.vertex_named_meet(m.vertex(vh)) == Some(nacre_topo::NamedMeet::NoPoint) {
+        let no_point = match *m.vertex(vh) {
+            Vertex::PairCurve { cylinders, rank } => matches!(
+                m.pair_curve_point(cylinders, rank),
+                Some(nacre_topo::PairPoint::NoPoint)
+            ),
+            ref def => m.vertex_named_meet(def) == Some(nacre_topo::NamedMeet::NoPoint),
+        };
+        if no_point {
             out.push(Violation::VertexNoPoint { vertex: vh });
         }
     }

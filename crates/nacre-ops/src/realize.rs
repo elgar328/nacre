@@ -85,19 +85,21 @@ pub enum RealizeError {
     // witness triangle of its own for the mixed road.
     // The witness triangle is `rotated_vertex::surface_witness_triangle`'s.
     NoMeet,
-    /// A three-plane definition whose planes meet in **no point** — parallel, or sharing a line —
-    /// decided exactly from their names. Not a cost and not a missing road: there is nothing to
-    /// realize. `validate` reports the same definition (`VertexNoPoint`).
+    /// A definition that names **no point**, decided exactly: three planes that are parallel or
+    /// share a line (from their names), or two cylinders whose curve has no vertex at the rank. Not
+    /// a cost and not a missing road: there is nothing to realize. `validate` reports the same
+    /// definition (`VertexNoPoint`).
     NoPoint,
     /// The vertex's motion chain could not be rebuilt exactly.
     NoMotionChain,
-    /// A curved definition (`OnSeam`, `Pierce`, `CylinderPair`) did not resolve into a point.
+    /// A curved definition (`OnSeam`, `Pierce`, `CylinderPair`, `PairCurve`) did not resolve into a
+    /// point.
     ///
     /// It covers several causes: a pierce corner whose wall cannot
     /// be read exactly where its cylinder is stated (a turn off the quarters that moves the wall, a
     /// node the wall recorded and the cylinder did not), a pierce definition whose planes are not
     /// one wall along the axis and one other plane, a cap plane parallel to the axis (so it bounds
-    /// no rim), a pair of cylinders not stated in one frame or a plane that cannot be read exactly
+    /// no rim), a pair of cylinders read in no frame or a plane that cannot be read exactly
     /// in that frame while their axes are not parallel, a plane holding a whole curve of the pair,
     /// a `rank` past the crossings the carriers actually make, and rational overflow on the way.
     /// None of these is [`Self::NoMeet`], which is a three-plane vertex's refusal.
@@ -124,7 +126,7 @@ impl std::fmt::Display for RealizeError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::NoMeet => "no exact road reaches the vertex",
-            Self::NoPoint => "the vertex's three planes meet in no point",
+            Self::NoPoint => "the vertex definition names no point",
             Self::NoMotionChain => "the vertex's motion chain could not be rebuilt exactly",
             Self::NoCurvedPoint => "the curved vertex definition did not resolve into a point",
             Self::Undecided => "the realization was not decided at the precision it reached",
@@ -463,7 +465,7 @@ pub(crate) fn realize_vertex_cache_accel(
 ) -> Result<([f64; 3], [Mag; 3]), CacheDecline> {
     // A carrier costs its own replay depth (`Model::plane_replay_depth`) — a nameless datum's comes
     // from its vertices' chains, not from a motion of its own.
-    let deep = def
+    let mut deep = def
         .carriers()
         .any(|h| model.plane_replay_depth(h, CHEAP_REPLAY_COST_CAP) > CHEAP_REPLAY_COST_CAP);
     // **For a vertex, the cap bounds the nodes a replay walks, whichever road walks them.** The
@@ -477,7 +479,16 @@ pub(crate) fn realize_vertex_cache_accel(
     // the ruling's foot and the axis through the cylinder's chain and the plane as a seam's cap
     // is, and a crossing pair's point, [`stated_point`], replays through the cylinders' chain
     // alone: the same per-carrier test, and `meet_road_over_cap` on their sum.)
-    if !deep && meet_road_over_cap(model, def) {
+    let mut over_cap = !deep && meet_road_over_cap(model, def);
+    // **A carrier's depth is a cost only to a road that replays it.** A pair-curve point read
+    // where its pair is stated in the world, or exactly through a chain that folds, or proven
+    // absent, or not read at all (the pair has no frame), walks no node whatever its carriers'
+    // depth ([`replays_a_chain`]); the two guards stand aside, so that "no point" stays
+    // `Unrealized` and is not sent to `Ceiling`. Asked only where a guard would stop the road.
+    if (deep || over_cap) && !replays_a_chain(model, def) {
+        (deep, over_cap) = (false, false);
+    }
+    if over_cap {
         return Err(CacheDecline::CostCap);
     }
     let r = if deep {
@@ -2198,6 +2209,15 @@ fn build(
             cylinders,
             rank,
         } => pair_point(model, plane, cylinders, rank, bits),
+        nacre_topo::Vertex::PairCurve { cylinders, rank } => {
+            match pair_curve_read(model, cylinders, rank) {
+                PairRead::NoPoint => Err(RealizeError::NoPoint),
+                PairRead::Unread => Err(RealizeError::NoCurvedPoint),
+                PairRead::Exact(r) => Ok(r),
+                PairRead::Replay(p, chain) => stated_in_world(model, chain, &p, false, bits)
+                    .map(|p| Realization(Arm::Approached(p))),
+            }
+        }
     }
 }
 
@@ -2600,6 +2620,19 @@ fn stated_point(
     p: &[nacre_exact::NumDef; 3],
     bits: usize,
 ) -> Result<Realization, RealizeError> {
+    if let Some(r) = stated_exact(model, chain, p) {
+        return Ok(r);
+    }
+    stated_in_world(model, chain, p, false, bits).map(|p| Realization(Arm::Approached(p)))
+}
+
+/// [`stated_point`]'s exact half: the point, where its three numbers are rational leaves and the
+/// chain folds (or there is none) — no replay.
+fn stated_exact(
+    model: &Model,
+    chain: Option<Handle<nacre_topo::MotionNode>>,
+    p: &[nacre_exact::NumDef; 3],
+) -> Option<Realization> {
     let exact = match chain {
         None => match [p[0].as_rat(), p[1].as_rat(), p[2].as_rat()] {
             [Some(x), Some(y), Some(z)] => Some(MeetPoint::Wide(
@@ -2611,11 +2644,39 @@ fn stated_point(
             .and_then(|q| model.chain_point_rat(leaf, q).ok())
             .map(MeetPoint::Narrow),
     };
-    if let Some(point) = exact {
-        let (n, d) = point.lift();
-        return Ok(Realization(Arm::Exact(n, d)));
+    let (n, d) = exact?.lift();
+    Some(Realization(Arm::Exact(n, d)))
+}
+
+/// **What a pair-curve definition names, in the realization's words** — the one reading of
+/// [`Model::pair_curve_point`] that [`build`] and the cost guards share.
+enum PairRead {
+    /// The pair's curve has no vertex at the rank: proven, as `validate` reports it.
+    NoPoint,
+    /// The pair has no frame to be read in.
+    Unread,
+    /// The point, exact, with no replay.
+    Exact(Realization),
+    /// The point as stated, to be carried through the chain at the precision asked — read as it
+    /// stands where the chain is `None`.
+    Replay(
+        [nacre_exact::NumDef; 3],
+        Option<Handle<nacre_topo::MotionNode>>,
+    ),
+}
+
+/// A pair-curve point: its place among the vertex points of the two cylinders' curve, read where
+/// the pair is ([`Model::pair_curve_point`]), and realized as [`stated_point`] realizes a crossing
+/// pair's point.
+fn pair_curve_read(model: &Model, cylinders: [Handle<Surface>; 2], rank: u8) -> PairRead {
+    match model.pair_curve_point(cylinders, rank) {
+        None => PairRead::Unread,
+        Some(nacre_topo::PairPoint::NoPoint) => PairRead::NoPoint,
+        Some(nacre_topo::PairPoint::Point(p, chain)) => match stated_exact(model, chain, &p) {
+            Some(r) => PairRead::Exact(r),
+            None => PairRead::Replay(p, chain),
+        },
     }
-    stated_in_world(model, chain, p, false, bits).map(|p| Realization(Arm::Approached(p)))
 }
 
 /// **A pierce vertex is a ruling's point on one of its planes.** The two planes' meet line crosses
@@ -2819,6 +2880,20 @@ impl PlaneMemo {
         let p = realize_witness_plane(model, h, bits)?;
         self.0.insert((h, bits), p.clone());
         Ok(p)
+    }
+}
+
+/// Whether realizing `def` replays a motion chain at all: every definition but a pair-curve point,
+/// which replays only where its pair is read through a chain (`Some`) and the point is not read
+/// exactly there — a point whose coordinates are not rational leaves `Rat` holds ([`narrow3`])
+/// replays even through a chain that folds.
+fn replays_a_chain(model: &Model, def: &Vertex) -> bool {
+    match *def {
+        Vertex::PairCurve { cylinders, rank } => matches!(
+            pair_curve_read(model, cylinders, rank),
+            PairRead::Replay(_, Some(_))
+        ),
+        _ => true,
     }
 }
 

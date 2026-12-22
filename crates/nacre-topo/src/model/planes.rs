@@ -452,10 +452,14 @@ impl Model {
             Vertex::ThreePlane(tri) => tri,
             // OnSeam pins a curve, not a point; a Pierce *is* a point but its coordinates
             // are quadratic-irrational; a CylinderPair's point is met on two cylinders, not
-            // solved from three planes — none has the rational three-plane meet a datum
-            // statement needs, so all decline here (honest, and spelled per variant so the
-            // next variant is a compile error, not a silent fall-through).
-            Vertex::OnSeam(_) | Vertex::Pierce { .. } | Vertex::CylinderPair { .. } => {
+            // solved from three planes, and a PairCurve's has no plane at all — none has the
+            // rational three-plane meet a datum statement needs, so all decline here (honest, and
+            // spelled per variant so the next variant is a compile error, not a silent
+            // fall-through).
+            Vertex::OnSeam(_)
+            | Vertex::Pierce { .. }
+            | Vertex::CylinderPair { .. }
+            | Vertex::PairCurve { .. } => {
                 return None;
             }
         };

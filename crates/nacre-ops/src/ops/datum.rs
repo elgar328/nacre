@@ -203,10 +203,12 @@ pub(super) fn datum_plane(
                 nacre_topo::Vertex::ThreePlane(tri) => tri,
                 // A through-vertices datum needs three-plane meets; a seam vertex has no
                 // point-meet at all, a pierce point has no rational one, and a cylinder-pair point
-                // is met on cylinders, not planes — the same honest reject, spelled per variant.
+                // is met on cylinders, not planes, and a pair-curve point has no plane at all — the
+                // same honest reject, spelled per variant.
                 nacre_topo::Vertex::OnSeam(_)
                 | nacre_topo::Vertex::Pierce { .. }
-                | nacre_topo::Vertex::CylinderPair { .. } => {
+                | nacre_topo::Vertex::CylinderPair { .. }
+                | nacre_topo::Vertex::PairCurve { .. } => {
                     return Err(OpError::VertexNotThreePlane);
                 }
             };

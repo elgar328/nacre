@@ -274,6 +274,8 @@ struct_field topo::Vertex::CylinderPair::cylinders
 struct_field topo::Vertex::CylinderPair::plane
 struct_field topo::Vertex::CylinderPair::rank
 struct_field topo::Vertex::OnSeam::0
+struct_field topo::Vertex::PairCurve::cylinders
+struct_field topo::Vertex::PairCurve::rank
 struct_field topo::Vertex::Pierce::cylinder
 struct_field topo::Vertex::Pierce::planes
 struct_field topo::Vertex::Pierce::rank
@@ -313,6 +315,7 @@ variant topo::SurfaceCache::Cylinder
 variant topo::SurfaceCache::Plane
 variant topo::Vertex::CylinderPair
 variant topo::Vertex::OnSeam
+variant topo::Vertex::PairCurve
 variant topo::Vertex::Pierce
 variant topo::Vertex::ThreePlane
 variant topo::WorldFail::Unstated
