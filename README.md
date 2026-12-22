@@ -2,7 +2,7 @@
 
 **Nacre is an exact b-rep CAD kernel.** Every topological decision is exact, and it never fails silently.
 
-- **Exact by definition.** Dimensions keep the decimals you typed: `1.1` is 11/10, not the nearest binary fraction. A vertex is defined by the surfaces that meet there, and its coordinates are only a cache with a proven error bound, recomputable at any precision.
+- **Exact by definition.** Dimensions keep the decimals you typed: `1.1` is 11/10, not the nearest binary fraction. A vertex is defined by the surfaces that meet there, and its coordinates are only a cache with a proven error bound. They can be recomputed from that definition to as many digits as you ask for, and STEP export rounds each just once, to the nearest `f64`.
 
 - **No global tolerance.** Many CAD kernels treat two points as the same whenever they fall within one global epsilon. Nacre makes every decision from the exact definitions instead. A fast f64 check settles most cases, and the rest, including those where a rotation has made coordinates irrational, are recomputed with as much precision as the geometry requires.
 
