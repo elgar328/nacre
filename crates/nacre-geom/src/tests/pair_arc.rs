@@ -500,6 +500,111 @@ fn near_point(p: &[NumDef; 3]) -> Point3 {
     Point3::from_array([0, 1, 2].map(|i| p[i].nearest_f64().unwrap()))
 }
 
+const SIGNS: [[bool; 2]; 4] = [[false, false], [false, true], [true, false], [true, true]];
+
+/// The angle of `p` about `c`'s axis, from its `ref_dir`.
+fn about(c: &Cylinder, p: Point3) -> f64 {
+    let (x, z) = (c.ref_dir(), c.axis().direction());
+    let d = p - c.axis().origin();
+    d.dot(z.cross(x)).atan2(d.dot(x))
+}
+
+fn off_turn(a: f64, b: f64) -> f64 {
+    let d = (a - b).rem_euclid(TAU);
+    d.min(TAU - d)
+}
+
+/// **A depth's places are where the stretch is at it, and no others**: every parameter is among the
+/// places of its own depth, and at each of them the curve is one of the four points of the depth,
+/// going the way that point's run does.
+#[test]
+fn the_places_at_a_depth_are_the_stretchs_own() {
+    for row in rows() {
+        let (name, arc) = (row.name, row.build());
+        for t in sweep(&arc, 97).filter(|&t| t > 0.0 && t < arc.length()) {
+            let u = arc.depth_at(t);
+            assert!((0.0..=arc.depth_span()).contains(&u), "{name}: {u}");
+            let places = arc.places_at_depth(u);
+            let own = |&s: &f64| (s - t).abs() < 1e-14 * (1.0 + arc.length());
+            assert_eq!(places.iter().filter(|s| own(s)).count(), 1, "{name}: {t}");
+            for s in places {
+                let runs = SIGNS.map(|up| arc.run_at_depth(u, up));
+                let p = arc.point_at(s);
+                let near = |q: &(Point3, Vector3)| (q.0 - p).norm();
+                let at = runs
+                    .iter()
+                    .min_by(|a, b| near(a).total_cmp(&near(b)))
+                    .unwrap();
+                let way = arc.derivatives_at(s)[0];
+                // A point far along two axes that are nearly parallel is off by its coordinates' rounding.
+                let slack = 40.0 * row.off + 8.0 * f64::EPSILON * largest(p.as_array());
+                assert!(near(at) <= slack, "{name}: {:e}", near(at));
+                let turn = way.cross(at.1).norm() / (way.norm() * at.1.norm());
+                assert!(turn < 1e-6, "{name}: {turn:e}");
+            }
+        }
+    }
+}
+
+/// **At one depth the four runs stand on two rulings of either cylinder**, those at the angles
+/// given, and a parameter's angles are its point's.
+#[test]
+fn a_depths_points_stand_on_its_angles() {
+    for row in rows() {
+        let (name, arc) = (row.name, row.build());
+        let cylinders = arc.cylinders();
+        for k in 0..=24 {
+            let u = arc.depth_span() * f64::from(k) / 24.0;
+            let angles = arc.angles_at_depth(u);
+            for up in SIGNS {
+                let p = arc.run_at_depth(u, up).0;
+                for (i, c) in cylinders.iter().enumerate() {
+                    let slack = 1e-15 + 40.0 * row.off / c.radius();
+                    let on = angles[i][usize::from(!up[i])];
+                    let off = off_turn(about(c, p), on);
+                    assert!(off <= slack, "{name}, {i}, {u}: {off:e}");
+                    assert!(c.distance(p) <= 40.0 * row.off, "{name}, {i}: {up:?}");
+                }
+            }
+        }
+        for t in sweep(&arc, 64) {
+            let (p, on) = (arc.point_at(t), arc.angles_at(t));
+            for (i, c) in cylinders.iter().enumerate() {
+                let off = off_turn(about(c, p), on[i]);
+                assert!(
+                    off <= 1e-15 + 40.0 * row.off / c.radius(),
+                    "{name}: {off:e}"
+                );
+            }
+        }
+    }
+}
+
+/// **With the two cylinders the other way round the depth is counted from the other end.**
+#[test]
+fn a_swapped_pairs_depth_runs_the_other_way() {
+    for name in ["slant", "eight"] {
+        let (one, other) = (
+            named(name).build(),
+            named(&format!("{name} swapped")).build(),
+        );
+        assert_eq!(one.cylinders()[0], other.cylinders()[1], "{name}");
+        let span = one.depth_span();
+        assert!((span - other.depth_span()).abs() < 1e-14, "{name}");
+        for k in 0..=24 {
+            let u = span * f64::from(k) / 24.0;
+            for up in SIGNS {
+                let p = one.run_at_depth(u, up).0;
+                let near = SIGNS
+                    .map(|up| (other.run_at_depth(span - u, up).0 - p).norm())
+                    .into_iter()
+                    .fold(f64::INFINITY, f64::min);
+                assert!(near < 1e-13, "{name}, {u}: {near:e}");
+            }
+        }
+    }
+}
+
 /// [`PairArc::new`]'s reading of the exact curve, on every piece of it: each piece comes to its
 /// arcs' turns and singular points in its order, and is given its anchor.
 #[test]

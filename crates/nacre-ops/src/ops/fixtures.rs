@@ -15,7 +15,8 @@
 use super::*;
 
 pub use super::pair_fixtures::{
-    CylinderPairOf, cylinder_common, cylinder_pair_points, halved_bite, halved_plug,
+    CylinderPairOf, RodOf, cylinder_common, cylinder_pair_points, drilled, halved_bite,
+    halved_plug, roofed, sliver, trimmed_pipe,
 };
 
 /// A cylinder built by [`cylinder`], [`cylinder_with_seam`] or [`cylinder_through`], with its

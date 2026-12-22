@@ -104,9 +104,12 @@ pub(super) fn refine(
     }
 
     // The pass terminates, but a bound costs one counter and turns "we believe it does" into "it
-    // did" — a mis-signed predicate would otherwise spin here forever. What it leaves outside the
-    // budget the caller's own check still refuses.
-    let mut flips_left = 64 * tris.len() + 64;
+    // did" — a mis-signed predicate would otherwise spin here forever. It is generous, not proven:
+    // flips toward Delaunay take up to the square of the points, and a finely cut band with one
+    // small hole takes more than sixty-four a triangle. `u64`, as the product passes a 32-bit
+    // `usize`. What the pass leaves outside the budget the caller's own check still refuses.
+    let count = tris.len() as u64;
+    let mut flips_left = count * (count + 64);
     while let Some((a, b)) = stack.pop() {
         queued.remove(&key(a, b));
         if flips_left == 0 {

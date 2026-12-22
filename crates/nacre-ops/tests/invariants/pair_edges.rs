@@ -22,8 +22,8 @@ enum Cut {
     Bite,
 }
 
-struct Row {
-    name: &'static str,
+pub struct Row {
+    pub name: &'static str,
     of: CylinderPairOf,
     cut: Cut,
     /// How many of its edges are on a pair's curve, its vertices and its faces.
@@ -31,7 +31,7 @@ struct Row {
 }
 
 impl Row {
-    fn built(&self) -> (Model, Handle<Solid>) {
+    pub fn built(&self) -> (Model, Handle<Solid>) {
         let mut m = Model::new();
         let build = match self.cut {
             Cut::Whole => cylinder_common,
@@ -43,7 +43,7 @@ impl Row {
     }
 }
 
-fn rows() -> Vec<Row> {
+pub fn rows() -> Vec<Row> {
     let square = CylinderPairOf::square;
     let plug = square([5, 2], 1);
     let row = |name, of, counts| Row {
@@ -58,6 +58,7 @@ fn rows() -> Vec<Row> {
         cut: Cut::Halved,
         counts: [2, 4, 4],
     };
+    let mixed = |of| CylinderPairOf { mixed: true, ..of };
     let second_first = CylinderPairOf {
         second_first: true,
         ..plug
@@ -84,6 +85,18 @@ fn rows() -> Vec<Row> {
         row("equal", square([5, 5], 1), [1, 1, 2]),
         row("touching inside", square([10, 5], 5), [2, 1, 3]),
         row("equal, axes meeting", square([5, 5], 0), [4, 2, 4]),
+        row("through, each about its own", mixed(plug), [2, 2, 3]),
+        row("leaning, each about its own", mixed(leaning), [2, 2, 3]),
+        row(
+            "touching inside, each about its own",
+            mixed(square([10, 5], 5)),
+            [2, 1, 3],
+        ),
+        row(
+            "equal, axes meeting, each about its own",
+            mixed(square([5, 5], 0)),
+            [4, 2, 4],
+        ),
         half("halved", plug),
         half("halved, second first", second_first),
         half("halved, about the second", about_second),
@@ -103,7 +116,7 @@ fn edges_of(m: &Model, s: Handle<Solid>) -> Vec<Handle<Edge>> {
     all
 }
 
-fn on_a_pair(m: &Model, s: Handle<Solid>) -> Vec<Handle<Edge>> {
+pub fn on_a_pair(m: &Model, s: Handle<Solid>) -> Vec<Handle<Edge>> {
     let mut all = edges_of(m, s);
     all.retain(|&e| matches!(m.edge_curve(e), Curve::PairArc(_)));
     all
@@ -117,7 +130,7 @@ fn read_first(m: &Model, e: Handle<Edge>) -> Handle<Surface> {
     }
 }
 
-fn turned(axis: Axis, deg: i128) -> Isometry {
+pub fn turned(axis: Axis, deg: i128) -> Isometry {
     Isometry::rotation(Rotation {
         axis,
         pivot: [1, 2, 3].map(Rat::from_int),
@@ -125,7 +138,7 @@ fn turned(axis: Axis, deg: i128) -> Isometry {
     })
 }
 
-fn moved(m: &mut Model, solid: Handle<Solid>, isometry: Isometry) -> Handle<Solid> {
+pub fn moved(m: &mut Model, solid: Handle<Solid>, isometry: Isometry) -> Handle<Solid> {
     match apply(m, &Operation::Transform { solid, isometry }) {
         Ok(OpOutput::Transform { solid }) => solid,
         other => panic!("{other:?}"),
@@ -464,7 +477,7 @@ fn a_piece_that_does_not_run_between_the_ends_is_refused_and_told_of() {
     }
     // A closed piece runs both ways between its ends. Two pieces that touch or cross share a
     // vertex; of two that cross, each is an open run one way.
-    let expected: [(&str, [usize; 4]); 13] = [
+    let expected: [(&str, [usize; 4]); 17] = [
         ("through", [0, 0, 0, 2]),
         ("through, second first", [0, 0, 0, 2]),
         ("through, about the second", [0, 0, 0, 2]),
@@ -473,6 +486,10 @@ fn a_piece_that_does_not_run_between_the_ends_is_refused_and_told_of() {
         ("equal", [0, 0, 0, 1]),
         ("touching inside", [0, 0, 2, 2]),
         ("equal, axes meeting", [0, 0, 4, 0]),
+        ("through, each about its own", [0, 0, 0, 2]),
+        ("leaning, each about its own", [0, 0, 0, 2]),
+        ("touching inside, each about its own", [0, 0, 2, 2]),
+        ("equal, axes meeting, each about its own", [0, 0, 4, 0]),
         ("halved", [0, 0, 0, 2]),
         ("halved, second first", [0, 0, 0, 2]),
         ("halved, about the second", [0, 0, 0, 2]),
@@ -504,18 +521,12 @@ fn a_boolean_names_the_edge_it_does_not_trace() {
     }
 }
 
-/// **Drawing and measuring such a solid is refused by name**, and not answered from the edge's
-/// chord.
+/// **Measuring such a solid is refused by name**, and not answered from the edge's chord.
 #[test]
 fn a_reader_with_no_answer_for_the_curve_says_so() {
     for row in rows() {
         let name = row.name;
         let (m, s) = row.built();
-        let drawn = nacre_tess::tessellate(&m, &nacre_tess::TessConfig::default());
-        assert!(
-            matches!(drawn, Err(nacre_tess::TessError::PairCurveEdge)),
-            "{name}"
-        );
         assert!(
             matches!(
                 nacre_props::mass_props(&m, s),

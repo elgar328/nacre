@@ -7,6 +7,7 @@
 //! text comes from [`Tessellation::to_obj`].
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
+mod pair;
 mod polygon;
 
 use nacre_geom::{Curve, Cylinder, Ellipse, Surface};
@@ -51,7 +52,8 @@ pub enum TessError {
     // confident, wrong mesh.
     // Where each clause is decided: the pinch, `polygon::pinch`; the band cut,
     // `cut_seamless_bands`; the crossing clause, `monotone`'s `self_touch`; the chords cut finer,
-    // `crossing_chords`, up to `FINEST_CIRCLE` columns.
+    // `crossing_chords` and, on a lateral two cylinders' curve bounds, `pair::middles_of`, up to
+    // `FINEST_CIRCLE`.
     DegenerateRing,
     /// **The face's boundary touches itself other than as a face may.** A face is one connected
     /// region and its loops do not meet; the one way its boundary may touch itself is one loop
@@ -84,7 +86,7 @@ pub enum TessError {
     /// material on every loop's left. A broken solid, not a repairable mesh.
     HoleWinding,
     /// The mesh would leave the declared budget ([`TessConfig`]) somewhere — it would misrepresent
-    /// the shape there, so it is reported rather than drawn quietly wrong. Two places:
+    /// the shape there, so it is reported rather than drawn quietly wrong. Three places:
     ///
     /// * **A lateral** whose curves the budget asks to cut into more than 4,096 chords a turn —
     ///   the finest this tessellator samples. Each curve is cut as finely as it bends where it
@@ -93,14 +95,12 @@ pub enum TessError {
     ///   (a rod of radius 20,000 cut at slope 5; at slope 2 it meshes). On a small cylinder a
     ///   steep cut adds few chords — its fast turns are short (a radius-2 rod cut at slope `10⁴`
     ///   meshes).
+    /// * **The curve two cylinders share**, where the budget asks more than 4,096 samples of one
+    ///   run of it from end to end.
     /// * **A face's triangulation** left an interior edge or a facet outside the budget — its
-    ///   boundary curves are within it by the first point.
+    ///   boundary curves are within it by the first two.
     // A face's triangulation is held to the budget by `within_budget`.
     OverBudget,
-    /// An edge runs where two cylinders whose axes are not parallel meet
-    /// ([`nacre::geom::Curve::PairArc`](nacre_geom::Curve::PairArc)), a curve this tessellator does
-    /// not sample. No operation makes such an edge yet.
-    PairCurveEdge,
 }
 
 impl std::fmt::Display for TessError {
@@ -110,7 +110,6 @@ impl std::fmt::Display for TessError {
             Self::SelfTouchingBoundary => "a face's boundary touches itself",
             Self::HoleWinding => "a hole winds the same way as its outer ring",
             Self::OverBudget => "the mesh cannot keep the budget: a curve would need more than the finest sampling, or a face's triangulation left an edge or a facet outside it",
-            Self::PairCurveEdge => "an edge runs where two cylinders whose axes are not parallel meet, a curve that is not sampled",
         })
     }
 }
@@ -122,7 +121,8 @@ impl std::error::Error for TessError {}
 // ---------------------------------------------------------------------------
 
 /// Where a tessellation vertex came from — the truth it can snap back to.
-/// `t`/`uv` are the exact curve/surface parameters; a curve's `t` is its angle, in `[0, 2π)`.
+/// `t`/`uv` are the curve's and the surface's own parameters: a circle's or an ellipse's `t` is its
+/// angle, in `[0, 2π)`, and that of the curve two cylinders share is `geom::PairArc::point_at`'s.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TessOrigin {
     OnVertex(Handle<Vertex>),
@@ -191,7 +191,8 @@ pub struct Tessellation {
 /// takes whichever asks for more.
 ///
 /// **A budget asks only when it is a finite positive number**; one that is not asks nothing, and
-/// a curve neither budget asks of is cut into eight. A budget the mesh cannot keep is refused
+/// a curve neither budget asks of still turns by no more than an eighth of a turn from chord to
+/// chord — a circle is cut into eight. A budget the mesh cannot keep is refused
 /// ([`TessError::OverBudget`]), never kept loosely.
 #[derive(Clone, Copy, Debug)]
 pub struct TessConfig {
@@ -309,7 +310,7 @@ pub fn tessellate(model: &Model, cfg: &TessConfig) -> Result<Tessellation, TessE
 /// A face's triangles are the same whichever other solids are meshed beside it: two solids share
 /// no face or edge, and each face is sampled from what its own solid asks for.
 // The same road, walked over less: edges are sampled and faces triangulated one by one, a curve
-// on the angle set of the face it bounds, a set grows only by what its own solid's edges and planar
+// on the angle set of each lateral it bounds, a set grows only by what its own solid's edges and
 // faces ask for (a round another solid needs lays the same samples again).
 // An application's model holds more live solids than it draws: a script's every intermediate
 // value stays live when the layer above copies before each consumption. Measured, a cylinder moved
@@ -329,24 +330,52 @@ pub fn tessellate_solids(
     // 1. Sample every live edge into a shared polyline (the crack-free contract), finished
     // before any face reads them.
     let (live, mut sets) = theta_sets(model, cfg, &reach)?;
-    let Finished { mut t, cuts, asked } = finish_polylines(model, &reach, &live, &mut sets);
-    // 2. Triangulate each live face, reusing the shared edge polylines.
-    let mut drawn = Drawn::new(&t);
-    for &(fh, face) in &live {
-        triangulate_face(
-            &mut t,
-            model,
-            cfg,
-            fh,
-            face,
-            cuts.get(&fh).cloned(),
-            sets.faces.get(&fh),
-            asked.get(&fh),
-            &mut drawn,
-        )?;
+    pair::lay_pairs(model, cfg, solids, &reach, &live, &mut sets)?;
+    let mut asked = HashMap::new();
+    loop {
+        let (mut t, cuts) = finish_polylines(model, &reach, &live, &mut sets, &mut asked);
+        // 2. Triangulate each live face, reusing the shared edge polylines.
+        let mut drawn = Drawn::new(&t, &cuts);
+        let mut wanted = Vec::new();
+        let mut refused = None;
+        for &(fh, face) in &live {
+            let cut = cuts.get(&fh).cloned();
+            let thetas = sets.faces.get(&fh);
+            let scan = asked.entry(fh).or_default();
+            let drew = triangulate_face(
+                &mut t,
+                model,
+                cfg,
+                fh,
+                face,
+                cut,
+                thetas,
+                scan,
+                &mut drawn,
+                &mut wanted,
+            );
+            if let Err(e) = drew {
+                refused.get_or_insert(e);
+                // Only a pair arc has more to give once the polylines are finished.
+                if sets.arcs.is_empty() {
+                    break;
+                }
+            }
+        }
+        let Some(e) = refused else {
+            return Ok(t);
+        };
+        // 3. What the refused faces asked of their pair arcs, and everything again from there: a
+        // sample more on an arc is a column more on both its laterals. Every round adds one, and an
+        // arc is given no more than `FINEST_CIRCLE` this way.
+        let mut grew = false;
+        for (edge, s) in wanted {
+            grew |= sets.sample(edge, s);
+        }
+        if !grew {
+            return Err(e);
+        }
     }
-
-    Ok(t)
 }
 
 /// **The segments between two shared vertices that some face has drawn** — what keeps a segment one
@@ -362,19 +391,22 @@ pub fn tessellate_solids(
 ///
 /// Two solids share no vertex, so what is meshed beside a solid does not move its triangles
 /// ([`tessellate_solids`]).
+#[derive(Debug)]
 struct Drawn(HashSet<[u32; 2]>);
 
 impl Drawn {
     /// The segments that stand before any face is triangulated: the edges drawn as one chord, whose
-    /// ends another face can hold with no other sample of the edge between them. The chord between
-    /// two samples of a longer polyline is a side of both faces that hold them, and a face's own
-    /// sides are never its diagonals.
-    fn new(t: &Tessellation) -> Drawn {
+    /// ends another face can hold with no other sample of the edge between them, and the segments a
+    /// band is cut along, whose two ends the lateral across two pair arcs can hold. The chord
+    /// between two samples of a longer polyline is a side of both faces that hold them, and a
+    /// face's own sides are never its diagonals.
+    fn new(t: &Tessellation, cuts: &HashMap<Handle<Face>, BandCut>) -> Drawn {
         let whole = |poly: &Vec<Handle<TessVertex>>| match poly[..] {
             [a, b] => Some(segment(a, b)),
             _ => None,
         };
-        Drawn(t.by_edge.values().filter_map(whole).collect())
+        let cut = cuts.values().flatten().flat_map(Cut::segments);
+        Drawn(t.by_edge.values().filter_map(whole).chain(cut).collect())
     }
 }
 
@@ -392,7 +424,8 @@ fn segment(a: Handle<TessVertex>, b: Handle<TessVertex>) -> [u32; 2] {
 ///
 /// 1. A cylindrical face whose boundary wraps the axis — a band, bounded by its two rims — gets
 ///    one generator to be cut along, its points put into the crossed loops' polylines
-///    ([`cut_seamless_bands`]).
+///    ([`cut_seamless_bands`]) — and, of a point on a pair arc, its column into the set of the
+///    lateral across the arc ([`ThetaSets::hold_across`]).
 /// 2. Each planar face's boundary is asked where a chord stands on the wrong side of the rest: where
 ///    a vertex is between an arc and its chord ([`vertices_behind_chords`]), and where two chords
 ///    pass through each other ([`crossing_chords`]). Each arc there asks its lateral's set for a
@@ -409,9 +442,8 @@ fn segment(a: Handle<TessVertex>, b: Handle<TessVertex>) -> [u32; 2] {
 /// bounded by among them, so that cap's boundary moves too and can cross where it did not. **A
 /// chart is asked once** ([`polygon::Asked`]): the scan reads the chart's points and rings and
 /// nothing else, so a face whose chart is the previous round's, bit for bit, takes that round's
-/// answer. What comes back is each planar face's last scan, which its triangulation reads the
-/// same way — it hands the sweep the rings as scanned, so the face is not scanned again there. Measured next to 100
-/// bored disks, a model taking nine rounds meshed in 711 ms asking every chart afresh and in
+/// answer, and its triangulation reads the last one the same way — it hands the sweep the rings as
+/// scanned, so the face is not scanned again there. Measured next to 100 bored disks, a model taking nine rounds meshed in 711 ms asking every chart afresh and in
 /// 457 ms asking each once (a one-round model, 437 ms). A model whose chords are all on their own
 /// side of its boundary has one round — sampled, cut and scanned once.
 ///
@@ -419,34 +451,43 @@ fn segment(a: Handle<TessVertex>, b: Handle<TessVertex>) -> [u32; 2] {
 /// edge asks for stands inside the edge's own range, so its polyline either gains a chord or, where
 /// the new column withholds a made column beside it ([`FaceThetas::columns`]), keeps its count —
 /// once per made column. A curve asks only while its face's set holds fewer than
-/// [`FINEST_CIRCLE`] columns ([`arc_midpoint`], [`FaceThetas::full`]), so each set grows at most to
-/// that, and the rounds are bounded.
+/// [`FINEST_CIRCLE`] columns ([`arc_midpoint`], [`FaceThetas::full`]), and a band's cut lays a column
+/// only apart from every one held ([`FaceThetas::hold`]), so each set has an end and the rounds are
+/// bounded.
 ///
-/// **A band's generator can move between rounds**: it is chosen clear of every sample
-/// ([`band_generator`]), and a column laid beside it moves the clearest step elsewhere. It is
-/// boundary, not a column of the set, so it never asks for one; what it moves is only where the
-/// next round's crossings are looked for. Measured over the suite's crossing fixtures: no band's
-/// generator moved.
+/// **A band keeps its generator from round to round** while the generator still cuts it
+/// ([`cut_seamless_bands`]): it is boundary, not a column of its face's set, so it asks that set for
+/// nothing. Across a pair arc it is not so: the point it puts there is a sample of the other
+/// lateral's boundary, and that lateral's set takes its column ([`ThetaSets::hold_across`]).
+///
+/// `asked` holds each face's last scan, between the rounds and between two calls — a map only taken
+/// from and put into, never walked. What comes back is the finished edge polylines, with no
+/// triangles yet, and each band's cut.
 fn finish_polylines(
     model: &Model,
     reach: &nacre_topo::Reachable,
     live: &[(Handle<Face>, &Face)],
     sets: &mut ThetaSets,
-) -> Finished {
-    // Each planar face's last scan — a map only taken from and put into, never walked.
-    let mut asked: HashMap<Handle<Face>, polygon::Asked> = HashMap::new();
+    asked: &mut HashMap<Handle<Face>, Option<polygon::Asked>>,
+) -> (Tessellation, HashMap<Handle<Face>, BandCut>) {
     loop {
         let mut t = Tessellation::default();
         sample_edges(&mut t, model, reach, sets);
-        let cuts = cut_seamless_bands(&mut t, model, live);
+        let cuts = cut_seamless_bands(&mut t, model, live, sets);
         let mut grew = false;
+        for (fh, _) in live {
+            for &(edge, s) in cuts.get(fh).into_iter().flatten().flat_map(|c| &c.arcs) {
+                grew |= sets.hold_across(edge, s, *fh);
+            }
+        }
         for &(fh, face) in live {
             let plane = match model.surface_cache(face.surface) {
                 nacre_topo::SurfaceCache::Plane { cache: plane, .. } => plane.value(),
-                // Crossings are asked on planar charts only — on a cylinder's chart a
-                // circle is level, a ruling upright and an ellipse a graph of θ, so sampling cannot
-                // cross them. An arm rather than an `else`, so a third surface kind is a compile
-                // error here and its author decides.
+                // Asked here on planar charts only — on a cylinder's chart a circle is level, a
+                // ruling upright and an ellipse a graph of θ, so sampling cannot cross them, and
+                // what a pair arc can do there its face asks when it is drawn
+                // (`triangulate_face`). An arm rather than an `else`, so a third surface kind is a
+                // compile error here and its author decides.
                 nacre_topo::SurfaceCache::Cylinder { .. } => continue,
             };
             for (edge, theta) in vertices_behind_chords(&t, model, sets, face) {
@@ -454,38 +495,27 @@ fn finish_polylines(
             }
             // A face whose chart or rings are refused is left for its own triangulation to name.
             let Some(BoundaryScan { scan, wanted }) =
-                crossing_chords(&t, model, face, plane, sets, asked.remove(&fh))
+                crossing_chords(&t, model, face, plane, sets, asked.remove(&fh).flatten())
             else {
                 continue;
             };
             for (edge, theta) in wanted {
                 grew |= sets.of_mut(edge).add(theta);
             }
-            asked.insert(fh, scan);
+            asked.insert(fh, Some(scan));
         }
         if !grew {
-            return Finished { t, cuts, asked };
+            return (t, cuts);
         }
     }
-}
-
-/// What [`finish_polylines`] hands the faces' triangulation.
-struct Finished {
-    /// The finished edge polylines, and no triangles yet.
-    t: Tessellation,
-    /// Each band's cut ([`cut_seamless_bands`]).
-    cuts: HashMap<Handle<Face>, BandCut>,
-    /// Each planar face's last boundary scan, which its triangulation takes where its chart is the
-    /// scan's ([`polygon::Asked`]).
-    asked: HashMap<Handle<Face>, polygon::Asked>,
 }
 
 /// The live faces in store order, so the later phases walk exactly that set, with each curve's θ
 /// set ([`ThetaSets`]) — the sets its curves are sampled on, the crossing pass grows, and a
 /// lateral's lattice reads again.
 ///
-/// A curve edge takes the set of the face it bounds on its cylinder. In a valid model there is
-/// exactly one: a curve is derived only for a plane and a cylinder (`Model::derive_edge_curve`),
+/// A circle or an ellipse takes the set of the face it bounds on its cylinder. In a valid model there
+/// is exactly one: it is derived only for a plane and a cylinder (`Model::derive_edge_curve`),
 /// and an edge's two faces are its two carriers (`validate`'s `EdgeCarrierMismatch`). Where a
 /// broken model gives two, the first in store order answers — the other face's bands may then
 /// lean, and the facet judgement refuses them rather than draw them ([`facet_in_budget`]); where
@@ -496,22 +526,16 @@ struct Finished {
 /// them a ring of two sides (a sliver a plane shaves off a rod). The middle of such an arc is laid
 /// as a column of its set, so every curve of the lateral stands on it.
 ///
+/// A curve two cylinders share bounds a face on each and stands on both sets; it is laid after
+/// these ([`pair::lay_pairs`]).
+///
 /// [`TessError::OverBudget`] where a set would hold more than the finest sampling ([`walk`]) —
-/// before any face is drawn, so a model refused there reports that first. Before any set,
-/// [`TessError::PairCurveEdge`] where a live edge is on a curve no set samples: past here every
-/// curve is a line or an ellipse.
+/// before any face is drawn, so a model refused there reports that first.
 fn theta_sets<'m>(
     model: &'m Model,
     cfg: &TessConfig,
     reach: &nacre_topo::Reachable,
 ) -> Result<(LiveFaces<'m>, ThetaSets), TessError> {
-    let mut i = 0u32;
-    while let Some(eh) = model.edge_handle_at(i) {
-        i += 1;
-        if reach.edges.contains(&eh) && matches!(model.edge_curve(eh), Curve::PairArc(_)) {
-            return Err(TessError::PairCurveEdge);
-        }
-    }
     let live: LiveFaces<'m> = (0..model.face_count() as u32)
         .filter_map(|i| model.face_handle_at(i))
         .map(|h| (h, model.face(h)))
@@ -542,18 +566,11 @@ fn theta_sets<'m>(
             sets.own.insert(eh, set);
         }
     }
-    let ends = |eh: Handle<Edge>| {
-        let [a, b] = model.edge(eh).vertices.map(|v| v.index());
-        [a.min(b), a.max(b)]
-    };
-    let mut joining: HashMap<[u32; 2], usize> = HashMap::new();
-    for &eh in &reach.edges {
-        *joining.entry(ends(eh)).or_default() += 1;
-    }
+    let twins = twins(model, &reach.edges);
     let mut i = 0u32;
     while let Some(eh) = model.edge_handle_at(i) {
         i += 1;
-        if !reach.edges.contains(&eh) || rim_of(model, eh).is_none() || joining[&ends(eh)] < 2 {
+        if !twins.contains(&eh) || rim_of(model, eh).is_none() {
             continue;
         }
         let edge = model.edge(eh);
@@ -568,14 +585,38 @@ fn theta_sets<'m>(
     Ok((live, sets))
 }
 
-/// The circle or ellipse edge `e` runs on — a curve sampled at a θ set's columns — or `None` for a
-/// straight edge, which has no columns of its own. The `match` is exhaustive, so another kind of
-/// curve is a compile error here and its author says how it is sampled.
+/// Those of `edges` whose two vertices another of them joins too.
+fn twins(model: &Model, edges: &HashSet<Handle<Edge>>) -> HashSet<Handle<Edge>> {
+    let ends = |&eh: &Handle<Edge>| {
+        let [a, b] = model.edge(eh).vertices.map(|v| v.index());
+        [a.min(b), a.max(b)]
+    };
+    let mut joining: HashMap<[u32; 2], usize> = HashMap::new();
+    for eh in edges {
+        *joining.entry(ends(eh)).or_default() += 1;
+    }
+    let twin = |eh: &Handle<Edge>| joining[&ends(eh)] > 1;
+    edges.iter().copied().filter(twin).collect()
+}
+
+/// The circle or ellipse edge `e` runs on — a curve sampled at the columns of the one lateral it
+/// bounds — or `None` for a straight edge, which has no columns of its own, and for a curve two
+/// cylinders share, which stands on two laterals' ([`pair::pair_arc_of`]). The `match` is
+/// exhaustive, so another kind of curve is a compile error here and its author says how it is
+/// sampled.
 fn rim_of(model: &Model, e: Handle<Edge>) -> Option<Ellipse> {
     match model.edge_curve(e) {
-        Curve::Line(_) => None,
+        Curve::Line(_) | Curve::PairArc(_) => None,
         Curve::Ellipse(c) => Some(c),
-        Curve::PairArc(_) => unreachable!("`theta_sets` refuses it"),
+    }
+}
+
+/// Whether edge `e` is curved, so that its polyline is more than its two ends and a band can be cut
+/// at a point of it.
+fn curved(model: &Model, e: Handle<Edge>) -> bool {
+    match model.edge_curve(e) {
+        Curve::Line(_) => false,
+        Curve::Ellipse(_) | Curve::PairArc(_) => true,
     }
 }
 
@@ -588,6 +629,10 @@ struct ThetaSets {
     of_edge: HashMap<Handle<Edge>, Handle<Face>>,
     /// A curve no live face of its cylinder bounds (a broken model's): its own set.
     own: HashMap<Handle<Edge>, FaceThetas>,
+    /// Where each edge two laterals share is sampled ([`pair::lay_pairs`]).
+    arcs: HashMap<Handle<Edge>, pair::ArcSet>,
+    /// The generator each band was last cut along ([`cut_seamless_bands`]).
+    generators: HashMap<Handle<Face>, f64>,
 }
 
 impl ThetaSets {
@@ -612,8 +657,8 @@ impl ThetaSets {
 }
 
 /// Sample every live edge into `by_edge` — a straight edge as its two ends, a curve on its θ set
-/// ([`sample_curve`]) — sharing one mesh vertex per model vertex, so the faces on an edge meet it
-/// crack-free.
+/// ([`sample_curve`]), one two laterals share at its own places ([`pair::sample_arc`]) — sharing one
+/// mesh vertex per model vertex, so the faces on an edge meet it crack-free.
 fn sample_edges(
     t: &mut Tessellation,
     model: &Model,
@@ -634,7 +679,7 @@ fn sample_edges(
                 vertex_of(t, &mut vmap, model, edge.vertices[1]),
             ],
             Curve::Ellipse(c) => sample_curve(t, &mut vmap, model, eh, edge, c, sets.of(eh)),
-            Curve::PairArc(_) => unreachable!("`theta_sets` refuses it"),
+            Curve::PairArc(_) => pair::sample_arc(t, &mut vmap, model, eh, &sets.arcs[&eh]),
         };
         t.by_edge.insert(eh, polyline);
     }
@@ -692,9 +737,10 @@ fn ccw_midpoint(early: f64, late: f64) -> f64 {
     in_turn(early + (late - early).rem_euclid(std::f64::consts::TAU) / 2.0)
 }
 
-/// **A cylindrical face's θ set: every curve of the face is sampled on it, and the face's
-/// interior lattice lays its columns on it** — so the samples of any two curves stand on common
-/// generators, and every facet across a band between them spans one.
+/// **A cylindrical face's θ set: every circle and ellipse of the face is sampled on it, the samples
+/// of a curve it shares with another cylinder hold columns of it, and the face's interior lattice
+/// lays its columns on it** — so the samples of two curves stand on common generators, and every
+/// facet across a band between them spans one.
 ///
 /// Without it a band between two curves sampled on their own steps tilts by the offset samples'
 /// sag over its height: an arc cut evenly between its ends against the full circle below it, or an
@@ -703,8 +749,9 @@ fn ccw_midpoint(early: f64, late: f64) -> f64 {
 /// measured at `h = 0.1` on a disk of radius 50 with its rim cut down by a box, at a band `0.004`
 /// high on a rod of radius 2 cut obliquely at `1/20`.
 ///
-/// The set is the **made columns**, the **θ of every vertex of the face**, and **the columns asked
-/// for** where an arc's chord does not stand clear of the rest of a face's boundary:
+/// The set is the **made columns**, the **θ of every vertex of the face**, **the columns asked
+/// for** where an arc's chord does not stand clear of the rest of a face's boundary, and **those a
+/// pair arc's samples stand at**:
 ///
 /// * The made columns are where every curve of the face keeps the budget on each chord where the
 ///   chord lies ([`walk`]): the even lattice `τk/N` of the face's floor `N` (`count` — the
@@ -723,6 +770,10 @@ fn ccw_midpoint(early: f64, late: f64) -> f64 {
 ///   them still spans generators. Laid on the one arc alone, it leaves the partner a sample short:
 ///   with a column fused onto a disk past a hole that comes `5e-4` from the rim, its top `0.01`
 ///   above the disk, a band that thin leans past the budget and the mesh is refused (measured).
+/// * An edge on the curve two cylinders share bounds a face on each, and is sampled where its own
+///   curve and those two faces ask ([`pair`]): each sample holds a column of both sets
+///   ([`FaceThetas::hold`]). It does not take the sets' other columns — a face asks it for the ones
+///   its triangles turn out to need ([`pair::columns_across`]).
 ///
 /// **A face, not a cylinder.** A boolean reuses its operands' cylinder handles, so a set per handle
 /// would read the vertices of every solid on it and a face's samples would change with what else
@@ -740,9 +791,11 @@ struct FaceThetas {
     grid: u64,
     /// The made columns ([`walk`]), ascending, in units of `grid`, in `[0, grid)`; the first is `0`.
     made: Vec<u64>,
-    /// Ascending in `[0, τ)`, each with the vertices standing there — none for a column an
-    /// arc's chord asked for.
+    /// The held columns, ascending in `[0, τ)`, each with the vertices standing there — none for
+    /// one an arc's chord or a pair arc's sample asked for.
     columns: Vec<(f64, Vec<Handle<Vertex>>)>,
+    /// How many of them stand at a pair arc's samples ([`FaceThetas::hold`]).
+    shared: usize,
 }
 
 impl FaceThetas {
@@ -810,6 +863,7 @@ impl FaceThetas {
             grid,
             made,
             columns,
+            shared: 0,
         })
     }
 
@@ -831,6 +885,25 @@ impl FaceThetas {
         }
         self.columns.insert(k, (theta, Vec::new()));
         true
+    }
+
+    /// Lay a column at the angle `theta`, on any turn, unless a held one stands there already
+    /// ([`FaceThetas::near`]) — whether the set grew. What a pair arc's sample asks: its angle is
+    /// read off the arc, and geometry puts it on a generator that another sample or a vertex can
+    /// stand on, a few ulps apart.
+    fn hold(&mut self, theta: f64) -> bool {
+        let theta = in_turn(theta);
+        let near = self.near();
+        let k = self.columns.partition_point(|c| c.0 < theta);
+        let n = self.columns.len();
+        let held = n > 0
+            && [(k + n - 1) % n, k % n].into_iter().any(|i| {
+                let d = (self.columns[i].0 - theta).rem_euclid(std::f64::consts::TAU);
+                d.min(std::f64::consts::TAU - d) <= near
+            });
+        let grew = !held && self.add(theta);
+        self.shared += usize::from(grew);
+        grew
     }
 
     /// [`ON_RULING`] of the floor's step ([`FaceThetas::count`]) — the widest a made column's
@@ -865,9 +938,11 @@ impl FaceThetas {
     }
 
     /// **Whether the set holds as many columns as a face's set may** — [`FINEST_CIRCLE`], where
-    /// [`walk`] refuses a face and [`arc_midpoint`] stops asking.
+    /// [`walk`] refuses a face and [`arc_midpoint`] stops asking. The columns of its pair arcs'
+    /// samples are beside that number: every arc has its own end ([`ThetaSets::sample`]), and a
+    /// face can be bored by any number of holes.
     fn full(&self) -> bool {
-        self.made.len() + self.columns.len() >= FINEST_CIRCLE
+        self.made.len() + self.columns.len() - self.shared >= FINEST_CIRCLE
     }
 
     /// `p`'s θ in the set's frame, in `[0, τ)`.
@@ -1006,9 +1081,8 @@ impl FaceThetas {
 /// in angular order, a convex polygon.
 ///
 /// **A model with no crossing gets no column here** — and a boundary with no crossing gets new samples
-/// only where it shares a lateral with one that crossed. Measured over the workspace suite, the
-/// census, the ignored sweep, nacre-kit and the playground's suite: no face crosses but those of
-/// this crate's own crossing tests.
+/// only where it shares a lateral with one that crossed. Measured over the census, the ignored
+/// sweep, nacre-kit and the playground's suite: no face crosses.
 ///
 /// A crossing that lands on a vertex (`Crossing::Through`) asks for the chord it passes through and
 /// both chords at the vertex. Every crossing measured was `Segments` — that arm is argued, its
@@ -1021,7 +1095,6 @@ fn crossing_chords(
     sets: &ThetaSets,
     prior: Option<polygon::Asked>,
 ) -> Option<BoundaryScan> {
-    use polygon::Crossing;
     let loops: Vec<&Loop> = loops_of(face).collect();
     let curved = loops
         .iter()
@@ -1052,12 +1125,41 @@ fn crossing_chords(
             .expect("a chart position lies in one ring");
         (ring, i - chart.rings[ring][0])
     };
-    let before = |i: usize| {
+    let mut wanted = Vec::new();
+    for [i, _] in crossed_chords(meets, &chart.rings) {
         let (ring, k) = place(i);
-        let r = &chart.rings[ring];
-        r[(k + r.len() - 1) % r.len()]
+        let (positions, closing) = &traced[ring];
+        let step = arriving(positions, *closing, k);
+        if let Some(w) = arc_midpoint(t, model, sets, positions[k], step) {
+            wanted.push(w);
+        }
+    }
+    Some(BoundaryScan { scan, wanted })
+}
+
+/// Each chord in a crossing, once, as its two chart positions in the ring's order.
+fn crossed_chords(meets: &polygon::Meets, rings: &[Vec<usize>]) -> Vec<[usize; 2]> {
+    use polygon::Crossing;
+    let beside = |i: usize, step: usize| {
+        let on = |r: &Vec<usize>| {
+            r.iter()
+                .position(|&j| j == i)
+                .map(|k| r[(k + step) % r.len()])
+        };
+        let next = rings.iter().find_map(on);
+        next.expect("a chart position lies in one ring")
     };
-    // Each chord in a crossing, named by its first position.
+    let before = |i: usize| {
+        let on = |r: &Vec<usize>| {
+            r.iter()
+                .position(|&j| j == i)
+                .map(|k| r[(k + r.len() - 1) % r.len()])
+        };
+        rings
+            .iter()
+            .find_map(on)
+            .expect("a chart position lies in one ring")
+    };
     let mut chords: Vec<usize> = Vec::new();
     for c in &meets.crossings {
         match *c {
@@ -1069,16 +1171,7 @@ fn crossing_chords(
     }
     chords.sort_unstable();
     chords.dedup();
-    let mut wanted = Vec::new();
-    for i in chords {
-        let (ring, k) = place(i);
-        let (positions, closing) = &traced[ring];
-        let step = arriving(positions, *closing, k);
-        if let Some(w) = arc_midpoint(t, model, sets, positions[k], step) {
-            wanted.push(w);
-        }
-    }
-    Some(BoundaryScan { scan, wanted })
+    chords.into_iter().map(|i| [i, beside(i, 1)]).collect()
 }
 
 /// **Every arc chord of a planar face with a vertex of the face behind it — between the arc and its
@@ -1300,6 +1393,10 @@ pub struct Unshared {
 /// finest lattice; a crossing's column and its neighbour at least `1.4e-4` rad, `3.9e-3` of a step,
 /// in the suite's crossing fixtures) — but not provably: two columns laid closer than it would be read as one, and a
 /// curve missing one of them would go unreported.
+///
+/// A pair arc's samples are held to the circles and ellipses, never the other way round: an arc is
+/// cut where its own face asks ([`ThetaSets::sample`]), which puts a column on both its laterals but
+/// no sample on another arc.
 #[cfg(any(test, feature = "test-util"))]
 pub fn unshared_columns(model: &Model, t: &Tessellation) -> Vec<Unshared> {
     use std::f64::consts::TAU;
@@ -1317,15 +1414,16 @@ pub fn unshared_columns(model: &Model, t: &Tessellation) -> Vec<Unshared> {
             continue;
         };
         // Each curve's samples' angles, ascending, and the span it turns CCW from its first (none
-        // for a whole rim).
+        // for a whole rim); and whether it is a circle or an ellipse, which is asked for the rest's.
         struct Samples {
             edge: Handle<Edge>,
             at: Vec<f64>,
             span: Option<(f64, f64)>,
+            rim: bool,
         }
         let mut curves: Vec<Samples> = Vec::new();
         for he in loops_of(face).flat_map(|lp| &lp.half_edges) {
-            if rim_of(model, he.edge).is_none() {
+            if !curved(model, he.edge) {
                 continue;
             }
             let poly = &t.by_edge[&he.edge];
@@ -1344,9 +1442,10 @@ pub fn unshared_columns(model: &Model, t: &Tessellation) -> Vec<Unshared> {
                 edge: he.edge,
                 at: sorted,
                 span,
+                rim: rim_of(model, he.edge).is_some(),
             });
         }
-        for (i, curve) in curves.iter().enumerate() {
+        for (i, curve) in curves.iter().enumerate().filter(|(_, c)| c.rim) {
             let (samples, span) = (&curve.at, curve.span);
             for (j, other) in curves.iter().enumerate() {
                 if i == j {
@@ -1381,6 +1480,11 @@ pub fn unshared_columns(model: &Model, t: &Tessellation) -> Vec<Unshared> {
     out
 }
 
+/// The angle between two directions, in `[0, π]`.
+fn turn_between(u: nacre_math::Vector3, v: nacre_math::Vector3) -> f64 {
+    u.cross(v).norm().atan2(u.dot(v))
+}
+
 /// Two consecutive chords of a curved edge's polyline that turn by more than the budget, and by how
 /// much: the edge, the chord pair's middle sample (its place in the polyline), and the turn in
 /// degrees — `None` when a chord has no length, so no direction. Test-only (`test-util`).
@@ -1394,7 +1498,10 @@ pub struct Kinked {
 
 /// Every pair of consecutive chords in a curved edge's polyline (`by_edge`) that turns by more than
 /// `limit_deg` — the closing chord of a whole rim with both its neighbours, an arc's chords only
-/// among themselves (the turn across an edge's end vertex is the model's corner, not a chord's).
+/// among themselves (the turn across an edge's end vertex is the model's corner, not a chord's). A
+/// closed pair arc can have a corner of its own at its vertex, where the two cylinders touch and
+/// the curve passes that point twice: it is asked there only where its two ends run on into each
+/// other.
 /// Test-only (`test-util`): [`drawing_faults`] asks it with the budget's `max_angle_deg`.
 ///
 /// **What it holds the sampler to.** A curve's polyline must keep the angular budget along the
@@ -1409,10 +1516,14 @@ pub fn kinked_edges(model: &Model, t: &Tessellation, limit_deg: f64) -> Vec<Kink
     let mut edges: Vec<_> = t.by_edge.iter().collect();
     edges.sort_by_key(|(e, _)| e.index());
     for (&edge, poly) in edges {
-        if rim_of(model, edge).is_none() {
+        if !curved(model, edge) {
             continue;
         }
         let pts: Vec<Point3> = poly.iter().map(|&h| t.vertices.get(h).pos).collect();
+        let smooth = pair::pair_arc_of(model, edge).is_none_or(|c| {
+            let [from, to] = [0.0, c.length()].map(|s| c.derivatives_at(s)[0]);
+            turn_between(to, from) <= limit
+        });
         let closed = {
             let [v0, v1] = model.edge(edge).vertices;
             v0 == v1
@@ -1420,12 +1531,15 @@ pub fn kinked_edges(model: &Model, t: &Tessellation, limit_deg: f64) -> Vec<Kink
         let n = pts.len();
         // A whole rim's polyline does not repeat its vertex: chord `k` runs from `k` to `k + 1`
         // modulo `n`, and every sample is some pair's middle. An arc's middles are its interior.
-        let middles = if closed { 0..n } else { 1..n.saturating_sub(1) };
+        let middles = if closed {
+            usize::from(!smooth)..n
+        } else {
+            1..n.saturating_sub(1)
+        };
         for at in middles {
             let (a, b, c) = (pts[(at + n - 1) % n], pts[at], pts[(at + 1) % n]);
             let (u, v) = (b - a, c - b);
-            let degrees =
-                (u.norm() > 0.0 && v.norm() > 0.0).then(|| u.cross(v).norm().atan2(u.dot(v)));
+            let degrees = (u.norm() > 0.0 && v.norm() > 0.0).then(|| turn_between(u, v));
             if degrees.is_none_or(|d| d > limit) {
                 out.push(Kinked {
                     edge,
@@ -1526,7 +1640,9 @@ pub fn non_watertight(t: &Tessellation) -> usize {
 ///   read through that index;
 /// - every triangle facing its face's way ([`facing_away`]);
 /// - each lateral's curves sampled on common generators ([`unshared_columns`]) — a band between two
-///   curves sampled off each other's θs tilts.
+///   curves sampled off each other's θs tilts;
+/// - no chord of a lateral's boundary turning the surface past the budget between its ends
+///   ([`turning_sides`]) — the mesh's own check takes it from the sampler.
 #[cfg(any(test, feature = "test-util"))]
 pub fn drawing_faults(model: &Model, t: &Tessellation, cfg: &TessConfig) -> Vec<String> {
     let mut out = Vec::new();
@@ -1564,6 +1680,67 @@ pub fn drawing_faults(model: &Model, t: &Tessellation, cfg: &TessConfig) -> Vec<
     if !sagging.is_empty() {
         out.push(format!("curve chords sag past the budget: {sagging:?}"));
     }
+    let turning = turning_sides(model, t, cfg.max_angle_deg);
+    if !turning.is_empty() {
+        out.push(format!(
+            "boundary chords turn their lateral past the budget: {turning:?}"
+        ));
+    }
+    out
+}
+
+/// A chord on a lateral's boundary whose two ends' surface normals part by more than the budget: the
+/// face, the edge, the chord's first sample (its place in the polyline), and the angle. Test-only
+/// (`test-util`).
+#[cfg(any(test, feature = "test-util"))]
+#[derive(Clone, Copy, Debug)]
+pub struct Turning {
+    pub face: Handle<Face>,
+    pub edge: Handle<Edge>,
+    pub at: usize,
+    pub degrees: f64,
+}
+
+/// Every chord of a lateral's boundary between whose ends the cylinder turns by more than
+/// `limit_deg`. Test-only (`test-util`): [`drawing_faults`] asks it with the budget's
+/// `max_angle_deg`.
+///
+/// **What it holds the sampler to**: `within_budget` asks this of interior edges alone and takes a
+/// boundary chord's word from the walk that laid it ([`walk`], [`pair::lay_pairs`]). Read off the
+/// shipped points, about each face's own cylinder — an edge two laterals share is asked of both.
+#[cfg(any(test, feature = "test-util"))]
+pub fn turning_sides(model: &Model, t: &Tessellation, limit_deg: f64) -> Vec<Turning> {
+    let limit = limit_deg.to_radians() * BUDGET_SLACK;
+    let mut faces: Vec<Handle<Face>> = t.by_face.keys().copied().collect();
+    faces.sort_by_key(|f| f.index());
+    let mut out = Vec::new();
+    for fh in faces {
+        let face = model.face(fh);
+        let surface = model.surface_cache(face.surface);
+        if surface.cylinder().is_none() {
+            continue;
+        }
+        let surface = surface.to_geom();
+        for he in loops_of(face).flat_map(|lp| &lp.half_edges) {
+            let poly = &t.by_edge[&he.edge];
+            let [v0, v1] = model.edge(he.edge).vertices;
+            let normal = |at: usize| surface.normal_at(t.vertices.get(walked(poly, at)).pos);
+            for at in 0..poly.len() - usize::from(v0 != v1) {
+                let (Some(a), Some(b)) = (normal(at), normal(at + 1)) else {
+                    continue;
+                };
+                let turn = turn_between(a, b);
+                if turn > limit {
+                    out.push(Turning {
+                        face: fh,
+                        edge: he.edge,
+                        at,
+                        degrees: turn.to_degrees(),
+                    });
+                }
+            }
+        }
+    }
     out
 }
 
@@ -1578,6 +1755,10 @@ pub struct Sagging {
     pub standoff: f64,
 }
 
+/// Into how many parts [`sagging_edges`] cuts the stretch of a pair arc over one chord to read it.
+#[cfg(any(test, feature = "test-util"))]
+const ARC_READS: usize = 16;
+
 /// Every chord of a curved edge's polyline (`by_edge`) the curve stands off by more than `cfg`'s
 /// chord budget — a whole rim's closing chord included — or none where the budget asks nothing.
 /// Test-only (`test-util`): [`drawing_faults`] asks it beside [`kinked_edges`], which holds the
@@ -1588,7 +1769,8 @@ pub struct Sagging {
 /// against their surface, and a boundary chord's distance from the cylinder is not its distance
 /// from the curve. A chord's ends are read as angles on the curve — a sample's own `t`, a vertex's
 /// [`Ellipse::angle_of`] — and the curve between them is the shorter way round, a chord being
-/// shorter than half a turn. The reading is [`Ellipse::chord_standoff`].
+/// shorter than half a turn. The reading is [`Ellipse::chord_standoff`]; of a pair arc's chord, the
+/// farthest of [`ARC_READS`] points of the arc over it.
 #[cfg(any(test, feature = "test-util"))]
 pub fn sagging_edges(model: &Model, t: &Tessellation, cfg: &TessConfig) -> Vec<Sagging> {
     use std::f64::consts::{PI, TAU};
@@ -1600,6 +1782,24 @@ pub fn sagging_edges(model: &Model, t: &Tessellation, cfg: &TessConfig) -> Vec<S
     let mut edges: Vec<_> = t.by_edge.iter().collect();
     edges.sort_by_key(|(e, _)| e.index());
     for (&edge, poly) in edges {
+        if let Some(c) = pair::pair_arc_of(model, edge) {
+            let [v0, v1] = model.edge(edge).vertices;
+            for at in 0..poly.len() - usize::from(v0 != v1) {
+                let [a, b] = [at, at + 1].map(|k| t.vertices.get(walked(poly, k)).pos);
+                let [s0, s1] = [at, at + 1].map(|k| pair::place_on(t, &c, poly, k));
+                let along = b - a;
+                let standoff = (1..ARC_READS)
+                    .map(|k| {
+                        let s = s0 + (s1 - s0) * k as f64 / ARC_READS as f64;
+                        (c.point_at(s) - a).cross(along).norm() / along.norm()
+                    })
+                    .fold(0.0, f64::max);
+                if standoff > limit {
+                    out.push(Sagging { edge, at, standoff });
+                }
+            }
+            continue;
+        }
         let Some(c) = rim_of(model, edge) else {
             continue;
         };
@@ -1704,15 +1904,18 @@ fn sample_curve(
     poly
 }
 
-/// The most columns a face's θ set holds — 4,096 a turn. [`walk`] refuses a face whose budget asks
-/// for more, and [`arc_midpoint`] stops cutting a face's curves there ([`FaceThetas::full`]) — one
-/// statement, read in two places. A circle too large for its `tol` (past `r ≈ 34,000` at `1e-2`)
+/// The most columns a face's θ set holds — 4,096 a turn, those of its pair arcs' samples beside them
+/// ([`FaceThetas::full`]) — and, of a pair's curve, the most depths it is laid at and the most samples
+/// one arc is given beside those. [`walk`] refuses a face whose budget
+/// asks for more and [`arc_midpoint`] stops cutting a face's curves there; [`pair::lay_pairs`] and
+/// [`ThetaSets::sample`] do the same for a pair's curve. A circle too large for its `tol` (past `r ≈ 34,000` at `1e-2`)
 /// asks more everywhere and is refused ([`TessError::OverBudget`]); an ellipse asks more only
 /// where it turns or sags fast — short stretches on a small cylinder, where the angle leads, but
 /// on a large one its sag near the major ends grows with the slope (`OverBudget` names both).
 const FINEST_CIRCLE: usize = 4096;
 
-/// The fewest segments a whole curve is cut into, whatever the budget — [`per_turn`]'s floor.
+/// The fewest segments a whole circle or ellipse is cut into, whatever the budget — [`per_turn`]'s
+/// floor; its step bounds a pair arc's too, and a facet's lean ([`facet_in_budget`]).
 const COARSEST_CIRCLE: usize = 8;
 
 /// The ceiling of a θ set's unit count a turn ([`FaceThetas::grid`]): `2⁴⁹`, so a made column's
@@ -2050,7 +2253,8 @@ fn planar_chart(
 /// coordinate — so every circle's arc is level in the chart, at the height the lattice lays its row
 /// ([`interior_nodes`]). An ellipse's point stands at the curve's own height there
 /// ([`curve_place`]) and lays no row — its arc rises, and the lattice treats it as it treats a
-/// ruling; a point the ellipse shares with a circle keeps the circle's place, the row's. A point on
+/// ruling; a point the ellipse shares with a circle keeps the circle's place, the row's. A pair
+/// arc's sample stands at its own height, and lays no row either. A point on
 /// no curve stands part way along a ruling, where another face's edge breaks it; its `u` is
 /// [`ruling_break_place`], and the lattice lays a row there too.
 fn cylinder_chart(
@@ -2094,6 +2298,15 @@ fn cylinder_chart(
             place
                 .entry(h)
                 .or_insert_with(|| curve_place(cyl, &c, t.vertices.get(h).pos));
+        }
+    }
+    for he in loops_of(face).flat_map(|lp| &lp.half_edges) {
+        if pair::pair_arc_of(model, he.edge).is_some() {
+            for &h in &t.by_edge[&he.edge] {
+                place
+                    .entry(h)
+                    .or_insert_with(|| (t.vertices.get(h).pos - o).dot(w_dir));
+            }
         }
     }
     let unwrapped: Vec<RingTurns> = rings
@@ -2349,6 +2562,11 @@ fn unwrapped_thetas(
 ///    as samples of their arcs, so the face across each loop sees them too and the mesh stays
 ///    crack-free.
 ///
+/// **A face cut once by the second rule keeps its generator** while that still admits: a round lays
+/// samples where a chord asked for them, and the clearest generator then is another. A pair arc
+/// takes the cut's own point for a sample of the lateral across it, which answers with a column, so
+/// a generator chosen afresh each round is chased round the band by its own points.
+///
 /// A face whose boundary wraps but not as exactly two rings, or that no generator cuts so — a
 /// hole the generator would cross four times severs the face into more than one outer polygon,
 /// and [`joined_band`] joins one — is recorded with `None`.
@@ -2356,6 +2574,7 @@ fn cut_seamless_bands(
     t: &mut Tessellation,
     model: &Model,
     live: &[(Handle<Face>, &Face)],
+    sets: &mut ThetaSets,
 ) -> HashMap<Handle<Face>, BandCut> {
     let mut cuts = HashMap::new();
     for &(fh, face) in live {
@@ -2379,9 +2598,15 @@ fn cut_seamless_bands(
         let cut = match wrapping[..] {
             [a, b] => whole_rims_cut(t, model, face, cyl).or_else(|| {
                 let (ring, closing) = &traced[a];
-                let arc = |k: usize| rim_of(model, arriving(ring, *closing, k).edge).is_some();
-                band_generator(&turns, [a, b], arc)
-                    .and_then(|c| band_cut(t, model, cyl, &traced, &turns, [a, b], c))
+                let arc = |k: usize| curved(model, arriving(ring, *closing, k).edge);
+                let near = sets.faces[&fh].near();
+                let stands = |&c: &f64| {
+                    crossed_holes(&turns, [a, b], c).is_some() && clearance(&turns, c) > near
+                };
+                let kept = sets.generators.get(&fh).copied().filter(stands);
+                let c = kept.or_else(|| band_generator(&turns, [a, b], arc))?;
+                sets.generators.insert(fh, c);
+                band_cut(t, model, cyl, &traced, &turns, [a, b], c)
             }),
             _ => None,
         };
@@ -2398,6 +2623,11 @@ fn cut_seamless_bands(
 /// its seam (`θ = 0`) unless the rim was cut at one point — a tangency, a corner resting on it —
 /// and the guard keeps two such vertices at different angles from shipping a chord through the
 /// solid: that face goes to the generator instead.
+///
+/// The rims may be any closed curves round the axis. The segment between the two vertices meets
+/// neither rim again: a generator meets a circle or an ellipse once and another cylinder at most
+/// twice, and a closed curve that turns once round the axis passes every generator an odd number of
+/// times — so once.
 fn whole_rims_cut(t: &Tessellation, model: &Model, face: &Face, cyl: &Cylinder) -> Option<Cut> {
     let [ref inner] = face.inner[..] else {
         return None;
@@ -2423,6 +2653,7 @@ fn whole_rims_cut(t: &Tessellation, model: &Model, face: &Face, cyl: &Cylinder) 
     (turn.abs() < 1e-9).then_some(Cut {
         rims,
         holes: Vec::new(),
+        arcs: Vec::new(),
     })
 }
 
@@ -2453,6 +2684,34 @@ fn passes((p, q): (f64, f64), c: f64) -> i64 {
     (last - first + 1).max(0)
 }
 
+/// How many holes the generator `c` crosses, where it cuts the band: it passes each wrapping ring
+/// exactly once and each hole zero or two times. `None` where it does not.
+fn crossed_holes(turns: &[(Vec<f64>, i64)], wrapping: [usize; 2], c: f64) -> Option<usize> {
+    let mut holes = 0;
+    for (i, ring) in turns.iter().enumerate() {
+        let n: i64 = ring_steps(ring).iter().map(|&s| passes(s, c)).sum();
+        match (wrapping.contains(&i), n) {
+            (true, 1) | (false, 0) => {}
+            (false, 2) => holes += 1,
+            _ => return None,
+        }
+    }
+    Some(holes)
+}
+
+/// How far the generator `c` stands from the nearest sample of any ring, in radians.
+fn clearance(turns: &[(Vec<f64>, i64)], c: f64) -> f64 {
+    use std::f64::consts::TAU;
+    turns
+        .iter()
+        .flat_map(|(th, _)| th.iter())
+        .map(|&a| {
+            let d = (a - c).rem_euclid(TAU);
+            d.min(TAU - d)
+        })
+        .fold(f64::INFINITY, f64::min)
+}
+
 /// The generator a band is cut along ([`cut_seamless_bands`]'s second rule): among the middles of
 /// the first wrapping ring's arc steps, in ring order, one that each wrapping ring passes exactly
 /// once and each other ring (a hole) zero or two times, crossing **the fewest holes**, and of those
@@ -2470,38 +2729,16 @@ fn band_generator(
     wrapping: [usize; 2],
     arc: impl Fn(usize) -> bool,
 ) -> Option<f64> {
-    use std::f64::consts::TAU;
-    let clearance = |c: f64| -> f64 {
-        turns
-            .iter()
-            .flat_map(|(th, _)| th.iter())
-            .map(|&a| {
-                let d = (a - c).rem_euclid(TAU);
-                d.min(TAU - d)
-            })
-            .fold(f64::INFINITY, f64::min)
-    };
-    let steps: Vec<Vec<(f64, f64)>> = turns.iter().map(ring_steps).collect();
     let mut best: Option<(usize, f64, f64)> = None; // (holes crossed, clearance, c)
-    for (k, &(p, q)) in steps[wrapping[0]].iter().enumerate() {
+    for (k, (p, q)) in ring_steps(&turns[wrapping[0]]).into_iter().enumerate() {
         if !arc(k) {
             continue;
         }
         let c = (p + q) / 2.0;
-        let mut holes = 0usize;
-        let mut admissible = true;
-        for (i, s) in steps.iter().enumerate() {
-            let n: i64 = s.iter().map(|&st| passes(st, c)).sum();
-            match (wrapping.contains(&i), n) {
-                (true, 1) | (false, 0) => {}
-                (false, 2) => holes += 1,
-                _ => admissible = false,
-            }
-        }
-        if !admissible {
+        let Some(holes) = crossed_holes(turns, wrapping, c) else {
             continue;
-        }
-        let gap = clearance(c);
+        };
+        let gap = clearance(turns, c);
         if best.is_none_or(|(h, g, _)| holes < h || (holes == h && gap > g)) {
             best = Some((holes, gap, c));
         }
@@ -2520,6 +2757,19 @@ type BandCut = Option<Cut>;
 struct Cut {
     rims: [Handle<TessVertex>; 2],
     holes: Vec<[Handle<TessVertex>; 2]>,
+    /// The points among them on edges another lateral bounds too, each as its edge and parameter
+    /// ([`ThetaSets::hold_across`]).
+    arcs: Vec<(Handle<Edge>, f64)>,
+}
+
+impl Cut {
+    /// The segments the band is cut along — from the first rim, past each hole, to the second.
+    fn segments(&self) -> impl Iterator<Item = [u32; 2]> + '_ {
+        let [first, last] = self.rims;
+        let from = std::iter::once(first).chain(self.holes.iter().map(|h| h[1]));
+        let to = self.holes.iter().map(|h| h[0]).chain([last]);
+        from.zip(to).map(|(a, b)| segment(a, b))
+    }
 }
 
 /// The cut of one band at the generator `c` ([`cut_seamless_bands`]'s second rule): a sample put
@@ -2530,12 +2780,14 @@ struct Cut {
 /// **Along the axis, by the curve.** Every crossing lies on an arc (a ruling is parallel to the
 /// generator, and `c` lies off every sample), and an arc's axial place is its curve's at `c`
 /// ([`curve_place`] — a circle's centre, where every arc of one circle agrees bitwise; an
-/// ellipse's own height there) rather than the computed point's, which carries rounding. Two
-/// points at one place would be two loops touching on the cut.
+/// ellipse's own height there) rather than the computed point's, which carries rounding. A pair
+/// arc's is its point's own: where rounding turns the order of two crossings that near, the cut is
+/// refused as any out of order is. Two points at one place would be two loops touching on the cut.
 ///
 /// **Around it, one number.** Every ring's point stands at the generator's number in `[0, τ)` and
 /// carries it as its `t`, as a sample of a column does ([`FaceThetas::columns`]) — so a crossing
-/// chord ending there names the same number on every rim ([`arc_midpoint`]).
+/// chord ending there names the same number on every rim ([`arc_midpoint`]). A pair arc's carries
+/// the arc's own parameter.
 #[allow(clippy::too_many_arguments)]
 fn band_cut(
     t: &mut Tessellation,
@@ -2566,22 +2818,37 @@ fn band_cut(
             found.push((ring, arriving(positions, *closing, k)));
         }
     }
+    // One edge can be crossed twice (a pair arc along a hole's two sides), and a point put into it
+    // moves every place past it: the later place first.
+    found.sort_by_key(|(_, step)| std::cmp::Reverse(between(*step)));
     // The generator's one number, every ring's point standing at it.
     let number = in_turn(c);
+    let mut arcs = Vec::new();
     let mut points: Vec<(usize, Handle<TessVertex>, f64)> = Vec::with_capacity(found.len());
     for (ring, step) in found {
-        let circle = rim_of(model, step.edge)?;
-        let pos = circle.point_at(number);
+        let (pos, along, place) = match model.edge_curve(step.edge) {
+            Curve::Line(_) => return None,
+            Curve::Ellipse(circle) => {
+                let pos = circle.point_at(number);
+                (pos, number, curve_place(cyl, &circle, pos))
+            }
+            Curve::PairArc(arc) => {
+                let (s, pos) = pair::arc_on_cut(t, cyl, &arc, step, number)?;
+                arcs.push((step.edge, s));
+                let height = (pos - cyl.axis().origin()).dot(cyl.axis().direction());
+                (pos, s, height)
+            }
+        };
         let h = t.vertices.push(TessVertex {
             pos,
             origin: TessOrigin::OnEdge {
                 edge: step.edge,
-                t: number,
+                t: along,
             },
         });
         let poly = t.by_edge.get_mut(&step.edge)?;
         poly.insert(between(step), h);
-        points.push((ring, h, curve_place(cyl, &circle, pos)));
+        points.push((ring, h, place));
     }
     let place_of = |ring: usize| points.iter().find(|p| p.0 == ring).map(|p| p.2);
     let (pa, pb) = (place_of(wrapping[0])?, place_of(wrapping[1])?);
@@ -2621,6 +2888,7 @@ fn band_cut(
     Some(Cut {
         rims: [a, b],
         holes: holes.into_iter().map(|(h, _)| h).collect(),
+        arcs,
     })
 }
 
@@ -2837,7 +3105,8 @@ fn ruling_break_place(
 ///   the user's corner happens to stand at a multiple of the lattice's angle (a wall at `x = 0.5` against `r = 1` is 30°, the fifteenth
 ///   2° column). That is not one number computed twice — it is two numbers that geometry makes
 ///   equal, and no one computation gives both — so a column within [`ON_RULING`] of a rising step
-///   (a ruling, an ellipse's arc, or a band's cut generator; a circle's arcs are level) is withheld.
+///   (a ruling, an ellipse's or a pair arc's chord, or a band's cut generator; a circle's arcs are
+///   level) is withheld.
 ///
 /// **A station at the chart's own `u` extent is not laid at all** — there every row point lies on
 /// a rim's chord or outside the face. Where only circles bound the face those are its lowest and
@@ -2871,7 +3140,7 @@ fn interior_nodes(
     });
     let columns = thetas.columns(lo / r, hi / r);
     // The boundary's steps that are not level — after the chart's one place per circle, rulings,
-    // ellipses' arcs and a band's cut generator rise.
+    // ellipses' and pair arcs' chords and a band's cut generator rise.
     let rising: Vec<(polygon::P2, polygon::P2)> = rings
         .iter()
         .flat_map(|ring| (0..ring.len()).map(move |k| (ring[k], ring[(k + 1) % ring.len()])))
@@ -2902,9 +3171,10 @@ fn interior_nodes(
 /// boundary step (a ruling) is not offered ([`interior_nodes`]) and two vertices at one θ — a
 /// ruling's two ends among them — are one column ([`FaceThetas`]), both by the face's floor step
 /// ([`column_tolerance`]); a made column beside a held column — a vertex's, or one an arc's chord
-/// asked for — is not laid, by its own narrower step ([`FaceThetas::made_near`]). Two held columns
-/// are never merged by it unless both are vertices': an asked column is placed apart on purpose
-/// ([`FaceThetas::add`]).
+/// asked for — is not laid, by its own narrower step ([`FaceThetas::made_near`]). A pair arc's
+/// sample beside a held column takes that one ([`FaceThetas::hold`]), and two of its samples are one
+/// by the narrowest step its pair was walked at ([`pair::lay_pairs`]). A column an arc's chord asks
+/// for is never merged: it is placed apart on purpose ([`FaceThetas::add`]).
 ///
 /// **Not a knob** — measured over the workspace suite, the census and the ignored sweep, against
 /// the gap each reader leaves: beside a step, every point withheld stands within `6.1e-13` steps
@@ -2942,8 +3212,15 @@ fn distance_to_step(p: polygon::P2, a: polygon::P2, b: polygon::P2) -> f64 {
 }
 
 /// Triangulate one face: lay its boundary flat in the surface's chart, then run the one sweep.
-/// `asked` is a planar face's last boundary scan ([`finish_polylines`]), which the sweep takes
-/// where it is this chart's.
+/// `asked` is the face's last boundary scan, which the sweep takes where it is this chart's: a planar
+/// face's from [`finish_polylines`], and that of a lateral a pair arc bounds from here, where its
+/// chart is first asked.
+///
+/// **What a lateral asks of its pair arcs goes into `wanted`**, each as an edge and a parameter to
+/// sample it at: where a vertex of the face is behind an arc's chord, where such a chord passes
+/// through another, and where a triangle left outside the budget would have a corner's generator
+/// across an arc. It is read where the drawing is refused, and a face with a vertex behind a chord is
+/// refused so — what it would draw is another shape.
 #[allow(clippy::too_many_arguments)]
 fn triangulate_face(
     t: &mut Tessellation,
@@ -2953,8 +3230,9 @@ fn triangulate_face(
     face: &Face,
     cut: Option<BandCut>,
     thetas: Option<&FaceThetas>,
-    asked: Option<&polygon::Asked>,
+    asked: &mut Option<polygon::Asked>,
     drawn: &mut Drawn,
+    wanted: &mut Vec<(Handle<Edge>, f64)>,
 ) -> Result<(), TessError> {
     // The cache: a chart is sampled geometry for a mesh, which is what the realization is
     // for. Nothing here classifies — the kind was decided upstream, on the truth.
@@ -3000,7 +3278,21 @@ fn triangulate_face(
             2 * usize::from(!facet_in_budget(cfg, &geom, c.map(|k| (k.0, at(k)))))
         }
     };
-    let mut tris = polygon::triangulate_uv(&mut uv, &refs, &interior, &revisits, &weight, asked)?;
+    let arcs = pair::arc_chords(t, model, face);
+    if let (false, Some(cyl)) = (arcs.is_empty(), surface.cylinder()) {
+        let behind = pair::vertices_behind_arcs(t, cyl, &arcs, &handles);
+        if !behind.is_empty() {
+            wanted.extend(behind);
+            return Err(TessError::DegenerateRing);
+        }
+        *asked = Some(polygon::meets(&uv, &refs, asked.take())?);
+        let crossed = asked.as_ref().map(|a| crossed_chords(a.meets(), &rings));
+        let ends = |[i, j]: [usize; 2]| [handles[i], handles[j]];
+        let crossed = crossed.into_iter().flatten().map(ends);
+        wanted.extend(pair::middles_of(&arcs, crossed));
+    }
+    let scan = asked.as_ref();
+    let mut tris = polygon::triangulate_uv(&mut uv, &refs, &interior, &revisits, &weight, scan)?;
     part_drawn(&mut uv, &handles, &rings, &mut tris, drawn);
     // The tail is the candidates the sweep took, in the order it took them, then the points that
     // part a drawn segment — the chart's first minted vertices. Everything before it was already a
@@ -3014,6 +3306,19 @@ fn triangulate_face(
                 uv: params,
             },
         }));
+    }
+    if let (false, Some(cyl)) = (arcs.is_empty(), surface.cylinder()) {
+        let near = thetas.map_or(0.0, FaceThetas::near);
+        for tri in &tris {
+            let at = tri.map(|i| (i, t.vertices.get(handles[i]).pos));
+            let sides = [[at[0], at[1]], [at[1], at[2]], [at[2], at[0]]];
+            if !facet_in_budget(cfg, &geom, at)
+                || sides.iter().any(|&s| !edge_in_budget(cfg, &geom, s))
+            {
+                let corners = tri.map(|i| handles[i]);
+                wanted.extend(pair::columns_across(t, cyl, &arcs, near, corners));
+            }
+        }
     }
     within_budget(t, cfg, &geom, &handles, &rings, &tris)?;
     for tri in tris {
@@ -3119,9 +3424,9 @@ fn shared_vertices(
 
 /// **The mesh's one rule, asked of the face's *interior* and of every facet.**
 ///
-/// `TessConfig` declares two budgets and [`walk`] enforces **both** on every chord of every curved
-/// boundary polyline — or refuses the mesh where it cannot. A face's interior otherwise inherits whatever sampling its boundary supplies: fine
-/// while the boundary samples the curvature (a band's rims do, on common generators —
+/// `TessConfig` declares two budgets and the walks ([`walk`], [`pair::lay_pairs`]) hold every chord
+/// of every curved boundary polyline to **both** — or refuse the mesh where they cannot. A face's
+/// interior otherwise inherits whatever sampling its boundary supplies: fine while the boundary samples the curvature (a band's rims do, on common generators —
 /// [`FaceThetas`]), and silently wrong when it does not — a lateral whose boundary leaves a θ
 /// stretch unsampled meshes as flat chords across it (measured on one merged across erased seams:
 /// four triangles spanning half a turn, a sixth of its area lost, while `validate`, watertightness,
@@ -3141,8 +3446,9 @@ fn shared_vertices(
 /// surface kind is a compile error rather than a missing case.
 ///
 /// **A boundary edge cannot fail, so it is not asked.** A curve is cut so that each chord keeps the
-/// *larger* of the two budgets' demands where it lies ([`walk`]), and a mesh whose curves would
-/// need more than the finest sampling is refused before any face is drawn; a straight edge (a ruling, a
+/// *larger* of the two budgets' demands where it lies ([`walk`], and on both its laterals
+/// [`pair::lay_pairs`]), and a mesh whose curves would need more than the finest sampling is refused
+/// before any face is drawn — the locks measure it again (`turning_sides`); a straight edge (a ruling, a
 /// plane's side) strays zero and its ends share one normal. So of the edges this checks only what
 /// the sweep chose, never what the sampler laid down — but every facet, since a facet with two
 /// boundary edges is still the sweep's choice.
@@ -3192,8 +3498,8 @@ fn within_budget(
 const BUDGET_SLACK: f64 = 1.0 + 1e-9;
 
 /// **Whether a budget asks anything**: `budget` itself when it is a finite positive number, `None`
-/// otherwise — one rule for both of [`TessConfig`]'s budgets, read by the sampler ([`per_turn`])
-/// and by the mesh's check ([`angle_budget`], [`chord_budget`]).
+/// otherwise — one rule for both of [`TessConfig`]'s budgets, read by the samplers ([`per_turn`],
+/// [`pair::lay_pairs`]) and by the mesh's check ([`angle_budget`], [`chord_budget`]).
 fn asked(budget: f64) -> Option<f64> {
     (budget.is_finite() && budget > 0.0).then_some(budget)
 }

@@ -54,7 +54,6 @@ struct_field tess::Tessellation::vertices
 variant tess::TessError::DegenerateRing
 variant tess::TessError::HoleWinding
 variant tess::TessError::OverBudget
-variant tess::TessError::PairCurveEdge
 variant tess::TessError::SelfTouchingBoundary
 variant tess::TessOrigin::OnEdge
 variant tess::TessOrigin::OnFace

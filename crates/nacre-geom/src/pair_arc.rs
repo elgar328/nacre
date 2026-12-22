@@ -488,10 +488,111 @@ impl PairArc {
         })
     }
 
+    /// **How deep the whole curve goes**: the depth of a point of it is how far its parameter is
+    /// from the highest end of the cosines, from `0` there to this at the lowest.
+    ///
+    /// The cosines are functions of the depth alone, so the depth is what the runs share: at one
+    /// depth there is a point for each pair of signs of the sines, and they stand on two rulings of
+    /// either cylinder, one on each side of the common perpendicular. With the two cylinders the
+    /// other way round the perpendicular is reversed and the highest end is the lowest: what is at
+    /// depth `u` here is at `depth_span() − u` there.
+    #[doc(hidden)]
+    pub fn depth_span(&self) -> f64 {
+        self.chart.width()
+    }
+
+    /// The depth of the point at `t` ([`PairArc::depth_span`]).
+    #[doc(hidden)]
+    pub fn depth_at(&self, t: f64) -> f64 {
+        let span = self.chart.width();
+        let runs = (self.from + self.way * t) / span;
+        let past = (runs - runs.floor()) * span;
+        if (runs.floor() as i64).rem_euclid(2) == 0 {
+            past
+        } else {
+            span - past
+        }
+    }
+
+    /// Every `t` strictly inside the stretch whose point is at depth `u`, one for each run that
+    /// comes there.
+    #[doc(hidden)]
+    pub fn places_at_depth(&self, u: f64) -> Vec<f64> {
+        let span = self.chart.width();
+        let ends = [self.from, self.from + self.way * self.length];
+        let (lo, hi) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+        let mut out = Vec::new();
+        // The parameter goes down the runs of even number and up the odd ones.
+        let mut run = (lo / span).floor() as i64;
+        while run as f64 * span <= hi {
+            let at = if run.rem_euclid(2) == 0 {
+                run as f64 * span + u
+            } else {
+                (run + 1) as f64 * span - u
+            };
+            if lo < at && at < hi {
+                out.push((at - self.from) * self.way);
+            }
+            run += 1;
+        }
+        out
+    }
+
+    /// The point at depth `u` of the run whose two sines are positive where `positive`, and the
+    /// derivative there, down the run. The run need not be one of the stretch's.
+    #[doc(hidden)]
+    pub fn run_at_depth(&self, u: f64, positive: [bool; 2]) -> (Point3, Vector3) {
+        let [[cos1, sin1], [_, sin2]] = self.chart.angles(u, 1.0);
+        // At a joint a sine is zero, and its derivative says which side the run is on.
+        let sided = |s: Series, up: bool| {
+            let negative = s.0[0] < 0.0 || (s.0[0] == 0.0 && s.0[1] < 0.0);
+            if negative == up { s * -1.0 } else { s }
+        };
+        let p = self.placed([cos1, sided(sin1, positive[0])], sided(sin2, positive[1]));
+        (
+            Point3::from_array(p.map(|c| c.0[0])),
+            Vector3::from_array(p.map(|c| c.0[1])),
+        )
+    }
+
+    /// The angle of the point at `t` about each cylinder's axis, from its `ref_dir`. Not reduced to
+    /// a turn.
+    #[doc(hidden)]
+    pub fn angles_at(&self, t: f64) -> [f64; 2] {
+        let angles = self.chart.angles(self.from + self.way * t, self.way);
+        let from = self.perpendicular();
+        [0, 1].map(|i| from[i] + angles[i][1].0[0].atan2(angles[i][0].0[0]))
+    }
+
+    /// The angles of the points at depth `u` about each cylinder's axis, from its `ref_dir`: the one
+    /// with the positive sine, then the other. Not reduced to a turn.
+    #[doc(hidden)]
+    pub fn angles_at_depth(&self, u: f64) -> [[f64; 2]; 2] {
+        let angles = self.chart.angles(u, 1.0);
+        let from = self.perpendicular();
+        [0, 1].map(|i| {
+            let size = angles[i][1].0[0].abs().atan2(angles[i][0].0[0]);
+            [from[i] + size, from[i] - size]
+        })
+    }
+
+    /// The common perpendicular's angle about each cylinder's axis, from its `ref_dir`.
+    fn perpendicular(&self) -> [f64; 2] {
+        self.cylinders.map(|c| {
+            let (x, z) = (c.ref_dir(), c.axis().direction());
+            self.frame.n.dot(z.cross(x)).atan2(self.frame.n.dot(x))
+        })
+    }
+
     /// The three coordinates about `t`.
     fn at(&self, t: f64) -> [Series; 3] {
+        let [first, [_, sin2]] = self.chart.angles(self.from + self.way * t, self.way);
+        self.placed(first, sin2)
+    }
+
+    /// The point with that cosine and sine on the first cylinder and that sine on the second.
+    fn placed(&self, [cos1, sin1]: [Series; 2], sin2: Series) -> [Series; 3] {
         let f = &self.frame;
-        let [[cos1, sin1], [_, sin2]] = self.chart.angles(self.from + self.way * t, self.way);
         let [r1, r2] = self.cylinders.map(|c| c.radius());
         let height = (sin2 * r2 - sin1 * (r1 * f.cos)) * (1.0 / f.sin);
         let axis = self.cylinders[0].axis().direction();

@@ -21,6 +21,8 @@ mod edge_carriers;
 mod one_plane_two_handles;
 #[path = "invariants/pair_edges.rs"]
 mod pair_edges;
+#[path = "invariants/pair_mesh.rs"]
+mod pair_mesh;
 #[path = "invariants/pipeline.rs"]
 mod pipeline;
 #[path = "invariants/points_coverage.rs"]

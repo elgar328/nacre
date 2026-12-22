@@ -14,7 +14,7 @@ mod sos;
 
 #[cfg(test)]
 pub(crate) use monotone::self_touch_runs;
-pub(crate) use monotone::{Asked, Crossing};
+pub(crate) use monotone::{Asked, Crossing, Meets};
 use sos::Twins;
 
 /// **One ring passing one point twice** — positions `x < y` of `rings[ring]`, the same point at

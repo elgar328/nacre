@@ -692,8 +692,9 @@ fn a_band_cut_at_both_rims_meshes_as_its_surface() {
             );
             // The generator steps around the window rather than through it.
             let mut pre = Tessellation::default();
-            sample_live_edges(&mut pre, &m, &TessConfig::default(), &m.reachable());
-            let cuts = cut_seamless_bands(&mut pre, &m, &[(lateral, face)]);
+            let (_, mut sets) =
+                sample_live_edges(&mut pre, &m, &TessConfig::default(), &m.reachable());
+            let cuts = cut_seamless_bands(&mut pre, &m, &[(lateral, face)], &mut sets);
             let Some(Some(cut)) = cuts.get(&lateral) else {
                 panic!("{built:?} {y_min} {holed}: the lateral is cut");
             };
@@ -911,9 +912,9 @@ fn a_seamless_lateral_with_a_window_is_cut_beside_it() {
         }
         // The generator steps around the window rather than through it.
         let mut pre = Tessellation::default();
-        sample_live_edges(&mut pre, &m, &TessConfig::default(), &m.reachable());
+        let (_, mut sets) = sample_live_edges(&mut pre, &m, &TessConfig::default(), &m.reachable());
         let face = m.face(new).clone();
-        let cuts = cut_seamless_bands(&mut pre, &m, &[(new, &face)]);
+        let cuts = cut_seamless_bands(&mut pre, &m, &[(new, &face)], &mut sets);
         let Some(Some(cut)) = cuts.get(&new) else {
             panic!("seam {seam_x}: the lateral is cut");
         };
@@ -1111,9 +1112,9 @@ fn a_seamless_lateral_cut_through_two_windows_splices_both() {
     assert_eq!(m.face(new).inner.len(), 5, "a rim and four windows");
     let cfg = TessConfig::default();
     let mut pre = Tessellation::default();
-    sample_live_edges(&mut pre, &m, &cfg, &m.reachable());
+    let (_, mut sets) = sample_live_edges(&mut pre, &m, &cfg, &m.reachable());
     let face = m.face(new).clone();
-    let cuts = cut_seamless_bands(&mut pre, &m, &[(new, &face)]);
+    let cuts = cut_seamless_bands(&mut pre, &m, &[(new, &face)], &mut sets);
     let Some(Some(cut)) = cuts.get(&new) else {
         panic!("the lateral is cut");
     };
@@ -1174,9 +1175,9 @@ fn a_reversed_lateral_is_cut_through_a_window_and_spliced() {
     assert_eq!(m.face(bore).inner.len(), 5, "a rim and four windows");
     let cfg = TessConfig::default();
     let mut pre = Tessellation::default();
-    sample_live_edges(&mut pre, &m, &cfg, &m.reachable());
+    let (_, mut sets) = sample_live_edges(&mut pre, &m, &cfg, &m.reachable());
     let face = m.face(bore).clone();
-    let cuts = cut_seamless_bands(&mut pre, &m, &[(bore, &face)]);
+    let cuts = cut_seamless_bands(&mut pre, &m, &[(bore, &face)], &mut sets);
     let Some(Some(cut)) = cuts.get(&bore) else {
         panic!("the lateral is cut");
     };
@@ -1327,6 +1328,38 @@ fn a_drawn_diagonal_is_parted_at_its_middle() {
     let (mut uv, mut tris) = (square.to_vec(), vec![[0, 1, 3], [1, 2, 3]]);
     part_drawn(&mut uv, &handles, &rings, &mut tris, &mut drawn);
     assert_eq!(uv.len(), 4, "the other diagonal is no one's");
+}
+
+/// **What stands drawn before any face is an edge of one chord and a band's cut**: the segments from
+/// the first rim to each hole, past it and on, and none across a hole.
+#[test]
+fn a_bands_cut_stands_drawn_before_any_face() {
+    let mut t = tessellate(&cube([0.0; 3], [1.0; 3]), &TessConfig::default()).unwrap();
+    let h: Vec<_> = t.vertices.iter().map(|(h, _)| h).take(6).collect();
+    let face = *t.by_face.keys().next().expect("a face");
+    t.by_edge.clear();
+    let cut = Cut {
+        rims: [h[0], h[5]],
+        holes: vec![[h[1], h[2]], [h[3], h[4]]],
+        arcs: Vec::new(),
+    };
+    let along = [[0, 1], [2, 3], [4, 5]].map(|[a, b]| segment(h[a], h[b]));
+    let drawn = Drawn::new(&t, &HashMap::from([(face, Some(cut))]));
+    assert_eq!(drawn.0, HashSet::from(along));
+
+    let mut edges = tessellate(&cube([0.0; 3], [1.0; 3]), &TessConfig::default())
+        .unwrap()
+        .by_edge;
+    let count = edges.len();
+    let first = *edges.keys().next().expect("an edge");
+    edges.insert(first, vec![h[0], h[1], h[2]]);
+    t.by_edge = edges;
+    let drawn = Drawn::new(&t, &HashMap::new());
+    assert_eq!(
+        drawn.0.len(),
+        count - 1,
+        "a polyline of two chords is not one"
+    );
 }
 
 /// **A ruling's step is never a candidate, whatever its ends' angles.** The edge says what a
@@ -1879,8 +1912,8 @@ fn drawn_right(m: &Model, name: &str) -> Tessellation {
 /// the bands cut (which puts samples into arcs of its own).
 fn before_cutting(m: &Model) -> usize {
     let mut t = Tessellation::default();
-    let (live, _) = sample_live_edges(&mut t, m, &TessConfig::default(), &m.reachable());
-    cut_seamless_bands(&mut t, m, &live);
+    let (live, mut sets) = sample_live_edges(&mut t, m, &TessConfig::default(), &m.reachable());
+    cut_seamless_bands(&mut t, m, &live, &mut sets);
     t.by_edge.values().map(Vec::len).sum()
 }
 
@@ -2033,7 +2066,7 @@ fn a_curves_samples_stand_at_their_columns_numbers() {
     for (name, m) in &shapes {
         let reach = m.reachable();
         let (live, mut sets) = theta_sets(m, &cfg, &reach).expect("within the finest");
-        let Finished { t, cuts, .. } = finish_polylines(m, &reach, &live, &mut sets);
+        let (t, cuts) = finish_polylines(m, &reach, &live, &mut sets, &mut HashMap::new());
         let mut cut_at: std::collections::HashMap<Handle<TessVertex>, Handle<Face>> =
             std::collections::HashMap::new();
         for (&fh, cut) in &cuts {
@@ -2234,6 +2267,69 @@ fn a_rim_missing_its_partners_sample_is_named() {
     );
 }
 
+/// **A pair arc's sample takes the column it stands at**, on whatever turn, **and the columns its
+/// samples add are beside the finest sampling**: a face bored by many holes still cuts its rims where
+/// their chords cross.
+#[test]
+fn a_pair_arcs_columns_stand_beside_the_finest_sampling() {
+    use std::f64::consts::TAU;
+    let axis = Vector3::from_array([0.0, 0.0, 1.0]);
+    let ahead = Vector3::from_array([1.0, 0.0, 0.0]);
+    let grid = grid_of(COARSEST_CIRCLE);
+    let made = COARSEST_CIRCLE as u64;
+    let mut set = FaceThetas {
+        cyl: nacre_geom::Cylinder::from_axis(Point3::origin(), axis, ahead, 1.0).expect("one"),
+        count: COARSEST_CIRCLE,
+        grid,
+        made: (0..made).map(|k| k * (grid / made)).collect(),
+        columns: Vec::new(),
+        shared: 0,
+    };
+    let near = set.near();
+    assert!(set.hold(0.3));
+    assert!(!set.hold(0.3 + near / 2.0) && !set.hold(0.3 - near / 2.0 + TAU));
+    assert!(set.hold(0.3 + 2.0 * near));
+    assert!(set.hold(near / 4.0) && !set.hold(-near / 4.0), "across 0");
+    assert_eq!(set.columns.len(), 3);
+
+    for k in 0..FINEST_CIRCLE {
+        assert!(set.hold(1.0 + k as f64 * 1e-3));
+    }
+    assert!(!set.full(), "no column but its pair arcs'");
+    for k in COARSEST_CIRCLE..FINEST_CIRCLE {
+        assert!(!set.full());
+        assert!(set.add(1.0005 + k as f64 * 1e-3));
+    }
+    assert!(set.full());
+}
+
+/// **A pair arc is given as many samples as the finest sampling beside the ones it was laid with**,
+/// and no more: what ends the rounds of a solid that keeps asking.
+#[test]
+fn a_pair_arc_is_given_a_finest_circle_of_samples_beside_its_own() {
+    use nacre_exact::Rat;
+    let int = Rat::from_int;
+    let mut m = Model::new();
+    let hole = nacre_ops::fixtures::RodOf {
+        at: [int(0); 3],
+        dir: [1, 0, 0],
+        seam: [0, 0, 1],
+        radius: int(1),
+    };
+    let solid = nacre_ops::fixtures::drilled(&mut m, int(3), [int(-3), int(3)], &[hole], false);
+    let cfg = TessConfig::default();
+    let reach = m.reachable_from(&[solid]);
+    let (live, mut sets) = theta_sets(&m, &cfg, &reach).expect("in budget");
+    pair::lay_pairs(&m, &cfg, &[solid], &reach, &live, &mut sets).expect("in budget");
+    let arc = |e: &Handle<Edge>| pair::pair_arc_of(&m, *e).map(|c| (*e, c.length()));
+    let (edge, length) = reach.edges.iter().find_map(arc).expect("a rim");
+    let asked = 2 * FINEST_CIRCLE;
+    let given = (1..asked)
+        .filter(|&k| sets.sample(edge, length * k as f64 / asked as f64))
+        .count();
+    assert_eq!(given, FINEST_CIRCLE);
+}
+
 /// **A face's θ set lays its columns over any range**: every vertex column inside it, whole turns
 /// away included, and every made column farther than [`FaceThetas::made_near`] from every vertex
 /// column — one just outside the range too. A face with no ellipse: its made columns are the even
@@ -2258,6 +2354,7 @@ fn the_theta_set_lays_vertex_and_lattice_columns() {
         grid,
         made: (0..180).map(|k| k * (grid / 180)).collect(),
         columns: at.iter().map(|&a| (a, Vec::new())).collect(),
+        shared: 0,
     };
     let laid = |set: &FaceThetas, lo: f64, hi: f64| -> Vec<f64> {
         set.columns(lo, hi).into_iter().map(|(c, _, _)| c).collect()
@@ -2819,7 +2916,7 @@ fn a_lateral_chart_point_is_its_angle_plus_whole_turns() {
         build(&mut m, &window);
         let reach = m.reachable();
         let (live, mut sets) = theta_sets(&m, &cfg, &reach).expect("θ sets");
-        let Finished { t, cuts, .. } = finish_polylines(&m, &reach, &live, &mut sets);
+        let (t, cuts) = finish_polylines(&m, &reach, &live, &mut sets, &mut HashMap::new());
         for &(fh, face) in &live {
             let Some(cyl) = m.surface_cache(face.surface).cylinder() else {
                 continue;

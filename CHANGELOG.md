@@ -22,10 +22,9 @@ While the version is `0.0.z`, every release may break anything.
 - `nacre::prelude` holds `topo::Edge`, which `ops::Operation::Fillet` carries, and `ops::FilletRefusal`.
 - `topo::Vertex::PairCurve { cylinders, rank }` names a point two cylinders share with no plane through it — where their curve crosses itself, or the one point a closed piece of it is given — by its place in the order `topo::Vertex::CylinderPair`'s rank reads on `cylinders[0]`. A rank with no such point is refused as `ops::RealizeError::NoPoint` and reported by `validate::Violation::VertexNoPoint`. No operation makes one yet.
 - `topo::EdgePiece` says which piece of its two surfaces' intersection an edge is on, where that has several its ends cannot tell apart: `Of { about_second, place }` on two cylinders whose axes are not parallel, `Only` everywhere else. No operation makes an `Of` yet.
-- `geom::Curve::PairArc` is a stretch of the curve two cylinders whose axes are not parallel share, evaluated from the two cylinders (`geom::PairArc`: `point_at`, `length`, `ends`, `bounds`, `cylinders`), and `topo::EdgeCache::PairArc` an edge's cache of one (`topo::PairArcCache`, `topo::PairArcBound`). No operation makes such an edge yet; a model holding one validates, moves and exports, and booleans, meshing and mass properties refuse it by name.
+- `geom::Curve::PairArc` is a stretch of the curve two cylinders whose axes are not parallel share, evaluated from the two cylinders (`geom::PairArc`: `point_at`, `length`, `ends`, `bounds`, `cylinders`), and `topo::EdgeCache::PairArc` an edge's cache of one (`topo::PairArcCache`, `topo::PairArcBound`). No operation makes such an edge yet; a model holding one validates, moves, meshes and exports, and booleans and mass properties refuse it by name. In a mesh, `tess::TessOrigin::OnEdge`'s `t` on such an edge is `geom::PairArc::point_at`'s.
 - STEP writes that curve as a B-spline of degree 5, cut finer until its written numbers get no nearer to the two cylinders, and into at most 4,096 pieces; how far it stands from them is proven and is in the uncertainty the file states.
 - `validate::Violation::EdgePieceMismatch { edge }`: an edge's piece does not name a stretch of its two surfaces' intersection between its ends.
-- `tess::TessError::PairCurveEdge`: an edge is on the curve two cylinders share, which is not sampled.
 
 ### Changed
 
@@ -37,7 +36,7 @@ While the version is `0.0.z`, every release may break anything.
 - `ops::RealizeError::NoPoint` and `validate::Violation::VertexNoPoint` speak of any definition that names no point, not only three planes; `ops::RealizeError::NoPoint` reads "the vertex definition names no point".
 - **Breaking:** `topo::Edge` has a field `piece`. A literal of it needs the new field, and an exhaustive pattern the new binding.
 - **Breaking:** `topo::Vertex` has a variant `PairCurve`. An exhaustive `match` on it needs the new arm.
-- **Breaking:** `geom::Curve` and `topo::EdgeCache` have a variant `PairArc`, `tess::TessError` a variant `PairCurveEdge` and `validate::Violation` a variant `EdgePieceMismatch`. An exhaustive `match` on any of them needs the new arm, and `geom::Curve` holds its curve in a `Box` there.
+- **Breaking:** `geom::Curve` and `topo::EdgeCache` have a variant `PairArc`, and `validate::Violation` a variant `EdgePieceMismatch`. An exhaustive `match` on any of them needs the new arm, and `geom::Curve` holds its curve in a `Box` there.
 - **Breaking:** `ops::Operation`, `ops::OpOutput` and `ops::OpError` have a variant `Fillet`, and `ops::LogCell` a variant `Edge` (a log naming an edge this model does not have). An exhaustive `match` on any of them needs the new arm.
 
 ### Fixed
