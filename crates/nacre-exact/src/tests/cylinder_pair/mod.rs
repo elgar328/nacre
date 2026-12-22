@@ -4,6 +4,7 @@
 mod chart;
 mod curve;
 mod height;
+mod place;
 mod plane;
 mod restate;
 

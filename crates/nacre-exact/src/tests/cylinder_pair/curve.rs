@@ -261,7 +261,11 @@ pub(super) fn read(c0: &CylinderRat, c1: &CylinderRat) -> Read {
 }
 
 /// The arcs as chart angles, from and to; `None` for the whole circle.
-fn spans(arcs: &[Arc], points: &[CurvePoint], c0: &CylinderRat) -> Vec<Option<(f64, f64)>> {
+pub(super) fn spans(
+    arcs: &[Arc],
+    points: &[CurvePoint],
+    c0: &CylinderRat,
+) -> Vec<Option<(f64, f64)>> {
     let at = |end: &ArcEnd| match end {
         ArcEnd::Turn { at, .. } => angle(at, c0),
         ArcEnd::Singular(i) => angle(&points[*i].at, c0),

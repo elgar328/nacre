@@ -19,11 +19,13 @@
 //!
 //! **The pair without a plane.** [`pair_curve`] reads what the two share by
 //! themselves: the rulings of parallel axes, or a curve as its smooth pieces and the points
-//! that are its vertices, in the same chart order.
+//! that are its vertices, in the same chart order. [`PairCurve::place`] says where on a piece a
+//! point is, and [`PairCurve::stretch`] what the piece runs through between two.
 
 mod chart;
 mod curve;
 mod height;
+mod place;
 mod plane;
 mod restate;
 
@@ -31,6 +33,7 @@ pub use chart::{Frame, Ruling};
 pub use curve::{
     AnchorAt, Arc, ArcEnd, Branch, CurvePoint, PairCurve, Piece, PieceEnds, PointKind, pair_curve,
 };
+pub use place::{PiecePlace, PlaceKind, Stretch};
 pub use plane::{PairMeet, plane_cylinder_pair};
 pub use restate::{Restated, chart_ranks, restate};
 
