@@ -16,7 +16,7 @@ fn tri(uv: &[P2], outer: &[usize], holes: &[&[usize]]) -> Result<Vec<[usize; 3]>
     let refs: Vec<&[usize]> = std::iter::once(outer)
         .chain(holes.iter().copied())
         .collect();
-    triangulate_uv(&mut v, &refs, &[], &[], &|_| true, None)
+    triangulate_uv(&mut v, &refs, &[], &[], &|_| 0, None)
 }
 
 /// The checks every golden gets, each catching a different fault: the count pins
@@ -299,7 +299,7 @@ fn offered_points_land_inside_and_on_interior_edges() {
     let lattice: Vec<P2> = (1..4)
         .flat_map(|i| (1..4).map(move |j| [f64::from(i), f64::from(j)]))
         .collect();
-    let t = triangulate_uv(&mut uv, &[&ring], &lattice, &[], &|_| true, None).unwrap();
+    let t = triangulate_uv(&mut uv, &[&ring], &lattice, &[], &|_| 0, None).unwrap();
     assert_eq!(uv.len(), 4 + 9, "every offered point was placed");
     assert_eq!(t.len(), 2 * 9 + 4 - 2);
     check_partition(&t, &ring, &[]);
@@ -334,7 +334,7 @@ fn a_candidate_on_the_boundary_or_outside_is_declined() {
         [-1.0, 2.0], // outside, and level with the interior
     ] {
         let mut uv = base.clone();
-        let t = triangulate_uv(&mut uv, &[&ring], &[p], &[], &|_| true, None).unwrap();
+        let t = triangulate_uv(&mut uv, &[&ring], &[p], &[], &|_| 0, None).unwrap();
         assert_eq!(uv.len(), 4, "{p:?} was placed");
         assert_eq!(t.len(), 2, "{p:?} changed the mesh");
         check_partition(&t, &ring, &[]);
@@ -491,7 +491,7 @@ fn tri_pinched(
         &[ring],
         &[],
         &[Revisit { ring: 0, x, y }],
-        &|_| true,
+        &|_| 0,
         None,
     )
 }
@@ -563,7 +563,7 @@ fn a_ring_pinched_at_two_points_meshes() {
             y: 8,
         },
     ];
-    let tris = triangulate_uv(&mut v, &[&ring], &[], &revisits, &|_| true, None)
+    let tris = triangulate_uv(&mut v, &[&ring], &[], &revisits, &|_| 0, None)
         .expect("the twice-pinched ring meshes");
     check(&p, &tris, 10, 24.0 - 0.5 - 0.5);
     check_partition(&tris, &ring, &[]);
@@ -596,7 +596,7 @@ fn a_pinch_with_a_reflex_sector_meshes() {
         x: 1,
         y: 4,
     }];
-    let tris = triangulate_uv(&mut v, &[&outer, &hole], &[], &revisits, &|_| true, None)
+    let tris = triangulate_uv(&mut v, &[&outer, &hole], &[], &revisits, &|_| 0, None)
         .expect("the pinched hole meshes");
     check(&p, &tris, 10, 36.0 - 1.0 - 0.5);
     check_partition(&tris, &outer, &[&hole]);
@@ -635,7 +635,7 @@ fn a_ring_pinched_twice_with_a_reflex_sector_meshes() {
             y: 7,
         },
     ];
-    let tris = triangulate_uv(&mut v, &[&ring], &[], &revisits, &|_| true, None)
+    let tris = triangulate_uv(&mut v, &[&ring], &[], &revisits, &|_| 0, None)
         .expect("the twice-pinched ring meshes");
     check(&p, &tris, 9, 36.0 - 1.0 - 1.0);
     check_partition(&tris, &ring, &[]);
@@ -715,7 +715,7 @@ fn two_lobes_meeting_at_a_point_are_refused() {
             x: 0,
             y: 5,
         }],
-        &|_| true,
+        &|_| 0,
         None,
     );
     assert!(
@@ -761,7 +761,7 @@ fn a_point_passed_three_times_is_refused_by_its_own_name() {
                 y: 7,
             },
         ],
-        &|_| true,
+        &|_| 0,
         None,
     );
     assert!(matches!(r, Err(TessError::SelfTouchingBoundary)), "{r:?}");
@@ -993,7 +993,7 @@ fn random_figure_eight_holes_triangulate() {
                 x: 0,
                 y: 3,
             }],
-            &|_| true,
+            &|_| 0,
             None,
         )
         .unwrap_or_else(|e| panic!("{e:?}: {p:?}"));
@@ -1163,7 +1163,7 @@ fn random_pinched_grid_faces_triangulate() {
         }
         let refs: Vec<&[usize]> = idx.iter().map(|r| r.as_slice()).collect();
         let mut v = p.clone();
-        let r = triangulate_uv(&mut v, &refs, &[], &revisits, &|_| true, None);
+        let r = triangulate_uv(&mut v, &refs, &[], &revisits, &|_| 0, None);
         if shared || components > 1 {
             assert!(
                 matches!(r, Err(TessError::SelfTouchingBoundary)),

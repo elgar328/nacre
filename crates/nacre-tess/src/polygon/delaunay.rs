@@ -54,17 +54,17 @@ use std::collections::{HashMap, HashSet};
 /// and its holes' — and they are the edges a flip may not take. Triangles must arrive
 /// counter-clockwise and leave the same way.
 ///
-/// `within` says whether an edge or a facet keeps the mesh's budget on its surface (the caller's —
-/// this file knows only the chart). The budget is the mesh's contract and Delaunay its taste, so
-/// the contract decides first: a flip replaces three elements — the diagonal and the two facets
-/// beside it — and is taken when fewer of the three are outside the budget after it than before,
-/// or as many and the incircle test asks for it (strictly, so cocircular points do not flip back
-/// and forth). The caller judges each element in one spelling whichever side asks, so the count
-/// outside the budget over the whole mesh moves by exactly the quad's difference: it never grows,
-/// and a flip that keeps it lowers the Delaunay lifting potential, so the pair falls
+/// `weight` says what is wrong with an edge or a facet — outside the mesh's budget on its surface,
+/// or a diagonal another face has drawn (the caller's — this file knows only the chart). What it
+/// weighs is the mesh's contract and Delaunay its taste, so the contract decides first: a flip
+/// replaces three elements — the diagonal and the two facets beside it — and is taken when the
+/// three weigh less after it than before, or as much and the incircle test asks for it (strictly,
+/// so cocircular points do not flip back and forth). The caller judges each element in one spelling
+/// whichever side asks, so the weight of the whole mesh moves by exactly the quad's difference: it
+/// never grows, and a flip that keeps it lowers the Delaunay lifting potential, so the pair falls
 /// lexicographically and the pass ends. Where every facet is inside, this is the edge rule — a
-/// diagonal outside goes for one inside whatever the incircle says, two inside follow the incircle,
-/// and so do two outside.
+/// diagonal that weighs more goes for one that weighs less whatever the incircle says, and two that
+/// weigh alike follow the incircle.
 ///
 /// Why facets: the budget on edges alone does not hold a facet to its surface — three samples in a
 /// row along a curve oblique to a cylinder's axis make a triangle whose every edge is within it and
@@ -79,7 +79,7 @@ pub(super) fn refine(
     uv: &[P2],
     tris: &mut [[usize; 3]],
     constrained: &HashSet<(usize, usize)>,
-    within: &dyn Fn(Element) -> bool,
+    weight: &dyn Fn(Element) -> usize,
 ) {
     // Which triangle contains each *directed* edge. In a triangulation every directed
     // edge belongs to exactly one triangle, so this is a function — and the neighbour
@@ -129,15 +129,10 @@ pub(super) fn refine(
         if orient2d(uv[a], uv[d], uv[c]) <= 0.0 || orient2d(uv[d], uv[b], uv[c]) <= 0.0 {
             continue;
         }
-        // How many of the three elements this flip replaces are outside the budget, now and after.
-        let edge =
-            |x: usize, y: usize| usize::from(!within(Element::Edge([(x, uv[x]), (y, uv[y])])));
+        // What the three elements this flip replaces weigh, now and after.
+        let edge = |x: usize, y: usize| weight(Element::Edge([(x, uv[x]), (y, uv[y])]));
         let facet = |x: usize, y: usize, z: usize| {
-            usize::from(!within(Element::Facet([
-                (x, uv[x]),
-                (y, uv[y]),
-                (z, uv[z]),
-            ])))
+            weight(Element::Facet([(x, uv[x]), (y, uv[y]), (z, uv[z])]))
         };
         let before = edge(a, b) + facet(a, b, c) + facet(b, a, d);
         // `(a, b, c)` is counter-clockwise because `t1` is, so this asks exactly what
@@ -222,16 +217,16 @@ mod tests {
             [(0, 1), (1, 2), (2, 3), (0, 3)].into_iter().collect();
 
         let mut taste = start.clone();
-        refine(&uv, &mut taste, &constrained, &|_| true);
+        refine(&uv, &mut taste, &constrained, &|_| 0);
         assert_eq!(taste, start, "Delaunay keeps the ear");
 
         let ear = |e: Element| match e {
             Element::Facet(c) => {
                 let mut i = c.map(|(i, _)| i);
                 i.sort_unstable();
-                i != [0, 2, 3]
+                usize::from(i == [0, 2, 3])
             }
-            Element::Edge(_) => true,
+            Element::Edge(_) => 0,
         };
         let mut tris = start;
         refine(&uv, &mut tris, &constrained, &ear);
@@ -256,10 +251,10 @@ mod tests {
             .map(|i| (i.min((i + 1) % n), i.max((i + 1) % n)))
             .collect();
         let mut free = fan.clone();
-        refine(&uv, &mut free, &constrained, &|_| true);
+        refine(&uv, &mut free, &constrained, &|_| 0);
         let mut every_facet_out = fan;
         refine(&uv, &mut every_facet_out, &constrained, &|e| {
-            matches!(e, Element::Edge(_))
+            usize::from(matches!(e, Element::Facet(_)))
         });
         assert_eq!(every_facet_out, free);
     }
@@ -289,7 +284,7 @@ mod tests {
 
         let before = min_angle(&uv, &tris);
         let count = tris.len();
-        refine(&uv, &mut tris, &constrained, &|_| true);
+        refine(&uv, &mut tris, &constrained, &|_| 0);
         let after = min_angle(&uv, &tris);
 
         assert_eq!(
@@ -347,7 +342,7 @@ mod tests {
         let constrained: HashSet<(usize, usize)> = (0..n)
             .map(|i| (i.min((i + 1) % n), i.max((i + 1) % n)))
             .collect();
-        refine(&uv, &mut tris, &constrained, &|_| true);
+        refine(&uv, &mut tris, &constrained, &|_| 0);
         assert_eq!(
             tris, before,
             "a flip fired on points the incircle test cannot separate"
@@ -361,7 +356,7 @@ mod tests {
         let mut tris = vec![[0, 1, 2], [0, 2, 3]];
         let constrained: HashSet<(usize, usize)> =
             [(0, 1), (1, 2), (2, 3), (0, 3)].into_iter().collect();
-        refine(&uv, &mut tris, &constrained, &|_| true);
+        refine(&uv, &mut tris, &constrained, &|_| 0);
         let edges: HashSet<(usize, usize)> = tris
             .iter()
             .flat_map(|t| (0..3).map(move |k| (t[k].min(t[(k + 1) % 3]), t[k].max(t[(k + 1) % 3]))))

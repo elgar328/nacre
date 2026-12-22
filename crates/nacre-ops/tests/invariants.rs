@@ -35,5 +35,7 @@ mod sketch_frame;
 mod sketch_frame_contract;
 #[path = "invariants/surface_bound.rs"]
 mod surface_bound;
+#[path = "invariants/thin_slices.rs"]
+mod thin_slices;
 #[path = "invariants/topo_model.rs"]
 mod topo_model;

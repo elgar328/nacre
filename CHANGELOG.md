@@ -40,6 +40,14 @@ While the version is `0.0.z`, every release may break anything.
 - **Breaking:** `geom::Curve` and `topo::EdgeCache` have a variant `PairArc`, `tess::TessError` a variant `PairCurveEdge` and `validate::Violation` a variant `EdgePieceMismatch`. An exhaustive `match` on any of them needs the new arm, and `geom::Curve` holds its curve in a `Box` there.
 - **Breaking:** `ops::Operation`, `ops::OpOutput` and `ops::OpError` have a variant `Fillet`, and `ops::LogCell` a variant `Edge` (a log naming an edge this model does not have). An exhaustive `match` on any of them needs the new arm.
 
+### Fixed
+
+- `tess::tessellate` no longer leaks on a thin slice of a cylinder — a lens two steep planes cut off a rod, a chip off a rod's end — where a plane face and the cylinder's side face hold the same samples: both drew the segment between two of them, and four triangles stood on it.
+- `tess::tessellate` no longer draws a face inside out where two straight edges meet between a short arc and the arc's one chord — a chip of a disk narrower than one step of the angular budget.
+- `tess::tessellate` draws a face bounded by a short arc and the line between the same two corners — a sliver a box shaves off a rod — and a face with a hole smaller than the rim's chord sags, right beside the rim; both were refused with `tess::TessError::DegenerateRing`.
+- `tess::tessellate` draws a face whose loop joins a whole circle to straight edges at the circle's one vertex whichever side of the vertex an edge runs beside the circle; on one side it was refused with `tess::TessError::DegenerateRing`.
+- `tess::tessellate` with no angular budget, or one past 45°, holds every triangle within 45° of its surface; it could return triangles facing into the solid. What cannot be drawn so is refused with `tess::TessError::OverBudget`.
+
 ## [0.0.2] - 2026-12-16
 
 ### Added

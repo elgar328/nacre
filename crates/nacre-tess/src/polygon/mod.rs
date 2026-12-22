@@ -33,8 +33,8 @@ pub(crate) struct Revisit {
 pub(crate) type Corner = (usize, P2);
 
 /// **One element the budget is asked of** — an edge or a facet of the triangulation. The quality
-/// pass asks about both before it flips ([`delaunay::refine`]); a bare polygon with no surface
-/// under it has no budget to leave and answers `true`.
+/// pass weighs both before it flips ([`delaunay::refine`]); a bare polygon with no surface under it
+/// has no budget to leave and answers `0`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Element {
     Edge([Corner; 2]),
@@ -182,10 +182,10 @@ pub(crate) fn meets(
 /// three), and what [`pinch`] refuses — among it two lobes meeting only at the point, a face of two
 /// pieces. The rings are triangulated as given: none is joined to another or cut.
 ///
-/// **`within` — the budget, asked of an [`Element`].** The flip pass never raises the count of
-/// edges and facets outside it and lowers it where it can ([`delaunay::refine`]). Each corner comes
+/// **`weight` — what is wrong with an [`Element`], `0` where nothing is.** The flip pass never raises
+/// the sum over the mesh and lowers it where it can ([`delaunay::refine`]). Each corner comes
 /// with its index, so the caller judges the point it will ship for it, not the chart's image of it;
-/// a bare polygon with no surface under it has no budget to leave and passes `&|_| true`.
+/// a bare polygon with no surface under it has no budget to leave and passes `&|_| 0`.
 ///
 /// **`asked` — a scan of the boundary made before** ([`meets`]): where it asked the very chart the
 /// decomposition is handed, its answer is the decomposition's, and the boundary is not scanned
@@ -195,7 +195,7 @@ pub(crate) fn triangulate_uv(
     rings: &[&[usize]],
     candidates: &[P2],
     revisits: &[Revisit],
-    within: &dyn Fn(Element) -> bool,
+    weight: &dyn Fn(Element) -> usize,
     asked: Option<&Asked>,
 ) -> Result<Vec<[usize; 3]>, TessError> {
     if ring_orientation(rings[0], uv) != 1 {
@@ -239,12 +239,12 @@ pub(crate) fn triangulate_uv(
             })
         })
         .collect();
-    delaunay::refine(uv, &mut out, &constrained, within);
+    delaunay::refine(uv, &mut out, &constrained, weight);
     if !candidates.is_empty() {
         insert_interior(uv, &mut out, &constrained, candidates);
         // The insertions are what make the flip pass able to do anything here: a long edge stays
         // Delaunay while nothing sits inside its circumcircle, and these points are what sit there.
-        delaunay::refine(uv, &mut out, &constrained, within);
+        delaunay::refine(uv, &mut out, &constrained, weight);
     }
     Ok(out)
 }

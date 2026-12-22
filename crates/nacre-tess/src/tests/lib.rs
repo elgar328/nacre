@@ -302,7 +302,7 @@ fn chart_of(t: &Tessellation, m: &Model, cfg: &TessConfig, fh: Handle<Face>) -> 
     let face = m.face(fh);
     match m.surface_cache(face.surface) {
         nacre_topo::SurfaceCache::Plane { cache: p, .. } => {
-            planar_chart(t, face, p.value()).unwrap()
+            planar_chart(t, m, face, p.value()).unwrap()
         }
         nacre_topo::SurfaceCache::Cylinder { cache: c } => {
             let c = c.value();
@@ -1193,9 +1193,9 @@ fn a_reversed_lateral_is_cut_through_a_window_and_spliced() {
 }
 
 /// **A cut on a whole rim's closing step goes at the end of its polyline.** A closed edge's
-/// polyline does not repeat its first sample, so the ring of a loop that is one closed edge has no
-/// position the closing step arrives through. The plain cylinder, cut at the middle of its first rim's closing step — where the generator can land when every candidate is
-/// as clear as the next. The other rim, walked against its edge, meets that generator on its
+/// polyline does not repeat its first sample, so the ring of a loop that is one closed edge closes
+/// at the place one past its last. The plain cylinder, cut at the middle of its first rim's closing
+/// step — where the generator can land when every candidate is as clear as the next. The other rim, walked against its edge, meets that generator on its
 /// polyline's last step back to the first too — the same append, reached from the other side.
 #[test]
 fn a_band_cut_on_a_closed_rims_closing_step_appends_to_its_polyline() {
@@ -1213,9 +1213,13 @@ fn a_band_cut_on_a_closed_rims_closing_step_appends_to_its_polyline() {
     };
     let traced: Vec<_> = std::iter::once(&face.outer)
         .chain(&face.inner)
-        .map(|lp| traced_ring(&t, lp))
+        .map(|lp| traced_ring(&t, &m, lp))
         .collect();
-    assert!(traced[0].1.is_none(), "the premise: no closing position");
+    assert_eq!(
+        traced[0].1.map(|c| c.at),
+        Some(t.by_edge[&face.outer.half_edges[0].edge].len()),
+        "the premise: it closes one past its last sample"
+    );
     let turns: Vec<_> = traced
         .iter()
         .map(|(r, _)| unwrapped_thetas(&t, cyl, &r.iter().map(|p| p.handle).collect::<Vec<_>>()))
@@ -1238,6 +1242,91 @@ fn a_band_cut_on_a_closed_rims_closing_step_appends_to_its_polyline() {
         cut.rims[1],
         "appended on the other rim"
     );
+}
+
+/// **Every step of a loop runs between two consecutive places of the edge it is credited to, and a
+/// sample put there stands between its two ends** — a closed edge in a loop with others included,
+/// walked with it and against it. The loop is a disk's rim with a wedge through the disk touching
+/// it at its one vertex: each cap of the union is bounded so, one walking the rim backward.
+#[test]
+fn a_closed_edge_in_a_loop_is_walked_back_to_its_vertex() {
+    let mut m = Model::new();
+    let wedge = [[1.0, 0.0], [0.5, 0.2], [0.5, -0.2]];
+    nacre_ops::fixtures::wedge_on_a_rim(&mut m, wedge, -1.0, 4.0);
+    let mut t = Tessellation::default();
+    let reach = m.reachable();
+    sample_live_edges(&mut t, &m, &TessConfig::default(), &reach);
+    let mut walks = HashSet::new();
+    for &fh in &reach.faces {
+        for lp in loops_of(m.face(fh)) {
+            let closed = |he: &nacre_topo::HalfEdge| {
+                let [a, b] = m.edge(he.edge).vertices;
+                a == b
+            };
+            if lp.half_edges.len() > 1 {
+                walks.extend(
+                    lp.half_edges
+                        .iter()
+                        .filter(|h| closed(h))
+                        .map(|h| h.forward),
+                );
+            }
+            let (ring, closing) = traced_ring(&t, &m, lp);
+            for (k, from) in ring.iter().enumerate() {
+                let step = arriving(&ring, closing, k);
+                let poly = &t.by_edge[&step.edge];
+                assert_eq!(walked(poly, step.at), step.handle);
+                let before = if step.forward {
+                    step.at - 1
+                } else {
+                    step.at + 1
+                };
+                assert_eq!(
+                    walked(poly, before),
+                    from.handle,
+                    "arriving at {} of {poly:?}",
+                    step.at
+                );
+                assert_eq!(between(step), before.max(step.at));
+            }
+        }
+    }
+    assert_eq!(walks.len(), 2, "the premise: such a loop, walked both ways");
+}
+
+/// **A diagonal another face has drawn is parted, and only that.** A square of two triangles whose
+/// diagonal is already drawn becomes four about its middle, wound as they were; a second face over
+/// the same corners finds its own diagonal free and records it; and a side of the ring is never
+/// parted, drawn or not.
+#[test]
+fn a_drawn_diagonal_is_parted_at_its_middle() {
+    let square = [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
+    // Four mesh vertices to name the corners by; where they are is not read.
+    let t = tessellate(&cube([0.0; 3], [1.0; 3]), &TessConfig::default()).unwrap();
+    let handles: Vec<_> = t.vertices.iter().map(|(h, _)| h).take(4).collect();
+    let rings = [vec![0, 1, 2, 3]];
+    let sides = (0..4).map(|k| segment(handles[k], handles[(k + 1) % 4]));
+    let mut drawn = Drawn(sides.collect());
+    let start = vec![[0, 1, 2], [0, 2, 3]];
+
+    let (mut uv, mut tris) = (square.to_vec(), start.clone());
+    part_drawn(&mut uv, &handles, &rings, &mut tris, &mut drawn);
+    assert_eq!((uv.len(), &tris), (4, &start), "free: recorded, not parted");
+    assert!(drawn.0.contains(&segment(handles[2], handles[0])));
+
+    part_drawn(&mut uv, &handles, &rings, &mut tris, &mut drawn);
+    assert_eq!(uv[4..], [[0.5, 0.5]]);
+    assert_eq!(tris.len(), 4);
+    for tri in &tris {
+        let [a, b, c] = tri.map(|i| uv[i]);
+        let twice = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+        assert_eq!(twice, 0.5, "{tri:?} is a quarter, wound as the square");
+        assert!(tri.contains(&4), "{tri:?}");
+    }
+
+    let (mut uv, mut tris) = (square.to_vec(), vec![[0, 1, 3], [1, 2, 3]]);
+    part_drawn(&mut uv, &handles, &rings, &mut tris, &mut drawn);
+    assert_eq!(uv.len(), 4, "the other diagonal is no one's");
 }
 
 /// **A ruling's step is never a candidate, whatever its ends' angles.** The edge says what a
