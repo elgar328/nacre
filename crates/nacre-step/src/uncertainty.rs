@@ -1,5 +1,6 @@
 //! The uncertainty a file states: how far apart the numbers it writes may stand where they meet.
 
+use crate::pair_spline::{Fits, PairSpline, off_ends};
 use nacre_exact::HpBounded;
 use nacre_geom::Curve;
 use nacre_store::Handle;
@@ -41,23 +42,33 @@ pub enum NotProven {
 /// `UNCERTAINTY_MEASURE_WITH_UNIT`, and the writer's convention — `1e-7` mm — where it is
 /// [`Uncertainty::NotProven`].
 pub fn uncertainty(model: &Model, solids: &[Handle<Solid>]) -> Uncertainty {
+    uncertainty_with(model, solids, &mut Fits::new())
+}
+
+/// [`uncertainty`], leaving the splines it fitted in `fits` for the writer.
+pub(crate) fn uncertainty_with(
+    model: &Model,
+    solids: &[Handle<Solid>],
+    fits: &mut Fits,
+) -> Uncertainty {
     if solids.is_empty() {
         return Uncertainty::NotProven(NotProven::NothingExported);
     }
-    match measure(model, solids) {
+    match measure(model, solids, fits) {
         Some(gaps) => Uncertainty::Proven(gaps.max.max(half_ulp(gaps.largest))),
         None => Uncertainty::NotProven(NotProven::Undecided),
     }
 }
 
-/// Every gap of `solids` bounded — `None` where one cannot be.
-pub(crate) fn measure(model: &Model, solids: &[Handle<Solid>]) -> Option<Gaps> {
+/// Every gap of `solids` bounded — `None` where one cannot be. The splines fitted on the way are
+/// left in `fits`: they are what the file writes.
+pub(crate) fn measure(model: &Model, solids: &[Handle<Solid>], fits: &mut Fits) -> Option<Gaps> {
     let mut gaps = Gaps::default();
     let mut met = Met::default();
     for &s in solids {
         let solid = model.solid(s);
         for shell in std::iter::once(solid.outer).chain(solid.cavities.iter().copied()) {
-            gaps.shell(model, shell, &mut met)?;
+            gaps.shell(model, shell, &mut met, fits)?;
         }
     }
     Some(gaps)
@@ -65,9 +76,9 @@ pub(crate) fn measure(model: &Model, solids: &[Handle<Solid>]) -> Option<Gaps> {
 
 /// The bits every distance is computed at: the written `f64`s enter exactly, and what rounding
 /// the products and quotients add is carried in each value's radius.
-const PREC: usize = 256;
+pub(crate) const PREC: usize = 256;
 
-type V3 = [HpBounded; 3];
+pub(crate) type V3 = [HpBounded; 3];
 
 /// The distances already bounded, so a pair met again is not measured again: a vertex from a
 /// face's surface (two edges of a loop meet at each vertex), and an edge's second vertex from its
@@ -99,7 +110,13 @@ impl Gaps {
 
     /// Every face of `shell`: each edge of its loops and the edge's two vertices against the
     /// face's surface, and the two vertices against the edge's curve.
-    fn shell(&mut self, model: &Model, shell: Handle<Shell>, met: &mut Met) -> Option<()> {
+    fn shell(
+        &mut self,
+        model: &Model,
+        shell: Handle<Shell>,
+        met: &mut Met,
+        fits: &mut Fits,
+    ) -> Option<()> {
         for &fh in &model.shell(shell).faces {
             let face = model.face(fh);
             let surface = Carrier::of(self, model.surface_cache(face.surface))?;
@@ -108,7 +125,7 @@ impl Gaps {
                     let ends = model.edge(he.edge).vertices;
                     let points = ends.map(|v| model.vertex_point(v).as_array());
                     let [v0, v1] = [self.point(points[0])?, self.point(points[1])?];
-                    let curve = Path::of(self, &model.edge_curve(he.edge))?;
+                    let curve = Path::of(self, he.edge, &model.edge_curve(he.edge), fits)?;
                     let far = match met.off_curve.get(&he.edge) {
                         Some(&d) => d,
                         None => {
@@ -142,13 +159,49 @@ impl Gaps {
 /// A written surface.
 enum Carrier {
     /// Through `origin`, normal `normal` (not taken as a unit).
-    Plane { origin: V3, normal: V3 },
-    /// About the axis through `origin` along `axis` (not taken as a unit), of `radius`.
-    Cylinder {
+    Plane {
         origin: V3,
-        axis: V3,
-        radius: HpBounded,
+        normal: V3,
     },
+    Cylinder(Round),
+}
+
+/// A written cylinder: about the axis through `origin` along `axis` (not taken as a unit), of
+/// `radius`.
+pub(crate) struct Round {
+    written: nacre_geom::Cylinder,
+    origin: V3,
+    axis: V3,
+    radius: HpBounded,
+}
+
+impl Round {
+    pub(crate) fn of(c: &nacre_geom::Cylinder) -> Option<Round> {
+        Some(Round {
+            written: *c,
+            origin: v3(c.axis().origin().as_array())?,
+            axis: v3(c.axis().direction().as_array())?,
+            radius: hp(c.radius())?,
+        })
+    }
+
+    /// `v`'s offset from the axis, crossed with it.
+    pub(crate) fn arm(&self, v: &V3) -> V3 {
+        cross(&sub(v, &self.origin), &self.axis)
+    }
+
+    /// `r²|a|²`, what the square of an [`Round::arm`] on the surface is.
+    pub(crate) fn level(&self) -> HpBounded {
+        let aa = dot(&self.axis, &self.axis);
+        self.radius.mul(&self.radius, PREC).mul(&aa, PREC)
+    }
+
+    /// How far a point stands from the surface, at most, whose arm's square is within `excess` of
+    /// [`Round::level`] ([`off_round`]).
+    pub(crate) fn over(&self, excess: f64) -> Option<f64> {
+        let aa = dot(&self.axis, &self.axis);
+        upper(&ratio(&hp(excess)?, &aa.mul(&self.radius, PREC))?)
+    }
 }
 
 impl Carrier {
@@ -158,11 +211,10 @@ impl Carrier {
                 origin: gaps.point(plane.value().origin().as_array())?,
                 normal: v3(plane.value().normal().as_array())?,
             },
-            SurfaceCache::Cylinder { cache: cylinder } => Carrier::Cylinder {
-                origin: gaps.point(cylinder.value().axis().origin().as_array())?,
-                axis: v3(cylinder.value().axis().direction().as_array())?,
-                radius: hp(cylinder.value().radius())?,
-            },
+            SurfaceCache::Cylinder { cache: cylinder } => {
+                gaps.point(cylinder.value().axis().origin().as_array())?;
+                Carrier::Cylinder(Round::of(cylinder.value())?)
+            }
         })
     }
 
@@ -170,11 +222,7 @@ impl Carrier {
     fn to(&self, v: &V3) -> Option<f64> {
         match self {
             Carrier::Plane { origin, normal } => off_plane(v, origin, normal),
-            Carrier::Cylinder {
-                origin,
-                axis,
-                radius,
-            } => off_round(&cross(&sub(v, origin), axis), axis, radius),
+            Carrier::Cylinder(round) => off_round(&round.arm(v), &round.axis, &round.radius),
         }
     }
 }
@@ -182,7 +230,7 @@ impl Carrier {
 /// A written edge curve. One lives on the stack for the edge it is read from, so the line's
 /// smaller variant costs nothing worth boxing the circle for.
 #[allow(clippy::large_enum_variant)]
-enum Path {
+enum Path<'a> {
     /// Through the edge's first vertex — the point the file gives the line — along `dir`.
     Line { dir: V3 },
     /// About `centre` in the plane normal to `normal` (not taken as a unit), of `radius`.
@@ -201,10 +249,20 @@ enum Path {
         a: HpBounded,
         b: HpBounded,
     },
+    /// The file's `B_SPLINE_CURVE_WITH_KNOTS`, fitted to `arc`.
+    Spline {
+        spline: &'a PairSpline,
+        arc: nacre_geom::PairArc,
+    },
 }
 
-impl Path {
-    fn of(gaps: &mut Gaps, curve: &Curve) -> Option<Path> {
+impl<'a> Path<'a> {
+    fn of(
+        gaps: &mut Gaps,
+        edge: Handle<Edge>,
+        curve: &Curve,
+        fits: &'a mut Fits,
+    ) -> Option<Path<'a>> {
         Some(match curve {
             Curve::Line(l) => Path::Line {
                 dir: v3(l.direction().as_array())?,
@@ -235,6 +293,13 @@ impl Path {
                     b: hp(w.semi_2)?,
                 }
             }
+            Curve::PairArc(arc) => {
+                let spline = &*fits.entry(edge).or_insert_with(|| PairSpline::of(arc));
+                for p in &spline.control_points {
+                    gaps.point(*p)?;
+                }
+                Path::Spline { spline, arc: **arc }
+            }
         })
     }
 
@@ -255,6 +320,8 @@ impl Path {
                 let radial = off_round(&cross(&d, normal), normal, radius)?;
                 Some(sum_up(axial, radial))
             }
+            // It is fitted from one vertex to the other, and starts and stops at control points.
+            Path::Spline { spline, .. } => off_ends(spline, v),
             // No closed form reaches the nearest point (a quartic), so the bound is the distance to
             // **a** point of the curve: the angle `v` itself points to in the ellipse's own
             // coordinates, `(cos u, sin u) ∝ ((v − c)·x / a, (v − c)·y / b)` — normalized in the
@@ -286,7 +353,7 @@ impl Path {
             // The distance from the axis changes along the line by at most the length walked
             // times the sine of the angle between the two — the length walked being the foot of
             // `v1`'s parameter, `(v1 − v0)·d / |d|`.
-            (Path::Line { dir }, Carrier::Cylinder { axis, .. }) => {
+            (Path::Line { dir }, Carrier::Cylinder(Round { axis, .. })) => {
                 let along = dot(&sub(v1, v0), dir);
                 let turn = cross(dir, axis);
                 let num = along.mul(&along, PREC).mul(&dot(&turn, &turn), PREC);
@@ -322,11 +389,12 @@ impl Path {
                     normal: m,
                     radius: rc,
                 },
-                Carrier::Cylinder {
+                Carrier::Cylinder(Round {
                     origin,
                     axis,
                     radius,
-                },
+                    ..
+                }),
             ) => {
                 let off = cross(&sub(centre, origin), axis);
                 let e = root_up(&ratio(&dot(&off, &off), &dot(axis, axis))?)?;
@@ -357,11 +425,12 @@ impl Path {
             // `√(((P·P − Q·Q)/2)² + (P·Q)²)` and `2√((D·P)² + (D·Q)²)`, over `|A|² R`.
             (
                 Path::Ellipse { centre, x, y, a, b },
-                Carrier::Cylinder {
+                Carrier::Cylinder(Round {
                     origin,
                     axis,
                     radius,
-                },
+                    ..
+                }),
             ) => {
                 let scaled =
                     |s: &HpBounded, v: &V3| -> V3 { core::array::from_fn(|i| s.mul(&v[i], PREC)) };
@@ -389,6 +458,16 @@ impl Path {
                 )?)?;
                 Some(sum_up(sum_up(level, wobble), mul_up(2.0, shift)))
             }
+            // The two it is fitted to are measured as it is fitted.
+            (Path::Spline { spline, arc }, Carrier::Cylinder(round)) => {
+                if arc.cylinders().contains(&round.written) {
+                    spline.gap
+                } else {
+                    spline.off(round)
+                }
+            }
+            // It lies in no plane, so a face on one is not bounded by it.
+            (Path::Spline { .. }, Carrier::Plane { .. }) => None,
         }
     }
 }
@@ -414,15 +493,15 @@ fn unit(v: &V3) -> Option<V3> {
     Some(core::array::from_fn(|i| v[i].mul(&k, PREC)))
 }
 
-fn hp(v: f64) -> Option<HpBounded> {
+pub(crate) fn hp(v: f64) -> Option<HpBounded> {
     HpBounded::of_f64(v, PREC)
 }
 
-fn v3(p: [f64; 3]) -> Option<V3> {
+pub(crate) fn v3(p: [f64; 3]) -> Option<V3> {
     Some([hp(p[0])?, hp(p[1])?, hp(p[2])?])
 }
 
-fn sub(a: &V3, b: &V3) -> V3 {
+pub(crate) fn sub(a: &V3, b: &V3) -> V3 {
     core::array::from_fn(|k| a[k].sub(&b[k], PREC))
 }
 
@@ -440,12 +519,12 @@ fn ratio(num: &HpBounded, den: &HpBounded) -> Option<HpBounded> {
 }
 
 /// An `f64` at or above every magnitude `x` holds.
-fn upper(x: &HpBounded) -> Option<f64> {
+pub(crate) fn upper(x: &HpBounded) -> Option<f64> {
     x.abs_upper_f64()
 }
 
 /// An `f64` at or above `√|x|`: the square root of the upper bound, one step up.
-fn root_up(x: &HpBounded) -> Option<f64> {
+pub(crate) fn root_up(x: &HpBounded) -> Option<f64> {
     Some(step_up(upper(x)?.sqrt()))
 }
 
@@ -471,10 +550,10 @@ fn step_up(x: f64) -> f64 {
 }
 
 /// Half the spacing of `f64`s at `x` — at least the smallest normal `f64`.
-fn half_ulp(x: f64) -> f64 {
+pub(crate) fn half_ulp(x: f64) -> f64 {
     ((f64::from_bits(x.to_bits() + 1) - x) / 2.0).max(f64::MIN_POSITIVE)
 }
 
 #[cfg(test)]
 #[path = "tests/uncertainty.rs"]
-mod tests;
+pub(crate) mod tests;

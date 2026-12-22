@@ -81,13 +81,13 @@ impl PairEnd {
 /// **The runs.** In the two cosines that is one segment of the square `[−1, 1]²`, rising, and the
 /// curve lies over it once for each pair of signs of the sines: at most four runs. The segment
 /// leaves the square at its highest end where an angle is `0` and at its lowest where one is `π`,
-/// and the run goes on into the one with that angle's sine reversed. [`PairReach`] says which
-/// angle it is at each end, and with it what the whole curve is made of:
+/// and the run goes on into the one with that angle's sine reversed. Which
+/// angle it is at each end is what the whole curve is made of:
 /// - one angle at both ends: it goes round, the other stays on its side, and the curve is two
 ///   loops of two runs;
 /// - one at the highest end and the other at the lowest: neither goes round, and the curve is one
 ///   loop of all four runs;
-/// - `Both` at an end cuts the loops there.
+/// - both at one end, where the curve crosses or touches itself: the loops are cut there.
 ///
 /// **The parameter** is regular over every run, through the joints and up to a singular point,
 /// because the equation is a conic in the half angles. With `x` and `y` the two angles, either
@@ -102,15 +102,15 @@ impl PairEnd {
 /// are positive, but one is zero where the curve has a singular point: the root is then `x`'s own
 /// sine or cosine times `√(r_x/r_y)`, and stays smooth. Where neither goes round, with `y` about
 /// `0` and `x` about `π`, the sum `r_y sin²(y/2) + r_x cos²(x/2) = (r_y + r_x − δ′)/2` is an
-/// ellipse, and its angle the parameter. Both sine and cosine of a half angle are roots of a sum of what is not negative,
-/// so neither is got from the other.
+/// ellipse, and its angle the parameter. Both sine and cosine of a half angle are roots of a sum
+/// of what is not negative, so neither is got from the other.
 ///
-/// **What is given and what is read.** The [`PairReach`]es, the runs, and whether an end is a joint
-/// are handed in, from the exact pair: nothing here compares `δ` with the radii to choose a curve,
-/// a branch or a direction, or to call an end singular. The numbers are the two cylinders'; an end
-/// inside its run is placed by its angles and held to that run.
+/// The branches it runs through are read exactly off the two cylinders where it is made, and the
+/// numbers are the two cylinders'.
+// The `PairReach`es, the runs, and whether an end is a joint are handed in, from the exact pair:
+// nothing here compares `δ` with the radii to choose a curve, a branch or a direction, or to call
+// an end singular. An end inside its run is placed by its angles and held to that run.
 #[derive(Clone, Copy, Debug, PartialEq)]
-#[doc(hidden)]
 pub struct PairArc {
     cylinders: [Cylinder; 2],
     ends: [Point3; 2],
@@ -303,6 +303,7 @@ impl PairArc {
     /// - the two ends of a stretch inside one run are not in the stated order;
     /// - the runs do not follow one another, or go through a singular point or more than once
     ///   round.
+    #[doc(hidden)]
     pub fn new(
         first: Cylinder,
         second: Cylinder,
@@ -477,6 +478,7 @@ impl PairArc {
 
     /// The derivatives of [`PairArc::point_at`] in `t`, the first, the second and so on. The first
     /// is not zero anywhere on the stretch.
+    #[doc(hidden)]
     pub fn derivatives_at(&self, t: f64) -> [Vector3; PAIR_FIT_ORDER] {
         let p = self.at(t);
         let mut factorial = 1.0;
@@ -543,8 +545,7 @@ impl PairArc {
     /// under `12·ε/2`; the terms they go into are at most `|foot₁|`, `|δ|`, and `r₁` and `r₂` over
     /// `sin α` twice. All of it together is under `32·ε/2` of the sum of those, and is held here
     /// at `32ε` — loose, the safe direction.
-    ///
-    /// It holds the stretch, not the control points of [`PairArc::fit`].
+    // It holds the stretch, not the control points of `PairArc::fit`.
     pub fn bounds(&self) -> [Point3; 2] {
         let f = &self.frame;
         let [r1, r2] = self.cylinders.map(|c| c.radius());
@@ -573,6 +574,7 @@ impl PairArc {
     /// How far the chain is from the two cylinders is not claimed: it falls with the span's
     /// `PAIR_FIT_DEGREE + 1`st power once a span is short beside the sharpest turn the stretch
     /// makes, and near a singular pair that turn is sharp.
+    #[doc(hidden)]
     pub fn fit(&self, spans: NonZeroUsize) -> PairFit {
         let count = spans.get();
         let h = self.length / count as f64;

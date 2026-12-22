@@ -14,6 +14,10 @@
 
 use super::*;
 
+pub use super::pair_fixtures::{
+    CylinderPairOf, cylinder_common, cylinder_pair_points, halved_bite, halved_plug,
+};
+
 /// A cylinder built by [`cylinder`], [`cylinder_with_seam`] or [`cylinder_through`], with its
 /// faces **named** — the extrude's `[base, top, sides…]` order is a fact of `OpOutput::Extrude`,
 /// and a caller reading a face by index would be guessing it.

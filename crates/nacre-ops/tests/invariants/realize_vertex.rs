@@ -2391,6 +2391,9 @@ fn the_refine_door_leaves_every_deep_line_and_circle_nearest() {
                         _ => bad.push(format!("{tag}: e{} undecided at 512 bits", eh.index())),
                     }
                 }
+                nacre_geom::Curve::PairArc(_) => {
+                    unreachable!("no operation makes an edge two cylinders share")
+                }
             }
         }
         c

@@ -498,7 +498,9 @@ pub(crate) fn outer_area(model: &Model, face: &Face) -> Vector3 {
     });
     face.outer.half_edges.iter().fold(chords, |acc, he| {
         let c = match model.edge_curve(he.edge) {
-            nacre_geom::Curve::Line(_) => return acc,
+            // A pair's curve bounds no planar face: its two carriers are cylinders, and an operand
+            // with one is refused at the entry (`RejectReason::CylinderPairEdge`).
+            nacre_geom::Curve::Line(_) | nacre_geom::Curve::PairArc(_) => return acc,
             nacre_geom::Curve::Ellipse(c) => c,
         };
         let [from, to] = model.edge(he.edge).vertices;

@@ -42,6 +42,7 @@ struct_field validate::Violation::EdgeAcrossShells::shells
 struct_field validate::Violation::EdgeCarrierMismatch::edge
 struct_field validate::Violation::EdgeCarrierMismatch::observed
 struct_field validate::Violation::EdgeCarrierMismatch::stated
+struct_field validate::Violation::EdgePieceMismatch::edge
 struct_field validate::Violation::EulerParity::e
 struct_field validate::Violation::EulerParity::f
 struct_field validate::Violation::EulerParity::inner_loops
@@ -104,6 +105,7 @@ variant validate::Violation::DanglingReference
 variant validate::Violation::DuplicateSurface
 variant validate::Violation::EdgeAcrossShells
 variant validate::Violation::EdgeCarrierMismatch
+variant validate::Violation::EdgePieceMismatch
 variant validate::Violation::EulerParity
 variant validate::Violation::FaceMisoriented
 variant validate::Violation::NegativeGenus

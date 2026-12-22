@@ -19,6 +19,8 @@ mod datum_plane;
 mod edge_carriers;
 #[path = "invariants/one_plane_two_handles.rs"]
 mod one_plane_two_handles;
+#[path = "invariants/pair_edges.rs"]
+mod pair_edges;
 #[path = "invariants/pipeline.rs"]
 mod pipeline;
 #[path = "invariants/points_coverage.rs"]

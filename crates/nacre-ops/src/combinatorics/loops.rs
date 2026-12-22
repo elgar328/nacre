@@ -603,6 +603,7 @@ fn curved_wall(
                 plane: near,
             })
         }
+        nacre_geom::Curve::PairArc(_) => Err(curved()),
         nacre_geom::Curve::Line(_) => {
             let def = cyls.get(cyl).ok_or_else(curved)?.def.clone();
             let at = pierce_meet(jd, cyl, &def, end)

@@ -87,6 +87,7 @@ impl Clone for topo::Loop
 impl Clone for topo::Motion
 impl Clone for topo::MotionNode
 impl Clone for topo::Orientation
+impl Clone for topo::PairArcBound
 impl Clone for topo::PlaneBound
 impl Clone for topo::PlanePoints
 impl Clone for topo::Road<T>
@@ -108,6 +109,7 @@ impl Copy for topo::LineBound
 impl Copy for topo::Motion
 impl Copy for topo::MotionNode
 impl Copy for topo::Orientation
+impl Copy for topo::PairArcBound
 impl Copy for topo::PlaneBound
 impl Copy for topo::Road<T>
 impl Copy for topo::Vertex
@@ -128,6 +130,7 @@ impl Debug for topo::Model
 impl Debug for topo::Motion
 impl Debug for topo::MotionNode
 impl Debug for topo::Orientation
+impl Debug for topo::PairArcBound
 impl Debug for topo::PlaneBound
 impl Debug for topo::PlanePoints
 impl Debug for topo::Reachable
@@ -172,6 +175,7 @@ impl PartialEq for topo::Loop
 impl PartialEq for topo::Motion
 impl PartialEq for topo::MotionNode
 impl PartialEq for topo::Orientation
+impl PartialEq for topo::PairArcBound
 impl PartialEq for topo::PlaneBound
 impl PartialEq for topo::PlanePoints
 impl PartialEq for topo::Road<T>
@@ -197,6 +201,7 @@ impl StructuralPartialEq for topo::Loop
 impl StructuralPartialEq for topo::Motion
 impl StructuralPartialEq for topo::MotionNode
 impl StructuralPartialEq for topo::Orientation
+impl StructuralPartialEq for topo::PairArcBound
 impl StructuralPartialEq for topo::PlaneBound
 impl StructuralPartialEq for topo::PlanePoints
 impl StructuralPartialEq for topo::Road<T>
@@ -215,6 +220,7 @@ struct topo::LineBound
 struct topo::Loop
 struct topo::Model
 struct topo::MotionNode
+struct topo::PairArcBound
 struct topo::PlaneBound
 struct topo::Reachable
 struct topo::Shell
@@ -232,6 +238,7 @@ struct_field topo::Edge::surfaces
 struct_field topo::Edge::vertices
 struct_field topo::EdgeCache::Ellipse::cache
 struct_field topo::EdgeCache::Line::cache
+struct_field topo::EdgeCache::PairArc::cache
 struct_field topo::EdgePiece::Of::about_second
 struct_field topo::EdgePiece::Of::place
 struct_field topo::EllipseBound::axis
@@ -261,6 +268,8 @@ struct_field topo::Motion::Rotate::pivot
 struct_field topo::Motion::Translate::offset
 struct_field topo::MotionNode::motion
 struct_field topo::MotionNode::parent
+struct_field topo::PairArcBound::cylinders
+struct_field topo::PairArcBound::ends
 struct_field topo::PlaneBound::anchor
 struct_field topo::PlaneBound::normal
 struct_field topo::PlanePoints::Known::0
@@ -294,6 +303,7 @@ struct_field topo::Vertex::ThreePlane::0
 type_alias topo::CylinderCache
 type_alias topo::EllipseCache
 type_alias topo::LineCache
+type_alias topo::PairArcCache
 type_alias topo::PlaneCache
 type_alias topo::PointCache
 use topo::CylinderDef = exact::CylinderDef
@@ -306,6 +316,7 @@ variant topo::CacheStanding::Realized
 variant topo::CacheStanding::Unrealized
 variant topo::EdgeCache::Ellipse
 variant topo::EdgeCache::Line
+variant topo::EdgeCache::PairArc
 variant topo::EdgePiece::Of
 variant topo::EdgePiece::Only
 variant topo::FramePlacement::Canonical

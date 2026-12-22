@@ -610,6 +610,6 @@ fn edge_refused(d: nacre_topo::EdgeDecline) -> crate::BoolError {
     reject(match d {
         Coincident => RejectReason::ZeroLengthEdge,
         Unstated => RejectReason::ObliqueCircleClass,
-        TwoCylinders | Degenerate => RejectReason::EdgeCurveUnderived,
+        TwoCylinders | NoPiece | Degenerate => RejectReason::EdgeCurveUnderived,
     })
 }

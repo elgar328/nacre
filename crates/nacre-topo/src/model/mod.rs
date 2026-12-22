@@ -7,9 +7,13 @@ use super::*;
 mod access;
 mod cells;
 mod motion;
+mod pair_arc;
 mod planes;
 mod surface_cache;
 mod test_util;
+
+use pair_arc::EdgeShape;
+pub(crate) use pair_arc::PairReading;
 
 impl Model {
     /// A model with the three **world axis planes pre-seeded** — surface handles 0 (XY, z = 0),
@@ -40,6 +44,7 @@ impl Model {
             motion_ids: HashMap::new(),
             chain_affines: Vec::new(),
             given_by_pair: HashMap::new(),
+            pair_readings: HashMap::new(),
             interned: HashMap::new(),
             vertices: Store::default(),
             edges: Store::default(),

@@ -46,6 +46,13 @@ function geom::Line::origin
 function geom::Line::point_at
 function geom::Line::through_points
 function geom::Line::translated
+function geom::PairArc::bounds
+function geom::PairArc::cylinders
+function geom::PairArc::distance
+function geom::PairArc::ends
+function geom::PairArc::length
+function geom::PairArc::point_at
+function geom::PairArc::translated
 function geom::Plane::contains
 function geom::Plane::distance
 function geom::Plane::from_point_normal
@@ -70,6 +77,7 @@ impl Clone for geom::Curve
 impl Clone for geom::Cylinder
 impl Clone for geom::Ellipse
 impl Clone for geom::Line
+impl Clone for geom::PairArc
 impl Clone for geom::Plane
 impl Clone for geom::Surface
 impl Clone for geom::Written
@@ -79,6 +87,7 @@ impl Copy for geom::AxisMirror
 impl Copy for geom::Cylinder
 impl Copy for geom::Ellipse
 impl Copy for geom::Line
+impl Copy for geom::PairArc
 impl Copy for geom::Plane
 impl Copy for geom::Written
 impl Copy for geom::intersect::RingSide
@@ -87,6 +96,7 @@ impl Debug for geom::Curve
 impl Debug for geom::Cylinder
 impl Debug for geom::Ellipse
 impl Debug for geom::Line
+impl Debug for geom::PairArc
 impl Debug for geom::Plane
 impl Debug for geom::Surface
 impl Debug for geom::Written
@@ -99,6 +109,7 @@ impl PartialEq for geom::Curve
 impl PartialEq for geom::Cylinder
 impl PartialEq for geom::Ellipse
 impl PartialEq for geom::Line
+impl PartialEq for geom::PairArc
 impl PartialEq for geom::Plane
 impl PartialEq for geom::Surface
 impl PartialEq for geom::Written
@@ -109,6 +120,7 @@ impl StructuralPartialEq for geom::Curve
 impl StructuralPartialEq for geom::Cylinder
 impl StructuralPartialEq for geom::Ellipse
 impl StructuralPartialEq for geom::Line
+impl StructuralPartialEq for geom::PairArc
 impl StructuralPartialEq for geom::Plane
 impl StructuralPartialEq for geom::Surface
 impl StructuralPartialEq for geom::Written
@@ -119,10 +131,12 @@ struct geom::AxisMirror
 struct geom::Cylinder
 struct geom::Ellipse
 struct geom::Line
+struct geom::PairArc
 struct geom::Plane
 struct geom::Written
 struct_field geom::Curve::Ellipse::0
 struct_field geom::Curve::Line::0
+struct_field geom::Curve::PairArc::0
 struct_field geom::Surface::Cylinder::0
 struct_field geom::Surface::Plane::0
 struct_field geom::Written::center
@@ -138,6 +152,7 @@ use geom::intersect::Rat = exact::Rat
 use geom::intersect::orient2d_rat = exact::orient2d_rat
 variant geom::Curve::Ellipse
 variant geom::Curve::Line
+variant geom::Curve::PairArc
 variant geom::Surface::Cylinder
 variant geom::Surface::Plane
 variant geom::intersect::RingSide::Inside

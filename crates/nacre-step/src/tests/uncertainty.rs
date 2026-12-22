@@ -6,9 +6,9 @@ use nacre_ops::fixtures::cuboid;
 use nacre_ops::{Edge2d, OpOutput, Operation, Ring2d, SketchFrame};
 use num_bigint::BigInt;
 
-const STAMP: &str = "2026-10-26T00:00:00Z";
+pub(crate) const STAMP: &str = "2026-10-26T00:00:00Z";
 
-fn turn(m: &mut Model, s: Handle<Solid>, axis: Axis, deg: i128) -> Handle<Solid> {
+pub(crate) fn turn(m: &mut Model, s: Handle<Solid>, axis: Axis, deg: i128) -> Handle<Solid> {
     let isometry = Isometry::rotation(Rotation {
         axis,
         pivot: [Rat::from_int(0); 3],
@@ -155,7 +155,7 @@ fn fixtures() -> Vec<(&'static str, Model, Handle<Solid>)> {
 }
 
 /// A finite `f64` as an integer on the common grid `2⁻¹⁰⁷⁴` — every `f64` lands on it whole.
-fn big(v: f64) -> BigInt {
+pub(crate) fn big(v: f64) -> BigInt {
     let bits = v.to_bits();
     let raw = ((bits >> 52) & 0x7ff) as i64;
     let frac = bits & ((1u64 << 52) - 1);
@@ -167,21 +167,21 @@ fn big(v: f64) -> BigInt {
     if v.is_sign_negative() { -m } else { m }
 }
 
-type B3 = [BigInt; 3];
+pub(crate) type B3 = [BigInt; 3];
 
-fn b3(p: [f64; 3]) -> B3 {
+pub(crate) fn b3(p: [f64; 3]) -> B3 {
     p.map(big)
 }
 
-fn bsub(a: &B3, b: &B3) -> B3 {
+pub(crate) fn bsub(a: &B3, b: &B3) -> B3 {
     core::array::from_fn(|k| &a[k] - &b[k])
 }
 
-fn bdot(a: &B3, b: &B3) -> BigInt {
+pub(crate) fn bdot(a: &B3, b: &B3) -> BigInt {
     &a[0] * &b[0] + &a[1] * &b[1] + &a[2] * &b[2]
 }
 
-fn bcross(a: &B3, b: &B3) -> B3 {
+pub(crate) fn bcross(a: &B3, b: &B3) -> B3 {
     [
         &a[1] * &b[2] - &a[2] * &b[1],
         &a[2] * &b[0] - &a[0] * &b[2],
@@ -191,7 +191,7 @@ fn bcross(a: &B3, b: &B3) -> B3 {
 
 /// `(r − u)²·aa ≤ ww ≤ (r + u)²·aa` — a point whose offset from an axis, crossed with the axis
 /// direction `a` (`aa = a·a`), has square norm `ww` stands within `u` of radius `r`.
-fn within_round(ww: &BigInt, aa: &BigInt, r: &BigInt, u: &BigInt) -> bool {
+pub(crate) fn within_round(ww: &BigInt, aa: &BigInt, r: &BigInt, u: &BigInt) -> bool {
     let hi = (r + u) * (r + u) * aa;
     let lo = if r > u {
         (r - u) * (r - u) * aa
@@ -304,6 +304,9 @@ fn vertex_gaps_beyond(m: &Model, s: Handle<Solid>, u: f64) -> Vec<String> {
                                     bad.push(format!("v{} off its circle's radius", vh.index()));
                                 }
                             }
+                            nacre_geom::Curve::PairArc(_) => {
+                                unreachable!("read in `pair_spline`, off the file's own numbers")
+                            }
                         }
                     }
                 }
@@ -381,7 +384,10 @@ fn an_unrefined_model_states_what_its_figures_hold() {
 fn an_exact_model_states_its_coordinate_spacing() {
     let mut m = Model::new();
     let s = cuboid(&mut m, [0.0; 3], [2.0, 3.0, 4.0]);
-    assert_eq!(measure(&m, &[s]).expect("measured").max, 0.0);
+    assert_eq!(
+        measure(&m, &[s], &mut Fits::new()).expect("measured").max,
+        0.0
+    );
     assert_eq!(
         proven(&m, s),
         (f64::from_bits(4f64.to_bits() + 1) - 4.0) / 2.0

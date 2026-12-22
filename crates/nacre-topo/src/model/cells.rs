@@ -146,6 +146,7 @@ impl Model {
         given: impl FnOnce(&Model) -> EdgeGiven,
     ) -> Result<Handle<Edge>, EdgeDecline> {
         let (surfaces, piece) = Edge::stored(surfaces, piece);
+        self.keep_pair_reading(surfaces, piece);
         let mut asked = EdgeGiven::NONE;
         let cache = self.derive_edge_cache(surfaces, vertices, piece, |m| {
             asked = given(m);
@@ -228,13 +229,15 @@ impl Model {
     /// **Only reachable edges are re-derived, and a superseded one keeps what it has.**
     /// The arena is append-only, so most of what is in it is dead: measured, a boolean corner has
     /// 24 dead edges of 48, a twice-cut one 60 of 108, a thrice-moved box 36 of 48. Re-deriving
-    /// those costs the work twice over and — once a caller can *move* a coordinate
-    /// ([`Model::refine_vertex_cache`]) — risks a dead cell's endpoints becoming coincident, where
-    /// the derivation refuses (`EdgeDecline::Coincident`) and this would die on the `expect`.
+    /// those costs the work twice over.
     ///
-    /// That refusal does not happen today: measured over the same fixtures, **zero** stored edges
-    /// fail to derive, dead or live. The filter is not a workaround for a live failure — it is what
-    /// makes the failure structurally unreachable, because a superseded edge is never derived again.
+    /// **A curve today's numbers cannot build keeps the cache it has.** A caller moves the numbers
+    /// between a push and this ([`Model::refine_vertex_cache`], [`Model::refine_surface_cache`]), and
+    /// closer numbers can fail where the others built: a straight edge's two ends can round to one
+    /// point (`EdgeDecline::Coincident`), and two cylinders within rounding of a singular pair can
+    /// come out as one (`EdgeDecline::Degenerate`). What was built before is the same truth, rounded
+    /// from the caches that stood then. The other refusals are the truth's, which nothing moves, so
+    /// one of those is a defect and panics.
     ///
     /// **Only `solids`' edges are re-derived** — the live set, or the part of it a caller is about to
     /// write. An edge outside keeps its curve, so a hidden edge on a surface the caller refined first
@@ -249,22 +252,25 @@ impl Model {
         let reach = self.reachable_from(solids);
         self.given_by_pair.clear();
         let mut asked = Vec::new();
+        let stood = |e: Handle<Edge>| self.edge_cache[e.index() as usize].clone();
         let cache = self
             .edges
             .iter()
             .map(|(eh, e)| match reach.edges.contains(&eh) {
                 true => {
                     let mut got = EdgeGiven::NONE;
-                    let cache = self
-                        .derive_edge_cache(e.surfaces, e.vertices, e.piece, |m| {
-                            got = given(m, eh);
-                            got
-                        })
-                        .expect("every live edge derives its curve");
+                    let anew = self.derive_edge_cache(e.surfaces, e.vertices, e.piece, |m| {
+                        got = given(m, eh);
+                        got
+                    });
                     asked.push((e.surfaces, got));
-                    cache
+                    match anew {
+                        Ok(cache) => cache,
+                        Err(EdgeDecline::Coincident | EdgeDecline::Degenerate) => stood(eh),
+                        Err(e) => panic!("a live edge's truth says no curve: {e}"),
+                    }
                 }
-                false => self.edge_cache[eh.index() as usize].clone(),
+                false => stood(eh),
             })
             .collect();
         self.edge_cache = cache;
@@ -345,9 +351,12 @@ impl Model {
     ///   those readers branches on `v0 == v1` for it (a groove's tip touching a cap's rim puts such
     ///   an edge in a loop of several).
     /// * **Cylinder × Cylinder**: axes parallel ([`Model::cylinder_pair_relation`], exact) — a ruling
-    ///   both share, a line along the first cylinder cache's axis. Axes not parallel (a quartic) or
-    ///   one cylinder twice (no edge separates a surface from itself) is
-    ///   [`EdgeDecline::TwoCylinders`]; a pair whose truths cannot be placed in one frame is
+    ///   both share, a line along the first cylinder cache's axis. Axes not parallel: the stretch
+    ///   of the pair's curve the piece and the ends name ([`EdgePiece::Of`]), its branches read
+    ///   exactly and its numbers the two cylinder caches' and the two ends' — evaluated from them,
+    ///   with no fit ([`nacre_geom::PairArc`]). One cylinder twice (no edge separates a surface from
+    ///   itself), or no piece named on such a pair, is [`EdgeDecline::TwoCylinders`]; a piece that
+    ///   does not run between the ends is [`EdgeDecline::NoPiece`]; what is not read in one frame is
     ///   [`EdgeDecline::Unstated`].
     #[doc(hidden)]
     pub fn derive_edge_curve(
@@ -357,6 +366,7 @@ impl Model {
         piece: EdgePiece,
         given: impl FnOnce(&Model) -> EdgeGiven,
     ) -> Result<Curve, EdgeDecline> {
+        let (surfaces, piece) = Edge::stored(surfaces, piece);
         self.derive_edge_cache(surfaces, vertices, piece, given)
             .map(|c| c.to_geom())
     }
@@ -367,9 +377,12 @@ impl Model {
         &self,
         surfaces: [Handle<Surface>; 2],
         vertices: [Handle<Vertex>; 2],
-        _piece: EdgePiece,
+        piece: EdgePiece,
         given: impl FnOnce(&Model) -> EdgeGiven,
     ) -> Result<EdgeCache, EdgeDecline> {
+        if let EdgeShape::Stretch(stretch) = self.edge_shape(surfaces, vertices, piece)? {
+            return self.pair_arc_cache(&stretch, vertices);
+        }
         // The pusher is asked at most once, and only where this crate's own roads do not answer;
         // a rim may need two of its pieces.
         let mut given = Some(given);
@@ -511,22 +524,13 @@ impl Model {
                     }
                 }
             }
-            // Two cylinders whose axes are parallel meet on rulings — straight lines along the
-            // axis, like the `Along` arm above: the exact relation decides the kind, the cache gives
+            // Two cylinders with no piece named have parallel axes (`edge_shape`), and meet on
+            // rulings — straight lines along the axis, like the `Along` arm above; the cache gives
             // the direction.
-            (SurfaceCache::Cylinder { cache: c }, SurfaceCache::Cylinder { .. }) => {
-                if surfaces[0] == surfaces[1] {
-                    return Err(EdgeDecline::TwoCylinders);
-                }
-                match self.cylinder_pair_relation(surfaces[0], surfaces[1]) {
-                    None => Err(EdgeDecline::Unstated),
-                    Some(false) => Err(EdgeDecline::TwoCylinders),
-                    Some(true) => line(
-                        Some(c.value().axis().direction().as_array()),
-                        c.road().map(|b| b.axis),
-                    ),
-                }
-            }
+            (SurfaceCache::Cylinder { cache: c }, SurfaceCache::Cylinder { .. }) => line(
+                Some(c.value().axis().direction().as_array()),
+                c.road().map(|b| b.axis),
+            ),
         }
     }
 

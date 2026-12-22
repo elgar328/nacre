@@ -569,6 +569,7 @@ fn edge_kinds(m: &Model, s: Handle<nacre_topo::Solid>) -> (usize, usize) {
                 match &m.edge_curve(he.edge) {
                     Curve::Ellipse(_) => circles += 1,
                     Curve::Line(_) => lines += 1,
+                    Curve::PairArc(_) => unreachable!("one cylinder"),
                 }
             }
         }

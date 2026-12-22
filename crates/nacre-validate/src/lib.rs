@@ -147,8 +147,15 @@ pub enum Violation {
         surface: Handle<Surface>,
     },
 
+    /// **An edge's piece does not name a stretch of its carriers' curve between its ends**
+    /// (its `piece`), decided exactly: a piece named where the two surfaces' curve
+    /// has none or none named where it has several, a place past the last, or an end that is not on
+    /// that piece or that the piece does not run to. The pushing door refuses such an edge by the
+    /// same rule. Not asked of two cylinders, or an end, that are not read in one frame.
+    EdgePieceMismatch { edge: Handle<Edge> },
+
     /// A bound vertex is proven off its edge's curve: of the loci the curve's cache is read as (a
-    /// line; a rim's round surface and its plane), the one whose distance (`residual`) is furthest
+    /// line; a rim's round surface and its plane; the two cylinders of a curve they share), the one whose distance (`residual`) is furthest
     /// past `tol`, what the two caches' proven bounds allow plus the rounding of the distance
     /// itself. Asked only where both caches are realized from their truth, as
     /// [`Self::VertexOffSurface`] is.
@@ -324,6 +331,7 @@ pub fn validate(model: &Model) -> Vec<Violation> {
     check_vertex_def_carriers(model, &mut out);
     check_vertex_carriers_at_its_faces(model, &adj, &reach, &mut out);
     check_vertex_names_a_point(model, &mut out);
+    check_edge_pieces(model, &reach, &mut out);
     check_surface_keys(model, &mut out);
     check_loop_closure(model, &reach, &mut out);
     check_manifold(model, &adj, &reach, &mut out);
@@ -659,6 +667,23 @@ fn check_vertex_names_a_point(m: &Model, out: &mut Vec<Violation>) {
     }
 }
 
+/// Each live edge's piece names a stretch of its carriers' curve between its ends
+/// ([`Violation::EdgePieceMismatch`]). One cylinder stated twice is [`Violation::EdgeCarrierMismatch`]'s
+/// alone.
+fn check_edge_pieces(m: &Model, reach: &Reachable, out: &mut Vec<Violation>) {
+    let mut i = 0u32;
+    while let Some(eh) = m.edge_handle_at(i) {
+        i += 1;
+        let [a, b] = m.edge(eh).surfaces;
+        if a == b || !reach.edges.contains(&eh) {
+            continue;
+        }
+        if m.edge_piece_stands(eh) == Some(false) {
+            out.push(Violation::EdgePieceMismatch { edge: eh });
+        }
+    }
+}
+
 fn check_loop_closure(m: &Model, reach: &Reachable, out: &mut Vec<Violation>) {
     // Store order (deterministic), filtered to the live faces.
     let mut i = 0u32;
@@ -903,6 +928,8 @@ fn loop_winding(m: &Model, lp: &Loop) -> Option<Vector3> {
         match m.edge_curve(he.edge) {
             nacre_geom::Curve::Line(_) => {}
             nacre_geom::Curve::Ellipse(c) => arcs.push((he, c)),
+            // It lies in no plane, so a loop it is in winds about none.
+            nacre_geom::Curve::PairArc(_) => return None,
         }
     }
     if let ([_], [(he, c)]) = (&lp.half_edges[..], &arcs[..]) {

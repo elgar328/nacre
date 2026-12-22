@@ -1868,9 +1868,9 @@ fn a_pair_is_read_in_its_shared_frame_or_the_world() {
     );
 }
 
-/// **A planted lie in a cylinder's cache does not stop the pair's frame.** The world door is read
-/// without its debug check against the cache, so a pair with a lying cylinder still has a frame —
-/// and `validate`, which reads this frame, still runs and catches the lie itself.
+/// **A planted lie in a cylinder's cache does not stop the pair's frame, nor how its axes stand.**
+/// The world door is read without its debug check against the cache, so a pair with a lying cylinder
+/// still answers both — and `validate`, which reads both, still runs and catches the lie itself.
 #[test]
 fn a_planted_cylinder_cache_does_not_stop_the_pair_frame() {
     use nacre_exact::{BigRat, CylinderRat, Rat};
@@ -1910,4 +1910,5 @@ fn a_planted_cylinder_cache_does_not_stop_the_pair_frame() {
     let (w, _, chain) = m.pair_frame([liar, c]).expect("the pair has a frame");
     assert_eq!(chain, None);
     assert_eq!(w.radius_rat(), Some(r(2)), "the statement, not the cache");
+    assert_eq!(m.cylinder_pair_relation(liar, c), Some(false));
 }

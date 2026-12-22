@@ -665,6 +665,9 @@ impl Model {
     /// Asked in the frame the two statements share — one motion, or both carried whole to the
     /// world (a rigid motion keeps the relation). `None` when neither holds: a relation the truth
     /// does not state.
+    ///
+    /// The world door reads the statements without the debug check against the caches, as
+    /// [`Model::pair_frame`] does and for its reason.
     #[doc(hidden)]
     pub fn cylinder_pair_relation(&self, a: Handle<Surface>, b: Handle<Surface>) -> Option<bool> {
         let (
@@ -684,8 +687,8 @@ impl Model {
             return Some(nacre_exact::parallel_rat(&da.dir(), &db.dir()));
         }
         let (wa, wb) = (
-            self.world_cylinder_rat(a).ok()?,
-            self.world_cylinder_rat(b).ok()?,
+            self.world_cylinder_rat_unchecked(a).ok()?,
+            self.world_cylinder_rat_unchecked(b).ok()?,
         );
         Some(nacre_exact::parallel_rat(&wa.dir(), &wb.dir()))
     }
@@ -725,24 +728,52 @@ impl Model {
         ))
     }
 
-    /// **What a [`Vertex::PairCurve`] definition names** — the `rank`-th vertex point of the two
-    /// cylinders' curve, read in the pair's frame ([`Model::pair_frame`]), or
-    /// [`PairPoint::NoPoint`] where the curve has none there. `None` where the pair has no frame.
-    ///
-    /// `validate` and the realization read this, so "does this definition name a point" is decided
-    /// here alone. A point where the two only touch is no vertex: no edge ends there.
+    /// **A plane's stored name, read in a cylinder's statement frame** — pulled back along the
+    /// cylinder's chain, leaf first, one node at a time. A node the plane recorded too (the same
+    /// motion at the end of the plane's own chain) leaves both statements in one frame; a node the
+    /// plane did not record is one its statement was carried through (an exact motion restates it) or
+    /// one that left it in place (the transform keeps a plane's statement through a motion only where
+    /// the motion fixes it). So an exact node is undone exactly ([`nacre_exact::AxisAffine`]), and any
+    /// other must fix the plane as it stands there. `None` for any other shape — a node the plane
+    /// recorded that the cylinder did not, or a turn off the quarters that moves the plane — since the
+    /// rank is never read from an approximation.
     #[doc(hidden)]
-    pub fn pair_curve_point(&self, cylinders: [Handle<Surface>; 2], rank: u8) -> Option<PairPoint> {
-        use nacre_exact::cylinder_pair::{PairCurve, PointKind, pair_curve};
-        let (c0, c1, chain) = self.pair_frame(cylinders)?;
-        let PairCurve::Curve { mut points, .. } = pair_curve(&c0, &c1) else {
-            return Some(PairPoint::NoPoint);
+    pub fn plane_in_frame(
+        &self,
+        plane: Handle<Surface>,
+        frame: Option<Handle<MotionNode>>,
+    ) -> Option<[nacre_exact::Rat; 4]> {
+        let mut name = *self.surface_name(plane)?.narrow()?;
+        let nodes = |leaf: Option<Handle<MotionNode>>| {
+            let mut out = Vec::new();
+            let mut at = leaf;
+            while let Some(h) = at {
+                out.push(self.motion(h).motion);
+                at = self.motion(h).parent;
+            }
+            out
         };
-        let rank = usize::from(rank);
-        if rank >= points.len() || points[rank].kind == PointKind::Isolated {
-            return Some(PairPoint::NoPoint);
+        let (cyl, mut own) = (nodes(frame), nodes(self.surface_motion(plane)));
+        own.reverse();
+        for motion in cyl {
+            if own.last() == Some(&motion) {
+                own.pop();
+                continue;
+            }
+            if !own.is_empty() {
+                return None;
+            }
+            name = match (motion.exact_affine(), motion) {
+                (Some(a), _) => a.inverse().plane_coeffs(name)?,
+                (None, Motion::Rotate { axis, .. })
+                    if nacre_exact::axis_rotation_fixes_plane(axis, &name) =>
+                {
+                    name
+                }
+                _ => return None,
+            };
         }
-        Some(PairPoint::Point(points.swap_remove(rank).at, chain))
+        own.is_empty().then_some(name)
     }
 
     /// A plane's name normal, in the frame its truth is written in.

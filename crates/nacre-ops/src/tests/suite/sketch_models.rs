@@ -65,6 +65,7 @@ fn brep_digest(m: &Model, s: Handle<Solid>) -> BrepDigest {
                         let curve = match &m.edge_curve(he.edge) {
                             nacre_geom::Curve::Line(_) => "line",
                             nacre_geom::Curve::Ellipse(_) => "circle",
+                            nacre_geom::Curve::PairArc(_) => "pair",
                         };
                         edges.push((carriers.join("+"), curve, e.vertices[0] == e.vertices[1]));
                     }

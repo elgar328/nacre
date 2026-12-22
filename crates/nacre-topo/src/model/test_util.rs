@@ -77,6 +77,27 @@ impl Model {
         self.shells.push(Shell { faces })
     }
 
+    /// Push an edge that says `vertices` and `piece` of `like`'s carriers and is realized as `like`
+    /// is — test-only: [`Model::push_edge`] refuses an end or a piece the carriers' curve does not
+    /// have, and what `validate` says of one has to be planted.
+    #[cfg(any(test, feature = "test-util"))]
+    pub fn push_edge_unchecked(
+        &mut self,
+        like: Handle<Edge>,
+        vertices: [Handle<Vertex>; 2],
+        piece: EdgePiece,
+    ) -> Handle<Edge> {
+        let surfaces = self.edge(like).surfaces;
+        let cache = self.edge_cache(like).clone();
+        let h = self.edges.push(Edge {
+            surfaces,
+            vertices,
+            piece,
+        });
+        self.edge_cache.push(cache);
+        h
+    }
+
     /// Push a face **without its invariant** — test-only.
     ///
     /// `validate`'s own tests have to plant models that are wrong: a loop that does not close, a

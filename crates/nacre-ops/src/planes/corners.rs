@@ -507,6 +507,8 @@ pub(super) fn corner_of(
         nacre_geom::Curve::Ellipse(_) => {
             return arc_of(model, face, he);
         }
+        // Two cylinders' curve has no spelling here.
+        nacre_geom::Curve::PairArc(_) => return Err(CornerFail::Shape),
     }
     start_corner(paid, model, he)
 }

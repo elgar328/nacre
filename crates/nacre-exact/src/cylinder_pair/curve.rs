@@ -165,7 +165,14 @@ struct Touch {
 /// **The curve two cylinders share**: what it is made of, and where it gets its vertices.
 /// Exact and total.
 pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
-    curve_of(&Pair::new(c0, c1))
+    Pair::new(c0, c1).curve()
+}
+
+impl Pair {
+    /// [`pair_curve`] of the two.
+    pub fn curve(&self) -> PairCurve {
+        curve_of(self)
+    }
 }
 
 /// [`pair_curve`] for a pair already read.

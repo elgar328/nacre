@@ -776,11 +776,12 @@ fn transform_solid(
         // an edge between two faces on one surface may carry another surface (`validate` allows
         // it), and that carrier is not in `surf_map`, so the lookup panics. No solid in the suite
         // or the census has one (todo); `push_edge` re-canonicalizes the pair. A rigid image keeps what
-        // decided the source edge's curve: its endpoints stay apart (`Coincident`), and the
-        // plane–axis relation is a relation of directions a rigid motion keeps
-        // (`Model::plane_cylinder_relation` reads the moved statements through their chains, so
-        // `Oblique`/`Unstated` cannot appear where the source derived). A refusal here is
-        // mapped to the honest reject rather than a panic all the same.
+        // decided the source edge's curve: its endpoints stay apart (`Coincident`), and how a plane
+        // and an axis stand is a relation of directions (`Model::plane_cylinder_relation` reads the
+        // moved statements through their chains). An edge on the curve two cylinders share can still
+        // be refused here: two cylinders under different motions share no frame after a turn off the
+        // quarters (`Unstated`), and the moved numbers of a pair next to a singular one can come out
+        // as a singular pair's (`Degenerate`).
         let new_e = crate::realize::push_edge_realized(
             model,
             [surf_map[&e.surfaces[0]], surf_map[&e.surfaces[1]]],

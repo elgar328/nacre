@@ -6,15 +6,15 @@
 //! [`to_step_solids`] return the file as text.
 //!
 //! Coverage: planar + cylindrical b-rep — `Surface::{Plane, Cylinder}` bounded by
-//! `Curve::{Line, Ellipse}` (a whole cylinder: two seam vertices, two full-circle rims, and a
-//! lateral bounded by those two rims — one its outer bound, the other an inner one). AP242
-//! Edition 4 is stamped by the writer.
+//! `Curve::{Line, Ellipse, PairArc}`, the last as a B-spline (a whole cylinder: two seam vertices,
+//! two full-circle rims, and a lateral bounded by those two rims — one its outer bound, the other
+//! an inner one). AP242 Edition 4 is stamped by the writer.
 
 // The writer is confined to this crate; the rest of the kernel knows no STEP.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 use brep_to_step::{
-    Bound, Curve as StepCurve, Edge as StepEdge, Face, Frame, Header,
+    Bound, Curve as StepCurve, Edge as StepEdge, Face, Frame, Header, NurbsCurve,
     Orientation as StepOrientation, StepWriter, Surface as StepSurface, Units,
     Vertex as StepVertex, VoidShellNormals,
 };
@@ -25,7 +25,10 @@ use nacre_topo::{Edge, Model, Orientation, Shell, Solid, SurfaceCache, Vertex};
 use std::collections::HashMap;
 use std::io::{self, Write};
 
+mod pair_spline;
 mod uncertainty;
+use pair_spline::{Fits, PairSpline};
+use uncertainty::uncertainty_with;
 pub use uncertainty::{NotProven, Uncertainty, uncertainty};
 
 /// A failure while translating a [`Model`] to STEP.
@@ -71,7 +74,10 @@ impl From<brep_to_step::Error> for StepError {
 /// Export every live solid in `model` to AP242 STEP text.
 ///
 /// Planar and cylindrical faces (`Surface::{Plane, Cylinder}`) bounded by lines, circles and
-/// ellipses, whole or in arcs (`Curve::{Line, Ellipse}`); a whole rim is a closed edge
+/// ellipses, whole or in arcs (`Curve::{Line, Ellipse}`), and by the curve two cylinders share
+/// (`Curve::PairArc`), which the format has no name for: it is written as a B-spline of degree 5,
+/// cut finer until its written numbers get no nearer to the two cylinders, or into 4,096 pieces.
+/// A whole rim is a closed edge
 /// (`vertices: [v, v]`, start == end, `v` its seam vertex) that emits a closed STEP `CIRCLE` or
 /// `ELLIPSE`. A solid with cavity shells is exported as a `BREP_WITH_VOIDS`. Coordinates are
 /// emitted in millimetres (nacre is unitless; STEP needs a unit). Each solid is one STEP part,
@@ -153,7 +159,8 @@ fn build_step<W: Write>(
         originating_system: concat!("nacre ", env!("CARGO_PKG_VERSION")).to_owned(),
         ..Header::default()
     };
-    let units = match uncertainty(model, solids) {
+    let mut fits = Fits::new();
+    let units = match uncertainty_with(model, solids, &mut fits) {
         Uncertainty::Proven(u) => Units {
             uncertainty: u,
             ..Units::default()
@@ -173,7 +180,7 @@ fn build_step<W: Write>(
         let mut vmap: HashMap<Handle<Vertex>, StepVertex> = HashMap::new();
         let mut emap: HashMap<Handle<Edge>, StepEdge> = HashMap::new();
 
-        let outer = build_shell_faces(&mut b, model, solid.outer, &mut vmap, &mut emap)?;
+        let outer = build_shell_faces(&mut b, model, solid.outer, &mut vmap, &mut emap, &mut fits)?;
         if solid.cavities.is_empty() {
             b.solid(part, &outer)?;
         } else {
@@ -185,7 +192,7 @@ fn build_step<W: Write>(
             let mut voids = Vec::with_capacity(solid.cavities.len());
             for &cavity in &solid.cavities {
                 voids.push(build_shell_faces(
-                    &mut b, model, cavity, &mut vmap, &mut emap,
+                    &mut b, model, cavity, &mut vmap, &mut emap, &mut fits,
                 )?);
             }
             b.solid_with_voids(part, &outer, &voids, VoidShellNormals::AwayFromMaterial)?;
@@ -205,6 +212,7 @@ fn build_shell_faces<W: Write>(
     shell: Handle<Shell>,
     vmap: &mut HashMap<Handle<Vertex>, StepVertex>,
     emap: &mut HashMap<Handle<Edge>, StepEdge>,
+    fits: &mut Fits,
 ) -> Result<Vec<Face>, StepError> {
     let mut face_ids = Vec::new();
     for &fh in &model.shell(shell).faces {
@@ -234,9 +242,16 @@ fn build_shell_faces<W: Write>(
         let orientation = step_orientation(face.orientation);
 
         let mut bounds = Vec::with_capacity(1 + face.inner.len());
-        bounds.push(Bound::outer(build_loop(b, model, &face.outer, vmap, emap)?));
+        bounds.push(Bound::outer(build_loop(
+            b,
+            model,
+            &face.outer,
+            vmap,
+            emap,
+            fits,
+        )?));
         for inner in &face.inner {
-            bounds.push(Bound::inner(build_loop(b, model, inner, vmap, emap)?));
+            bounds.push(Bound::inner(build_loop(b, model, inner, vmap, emap, fits)?));
         }
 
         face_ids.push(b.face(surface, orientation, &bounds)?);
@@ -251,6 +266,7 @@ fn build_loop<W: Write>(
     lp: &nacre_topo::Loop,
     vmap: &mut HashMap<Handle<Vertex>, StepVertex>,
     emap: &mut HashMap<Handle<Edge>, StepEdge>,
+    fits: &mut Fits,
 ) -> Result<Vec<(StepEdge, StepOrientation)>, StepError> {
     let mut edges = Vec::with_capacity(lp.half_edges.len());
     for he in &lp.half_edges {
@@ -259,7 +275,7 @@ fn build_loop<W: Write>(
         } else {
             StepOrientation::Reversed
         };
-        edges.push((build_edge(b, model, he.edge, vmap, emap)?, along));
+        edges.push((build_edge(b, model, he.edge, vmap, emap, fits)?, along));
     }
     Ok(edges)
 }
@@ -270,6 +286,7 @@ fn build_edge<W: Write>(
     eh: Handle<Edge>,
     vmap: &mut HashMap<Handle<Vertex>, StepVertex>,
     emap: &mut HashMap<Handle<Edge>, StepEdge>,
+    fits: &mut Fits,
 ) -> Result<StepEdge, StepError> {
     if let Some(&id) = emap.get(&eh) {
         return Ok(id);
@@ -299,6 +316,19 @@ fn build_edge<W: Write>(
                     semi_axis_2: w.semi_2,
                 }
             }
+        }
+        // The spline the uncertainty was proven on, fitted from one vertex's written point to the
+        // other's.
+        Curve::PairArc(arc) => {
+            let spline = fits.entry(eh).or_insert_with(|| PairSpline::of(arc));
+            let (knots, multiplicities) = spline.knots();
+            StepCurve::Nurbs(NurbsCurve {
+                degree: nacre_geom::PAIR_FIT_DEGREE,
+                control_points: spline.control_points.clone(),
+                weights: None,
+                knots,
+                multiplicities,
+            })
         }
     };
     let sv0 = build_vertex(b, model, v0, vmap)?;

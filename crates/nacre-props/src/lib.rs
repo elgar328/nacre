@@ -38,7 +38,8 @@ pub struct MassProps {
 pub enum PropsError {
     /// A boundary these properties have no value for: a solid with no vertex to bound, a face
     /// whose loop is empty or encloses no area, a solid of zero volume asked for its centroid, or
-    /// a one-edge loop that is not a full circle.
+    /// a one-edge loop that is not a full circle, or an edge where two cylinders whose axes are not
+    /// parallel meet.
     UnsupportedBoundary,
 }
 
@@ -236,6 +237,7 @@ pub fn bounds(model: &Model, solid: Handle<Solid>) -> Result<(Point3, Point3), P
                         // is still a bound.
                         grow(curve.center(), curve.half_extent());
                     }
+                    Curve::PairArc(_) => return Err(PropsError::UnsupportedBoundary),
                 }
             }
         }
@@ -336,7 +338,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
         .iter()
         .all(|he| match edge_curve(model, *he) {
             Curve::Line(_) => true,
-            Curve::Ellipse(_) => false,
+            Curve::Ellipse(_) | Curve::PairArc(_) => false,
         });
 
     if all_lines {
@@ -353,7 +355,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
         // decline, and `nacre-validate::loop_winding` names it as its own landing site.)
         match &edge_curve(model, outer.half_edges[0]) {
             Curve::Ellipse(curve) => Ok((curve.area(), curve.center())),
-            Curve::Line(_) => Err(PropsError::UnsupportedBoundary),
+            Curve::Line(_) | Curve::PairArc(_) => Err(PropsError::UnsupportedBoundary),
         }
     } else {
         // **The mixed arm**: a loop of chords and circular arcs. The chord polygon is
@@ -376,7 +378,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
             .iter()
             .find_map(|&he| match &edge_curve(model, he) {
                 Curve::Ellipse(c) => Some(c.plane_normal()),
-                Curve::Line(_) => None,
+                Curve::Line(_) | Curve::PairArc(_) => None,
             })
             .ok_or(PropsError::UnsupportedBoundary)?;
         let base = points[0];
@@ -393,6 +395,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
             let c = match edge_curve(model, *he) {
                 Curve::Line(_) => continue,
                 Curve::Ellipse(c) => c,
+                Curve::PairArc(_) => return Err(PropsError::UnsupportedBoundary),
             };
             let [va, vb] = model.edge(he.edge).vertices;
             let t0 = c.angle_of(model.vertex_point(va));
@@ -505,6 +508,7 @@ fn lateral_moments(
             let c = match edge_curve(model, he) {
                 Curve::Line(_) => continue, // straight: a ruling, at one θ ⇒ dθ = 0
                 Curve::Ellipse(c) => c,
+                Curve::PairArc(_) => return Err(PropsError::UnsupportedBoundary),
             };
             let z = axial_of(c.center()) - z0;
             let [tb, tc] = c.axial_trig();

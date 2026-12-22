@@ -43,7 +43,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 
 **의존의 규칙.**
 - 제품 경로에서 `nacre-ops` 는 `nacre-tess`·`nacre-validate`·`nacre-props`·`nacre-step` 에, `nacre-exact` 는 `nacre-predicates` 에 의존하지 않는다 — 시험 전용 dev-dependency 로만 쓴다(발행되는 라이브러리의 의존 표면이 깨끗하게 남는다). 형제 사이의 dev-dependency 를 path 로만 적는 까닭은 루트 `Cargo.toml` 의 주석.
-- 기하는 위상을 모르고(순수 수학), 위상은 기하를 **캐시 값으로** 든다(`SurfaceCache` 의 팔이 geom 의 `Plane`·`Cylinder` 를, `EdgeCache` 의 팔이 `Line`·`Ellipse` 를). 진실은 topo 자신의 타입이고 geom 은 그 실현이다.
+- 기하는 위상을 모르고(순수 수학), 위상은 기하를 **캐시 값으로** 든다(`SurfaceCache` 의 팔이 geom 의 `Plane`·`Cylinder` 를, `EdgeCache` 의 팔이 `Line`·`Ellipse`·`PairArc` 를). 진실은 topo 자신의 타입이고 geom 은 그 실현이다.
 - `Store`/`Handle` 은 최하위 `nacre-store` 에 있어 위의 크레이트가 자유롭게 참조한다. 곡면 아레나가 드는 진실(`Handle<MotionNode>` 를 든 topo 타입)을 topo 아래 크레이트는 이름 지을 수 없으므로 **`nacre-geom` 은 `Handle` 을 갖지 않는다.**
 - `nacre-predicates` 는 어떤 `nacre-*` 에도 의존하지 않는다 — 평면 계수·좌표를 평범한 배열로만 받아, nacre 밖으로 떼어 내 단독으로 공개할 수 있게 둔다(「`nacre-predicates` 는 순수 수치층이다」).
 - **외부 의존.** exact 유리수는 손수 짓지 않는다 — 손수 지은 유리수의 버그는 exactness 목표를 훼손한다. `nacre-exact` 는 `num-rational`(+`num-traits`·`num-bigint`·`num-integer`)과 `astro-float` 를 쓴다(MIT/Apache·순수 Rust; 그 매니페스트의 주석).
@@ -115,7 +115,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
    규칙 5 의 모델 크기 문턱보다 엄격한 쪽이다. 0 이 아님이 증명된 벡터(비스듬한 림 기울기)는 바닥 없이 제 크기로
    읽는다. 반올림보다 먼저 물으므로 어느 단에서 결정해도 답이 같다.
    캐시는 값과 함께 «무엇이 증명됐나»를 든다 — 정점은 `PointCache`(`Realized` 만 축별
-   경계), 곡면은 `PlaneCache`·`CylinderCache`, 간선은 `LineCache`·`EllipseCache`(같은 `Cache` — `Realized` 는 수마다 경계); 저장된 tol 은 없다(`PointCache` doc). **f64 좌표는 즉석에서 다시 풀지
+   경계), 곡면은 `PlaneCache`·`CylinderCache`, 간선은 종류마다 하나(같은 `Cache` — `Realized` 는 수마다 경계); 저장된 tol 은 없다(`PointCache` doc). **f64 좌표는 즉석에서 다시 풀지
    않는다 — 표에서 읽는다**(판정마다 정의를 다시 지으면 회전 불리언 시간의 77% — `plane_def` doc,
    「가지 말 것」). 메시가 곡선 위에 새로 찍는 샘플점은 이 통로 밖이다 — 보기의 수라 libm 으로 짓는다.
    최근접 f64 는 STEP 의 약속이고, STEP 은 원을 곡선으로 내보내 샘플을 쓰지 않는다.
@@ -407,6 +407,8 @@ pub enum Curve {
     /// 온전한 원 = 같은 정점이 양 끝(`[v, v]`, 위상 층 절의 rim 규칙) — Line 과 같은
     /// carrier-vs-trim. brep-to-step `Curve::Circle`·`Curve::Ellipse`(끝점 동일 여부로 온전/호 구분)과 정합.
     Ellipse(Ellipse),
+    /// 두 원통의 교선 한 구간(「STEP 연결」).
+    PairArc(Box<PairArc>),
     // 계획: `Nurbs(NurbsCurve)` 도 생산자가 붙을 때 온다(평가기 `NurbsCurve` 는 이미 있다).
 }
 ```
@@ -429,7 +431,7 @@ pub enum Curve {
 
 판정 술어는 다시 둘로 나뉜다: **명시 좌표점(f64 격자 위)은 direct 술어**(orient3d 등, 좌표를 직접 받음)로, **교차로 정의된 점은 indirect 술어**(implicit point = "어느 원시 요소들의 교차인지"라는 정의를 받아 좌표를 만들지 않고 부호를 정확히 계산 — Attene 2020)로 판정한다. 이유: 교차점을 f64 좌표로 만드는 순간 오차가 끼고, "정확한 direct 술어 × 부정확한 입력 = 부정확한 답"이 되기 때문. indirect 술어는 그 구멍을 닫는다(정의째 받으므로 부정확한 중간 좌표가 없음). 둘은 같은 확장 산술 바닥(`geometry-predicates`)을 공유하며, indirect 층은 `nacre-predicates`가 그 위에 쌓는다 — `indirect_cmp_coord`·`indirect_plane_side` 가 그것이다. indirect predicate가 작동하려면 점이 "정의를 보유"해야 하므로, **점이 정의를 갖는다**는 결정(위상 층 절)이 그 전제다 — 판정이 필요하면 indirect 술어, 좌표가 필요하면 **정의에서 실현한다**(위 `realize_vertex`; 둘은 대체가 아니라 역할 분담).
 
-**STEP 연결(계획).** STEP 의 `surface_curve`/`intersection_curve`(3D curve + 곡면별 pcurve + master 지정)에 대응하는 것은 `Curve` 의 변종 하나가 아니다 — 그런 변종은 `Handle<Surface>` 를 들어야 하므로 이 크레이트가 표현할 수 없다. 그 내용은 진실/캐시 선을 따라 갈린다: **«어느 두 곡면인가»는 이미 간선의 진실**(`Edge::surfaces`, 담체 두 면)이고, **근사 곡선과 그 오차는 간선의 캐시**(`EdgeCache` — 곡선과 그 증명된 경계)다. 계획: 직선·타원 밖의 곡면 교차(M6 의 대수 교선, M7 의 행진 교선)는 그 캐시의 새 팔로 들어오고(오차는 그 팔의 경계), pcurve 가 갈 자리도 거기다.
+**STEP 연결.** STEP 의 `intersection_curve`(3D curve + 곡면별 pcurve)에 대응하는 `Curve` 변종은 없다 — `Handle<Surface>` 를 들어야 한다. **«어느 두 곡면의 어느 조각인가»는 간선의 진실**이고, 두 원통의 교선(`Curve::PairArc`)은 두 원통 캐시의 수에서 닫힌 꼴로 평가한다. **근사는 캐시가 아니라 소비자의 것**이다 — STEP 에는 그 곡선의 이름이 없어 내보낼 때 5차 B-스플라인으로 맞추고, 쓴 제어점의 틈을 증명해 불확도에 싣는다(`pair_spline`).
 
 ## 위상 층 (`nacre-topo`)
 
@@ -465,7 +467,7 @@ census 는 결과 정점마다 묻는다), `Ceiling`·`Unrealized` 의 좌표는
 
 **간선의 진실은 «담체 둘 + 끝점 둘»이다.** 실현된 곡선은 필드가 아니라 곁의 캐시(`Model::edge_cache`,
 `EdgeCache`)다 — 담체와 끝점이 그것을 정한다(`Model::derive_edge_curve`). `Model::push_edge` 가 캐시를
-함께 채우고, `Model::rebuild_edge_cache` 가 통째로 버리고 재생한다. 값 가운데 topo 가 진실에서 못 내는 것 —
+함께 채우고, `Model::rebuild_edge_cache` 가 통째로 버리고 재생한다(정밀해진 캐시의 수로는 못 짓는 곡선만 있던 것을 둔다). 값 가운데 topo 가 진실에서 못 내는 것 —
 세계 이름 없는 평면이 낀 직선의 방향, 세계 진술 없는 원통의 림 중심과 기울어진 림의 기울기(그 사슬을 재생해야 한다) — 은 유도가 자기 길로 답하지 못할 때만
 push 하는 쪽에 묻는다(`EdgeGiven`; ops 깔때기 `push_edge_realized` 가 실현해 답한다). «진실이 여기서
 답하나»는 그래서 topo 한 곳에서만 정해진다. **곡선의 종류도 진실이 정한다** —
@@ -1306,10 +1308,11 @@ pub enum CacheStanding { Unrealized, Ceiling, Realized }  // 표지 — 순서�
 //   raw push 둘뿐이고 다시 쓰는 자리는 제자리에서 고친다(`SurfaceCache::refigure` — 이름이 인자가 아니므로
 //   기하를 고쳐 쓰다 이름을 떨어뜨릴 수 없다).
 
-pub enum EdgeCache { Line { cache: LineCache }, Ellipse { cache: EllipseCache } }
+pub enum EdgeCache { Line { cache: LineCache }, Ellipse { cache: EllipseCache }, PairArc { cache: Box<PairArcCache> } }
 //   .line() · .ellipse() · .standing() · .to_geom() -> Curve · .distance_and_allowance(p, β)
 pub type LineCache = Cache<nacre_geom::Line, LineBound>;
 pub type EllipseCache = Cache<nacre_geom::Ellipse, EllipseBound>;
+pub type PairArcCache = Cache<nacre_geom::PairArc, PairArcBound>;
 //   곡면처럼 종류마다 팔이고 `Realized` 의 뜻도 같다; 곡선은 가장 덜 아는 조각의 표지를 진다(`EdgeCache` doc).
 //   담체와 끝점이 곡선을 정한다(`derive_edge_curve`). `rebuild_edge_cache` 가 통째로 버리고 재생한다.
 //   topo 가 진실에서 못 내는 조각(`EdgeGiven` 의 필드)은 유도가 push 하는 쪽에 묻는다 — 답은 `Road`(경계와
@@ -2608,6 +2611,7 @@ pub fn validate(model: &Model) -> Vec<Violation>;   // 빈 벡터 = 유효
 | `EdgeAcrossShells` | 엣지는 한 셸 안에서 두 번 쓰인다(셸은 닫힌 경계 하나) — 둘로 갈린 경계는 솔리드 단위 사용 수도 오일러도 못 본다. |
 | `NonManifoldVertex` | 정점의 면 링크가 원 하나다 — 모든 엣지가 다양체여도 두 솔리드가 꼭짓점 하나로만 닿는 «핀치»를 잡는다(`nacre_topo::nonmanifold_vertices`). |
 | `VertexCarrierMismatch` | 정점 정의의 운반 곡면 종류가 변종의 주장과 맞는다: `ThreePlane` 은 평면 셋, `OnSeam` 은 평면 둘이 아니다(평면 둘의 교선 위 점은 세 평면 교차로 표현되는 진실이다). 불변식은 변종마다 따로다. |
+| `EdgePieceMismatch` | 간선의 `piece` 가 두 담체의 교선에서 끝 둘 사이의 구간을 이름한다(정확; 틀에서 안 읽히면 묻지 않는다). |
 | `EdgeCarrierMismatch` | 엣지가 진술한 `Edge::surfaces` 쌍이 그 엣지를 쓰는 두 면의 곡면 다중집합과 같다 — 두 면이 한 곡면 위에 있으면 쌍이 그 곡면을 든다(다른 하나는 선을 담는 평면). 자기인접 `[s, s]` 는 어느 곡면에도 금지(seam 간선은 없다). 운반 곡면은 유도가 아니라 진술이므로 불일치는 생산자 버그이고, 틀린 운반에서 유도된 곡선 캐시는 조용히 틀린 기하가 된다. |
 | `VertexNamesAbsentSurface` | 살아 있는 정점마다 정의가 부르는 곡면이 그 정점을 쓰는 면들의 곡면이다 — 꼭짓점은 제 면들이 만나는 자리이고, 다른 곡면 위에 우연히 놓였다고 그 곡면으로 이름 짓지 않는다(「점의 이름」의 첫 원리). `EdgeCarrierMismatch` 의 정점 짝이되 더 엄격하다: 한 평면 위 두 면 사이의 호 간선은 원통을 담체로 진술하지만, 그 호 끝의 정점은 거기 닿는 면들로 이름 짓는다. |
 | `VertexOffCurve` | 엣지에 묶인 정점이 그 엣지 곡선 위에, 두 캐시의 경계가 허락하는 거리 안(실현된 두 캐시만). |
@@ -2661,7 +2665,7 @@ indirect 술어는 틀려도 대부분의 입력에서 맞는 답이 나와 버�
 
 ### STEP 라운드트립(자기 출력 되읽기)
 
-nacre 가 쓴 STEP 을 step-io **리더로 되읽어** 구조를 비교한다. 외부 파일 import 가 아니라 «방금 쓴 것»이므로 healing 이 필요 없다. 직선·타원 밖의 교선은 M6 에서 처음 생기고, 그 엔티티 묶음이 왕복 검증 대상이 되는 것도 그때다(「STEP 연결(계획)」).
+nacre 가 쓴 STEP 을 step-io **리더로 되읽어** 구조를 비교한다. 외부 파일 import 가 아니라 «방금 쓴 것»이므로 healing 이 필요 없다. 두 원통의 교선은 파일의 제어점과 매듭만으로 증명된 틈을 정수로 다시 잰다.
 
 ## 마일스톤 사다리
 
@@ -2898,3 +2902,4 @@ M7 은 열린 연구다. M6 까지가 «확실히 되는» 영역이고, M7 은 
 | 픽스처의 배치를 꼭짓점 캐시의 f64 투영으로 정하기(면적중심 대신) | 같은 1ulp 가 남는다 — X·Y 로 돈 블록의 면에서 꼭짓점 캐시를 `face_plane` 의 f64 축에 투영하면 `1.9999999999999998`·`2.0000000000000004` 이고 정확한 프레임 좌표는 `(0, 0)`…`(−2, 2)` 다. 투영하는 f64 축과 내적이 이미 반올림이다 | 스파이크 |
 | 정점–곡면·곡선 검사(`VertexOffSurface`·`VertexOffDefinition`·`VertexOffCurve`)를 절대 상수 `EPS_CONSTRUCTED`(1e-9)로, 또는 거기에 거리 계산의 반올림(`distance_eps`)을 더해 | 비스듬한 프리즘 ∪ 상자를 1.23·10^k 에 지으면 곡면 검사가 k = 7 에서 4+4, k = 8 에서 16+16, 곡선 검사가 1.2·10⁷ 에서 1, 1.2·10⁸ 에서 11 을 거짓으로 울렸고, `distance_eps` 는 한 쌍도 구하지 못했다 — 잔차는 정점과 앵커의 반 ulp 다. 작은 모델에는 눈이 멀다(모서리 5·10⁻⁸ 사면체를 10⁻¹⁵ 민 정점을 통과시켰다). 허락은 두 캐시의 증명된 경계에서 유도한다(`SurfaceCache::distance_and_allowance`·`EdgeCache::distance_and_allowance`) | — |
 | 일부만 그려진 원에서 셀의 먼 꼭짓점으로 원의 안팎을 읽기 | 닫힌 곡선만 평면을 가른다 — 셀이 호의 끝을 돌아 반대쪽까지 이어져 먼 꼭짓점이 다른 쪽을 말한다. 불리언 스윕의 경보 138건이 모두 이 꼴이고, 호 30,926개의 라벨은 CSG 기준과 전부 일치했다. 호 중점 바로 옆 두 점을 호의 두 윤곽에 묻는다 — `disk_side_probe::witness` | — |
+| 두 원통의 교선을 스플라인으로 캐시에 들기 | 맞춤의 공차가 캐시에 들어가 `Realized` 가 «올바른 반올림»이 아니게 되고, 정밀도가 push 때 굳는다. 두 원통의 수에서 닫힌 꼴로 평가하고 근사는 소비자가 한다 | — |

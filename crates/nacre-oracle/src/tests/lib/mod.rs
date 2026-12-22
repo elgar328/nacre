@@ -127,6 +127,7 @@ mod booleans;
 mod nonconvex;
 mod oblique;
 mod orientation;
+mod pairs;
 mod pockets_and_sweeps;
 mod props;
 mod rotated;

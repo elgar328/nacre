@@ -75,7 +75,7 @@ pub(crate) fn collect_planes(
                         .iter()
                         .any(|he| match &model.edge_curve(he.edge) {
                             nacre_geom::Curve::Line(_) => false,
-                            nacre_geom::Curve::Ellipse(_) => true,
+                            nacre_geom::Curve::Ellipse(_) | nacre_geom::Curve::PairArc(_) => true,
                         });
                 let stated = matches!(
                     model.surface(face.surface),

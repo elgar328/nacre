@@ -493,10 +493,11 @@ pub enum RejectReason {
     ///
     /// **A backstop**, classified `SuspectedDefect`.
     ObliqueCircleClass,
-    // `nacre_topo::EdgeDecline::TwoCylinders` (two cylinders that do not meet on a line, or one
-    // cylinder on both sides — the `(C, C)` straight edge `assembly::reconstruct` hands on) and
-    // `nacre_topo::EdgeDecline::Degenerate` (a rim the truth states and the cache cannot build),
-    // mapped by `assembly::reconstruct::edge_refused`. An operand with an edge between two of its
+    // `nacre_topo::EdgeDecline::TwoCylinders` (two cylinders that do not meet on a line and no
+    // piece of their curve named, or one cylinder on both sides — the `(C, C)` straight edge
+    // `assembly::reconstruct` hands on), `nacre_topo::EdgeDecline::NoPiece` (a piece that is none
+    // of the curve's) and `nacre_topo::EdgeDecline::Degenerate` (a curve the truth states and the
+    // cache cannot build), mapped by `assembly::reconstruct::edge_refused`. An operand with an edge between two of its
     // own cylinders is refused at the entry as `Self::CylinderPairEdge`. Nothing raises it.
     /// **The curve of a result edge could not be computed**, for a reason no earlier check names —
     /// for example two cylinders that do not meet on a line, one cylinder on both sides of the

@@ -1356,7 +1356,7 @@ fn tangency_rows(
                     .iter()
                     .filter(|he| match &model.edge_curve(he.edge) {
                         nacre_geom::Curve::Line(_) => false,
-                        nacre_geom::Curve::Ellipse(_) => true,
+                        nacre_geom::Curve::Ellipse(_) | nacre_geom::Curve::PairArc(_) => true,
                     })
                     .count();
                 #[allow(clippy::print_stderr)]
@@ -2315,7 +2315,8 @@ fn line_runs_through_face(
                     starts.push(Some(read(corner_of(paid, model, face, lp, he))?));
                     rounds.push(None);
                 }
-                nacre_geom::Curve::Ellipse(_) => {
+                // `corner_of` refuses the last by name.
+                nacre_geom::Curve::Ellipse(_) | nacre_geom::Curve::PairArc(_) => {
                     starts.push(
                         (k > 1)
                             .then(|| read(start_corner(paid, model, he)))

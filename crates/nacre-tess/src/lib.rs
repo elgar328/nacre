@@ -97,6 +97,10 @@ pub enum TessError {
     ///   boundary curves are within it by the first point.
     // A face's triangulation is held to the budget by `within_budget`.
     OverBudget,
+    /// An edge runs where two cylinders whose axes are not parallel meet
+    /// ([`nacre::geom::Curve::PairArc`](nacre_geom::Curve::PairArc)), a curve this tessellator does
+    /// not sample. No operation makes such an edge yet.
+    PairCurveEdge,
 }
 
 impl std::fmt::Display for TessError {
@@ -106,6 +110,7 @@ impl std::fmt::Display for TessError {
             Self::SelfTouchingBoundary => "a face's boundary touches itself",
             Self::HoleWinding => "a hole winds the same way as its outer ring",
             Self::OverBudget => "the mesh cannot keep the budget: a curve would need more than the finest sampling, or a face's triangulation left an edge or a facet outside it",
+            Self::PairCurveEdge => "an edge runs where two cylinders whose axes are not parallel meet, a curve that is not sampled",
         })
     }
 }
@@ -446,12 +451,21 @@ struct Finished {
 /// it gives none, the curve stands on a set of its own, its count and its two ends.
 ///
 /// [`TessError::OverBudget`] where a set would hold more than the finest sampling ([`walk`]) —
-/// before any face is drawn, so a model refused there reports that first.
+/// before any face is drawn, so a model refused there reports that first. Before any set,
+/// [`TessError::PairCurveEdge`] where a live edge is on a curve no set samples: past here every
+/// curve is a line or an ellipse.
 fn theta_sets<'m>(
     model: &'m Model,
     cfg: &TessConfig,
     reach: &nacre_topo::Reachable,
 ) -> Result<(LiveFaces<'m>, ThetaSets), TessError> {
+    let mut i = 0u32;
+    while let Some(eh) = model.edge_handle_at(i) {
+        i += 1;
+        if reach.edges.contains(&eh) && matches!(model.edge_curve(eh), Curve::PairArc(_)) {
+            return Err(TessError::PairCurveEdge);
+        }
+    }
     let live: LiveFaces<'m> = (0..model.face_count() as u32)
         .filter_map(|i| model.face_handle_at(i))
         .map(|h| (h, model.face(h)))
@@ -486,12 +500,13 @@ fn theta_sets<'m>(
 }
 
 /// The circle or ellipse edge `e` runs on — a curve sampled at a θ set's columns — or `None` for a
-/// straight edge, which has no columns of its own. The `match` is exhaustive, so a third kind of
+/// straight edge, which has no columns of its own. The `match` is exhaustive, so another kind of
 /// curve is a compile error here and its author says how it is sampled.
 fn rim_of(model: &Model, e: Handle<Edge>) -> Option<Ellipse> {
     match model.edge_curve(e) {
         Curve::Line(_) => None,
         Curve::Ellipse(c) => Some(c),
+        Curve::PairArc(_) => unreachable!("`theta_sets` refuses it"),
     }
 }
 
@@ -550,6 +565,7 @@ fn sample_edges(
                 vertex_of(t, &mut vmap, model, edge.vertices[1]),
             ],
             Curve::Ellipse(c) => sample_curve(t, &mut vmap, model, eh, edge, c, sets.of(eh)),
+            Curve::PairArc(_) => unreachable!("`theta_sets` refuses it"),
         };
         t.by_edge.insert(eh, polyline);
     }
@@ -664,10 +680,7 @@ impl FaceThetas {
     fn of_face(cfg: &TessConfig, model: &Model, face: &Face, cyl: &Cylinder) -> Option<FaceThetas> {
         let half_edges = || loops_of(face).flat_map(|lp| &lp.half_edges);
         let curves: Vec<Ellipse> = half_edges()
-            .filter_map(|he| match &model.edge_curve(he.edge) {
-                Curve::Ellipse(c) => Some(*c),
-                Curve::Line(_) => None,
-            })
+            .filter_map(|he| rim_of(model, he.edge))
             .collect();
         let vertices = half_edges().flat_map(|he| model.edge(he.edge).vertices);
         FaceThetas::new(cfg, model, *cyl, &curves, vertices)
@@ -1922,10 +1935,7 @@ fn cylinder_chart(
     let curves = || {
         loops_of(face)
             .flat_map(|lp| &lp.half_edges)
-            .filter_map(|he| match model.edge_curve(he.edge) {
-                Curve::Ellipse(c) => Some((he.edge, c)),
-                Curve::Line(_) => None,
-            })
+            .filter_map(|he| rim_of(model, he.edge).map(|c| (he.edge, c)))
     };
     for (e, c) in curves().filter(|(_, c)| c.is_circle()) {
         let s = station(cyl, &c);

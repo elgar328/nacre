@@ -2055,7 +2055,7 @@ pub struct RimCentreAudit {
 #[cfg(any(test, feature = "test-util"))]
 pub fn audit_rim_centre(model: &Model, e: Handle<Edge>, bits: usize) -> Option<RimCentreAudit> {
     let circle = match model.edge_curve(e) {
-        nacre_geom::Curve::Line(_) => return None,
+        nacre_geom::Curve::Line(_) | nacre_geom::Curve::PairArc(_) => return None,
         nacre_geom::Curve::Ellipse(circle) => circle,
     };
     let s = model.edge(e).surfaces;
@@ -2380,54 +2380,6 @@ pub(crate) fn wall_rulings(
     )
 }
 
-/// **A plane's stored name, read in a cylinder's statement frame** — pulled back along the
-/// cylinder's chain, leaf first, one node at a time. A node the plane recorded too (the same
-/// motion at the end of the plane's own chain) leaves both statements in one frame; a node the
-/// plane did not record is one its statement was carried through (an exact motion restates it) or
-/// one that left it in place (the transform keeps a plane's statement through a motion only where
-/// the motion fixes it). So an exact node is undone exactly ([`nacre_exact::AxisAffine`]), and any
-/// other must fix the plane as it stands there. `None` for any other shape — a node the plane
-/// recorded that the cylinder did not, or a turn off the quarters that moves the plane — since the
-/// rank is never read from an approximation.
-fn plane_in_cylinder_frame(
-    model: &Model,
-    plane: Handle<Surface>,
-    cylinder_motion: Option<Handle<nacre_topo::MotionNode>>,
-) -> Option<[nacre_exact::Rat; 4]> {
-    use nacre_topo::Motion;
-    let mut name = *model.surface_name(plane)?.narrow()?;
-    let nodes = |leaf: Option<Handle<nacre_topo::MotionNode>>| {
-        let mut out = Vec::new();
-        let mut at = leaf;
-        while let Some(h) = at {
-            out.push(model.motion(h).motion);
-            at = model.motion(h).parent;
-        }
-        out
-    };
-    let (cyl, mut own) = (nodes(cylinder_motion), nodes(model.surface_motion(plane)));
-    own.reverse();
-    for motion in cyl {
-        if own.last() == Some(&motion) {
-            own.pop();
-            continue;
-        }
-        if !own.is_empty() {
-            return None;
-        }
-        name = match (motion.exact_affine(), motion) {
-            (Some(a), _) => a.inverse().plane_coeffs(name)?,
-            (None, Motion::Rotate { axis, .. })
-                if nacre_exact::axis_rotation_fixes_plane(axis, &name) =>
-            {
-                name
-            }
-            _ => return None,
-        };
-    }
-    own.is_empty().then_some(name)
-}
-
 /// **A point on a cylinder's ruling, met with a plane** — the ruling's foot `(line, s)` stated in
 /// the frame of `def` (the cylinder's world statement where `chain` is `None`, its own statement
 /// before the motion `chain` ends at otherwise), carried into the world and met with `plane` along
@@ -2570,9 +2522,8 @@ fn stated_in_world(
 /// rulings, whose order no plane across them changes, so the ruling is ranked on the plane of the
 /// feet ([`pair_feet`]) and the vertex's plane only picks the point on it
 /// ([`stated_ruling_point`]) — it answers for itself, on any chain. **Any other pair**: the order
-/// is the plane's too, so the plane is read exactly in the pair's frame — its world name where the
-/// frame is the world, [`plane_in_cylinder_frame`] otherwise — and a plane that frame does not
-/// read names no point.
+/// is the plane's too, so the plane is read exactly in the pair's frame
+/// ([`Model::cylinder_pair_point`]), and a plane that frame does not read names no point.
 fn pair_point(
     model: &Model,
     plane: Handle<Surface>,
@@ -2580,28 +2531,20 @@ fn pair_point(
     rank: u8,
     bits: usize,
 ) -> Result<Realization, RealizeError> {
-    use nacre_exact::cylinder_pair::{PairMeet, plane_cylinder_pair};
     let (c0, c1, chain) = model
         .pair_frame(cylinders)
         .ok_or(RealizeError::NoCurvedPoint)?;
-    let ranked = |mut points: Vec<[nacre_exact::NumDef; 3]>| {
-        (usize::from(rank) < points.len())
-            .then(|| points.swap_remove(usize::from(rank)))
-            .ok_or(RealizeError::NoCurvedPoint)
-    };
     if nacre_exact::parallel_rat(&c0.dir(), &c1.dir()) {
-        let foot = ranked(pair_feet(&c0, &c1))?;
-        return stated_ruling_point(model, &c0, chain, plane, &foot, bits);
+        let feet = pair_feet(&c0, &c1);
+        let foot = feet
+            .get(usize::from(rank))
+            .ok_or(RealizeError::NoCurvedPoint)?;
+        return stated_ruling_point(model, &c0, chain, plane, foot, bits);
     }
-    let read = match chain {
-        Some(_) => plane_in_cylinder_frame(model, plane, chain),
-        None => crate::planes::world_narrow(model, plane).ok(),
-    };
-    let read = read.ok_or(RealizeError::NoCurvedPoint)?;
-    let PairMeet::Points(points) = plane_cylinder_pair(&read, &c0, &c1) else {
-        return Err(RealizeError::NoCurvedPoint);
-    };
-    stated_point(model, chain, &ranked(points)?, bits)
+    match model.cylinder_pair_point(plane, cylinders, rank) {
+        Some(nacre_topo::PairPoint::Point(p, chain)) => stated_point(model, chain, &p, bits),
+        Some(nacre_topo::PairPoint::NoPoint) | None => Err(RealizeError::NoCurvedPoint),
+    }
 }
 
 /// A stated point in `Rat`, where its three numbers are leaves `Rat` holds.
@@ -2693,7 +2636,7 @@ fn pair_curve_read(model: &Model, cylinders: [Handle<Surface>; 2], rank: u8) -> 
 /// the other may sit on any chain; with neither parallel, the wall is the pencil member
 /// `(n_Q·m)·P − (n_P·m)·Q` ([`swept_wall`]), and both are read. The rulings are ranked exactly, in
 /// one frame with the wall: the world, where the cylinder and the planes it needs have world
-/// statements, else the cylinder's own statement frame ([`plane_in_cylinder_frame`]). A rigid
+/// statements, else the cylinder's own statement frame ([`Model::plane_in_frame`]). A rigid
 /// motion carries the cylinder with its `ref_dir`, so both frames give one order. A definition
 /// whose planes are both parallel to the axis (their line is a ruling, crossing nothing once),
 /// whose needed planes neither frame reads, or whose rank asks for a crossing the line does not
@@ -2726,7 +2669,7 @@ fn pierce_point(
     let ((wall, other), frame, chain) = match world {
         Some((found, w)) => (found, w, None),
         None => {
-            let read = planes.map(|h| plane_in_cylinder_frame(model, h, *motion));
+            let read = planes.map(|h| model.plane_in_frame(h, *motion));
             let found = wall_of(read, def.dir()).ok_or(RealizeError::NoCurvedPoint)?;
             // The rulings are ranked on rationals, as a pair's are.
             let frame = def.rat().map_err(|_| RealizeError::NoCurvedPoint)?;

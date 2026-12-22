@@ -71,6 +71,18 @@ pub enum EdgePiece {
     },
 }
 
+impl EdgePiece {
+    /// The two cylinders in the order the piece is counted in, first the one it is counted about;
+    /// `None` for a piece that is not counted.
+    pub(crate) fn read_about(self, surfaces: [Handle<Surface>; 2]) -> Option<[Handle<Surface>; 2]> {
+        let [a, b] = surfaces;
+        match self {
+            EdgePiece::Only => None,
+            EdgePiece::Of { about_second, .. } => Some(if about_second { [b, a] } else { [a, b] }),
+        }
+    }
+}
+
 /// **Why an edge's curve does not derive** ([`crate::Model::derive_edge_curve`]) — one name per
 /// cause, so a caller can say which promise broke.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,14 +91,20 @@ pub enum EdgeDecline {
     /// A straight edge (two planes, or a ruling) whose endpoints are one point: zero length.
     Coincident,
     /// Two carriers with a cylinder among them whose truths cannot be placed in one frame, so how
-    /// they stand to each other is not stated.
+    /// they stand to each other is not stated; or an end of a stretch of two cylinders' curve that
+    /// is not read in the frame the two are.
     Unstated,
-    /// Two cylinders whose axes are not parallel — they meet in a quartic — or one cylinder
-    /// stated twice, a surface separated from itself; no edge carries either. Two cylinders on
-    /// parallel axes meet on a ruling, which is a line.
+    /// Two cylinders whose axes are not parallel and no piece of their curve named
+    /// ([`EdgePiece`]), or one cylinder stated twice, a surface separated from itself. Two
+    /// cylinders on parallel axes meet on a ruling, which is a line.
     TwoCylinders,
-    /// The truth states a rim, but the cache could not build its curve (no centre, no radius, or
-    /// an oblique plane whose numbers cannot say its tilt).
+    /// The piece named is none of the carriers' curve, or it does not run from the first end to
+    /// the second.
+    NoPiece,
+    /// The truth states a curve, but the caches' numbers could not build it: a rim with no centre
+    /// or no radius, or on an oblique plane whose numbers cannot say its tilt; or a stretch of two
+    /// cylinders' curve whose axes have no `f64` cross product, or whose numbers cannot be told
+    /// from a singular pair's.
     Degenerate,
 }
 
@@ -94,11 +112,12 @@ impl std::fmt::Display for EdgeDecline {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str(match self {
             Self::Coincident => "the straight edge's endpoints are one point",
-            Self::Unstated => "the edge's carriers cannot be placed in one frame",
+            Self::Unstated => "the edge's carriers and its ends cannot be read in one frame",
             Self::TwoCylinders => {
-                "the edge's carriers are one cylinder twice, or two that do not meet on a line"
+                "the edge's carriers are one cylinder twice, or two with no piece of their curve named"
             }
-            Self::Degenerate => "the circle's cache could not be built",
+            Self::NoPiece => "the edge's piece does not run between its endpoints",
+            Self::Degenerate => "the curve's cache could not be built",
         })
     }
 }

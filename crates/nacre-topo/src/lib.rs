@@ -744,6 +744,11 @@ pub struct Model {
     /// turned fins, on about a dozen new carrier pairs a step. Realizing each anew took the fold
     /// from 1.33 s to 1.94 s.
     given_by_pair: HashMap<[Handle<Surface>; 2], EdgeGiven>,
+    /// **Two cylinders read together, by the order they are read in** — filled as an edge on
+    /// their curve is pushed, so the next edge on the two does not read the curve again. A cache
+    /// for the reason `given_by_pair` is one: it is a function of the two truths alone, and those
+    /// are append-only. Read through `Model::pair_reading`.
+    pair_readings: HashMap<[Handle<Surface>; 2], std::sync::Arc<model::PairReading>>,
     /// **The interning table** — the handle already issued for each [`SurfaceKey`]. The twin of
     /// [`Model::motion_ids`]; not iterated (a `HashMap`'s order must never reach a result). Its
     /// one writer is the private funnel every surface door calls (`intern`), and the key is
@@ -939,24 +944,27 @@ pub enum EdgeCache {
     Line { cache: LineCache },
     /// A rim's or an arc's cache: the circle or the tilted circle a plane meets a cylinder in.
     Ellipse { cache: EllipseCache },
+    /// The cache of a stretch of the curve two cylinders share: the two realized cylinders, and
+    /// which way the curve runs over them.
+    PairArc { cache: Box<PairArcCache> },
 }
 
 impl EdgeCache {
-    /// The realized line, or `None` for an ellipse.
+    /// The realized line, or `None` for another curve.
     #[inline]
     pub fn line(&self) -> Option<&nacre_geom::Line> {
         match self {
             EdgeCache::Line { cache } => Some(cache.value()),
-            EdgeCache::Ellipse { .. } => None,
+            EdgeCache::Ellipse { .. } | EdgeCache::PairArc { .. } => None,
         }
     }
 
-    /// The realized ellipse, or `None` for a line.
+    /// The realized ellipse, or `None` for another curve.
     #[inline]
     pub fn ellipse(&self) -> Option<&nacre_geom::Ellipse> {
         match self {
             EdgeCache::Ellipse { cache } => Some(cache.value()),
-            EdgeCache::Line { .. } => None,
+            EdgeCache::Line { .. } | EdgeCache::PairArc { .. } => None,
         }
     }
 
@@ -966,6 +974,7 @@ impl EdgeCache {
         match self {
             EdgeCache::Line { cache } => cache.standing(),
             EdgeCache::Ellipse { cache } => cache.standing(),
+            EdgeCache::PairArc { cache } => cache.standing(),
         }
     }
 
@@ -975,6 +984,7 @@ impl EdgeCache {
         match self {
             EdgeCache::Line { cache } => Curve::Line(*cache.value()),
             EdgeCache::Ellipse { cache } => Curve::Ellipse(*cache.value()),
+            EdgeCache::PairArc { cache } => Curve::PairArc(Box::new(*cache.value())),
         }
     }
 
@@ -984,7 +994,9 @@ impl EdgeCache {
     /// read as the loci it lies on, each one-sided: a line as the round surface of radius `0`
     /// about it; a rim as the round surface of its radius about its axis through its centre and
     /// the plane through its centre it lies in — across the axis for a circle, along its plane
-    /// normal ([`nacre_geom::Ellipse::plane_normal`]) for a tilted one. Of a curve's loci this
+    /// normal ([`nacre_geom::Ellipse::plane_normal`]) for a tilted one; a stretch of two cylinders'
+    /// curve as the two round surfaces — that a point is on the stretch and not elsewhere on their
+    /// curve is exact ([`Model::edge_piece_stands`]). Of a curve's loci this
     /// gives the one whose distance is furthest past its allowance. A tilted rim whose plane normal
     /// cannot be bounded ([`tilted_normal`] is `None`) is read as its round surface alone. `None`
     /// unless the cache is realized.
@@ -1033,6 +1045,21 @@ impl EdgeCache {
                     beta,
                 );
                 Some(furthest_past([round, flat]))
+            }
+            EdgeCache::PairArc { cache } => {
+                let bound = cache.bound()?;
+                let cylinders = cache.value().cylinders();
+                Some(furthest_past([0, 1].map(|i| {
+                    let (c, b) = (cylinders[i], &bound.cylinders[i]);
+                    axis_form(
+                        c.axis(),
+                        c.radius(),
+                        [&b.origin, &b.axis],
+                        b.radius,
+                        p,
+                        beta,
+                    )
+                })))
             }
             EdgeCache::Line { .. } | EdgeCache::Ellipse { .. } => None,
         }
@@ -1122,6 +1149,20 @@ pub type LineCache = Cache<nacre_geom::Line, LineBound>;
 
 /// A rim's cache: the realized circle, tilted or not, its bound when realized ([`EllipseBound`]).
 pub type EllipseCache = Cache<nacre_geom::Ellipse, EllipseBound>;
+
+/// The cache of a stretch of two cylinders' curve, its bound when realized ([`PairArcBound`]).
+pub type PairArcCache = Cache<nacre_geom::PairArc, PairArcBound>;
+
+/// **How far each number a realized stretch is evaluated from sits from the truth's** — its two
+/// cylinders' and its two ends'.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PairArcBound {
+    /// The cylinders' ([`CylinderBound`]), in the order
+    /// [`nacre::geom::PairArc::cylinders`](nacre_geom::PairArc::cylinders) gives them.
+    pub cylinders: [CylinderBound; 2],
+    /// The ends', per axis — its vertices' bounds ([`PointCache`]).
+    pub ends: [[Mag; 3]; 2],
+}
 
 /// **How far each number of a realized line cache sits from the truth's** — the truth's point lies
 /// on the true line and its direction is a unit vector along it.

@@ -30,10 +30,10 @@ pub use ellipse::{Ellipse, Written};
 pub use line::Line;
 // The standalone rational B-spline evaluators wait for a producer, `#[doc(hidden)]` until then.
 pub use nurbs::{NurbsCurve, NurbsSurface};
-// The curve two cylinders share is no variant of `Curve`: `#[doc(hidden)]` until one holds it.
-pub use pair_arc::{
-    PAIR_FIT_DEGREE, PAIR_FIT_ORDER, PairArc, PairEnd, PairFit, PairReach, PairRun,
-};
+pub use pair_arc::PairArc;
+// What builds one and what a file writes of it: the kernel's own wiring.
+#[doc(hidden)]
+pub use pair_arc::{PAIR_FIT_DEGREE, PAIR_FIT_ORDER, PairEnd, PairFit, PairReach, PairRun};
 pub use plane::Plane;
 pub use region::planar_region_area_centroid;
 
@@ -173,27 +173,29 @@ impl Surface {
 /// A curve, realized — the **cache** side of an edge's geometry, [`Surface`]'s sibling: the
 /// carriers and endpoints an edge records are the truth, and this is derived from them.
 ///
-/// `Line` and `Ellipse` (a rim's carrier — a circle) are the variants. **Not `Copy`**, same as
-/// [`Surface`].
-// A curve past these (M6's algebraic intersections, M7's marched ones) is planned as a new arm of
-// the edge's cache, added with its producer (`nacre_topo::EdgeCache`; design 「STEP 연결(계획)」);
-// not `Copy` so a heap-backed variant can be added without changing the type's contract.
+/// **Not `Copy`**, same as [`Surface`].
+// Not `Copy` so a heap-backed variant can be added without changing the type's contract.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Curve {
+    /// A straight edge's: where two planes meet, or a ruling.
     Line(Line),
+    /// A rim's carrier: a circle, or one tilted onto a plane oblique to the axis.
     Ellipse(Ellipse),
+    /// A stretch of the curve two cylinders share, their axes not parallel.
+    PairArc(Box<PairArc>),
 }
 
 impl Curve {
     /// Unsigned distance from `p` to the curve (the tolerance-free residual) — what each arm's own
-    /// doc says it measures ([`Line::distance`], [`Ellipse::distance`]). Closed-form and always
-    /// finite.
+    /// doc says it measures ([`Line::distance`], [`Ellipse::distance`], [`PairArc::distance`]).
+    /// Closed-form and always finite.
     // An iterative curve would make this fallible or costly, as `Surface::distance`'s comment says.
     #[inline]
     pub fn distance(&self, p: Point3) -> f64 {
         match self {
             Curve::Line(c) => c.distance(p),
             Curve::Ellipse(c) => c.distance(p),
+            Curve::PairArc(c) => c.distance(p),
         }
     }
 
@@ -203,16 +205,17 @@ impl Curve {
         match self {
             Curve::Line(c) => Curve::Line(c.translated(offset)),
             Curve::Ellipse(c) => Curve::Ellipse(c.translated(offset)),
+            Curve::PairArc(c) => Curve::PairArc(Box::new(c.translated(offset))),
         }
     }
 
-    /// The curve reflected in `m`, or `None` for a circle — see [`Surface::mirrored`] for why the
-    /// curved variant is left undefined rather than guessed.
+    /// The curve reflected in `m`, or `None` for a curved one — see [`Surface::mirrored`] for why the
+    /// curved variants are left undefined rather than guessed.
     #[inline]
     pub fn mirrored(&self, m: AxisMirror) -> Option<Curve> {
         match self {
             Curve::Line(c) => Some(Curve::Line(c.mirrored(m))),
-            Curve::Ellipse(_) => None,
+            Curve::Ellipse(_) | Curve::PairArc(_) => None,
         }
     }
 
