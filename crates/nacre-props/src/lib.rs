@@ -334,7 +334,10 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
     let all_lines = outer
         .half_edges
         .iter()
-        .all(|he| matches!(&edge_curve(model, *he), Curve::Line(_)));
+        .all(|he| match edge_curve(model, *he) {
+            Curve::Line(_) => true,
+            Curve::Ellipse(_) => false,
+        });
 
     if all_lines {
         let points = loop_points(model, outer);
@@ -350,7 +353,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
         // decline, and `nacre-validate::loop_winding` names it as its own landing site.)
         match &edge_curve(model, outer.half_edges[0]) {
             Curve::Ellipse(curve) => Ok((curve.area(), curve.center())),
-            _ => Err(PropsError::UnsupportedBoundary),
+            Curve::Line(_) => Err(PropsError::UnsupportedBoundary),
         }
     } else {
         // **The mixed arm**: a loop of chords and circular arcs. The chord polygon is
@@ -373,7 +376,7 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
             .iter()
             .find_map(|&he| match &edge_curve(model, he) {
                 Curve::Ellipse(c) => Some(c.plane_normal()),
-                _ => None,
+                Curve::Line(_) => None,
             })
             .ok_or(PropsError::UnsupportedBoundary)?;
         let base = points[0];
@@ -387,8 +390,9 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
             moment += (u + v) * (a / 3.0);
         }
         for he in &outer.half_edges {
-            let Curve::Ellipse(c) = &edge_curve(model, *he) else {
-                continue;
+            let c = match edge_curve(model, *he) {
+                Curve::Line(_) => continue,
+                Curve::Ellipse(c) => c,
             };
             let [va, vb] = model.edge(he.edge).vertices;
             let t0 = c.angle_of(model.vertex_point(va));
@@ -498,8 +502,9 @@ fn lateral_moments(
     let (mut cc, mut cs, mut ss, mut zc, mut zs) = (0.0, 0.0, 0.0, 0.0, 0.0);
     for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
         for &he in &lp.half_edges {
-            let Curve::Ellipse(c) = &edge_curve(model, he) else {
-                continue; // straight: a ruling, at one θ ⇒ dθ = 0
+            let c = match edge_curve(model, he) {
+                Curve::Line(_) => continue, // straight: a ruling, at one θ ⇒ dθ = 0
+                Curve::Ellipse(c) => c,
             };
             let z = axial_of(c.center()) - z0;
             let [tb, tc] = c.axial_trig();

@@ -497,8 +497,9 @@ pub(crate) fn outer_area(model: &Model, face: &Face) -> Vector3 {
         acc + (pts[i] - pts[0]).cross(pts[(i + 1) % n] - pts[0])
     });
     face.outer.half_edges.iter().fold(chords, |acc, he| {
-        let nacre_geom::Curve::Ellipse(c) = &model.edge_curve(he.edge) else {
-            return acc;
+        let c = match model.edge_curve(he.edge) {
+            nacre_geom::Curve::Line(_) => return acc,
+            nacre_geom::Curve::Ellipse(c) => c,
         };
         let [from, to] = model.edge(he.edge).vertices;
         // A closed edge `[v, v]` is the whole turn — its ends cannot say so.

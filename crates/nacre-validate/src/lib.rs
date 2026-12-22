@@ -898,18 +898,18 @@ fn shell_signed_volume(m: &Model, shell: Handle<Shell>) -> Option<f64> {
 /// Newell sum and one segment — which is why the too-few-points refusal only applies to
 /// all-line loops.
 fn loop_winding(m: &Model, lp: &Loop) -> Option<Vector3> {
-    if let [he] = lp.half_edges[..]
-        && let nacre_geom::Curve::Ellipse(c) = &m.edge_curve(he.edge)
-    {
+    let mut arcs: Vec<(&nacre_topo::HalfEdge, nacre_geom::Ellipse)> = Vec::new();
+    for he in &lp.half_edges {
+        match m.edge_curve(he.edge) {
+            nacre_geom::Curve::Line(_) => {}
+            nacre_geom::Curve::Ellipse(c) => arcs.push((he, c)),
+        }
+    }
+    if let ([_], [(he, c)]) = (&lp.half_edges[..], &arcs[..]) {
         return Some(c.plane_normal() * if he.forward { 1.0 } else { -1.0 });
     }
     let pts = loop_points(m, lp);
     let n = pts.len();
-    let arcs: Vec<&nacre_topo::HalfEdge> = lp
-        .half_edges
-        .iter()
-        .filter(|he| matches!(&m.edge_curve(he.edge), nacre_geom::Curve::Ellipse(_)))
-        .collect();
     if n < 3 && arcs.is_empty() {
         return None;
     }
@@ -920,10 +920,7 @@ fn loop_winding(m: &Model, lp: &Loop) -> Option<Vector3> {
     let chords = (0..n).fold(Vector3::zero(), |acc, i| {
         acc + (pts[i] - pts[0]).cross(pts[(i + 1) % n] - pts[0])
     });
-    let sum = arcs.iter().fold(chords, |acc, he| {
-        let nacre_geom::Curve::Ellipse(c) = &m.edge_curve(he.edge) else {
-            unreachable!("filtered above");
-        };
+    let sum = arcs.iter().fold(chords, |acc, (he, c)| {
         let [va, vb] = m.edge(he.edge).vertices;
         // A closed edge `[v, v]` is the whole turn — its ends cannot say so.
         let dt = if va == vb {

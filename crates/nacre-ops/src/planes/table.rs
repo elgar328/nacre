@@ -70,9 +70,13 @@ pub(crate) fn collect_planes(
             // needs none; no input reaches that refusal over the suite, the census and the sweeps.
             if !outer_loop_turns(model, face) {
                 let curved =
-                    face.outer.half_edges.iter().any(|he| {
-                        matches!(&model.edge_curve(he.edge), nacre_geom::Curve::Ellipse(_))
-                    });
+                    face.outer
+                        .half_edges
+                        .iter()
+                        .any(|he| match &model.edge_curve(he.edge) {
+                            nacre_geom::Curve::Line(_) => false,
+                            nacre_geom::Curve::Ellipse(_) => true,
+                        });
                 let stated = matches!(
                     model.surface(face.surface),
                     nacre_topo::Surface::Plane {
