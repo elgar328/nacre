@@ -99,11 +99,9 @@ impl From<Rat> for NumDef {
 #[doc(hidden)]
 impl From<&QuadVal> for NumDef {
     fn from(q: &QuadVal) -> NumDef {
-        let root = match NumDef::from(q.c()).sqrt() {
-            Some(root) => root,
-            // `QuadVal::new` holds `c ≥ 0`.
-            None => NumDef::from(Rat::from_int(0)),
-        };
+        let root = NumDef::from(q.c())
+            .sqrt()
+            .expect("`QuadVal::new` holds `c ≥ 0`");
         NumDef::from(q.a()).add(&NumDef::from(q.b()).mul(&root))
     }
 }
