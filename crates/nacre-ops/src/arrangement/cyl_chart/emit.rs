@@ -1,6 +1,6 @@
 use super::*;
 /// **The lateral faces of every cylinder class, emitted from the chart** — the regions road
-/// ([`regions::walk`]). Per class: the chart, its cells, each cell read off the
+/// ([`regions::regions`], [`regions::faces`]). Per class: the chart, its cells, each cell read off the
 /// neighbouring classes ([`Chart::read_cell`]), then the walk. A class may carry the lateral faces
 /// of one operand or of both — the reading is the same. What is refused here by name: a class with
 /// no row (`CylinderStagesDisagree`), a θ order that cannot be formed, and a **present cell whose
@@ -42,8 +42,10 @@ pub(crate) fn emit_lateral(
                     .expect("a cell with no chamber says why it has none"),
             ));
         }
-        let walked = regions::walk(jd, k, def, kind, &chart, &cells, &reads, curved)?;
-        out.extend(walked.faces);
+        let found = regions::regions(jd, def, kind, &chart, &cells, &reads)?;
+        out.extend(regions::faces(
+            jd, k, def, &chart, &cells, &reads, curved, &found,
+        )?);
     }
     Ok(out)
 }

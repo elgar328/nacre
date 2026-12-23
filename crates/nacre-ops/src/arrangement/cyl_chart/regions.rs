@@ -44,7 +44,7 @@ enum Edge {
     /// Along line `line`, over slab `unit` (from event `unit` to `unit + 1`); `ccw` when the
     /// region lies above the line.
     Arc { line: usize, unit: usize, ccw: bool },
-    /// Along the ruling at event `station`, between lines `lo` and `hi`; `up` when the region
+    /// Along the ruling at event `station`, from height `lo` to `hi`; `up` when the region
     /// lies on the station's −θ side (the cell whose slab *ends* at the station).
     Ruling {
         station: usize,
@@ -60,15 +60,13 @@ struct Piece {
     ends: (NodeId, NodeId),
 }
 
-/// The faces of class `k`, each with the cells it covers, and every cell's neighbours (the
+/// The regions of a class's chart, each with the cells it covers, and every cell's neighbours (the
 /// adjacency the components were joined on — across a wall that is not a slit, between cells
 /// that keep the same side of the lateral — read back by the census).
-pub(crate) struct Walked {
-    pub(crate) faces: Vec<LocalFace>,
-    /// Read by the census only — an instrument's fields, stated per build rather than
-    /// blanket-allowed (the `RulingExtent` precedent).
-    #[cfg_attr(not(test), allow(dead_code))]
+pub(crate) struct Regions {
     pub(crate) cells_of: Vec<Vec<usize>>,
+    /// Each region's boundary, as closed walks with the region on the left.
+    cycles: Vec<Vec<Vec<Edge>>>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) neighbours: Vec<Vec<usize>>,
 }
@@ -124,36 +122,79 @@ fn split_disagrees() -> BoolError {
     reject(RejectReason::CylinderStagesDisagree)
 }
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-pub(crate) fn walk(
+/// A cell the region goes on into across an event, over the heights `lo` to `hi` its side and the
+/// other's share, and the ruling standing there.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Across {
+    pub(crate) cell: usize,
+    lo: usize,
+    hi: usize,
+    wall: Option<usize>,
+}
+
+/// **What lies across a cell's two events** — `[west, east]`: every cell of the slab beside whose
+/// side shares more than a point with this one's on the generator between them. A gap whose lines
+/// meet there shares none. Empty with no event, and with one, where the slab runs round to itself.
+pub(crate) fn across(
+    chart: &Chart,
+    cells: &[Cell],
+    in_slab: &[Vec<usize>],
+) -> Vec<[Vec<Across>; 2]> {
+    let ns = chart.events.len();
+    cells
+        .iter()
+        .map(|c| {
+            if ns < 2 {
+                return [Vec::new(), Vec::new()];
+            }
+            let side = |e: usize, slab: usize| {
+                let at = |c: &Cell| c.lines.map(|l| chart.height(e, l));
+                let [a, b] = at(c);
+                in_slab[slab]
+                    .iter()
+                    .filter_map(|&cell| {
+                        let [x, y] = at(&cells[cell]);
+                        let (lo, hi) = (a.max(x), b.min(y));
+                        (lo < hi).then(|| Across {
+                            cell,
+                            lo,
+                            hi,
+                            wall: chart.wall_over(e, lo, hi),
+                        })
+                    })
+                    .collect()
+            };
+            [
+                side(c.slab, (c.slab + ns - 1) % ns),
+                side((c.slab + 1) % ns, (c.slab + 1) % ns),
+            ]
+        })
+        .collect()
+}
+
+/// The cells of each slab, lowest first.
+pub(crate) fn by_slab(chart: &Chart, cells: &[Cell]) -> Vec<Vec<usize>> {
+    let mut out = vec![Vec::new(); chart.slabs.len()];
+    for (ci, c) in cells.iter().enumerate() {
+        debug_assert_eq!(out[c.slab].len(), c.gap, "cells come gap by gap");
+        out[c.slab].push(ci);
+    }
+    out
+}
+
+#[allow(clippy::too_many_lines)]
+pub(crate) fn regions(
     jd: &Judge<'_, WorkingPlane>,
-    k: usize,
     def: &nacre_topo::CylinderRat,
     kind: crate::BoolKind,
     chart: &Chart,
     cells: &[Cell],
     reads: &[CellRead<'_>],
-    curved: &Curved,
-) -> Result<Walked, BoolError> {
+) -> Result<Regions, BoolError> {
     // ── 1. Events: the chart's, in θ order; a cell is a slab crossed with a gap. ──
     let ns = chart.events.len();
-    let n_gap = chart.lines.len().saturating_sub(1);
-    // Cells by gap, in slab order (as `cells()` pushed them).
-    let mut by_gap: Vec<Vec<usize>> = vec![Vec::new(); n_gap];
-    for (ci, c) in cells.iter().enumerate() {
-        by_gap[c.gap].push(ci);
-    }
-    let units = ns.max(1);
-    // A line's height on event `e`'s generator; with no event, its place in the one slab.
-    let height = |e: usize, l: usize| -> usize {
-        if ns == 0 {
-            chart.rank(0, l)
-        } else {
-            chart.events[e].height[l]
-        }
-    };
-    // Does the gap between `lines` pinch to a point at event `e` — its two lines meeting there?
-    let pinched = |e: usize, [lo, hi]: [usize; 2]| ns > 0 && height(e, lo) == height(e, hi);
+    let in_slab = by_slab(chart, cells);
+    let across = across(chart, cells, &in_slab);
 
     // **Where the lateral ends although both sides keep it** — a ruling's station
     // ([`Chart::slit_at`]): on the lateral's material side, the result has nothing between two of
@@ -177,9 +218,9 @@ pub(crate) fn walk(
     // are different faces.
     let inside_kept: Vec<Option<bool>> = reads.iter().map(|r| r.inside_kept).collect();
     // A station with a wall that draws no piece is the lateral's own edge (`ChordSays::NoPiece`),
-    // and `slit_at` reads it as one the lateral does not cross. Cells kept on both its sides in one
-    // gap would be the lateral crossing it after all — the premise broken, refused rather
-    // than walked through. A cell whose two walls are this one station (the circle opened there
+    // and `slit_at` reads it as one the lateral does not cross. Cells kept on both its sides at a
+    // height they share would be the lateral crossing it after all — the premise broken, refused
+    // rather than walked through. A cell whose two walls are this one station (the circle opened there
     // alone) lies on both its sides.
     for (j, seg) in chart.theta.iter().enumerate() {
         let no_piece = seg.station.as_ref().is_some_and(|st| {
@@ -190,39 +231,28 @@ pub(crate) fn walk(
         if !no_piece {
             continue;
         }
-        for row in &by_gap {
-            let kept_beside = |e: usize| {
-                row.iter()
-                    .any(|&ci| emitted[ci] && cells[ci].walls[e] == Some(j))
-            };
-            if kept_beside(0) && kept_beside(1) {
-                return Err(split_disagrees());
-            }
+        let kept_on_both = (0..cells.len()).filter(|&ci| emitted[ci]).any(|ci| {
+            cells[ci].walls == [Some(j); 2]
+                || across[ci][1]
+                    .iter()
+                    .any(|x| x.wall == Some(j) && emitted[x.cell])
+        });
+        if kept_on_both {
+            return Err(split_disagrees());
         }
     }
     let neighbours: Vec<Vec<usize>> = (0..cells.len())
         .map(|ci| {
             let c = &cells[ci];
-            let mut out = Vec::new();
-            let row = &by_gap[c.gap];
-            if row.len() > 1 {
-                let s = c.slab;
-                let [x, y] = c.walls;
-                // Across an event a gap goes on in the same place of the next slab's order — two
-                // lines crossing there trade places, the gaps beside them do not — unless its two
-                // lines meet there, where the cells touch at a point.
-                if !y.is_some_and(slit) && !pinched((s + 1) % ns, c.lines) {
-                    out.push(row[(s + 1) % row.len()]);
-                }
-                if !x.is_some_and(slit) && !pinched(s, c.lines) {
-                    out.push(row[(s + row.len() - 1) % row.len()]);
-                }
-            }
-            for g2 in [c.gap.wrapping_sub(1), c.gap + 1] {
-                if g2 < n_gap {
-                    out.push(by_gap[g2][c.slab]);
-                }
-            }
+            let mut out: Vec<usize> = across[ci]
+                .iter()
+                .flatten()
+                .filter(|x| !x.wall.is_some_and(slit))
+                .map(|x| x.cell)
+                .collect();
+            let column = &in_slab[c.slab];
+            out.extend(c.gap.checked_sub(1).map(|g| column[g]));
+            out.extend(column.get(c.gap + 1));
             out.retain(|&y| inside_kept[y] == inside_kept[ci]);
             out
         })
@@ -250,28 +280,142 @@ pub(crate) fn walk(
         components.push(members);
     }
 
-    // Endpoints (corners) of a directed edge.
-    let ends = |e: Edge| -> (Corner, Corner) {
-        match e {
-            Edge::Arc { line, unit, ccw } => {
-                let next = (unit + 1) % units;
-                let (a, b) = ((unit, height(unit, line)), (next, height(next, line)));
-                if ccw { (a, b) } else { (b, a) }
+    // ── 3–4. Per component: boundary edges → cycles. ──
+    let mut cycles_of: Vec<Vec<Vec<Edge>>> = Vec::new();
+    for (id, members) in components.iter().enumerate() {
+        let in_c = |ci: usize| comp[ci] == Some(id);
+        let mut edges: Vec<Edge> = Vec::new();
+        for &ci in members {
+            let c = &cells[ci];
+            let u = c.slab;
+            let below = c.gap.checked_sub(1).map(|g| in_slab[u][g]);
+            if !below.is_some_and(in_c) {
+                edges.push(Edge::Arc {
+                    line: c.lines[0],
+                    unit: u,
+                    ccw: true,
+                });
             }
-            Edge::Ruling {
-                station,
-                lo,
-                hi,
-                up,
-            } => {
-                let (a, b) = (
-                    (station, height(station, lo)),
-                    (station, height(station, hi)),
-                );
-                if up { (a, b) } else { (b, a) }
+            let above = in_slab[u].get(c.gap + 1).copied();
+            if !above.is_some_and(in_c) {
+                edges.push(Edge::Arc {
+                    line: c.lines[1],
+                    unit: u,
+                    ccw: false,
+                });
+            }
+            // With one event the slab runs round to where it started: the cell is its own
+            // neighbour on both sides, and no ruling bounds it.
+            for (east, side) in [(true, &across[ci][1]), (false, &across[ci][0])] {
+                // **The region ends at an event only on a ruling** — or at the point its gap
+                // pinches to, which needs no edge. An event with no ruling across the gap (a rim
+                // cut there, a ruling between other lines) carries no line the boundary could run
+                // along — the chart has no vertical line for it.
+                for x in side {
+                    if in_c(x.cell) && !x.wall.is_some_and(slit) {
+                        continue;
+                    }
+                    x.wall
+                        .ok_or_else(|| reject(RejectReason::RulingBoundNotYet))?;
+                    edges.push(Edge::Ruling {
+                        station: if east { (u + 1) % ns } else { u },
+                        lo: x.lo,
+                        hi: x.hi,
+                        up: east,
+                    });
+                }
             }
         }
+        // Sorted by where each edge lies — a line's place in its slab, a ruling's lower height —
+        // so the cycles start where they always have.
+        edges.sort_by_key(|e| match *e {
+            Edge::Arc { line, unit, ccw } => (0, chart.rank(unit, line), unit, usize::from(ccw)),
+            Edge::Ruling {
+                station, lo, up, ..
+            } => (1, lo, station, usize::from(up)),
+        });
+        edges.dedup();
+
+        // ── cycles: each the orbit of `chart_way_out` from its first edge, closed when the rule
+        //    leaves by that edge. Coming back to the first corner does not close it: where the
+        //    region touches itself there (a hole touching the outer boundary at a corner), that is
+        //    half the cycle, and closing on it would spell the corner's two sectors as two loops ──
+        let mut used = vec![false; edges.len()];
+        let mut cycles: Vec<Vec<Edge>> = Vec::new();
+        for start in 0..edges.len() {
+            if used[start] {
+                continue;
+            }
+            let mut cyc = vec![edges[start]];
+            used[start] = true;
+            let mut at = ends(chart, edges[start]).1;
+            let mut last = edges[start];
+            loop {
+                let outs: Vec<usize> = (0..edges.len())
+                    .filter(|&j| ends(chart, edges[j]).0 == at)
+                    .collect();
+                let Some(j) = way_out(chart, last, outs.iter().map(|&j| edges[j])).map(|i| outs[i])
+                else {
+                    return Err(split_disagrees());
+                };
+                if j == start {
+                    break;
+                }
+                if used[j] {
+                    return Err(split_disagrees());
+                }
+                used[j] = true;
+                cyc.push(edges[j]);
+                last = edges[j];
+                at = ends(chart, edges[j]).1;
+            }
+            cycles.push(cyc);
+        }
+        cycles_of.push(cycles);
+    }
+    Ok(Regions {
+        cells_of: components,
+        cycles: cycles_of,
+        neighbours,
+    })
+}
+
+/// The corners a directed edge runs from and to.
+fn ends(chart: &Chart, e: Edge) -> (Corner, Corner) {
+    let (a, b, forward) = match e {
+        Edge::Arc { line, unit, ccw } => {
+            let next = (unit + 1) % chart.slabs.len();
+            (
+                (unit, chart.height(unit, line)),
+                (next, chart.height(next, line)),
+                ccw,
+            )
+        }
+        Edge::Ruling {
+            station,
+            lo,
+            hi,
+            up,
+        } => ((station, lo), (station, hi), up),
     };
+    if forward { (a, b) } else { (b, a) }
+}
+
+/// **Each region as a face**: its cycles cut into the neighbouring classes' own pieces.
+#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
+pub(crate) fn faces(
+    jd: &Judge<'_, WorkingPlane>,
+    k: usize,
+    def: &nacre_topo::CylinderRat,
+    chart: &Chart,
+    cells: &[Cell],
+    reads: &[CellRead<'_>],
+    curved: &Curved,
+    found: &Regions,
+) -> Result<Vec<LocalFace>, BoolError> {
+    let ns = chart.events.len();
+    let units = ns.max(1);
+    let inside_kept: Vec<Option<bool>> = reads.iter().map(|r| r.inside_kept).collect();
     let same_run = |a: Edge, b: Edge| -> bool {
         match (a, b) {
             (
@@ -309,112 +453,8 @@ pub(crate) fn walk(
         chart.rim_events.get(&c)?.iter().position(|&e| e == s)
     };
 
-    // ── 3–7. Per component: boundary edges → cycles → runs → pieces → rings → bound. ──
     let mut faces: Vec<LocalFace> = Vec::new();
-    let mut cells_of: Vec<Vec<usize>> = Vec::new();
-    for (id, members) in components.iter().enumerate() {
-        let in_c = |ci: usize| comp[ci] == Some(id);
-        let mut edges: Vec<Edge> = Vec::new();
-        for &ci in members {
-            let c = &cells[ci];
-            let u = c.slab;
-            let below = c.gap.checked_sub(1).map(|g| by_gap[g][u]);
-            if !below.is_some_and(in_c) {
-                edges.push(Edge::Arc {
-                    line: c.lines[0],
-                    unit: u,
-                    ccw: true,
-                });
-            }
-            let above = (c.gap + 1 < n_gap).then(|| by_gap[c.gap + 1][u]);
-            if !above.is_some_and(in_c) {
-                edges.push(Edge::Arc {
-                    line: c.lines[1],
-                    unit: u,
-                    ccw: false,
-                });
-            }
-            // With one event the slab runs round to where it started: the cell is its own
-            // neighbour on both sides, and no ruling bounds it.
-            if ns > 1 {
-                let row = &by_gap[c.gap];
-                let right = row[(u + 1) % ns];
-                let left = row[(u + ns - 1) % ns];
-                let [x, y] = c.walls;
-                let [lo, hi] = c.lines;
-                // **The region ends at an event only on a ruling** — or at the point its gap
-                // pinches to, which needs no edge. An event with no ruling across the gap (a rim
-                // cut there, a ruling between other lines) carries no line the boundary could run
-                // along — the chart has no vertical line for it.
-                let ruling =
-                    |w: Option<usize>| w.ok_or_else(|| reject(RejectReason::RulingBoundNotYet));
-                let east = (u + 1) % ns;
-                if !pinched(east, c.lines) && (!in_c(right) || y.is_some_and(slit)) {
-                    ruling(y)?;
-                    edges.push(Edge::Ruling {
-                        station: east,
-                        lo,
-                        hi,
-                        up: true,
-                    });
-                }
-                if !pinched(u, c.lines) && (!in_c(left) || x.is_some_and(slit)) {
-                    ruling(x)?;
-                    edges.push(Edge::Ruling {
-                        station: u,
-                        lo,
-                        hi,
-                        up: false,
-                    });
-                }
-            }
-        }
-        // Sorted by where each edge lies — a line's place in its slab, a ruling's lower height —
-        // so the cycles start where they always have.
-        edges.sort_by_key(|e| match *e {
-            Edge::Arc { line, unit, ccw } => (0, chart.rank(unit, line), unit, usize::from(ccw)),
-            Edge::Ruling {
-                station, lo, up, ..
-            } => (1, height(station, lo), station, usize::from(up)),
-        });
-        edges.dedup();
-
-        // ── cycles: each the orbit of `chart_way_out` from its first edge, closed when the rule
-        //    leaves by that edge. Coming back to the first corner does not close it: where the
-        //    region touches itself there (a hole touching the outer boundary at a corner), that is
-        //    half the cycle, and closing on it would spell the corner's two sectors as two loops ──
-        let mut used = vec![false; edges.len()];
-        let mut cycles: Vec<Vec<Edge>> = Vec::new();
-        for start in 0..edges.len() {
-            if used[start] {
-                continue;
-            }
-            let mut cyc = vec![edges[start]];
-            used[start] = true;
-            let mut at = ends(edges[start]).1;
-            let mut last = edges[start];
-            loop {
-                let outs: Vec<usize> = (0..edges.len())
-                    .filter(|&j| ends(edges[j]).0 == at)
-                    .collect();
-                let Some(j) = way_out(chart, last, outs.iter().map(|&j| edges[j])).map(|i| outs[i])
-                else {
-                    return Err(split_disagrees());
-                };
-                if j == start {
-                    break;
-                }
-                if used[j] {
-                    return Err(split_disagrees());
-                }
-                used[j] = true;
-                cyc.push(edges[j]);
-                last = edges[j];
-                at = ends(edges[j]).1;
-            }
-            cycles.push(cyc);
-        }
-
+    for (members, cycles) in found.cells_of.iter().zip(&found.cycles) {
         // ── runs → pieces → rings ──
         // **Each cycle's winding about the axis, by its arc units.** An arc edge covers one
         // slab, `+1` walked counter-clockwise (`ccw` — the face above it) and `−1` against, and
@@ -445,7 +485,7 @@ pub(crate) fn walk(
             unit: cells[members[0]].slab,
             ccw: true,
         };
-        for cyc in &cycles {
+        for cyc in cycles {
             let mut runs: Vec<Vec<Edge>> = Vec::new();
             for &e in cyc {
                 match runs.last_mut() {
@@ -461,8 +501,8 @@ pub(crate) fn walk(
             let mut pieces: Vec<Piece> = Vec::new();
             let mut whole_rim: Option<(usize, bool)> = None;
             for run in &runs {
-                let (ca, _) = ends(run[0]);
-                let (_, cb) = ends(*run.last().expect("a run has an edge"));
+                let (ca, _) = ends(chart, run[0]);
+                let (_, cb) = ends(chart, *run.last().expect("a run has an edge"));
                 match run[0] {
                     Edge::Arc { line, ccw, .. } => {
                         let c = class_on(line).ok_or_else(split_disagrees)?;
@@ -526,7 +566,7 @@ pub(crate) fn walk(
                         // The run's two heights on the station's generator, lower first.
                         let (h_lo, h_hi) = if up { (ca.1, cb.1) } else { (cb.1, ca.1) };
                         // The station's rulings are the event's; each piece states its own wall.
-                        let h = |l: usize| height(station, l);
+                        let h = |l: usize| chart.height(station, l);
                         let mut segs: Vec<usize> = chart.events[station]
                             .rulings
                             .iter()
@@ -632,13 +672,8 @@ pub(crate) fn walk(
             flip,
         };
         faces.push(face);
-        cells_of.push(members.clone());
     }
-    Ok(Walked {
-        faces,
-        cells_of,
-        neighbours,
-    })
+    Ok(faces)
 }
 
 #[cfg(test)]

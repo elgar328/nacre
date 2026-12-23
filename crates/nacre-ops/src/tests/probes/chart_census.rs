@@ -189,8 +189,27 @@ pub(crate) fn census(
         // and two adjacent emitted cells lie in one face. A refusal here is the emitter's, made
         // on the same input.
         {
-            match regions::walk(jd, k, def, kind, &chart, &cells, &reads, curved) {
-                Ok(w) => {
+            // Crossing an event keeps the gap.
+            {
+                let in_slab = regions::by_slab(&chart, &cells);
+                let n = chart.events.len();
+                for (c, across) in cells.iter().zip(regions::across(&chart, &cells, &in_slab)) {
+                    for (east, side) in across.iter().enumerate().filter(|_| n > 1) {
+                        let e = (c.slab + east) % n;
+                        let pinched = chart.height(e, c.lines[0]) == chart.height(e, c.lines[1]);
+                        let beside = in_slab[(c.slab + n - 1 + 2 * east) % n][c.gap];
+                        assert_eq!(
+                            side.iter().map(|x| x.cell).collect::<Vec<_>>(),
+                            if pinched { vec![] } else { vec![beside] },
+                            "a gap goes on in its own place across an event: cyl {k}, {c:?}"
+                        );
+                    }
+                }
+            }
+            match regions::regions(jd, def, kind, &chart, &cells, &reads).and_then(|w| {
+                regions::faces(jd, k, def, &chart, &cells, &reads, curved, &w).map(|f| (w, f))
+            }) {
+                Ok((w, faces)) => {
                     let mut owner: Vec<Option<usize>> = vec![None; cells.len()];
                     for (f, cs) in w.cells_of.iter().enumerate() {
                         for &ci in cs {
@@ -217,7 +236,7 @@ pub(crate) fn census(
                             }
                         }
                     }
-                    ends.emitted_faces = w.faces.len();
+                    ends.emitted_faces = faces.len();
                     // **A face bounded along an oblique section has its partner across it** — a
                     // face of the section's class bounded by the same cylinder's curve there. An
                     // edge has two faces; a lateral ending along a section with nothing on the
@@ -242,7 +261,7 @@ pub(crate) fn census(
                             .position(|&x| x == c)
                             .is_some_and(oblique)
                     };
-                    for f in &w.faces {
+                    for f in &faces {
                         for b in std::iter::once(&f.outer).chain(&f.inner) {
                             let sections: Vec<usize> = match b {
                                 crate::draft::Bound::Rim { plane, .. } => vec![*plane],

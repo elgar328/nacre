@@ -362,14 +362,27 @@ impl Chart {
     /// beyond both, on that generator; `None` where the two lines meet there (the gap pinches to
     /// a point) or no ruling spans them.
     pub(crate) fn wall_at(&self, e: usize, [lo, hi]: [usize; 2]) -> Option<usize> {
-        let h = &self.events[e].height;
-        if h[lo] >= h[hi] {
+        self.wall_over(e, self.height(e, lo), self.height(e, hi))
+    }
+
+    /// The ruling standing at event `e` over the heights `lo` to `hi`, whole; `None` where the two
+    /// are one height or no ruling spans them.
+    pub(crate) fn wall_over(&self, e: usize, lo: usize, hi: usize) -> Option<usize> {
+        if lo >= hi {
             return None;
         }
         self.events[e].rulings.iter().copied().find(|&j| {
             let [a, b] = self.theta[j].on;
-            h[a] <= h[lo] && h[hi] <= h[b]
+            self.height(e, a) <= lo && hi <= self.height(e, b)
         })
+    }
+
+    /// The height of line `l` on event `e`'s generator; with no event, its place in the one slab.
+    pub(crate) fn height(&self, e: usize, l: usize) -> usize {
+        match self.events.get(e) {
+            Some(ev) => ev.height[l],
+            None => self.rank(0, l),
+        }
     }
 
     /// Where line `l` stands in slab `u`'s order.

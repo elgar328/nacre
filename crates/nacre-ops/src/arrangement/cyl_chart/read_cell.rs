@@ -95,7 +95,7 @@ impl Chart {
     /// between the lateral's halves but that chord — and for one with a wall that
     /// draws no piece there ([`ChordSays::NoPiece`]): the line is then the lateral's own edge, and
     /// the lateral ends at it already (the walk refuses a station where it does not —
-    /// `regions::walk`).
+    /// `regions::regions`).
     ///
     /// **A tangent wall ending on the line** lies outside the cylinder, along `±τ`: between the
     /// lateral's half on that side, which bends to the axis, and every chord's outer half. Where
@@ -157,7 +157,7 @@ impl Chart {
     /// the walk cuts a lateral at a slit only between two cells it emits, and an emitted `+θ` cell
     /// keeps one side of the lateral and not the other. The two cells the answer is read between
     /// keep the **same** side: the walk joins emitted cells only where their material sides agree
-    /// (`regions::walk` — one lateral face has one orientation), so at a station where the kept
+    /// (`regions::regions` — one lateral face has one orientation), so at a station where the kept
     /// side flips the two cells are two faces whatever this answers, and the answer goes unused.
     ///
     /// Both halves carry an answer (`edge_on_a_ruling`): the inside chamber read where the
