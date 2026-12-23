@@ -448,9 +448,10 @@ fn circle_crosses_ruling(
 /// Of its three witnesses only two can speak here: the class runs along the ruling's axis and
 /// meets the circle's, so the two axes are never parallel and the parallel cross-section never
 /// runs; on a class across the circle's axis the common perpendicular is the strip direction
-/// below, where the ruling's whole-circle reach says less than the strip does. What this guards, then, is that the edges the
-/// arrangement drew lie in the faces the gate proved apart (a whole circle drawn where a face used
-/// a quarter of it is wider than the face).
+/// below, where the ruling's whole-circle reach says less than the strip does. It parts every pair
+/// of edges whose faces the gate parted by their footprints. Faces parted on the curve their
+/// cylinders share ([`pair_contact`]) have edges that do not meet and pieces that may overlap: those
+/// go on to the strip.
 ///
 /// Then the strip, for a circle: [`nacre_exact::cylinder_ruling_reached_extent`] — the arc's reach
 /// across the strip, against the one named ruling's line — which reads a tangency as no crossing,
@@ -617,13 +618,12 @@ pub(super) fn split_class_edges(
     // **That population cannot reach here, by two layers.** A circle only becomes an edge
     // *whole* (a partial trace forces its own cut, and `PartialCircleUncut` names the
     // alternative) and a ruling is a segment of a **face**, so two such edges meeting means
-    // two lateral **faces** share a point — exactly what [`crate::planes::lateral_faces_clear`]
-    // is written to deny ("the two classes share no face — the proposition the arrangement
-    // needs"). A pair not shown to clear is `CylinderPairContact`, raised before any
-    // arrangement runs. That covers faces of **different** solids; the pair rule does not ask two
-    // faces of one solid on purpose. But a same-solid pair cannot be built either: two cylinder
+    // two lateral **faces** share a point — exactly what [`pair_contact`] denies: a pair of
+    // classes the gate's footprints do not part is asked on the curve the two share, and is
+    // `CylinderPairContact` where two faces meet, before any arrangement runs. That covers faces
+    // of **different** solids; the pair rule does not ask two faces of one solid on purpose. But a same-solid pair cannot be built either: two cylinder
     // faces whose axes are *not* parallel need two extrude directions, hence a boolean, and
-    // at that boolean they are on opposite sides and meet the very gate above. (Two arcs of one
+    // at that boolean they are on opposite sides and meet that very question. (Two arcs of one
     // sketch do make one body whose cylinders meet — with **parallel** axes, which never put a
     // circle and a ruling on one class, and such an operand is refused at the boolean's entry
     // anyway, `CylinderPairEdge`.) A circle and rulings that do not meet make an ordinary
@@ -632,17 +632,20 @@ pub(super) fn split_class_edges(
     // stud's rulings inside its circle.
     //
     // **So the check below is a net over an argument, not a filter over a population**,
-    // and it ships rather than sitting under `debug_assertions`: the day the cylinder-pair
-    // refusal opens, this population becomes real, and the obligation to carry a shipped check
-    // then is written at that refusal, where it would be read.
+    // and it ships rather than sitting under `debug_assertions`: a node no road mints is a wrong
+    // solid, not a panic.
     //
     // **The question is asked of the two edges as pieces** — the arc a contribution states,
     // not the whole circle (which is not an edge of any face when the face uses a quarter of
     // it, and reading it that way refuses a plate whose corner fillets never come near a
     // crosswise drill), and the ruling's segment, not its line (whose line runs past the end
     // of a short crosswise cylinder and through a cap circle its segment never reaches). Asked
-    // so, it is the pair rule's own question ([`crate::planes::pieces_clear`]), and the
-    // argument holds edge for edge: a pair the gate proved apart has its edges apart.
+    // so, it is the gate's own question ([`crate::planes::pieces_clear`]), and the argument holds
+    // edge for edge: a pair the gate's footprints part has its edges apart. **A pair parted only on
+    // the shared curve, whose pieces overlap, goes on to a measure that reads the ruling's line**,
+    // and the whole circle of an arc with an end at no rational point (`rim_arc_of`), so a crossing
+    // past the end of either edge is refused, though the two do not meet — a refusal of an input
+    // this could build, never a wrong solid.
     //
     // **One sentence covers all three uncut pairs.** Circle×circle, circle×ruling and
     // ruling×ruling are cut by nothing, and all three are safe for the same reason: **a

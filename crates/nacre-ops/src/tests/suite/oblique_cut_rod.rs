@@ -684,7 +684,7 @@ fn a_cut_rod_fed_back_builds_but_where_a_plane_touches_its_slanted_rim() {
 ///
 /// The tools: a far box, the half-space box `z ≥ 2`, the half-space box `x ≥ 1`, and the pin of
 /// radius ½ about `(0, 3)`. The plate's bore touches `x = 1` along a line, so the plate less that box
-/// touches itself; its bore and the pin are two cylinders of crossing axes, which the gate refuses.
+/// touches itself; its bore and the pin are two cylinders whose faces meet, which the pair rule refuses.
 #[test]
 fn other_bodies_with_slanted_rims_fed_back() {
     use RejectReason::{

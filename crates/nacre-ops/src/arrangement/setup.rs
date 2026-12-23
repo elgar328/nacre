@@ -30,8 +30,9 @@ pub(crate) struct PlaneSetup {
     /// Whose faces each plane class carries — see [`class_owners`].
     pub(crate) class_owner: Vec<Option<SolidSide>>,
     /// The cylinder classes, in [`ClassIx::Cyl`] numbering order — empty for an all-planar
-    /// boolean. Filled by the population gate, which is also what refuses the interactions the
-    /// kernel does not build.
+    /// boolean. Filled by the population gate, which also refuses the interactions the kernel does
+    /// not build, but for two laterals that meet: those are refused on the curve their cylinders
+    /// share ([`pair_contact`]).
     pub(crate) cyls: Vec<WorkingCyl>,
     /// **The tangent `(wall face, lateral face)` pairs** — the graze twin of a cut
     /// ([`crate::planes::CylRecord::Cuts`]), and the reason a tangency is not one: a cut says "this
@@ -62,7 +63,7 @@ pub(crate) fn plane_index_setup(
         // before anything is paid.
         let paid =
             crate::planes::PaidVertices::of(model, &[a, b], crate::realize::paid_point_cache);
-        let (cyls, tangencies) = cylinder_gate(
+        let (cyls, tangencies, pairs) = cylinder_gate(
             model,
             &cyl_surfs,
             &setup.planes,
@@ -71,6 +72,7 @@ pub(crate) fn plane_index_setup(
             &Judge::new(&setup.geom, setup.standard, &setup.notes),
             &paid,
         )?;
+        pair_contact::refuse_faces_that_meet(model, &setup, &cyls, &pairs)?;
         setup.cyls = cyls;
         setup.tangencies = tangencies;
     }

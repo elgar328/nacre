@@ -17,14 +17,9 @@ use nacre_geom::intersect::RingSide;
 /// The **curved** arm is barely loaded from here: this road is entered a handful of times in
 /// the suite and mostly looks at no cylinder face at all (the other component is all planes —
 /// the void fixture's is a box); where it does (`two_cylinders_with_coplanar_caps_fuse_apart`)
-/// the ray misses. Nor can a fixture with parallel axes do better: the gate refuses any boolean
-/// whose two cylinders' faces it cannot prove apart (spans and arcs), so a ray from one
-/// cap's centre crosses the other lateral **0 or 2 times** and the parity is the same. What loads the lateral
-/// road ([`lateral_face_crossings`]) is the **named** road's probes — the crossing
-/// census's corner Commons, whose vertex rays cross the other half's panel — and the lattice
-/// oracle on the through-boss; a real `k = 1` from a coordinate probe wants a ∥ wall inside the
-/// strip — a population the gate **serves** rather than refuses (a crossing or a
-/// tangency), so what owes this arm a fixture is the rulings road, not a refusal.
+/// the ray misses. What loads the lateral road ([`lateral_face_crossings`]) is the **named** road's
+/// probes — the crossing census's corner Commons, whose vertex rays cross the other half's panel —
+/// and the lattice oracle on the through-boss.
 ///
 /// [`Said::In`] or [`Said::Out`] decide; [`Said::Abstain`] is a ray that grazed, and
 /// [`Said::Silent`] one stopped by a class the gate passed silent — a face on such a class it could

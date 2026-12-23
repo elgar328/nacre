@@ -154,7 +154,7 @@ enum Meet {
 ///    no meet). **Two curves of two cylinders are not asked: on a result they never meet**, and
 ///    neither does a node of one cylinder with a curve of another. A plane face's curve of a
 ///    cylinder is an edge it shares with that cylinder's lateral, and a result's lateral is part of
-///    an operand's. Two cylinders of two operands: the gate's pair rule proves their laterals apart
+///    an operand's. Two cylinders of two operands: the pair rule proves their laterals apart
 ///    exactly or refuses the pair (`CylinderPairContact`). Two of one operand: two faces of a solid
 ///    meet only at its edges and vertices — here an edge on both cylinders, which the boolean's
 ///    door refuses (`CylinderPairEdge`), or a vertex on both, which a vertex names by both surfaces

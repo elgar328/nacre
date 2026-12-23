@@ -66,7 +66,10 @@ pub use isometry::*;
 pub use meet::*;
 pub use num::NumDef;
 #[doc(hidden)]
-pub use num::cylinder_radial_side as cylinder_radial_side_stated;
+pub use num::{
+    cylinder_radial_side as cylinder_radial_side_stated, plane_side as plane_side_stated,
+    ruling_side as ruling_side_stated,
+};
 pub use orient::*;
 pub use plane_name::*;
 pub use rat::*;

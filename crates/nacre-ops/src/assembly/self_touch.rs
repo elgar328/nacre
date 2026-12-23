@@ -398,7 +398,7 @@ pub(super) fn self_touch_reject(
         // or it is slanted to the axis — its plane touches the arc's
         // circle at that point, which the gate refuses for every circle a lateral's boundary rides
         // (`ObliqueCylinderCut`) — or the face's bound is another cylinder's arc
-        // (`CylinderPairContact`); the last two lean on the gate refusing first. A vertex resting on
+        // (`CylinderPairContact`); the last two lean on a refusal before this. A vertex resting on
         // a rim: the arrangement cuts the rim's two faces at it, so it bounds both, and the result
         // check names the pinch (`NonManifoldVertex`). A point of a lateral on the stretch of a
         // tangent line a tangency row speaks for, a result face of the row's wall covering it: a

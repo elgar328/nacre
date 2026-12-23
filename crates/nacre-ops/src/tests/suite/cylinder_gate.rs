@@ -237,15 +237,15 @@ fn a_disk_clears_a_strip_or_spans_it() {
     );
 }
 
-/// **Why the net's population is empty today, frozen by name.**
+/// **Why no circle and ruling that meet reach the net, frozen by name.**
 ///
 /// A circle and a ruling of one class meet only if two lateral faces share a point, and the
-/// cylinder-pair gate refuses that before any arrangement runs. This is that gate seen from
-/// outside: two cylinders on crossing axes, one per operand, whose surfaces intersect. The refusal
+/// pair rule (`arrangement::pair_contact`) refuses that before any class is traced. This is that
+/// rule seen from outside: two cylinders on crossing axes, one per operand, whose surfaces intersect. The refusal
 /// is `CylinderPairContact` — *not* the arrangement's name — so a guard for this case inside the
 /// arrangement would stand where nothing can arrive.
 #[test]
-fn two_crossing_cylinders_are_refused_by_the_pair_gate() {
+fn two_crossing_cylinders_are_refused_by_the_pair_rule() {
     let mut m = Model::new();
     let upright = {
         let profile = circle_profile([0.0, 0.0], 5.0);
@@ -390,7 +390,7 @@ fn parallel_cylinders_whose_arcs_meet_are_refused_whichever_way_an_axis_is_writt
 /// `v = ẑ`, the origin `(12, 0, 0)`). The circle touches both rulings, where the tool's lateral
 /// meets the cylinder's: a point on two cylinders whose axes are not parallel, which no vertex
 /// names, so the arrangement leaves an arc touching another cylinder's ruling uncut
-/// (`per_class`'s `circle_crosses_ruling`) and this gate refuses first. The d 17 twin clears the
+/// (`per_class`'s `circle_crosses_ruling`) and the pair rule refuses first. The d 17 twin clears the
 /// rulings and builds.
 #[test]
 fn a_boss_touching_its_flats_rulings_is_refused_by_the_pair_rule() {

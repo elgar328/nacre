@@ -540,7 +540,7 @@ const CORPUS: [Fixture; 14] = [
         raised: &[(
             "cylinder_pair_contact",
             None,
-            "crates/nacre-ops/src/planes/cyl_gate.rs",
+            "crates/nacre-ops/src/arrangement/pair_contact.rs",
         )],
         surfaced: &[("cylinder_pair_contact", None)],
     },
@@ -693,8 +693,8 @@ fn instrument_answers_for_itself() {
     // `#[track_caller]` on `reject()` must report the *guard's* line, not `reject`'s own. Nothing
     // else in this file would notice if that attribute were dropped, and every row of the table
     // would silently collapse onto one line in `error.rs`. Two cylinders whose faces meet: the
-    // refusal is raised by the gate's pair rule (`planes/cyl_gate.rs`), and what this checks is
-    // that the guard names its own line, not `reject`'s.
+    // refusal is raised by the pair question (`arrangement/pair_contact.rs`), and what this checks
+    // is that the guard names its own line, not `reject`'s.
     let mut m = Model::new();
     let _ = cylinder_pair(&mut m);
     let c = reject_census::take();
@@ -705,7 +705,7 @@ fn instrument_answers_for_itself() {
         .map(|(s, _)| *s)
         .expect("the cylinder guard rang");
     assert!(
-        site.file.ends_with("planes/cyl_gate.rs"),
+        site.file.ends_with("arrangement/pair_contact.rs"),
         "the raise site is reported as {}:{} — `#[track_caller]` is naming `reject()` itself, \
          not the guard",
         site.file,

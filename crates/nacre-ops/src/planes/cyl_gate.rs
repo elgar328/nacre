@@ -25,9 +25,10 @@ use super::*;
 /// clears outright ([`nacre_exact::cylinders_nested`]); otherwise the pair passes when every
 /// **face** of one class provably misses every face of the other ([`lateral_faces_clear`] — each
 /// face pair apart along a direction, or one face inside the other cylinder, or for parallel axes
-/// apart in the cross-section: [`pieces_clear`]) — and a pair whose faces cannot be shown to miss
-/// is recorded and refused as [`RejectReason::CylinderPairContact`] (the quartic intersection
-/// curve is not built).
+/// apart in the cross-section: [`pieces_clear`]). A pair these do not part is handed back, last of
+/// the three answers: whether its faces share a point is asked of the curve the two cylinders share,
+/// and refused there (`arrangement::pair_contact`). **Every caller that goes on to arrange owes that
+/// question.**
 #[allow(clippy::type_complexity)]
 pub(crate) fn cylinder_gate(
     model: &Model,
@@ -37,7 +38,7 @@ pub(crate) fn cylinder_gate(
     n_a: usize,
     jd: &Judge<'_, WorkingPlane>,
     paid: &PaidVertices,
-) -> Result<(Vec<WorkingCyl>, Vec<Tangency>), BoolError> {
+) -> Result<(Vec<WorkingCyl>, Vec<Tangency>, Vec<(usize, usize)>), BoolError> {
     let geom = jd.planes;
     // Every question below is a **sign**, and the `nacre-exact` layer answers signs totally: local
     // checked-`Rat` closures would decline on overflow, putting a width limit inside
@@ -334,7 +335,7 @@ pub(crate) fn cylinder_gate(
     // seen apart (`pieces_clear`). For parallel axes the nested test (the arm below) comes first,
     // and the reach along a parallel axis has no radial term, so what is left is the axis spans,
     // the common cross-section and containment.
-    let mut cyl_pairs: std::collections::HashSet<(usize, usize)> = std::collections::HashSet::new();
+    let mut cyl_pairs: Vec<(usize, usize)> = Vec::new();
     for (i, a) in cyls.iter().enumerate() {
         for (j, b) in cyls.iter().enumerate().skip(i + 1) {
             debug_assert!(
@@ -370,23 +371,9 @@ pub(crate) fn cylinder_gate(
                 _ => lateral_faces_clear(faces, plane_ix, n_a, (i, a), (j, b)),
             };
             if !clear {
-                cyl_pairs.insert((i, j));
+                cyl_pairs.push((i, j));
             }
         }
-    }
-    // A recorded pair is refused (`CylinderPairContact`).
-    //
-    // **An obligation inherited by whatever opens this refusal.** The arrangement leans on this
-    // line for a proposition of its own: a class may carry a circle (⊥ one cylinder) and rulings (∥
-    // another) at once, and that is safe **only while the two never meet** — neither split cuts the
-    // other's kind, so a crossing they both walked past would be a node no road mints, and the
-    // point is `plane ∩ cylinder ∩ cylinder`, in general a nested radical, with no name. Two such
-    // edges meeting means two lateral faces share a point, which is exactly what this refusal denies.
-    // `split_class_edges` carries the derivation and a shipped check for the circle × ruling pair, the
-    // one of the three that has a cheap exact predicate; when this population is admitted, the
-    // other two pairs need theirs.
-    if !cyl_pairs.is_empty() {
-        return Err(reject(RejectReason::CylinderPairContact));
     }
     // **A row that could not be read does not pass** — refused here, by the row's own name
     // ([`RowDraft`]), before the first reader of a row's reading: the records of the lines two
@@ -413,7 +400,7 @@ pub(crate) fn cylinder_gate(
     for (ci, gl) in grazed {
         cyls[ci].grazed.push(gl);
     }
-    Ok((cyls, tangencies))
+    Ok((cyls, tangencies, cyl_pairs))
 }
 
 /// **What a plane class receives from a cylinder** — [`class_meet`]'s answer: the curve the

@@ -240,7 +240,7 @@ fn trace_on_face(
 /// rim (closed or split into arcs) as its plane class, every other cycle — the polygon rings
 /// [`trace_on_face`] was handed, a lateral's cycles that are no rim — as its edges
 /// ([`combinatorics::ring_edges`], with no plane — a lateral's corners are pierce names).
-fn lateral_loops(
+pub(super) fn lateral_loops(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     shape: &LateralShape,

@@ -2607,10 +2607,10 @@ fn measure_census() {
                     (plate(m, 4, 0), shift(m, turned, [-45.0, -15.0, 6.0]))
                 }),
             ),
-            // **Why the class-edge net never fires here, held as a row.** Two cylinders on
+            // **Why a crossing never reaches the class-edge net, held as a row.** Two cylinders on
             // crossing axes, one per operand, whose faces meet. A class could otherwise carry
-            // one's circle and the other's rulings *touching*, which no split cuts; the pair gate
-            // refuses the pair (`CylinderPairContact`) before any arrangement runs, and this row is
+            // one's circle and the other's rulings *touching*, which no split cuts; the pair rule
+            // refuses the pair (`CylinderPairContact`) before any class is traced, and this row is
             // what would notice that stopping.
             (
                 "crossing cylinders",

@@ -333,6 +333,31 @@ pub fn cylinder_radial_side(
         .sign()
 }
 
+/// **Which side of a plane a stated point is on**: the sign of `n·p + d` for `plane = [n, d]`,
+/// exactly — [`crate::quad::plane_side`] for a point whose coordinates are [`NumDef`]s.
+#[doc(hidden)]
+pub fn plane_side(plane: &[Rat; 4], p: &[NumDef; 3]) -> Orient {
+    let [a, b, c, d] = plane.map(NumDef::from);
+    NumDef::dot(&[a, b, c], p).add(&d).sign()
+}
+
+/// **Which of `wall`'s rulings of a cylinder a stated point is on**: the sign of
+/// `(m × n)·(p − o)` — [`crate::quad::ruling_side_signed`] for a point whose coordinates are
+/// [`NumDef`]s.
+#[doc(hidden)]
+pub fn ruling_side(wall: &[Rat; 4], c: &crate::CylinderRat, p: &[NumDef; 3]) -> Orient {
+    let [n0, n1, n2, _] = wall.map(NumDef::from);
+    let ([m0, m1, m2], o) = (c.dir().map(NumDef::from), c.origin());
+    let minor = |a: &NumDef, b: &NumDef, c: &NumDef, d: &NumDef| a.mul(b).sub(&c.mul(d));
+    let across = [
+        minor(&m1, &n2, &m2, &n1),
+        minor(&m2, &n0, &m0, &n2),
+        minor(&m0, &n1, &m1, &n0),
+    ];
+    let w: [NumDef; 3] = core::array::from_fn(|k| p[k].sub(&NumDef::from(o[k])));
+    NumDef::dot(&across, &w).sign()
+}
+
 #[cfg(test)]
 #[path = "../tests/num/def.rs"]
 mod tests;

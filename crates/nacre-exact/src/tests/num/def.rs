@@ -396,6 +396,51 @@ fn wide() -> impl proptest::strategy::Strategy<Value = Rat> {
         .prop_map(|(n, d)| Rat::new(i128::from(n) << 40, i128::from(d)).expect("a test rational"))
 }
 
+/// **A point of a meet line and the same point as stated coordinates are on one side of every plane
+/// and on one ruling of every wall** — over the lattice points of three cylinders, one with a slanted
+/// axis and one stated against it.
+#[test]
+fn a_stated_point_is_sided_as_the_point_of_its_meet_line() {
+    use crate::quad::{CylinderMeet, plane_plane_cylinder, plane_side, ruling_side_signed};
+    use crate::{BigRat, CylinderRat};
+    let v = |x: [i128; 3]| x.map(Rat::from_int);
+    let mut planes = Vec::new();
+    for n in [[1, 0, 0], [0, 1, 0], [0, 0, 1], [1, 2, -2], [-3, 1, 4]] {
+        for d in [-3, 0, 2] {
+            planes.push([n[0], n[1], n[2], d].map(Rat::from_int));
+        }
+    }
+    let mut seen = [0usize; 3];
+    for (dir, rf) in [
+        ([0, 0, 1], [1, 0, 0]),
+        ([1, 2, 2], [2, -1, 0]),
+        ([-1, -2, -2], [0, 0, 1]),
+    ] {
+        let c = CylinderRat::new(v([1, 0, -1]), v(dir), v(rf), BigRat::from(Rat::from_int(5)))
+            .expect("a cylinder");
+        for p in &planes {
+            for q in &planes {
+                let Some(CylinderMeet::Pair { line, s }) =
+                    plane_plane_cylinder(p, q, &c.origin(), &c.dir(), c.r2())
+                else {
+                    continue;
+                };
+                for root in &s {
+                    let at = line.stated_at(root);
+                    for w in &planes {
+                        let side = plane_side(w, &line, root);
+                        assert_eq!(super::plane_side(w, &at), side, "{w:?}");
+                        let ruling = ruling_side_signed(w, &c, (&line, root)).expect("fits");
+                        assert_eq!(super::ruling_side(w, &c, &at).signum(), ruling, "{w:?}");
+                        seen[usize::try_from(ruling + 1).unwrap()] += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(seen.iter().all(|&n| n > 50), "{seen:?}");
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config::with_failure_persistence(
         proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions")

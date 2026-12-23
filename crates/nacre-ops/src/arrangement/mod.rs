@@ -70,6 +70,7 @@ mod cyl_trace;
 pub(crate) mod disk_side_probe;
 mod emit;
 mod line_sweep;
+mod pair_contact;
 mod per_class;
 mod result;
 #[cfg(test)]

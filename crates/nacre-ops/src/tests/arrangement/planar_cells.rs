@@ -746,11 +746,12 @@ fn a_circle_meeting_a_ruling_is_refused_by_name() {
         ),
         "a circle across a ruling must be refused by name"
     );
-    // A proved crossing is a broken invariant, not a coverage end: the pair rule had parted the
-    // two lateral faces these edges bound.
+    // A coverage end, not a broken invariant: the ruling is read as its whole line, which a valid
+    // input's circle can cross past the edge
+    // (`a_circle_crossing_a_ruling_line_off_the_face_is_refused_by_that_name`).
     assert_eq!(
         RejectReason::CircleCrossesRuling.class(),
-        crate::RejectClass::SuspectedDefect
+        crate::RejectClass::NotSupported
     );
     // And a circle that stays clear of both rulings is not refused — without this the check
     // could be a constant and still be green.

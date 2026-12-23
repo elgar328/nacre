@@ -505,10 +505,9 @@ pub enum RejectReason {
     /// backstop.
     EdgeCurveUnderived,
     // A point's names are its surfaces', so two names on two cylinders put the point on both.
-    /// Two cylinders **may share a face across the operands**: two cylinders whose side faces could
-    /// not be proved apart — neither apart along a direction the pair states nor one lying inside
-    /// the other cylinder. Where the faces do meet, their intersection is a quartic curve, which
-    /// the kernel does not build. Side faces on one cylinder surface are no pair, whichever
+    /// **Two cylinders' side faces, one of each operand, share a point**: the curve the two
+    /// cylinders share is there an edge of the result, which the kernel does not build. A touch at
+    /// a point or along a line is refused as a crossing is. Side faces on one cylinder surface are no pair, whichever
     /// operands have them and however each states the surface — another origin on the axis line,
     /// another axis sign or seam direction, a motion that carried it there: two identical circle
     /// prisms, stacked or not, a circle swept both ways, a pin in its own bore — and build.
@@ -519,11 +518,17 @@ pub enum RejectReason {
     /// and a second stud across it have crossing axes, though no face of one reaches the other; a
     /// filleted plate and a drill laid across it are apart along the rulings' cross product; a pin
     /// nested crosswise inside a larger cylinder is apart along no direction at all, its face lying
-    /// inside the other cylinder. Two faces of one solid (a plate's two fillets, a slot's two half
-    /// cylinders) are not asked against each other.
+    /// inside the other cylinder. What none of these clears is asked on the curve the two cylinders
+    /// share: a pin standing in a window cut through a larger cylinder's side touches nothing of
+    /// it. Two faces of one solid (a plate's two fillets, a slot's two half cylinders) are not asked
+    /// against each other.
+    ///
+    /// Also the refusal of a pair the question cannot answer: a flat face that bounds one of the two
+    /// side faces and lies along a whole curve the two cylinders share.
     ///
     /// Also raised where a point the boolean computes is proved to stand on two cylinders'
-    /// surfaces: that point is where the two surfaces meet, though the faces need not reach it.
+    /// surfaces, or a straight edge to run along a line of both: the two surfaces meet there, though
+    /// the faces need not reach it.
     CylinderPairContact,
     /// **An operand has an edge where two of its own cylinders meet** — the ruling between two arc
     /// walls of a prism whose profile joins two arcs of different circles. The kernel does not
@@ -819,16 +824,18 @@ pub enum RejectReason {
     /// read.
     CurvedOperandBoundary,
     // The name says so because reading it the other way refuses valid parts.
-    /// **A circle and a ruling on one plane cross** — two cylinders' curves crossing on one plane,
-    /// at a point this kernel cannot name.
+    /// **A circle on a plane crosses the line of another cylinder's ruling there** — for example a
+    /// pin lying in a window cut through a larger cylinder's side, close enough to its edge that
+    /// the pin's end plane carries both.
     ///
-    /// **Crossing, not merely meeting.** A circle that only touches a ruling is not refused under
+    /// **Crossing, not merely meeting.** A circle that only touches the line is not refused under
     /// this name.
     ///
-    /// **A backstop.** Two cylinders whose side faces may meet are refused before this, as
-    /// [`RejectReason::CylinderPairContact`]; this name is raised only if an edge the boolean drew
-    /// reaches past the face it bounds. No input is known to raise it — one that does is a kernel
-    /// defect worth reporting.
+    /// The two edges themselves do not cross: two cylinders whose side faces meet are refused
+    /// before this, as [`RejectReason::CylinderPairContact`]. Edges that some direction shows apart
+    /// pass, whatever their lines do. What is left is read wider than the edges are — the ruling as
+    /// its whole line, and an arc with an end at no rational point as its whole circle — so a
+    /// crossing past the end of either is refused with it.
     ///
     /// Not [`RejectReason::CurvedOperandBoundary`] (the operand faces here are read) and not
     /// [`RejectReason::CylinderPairContact`] (the two cylinders' side faces do **not** touch).
@@ -847,7 +854,7 @@ pub enum RejectReason {
     //
     // **«A class carrying both circles and rulings» is not one of those guards**: it would refuse a
     // population it has no reason to — the two conflict only where they *meet*, and a meeting means
-    // two lateral faces share a point, which the cylinder-pair gate refuses first, by
+    // two lateral faces share a point, which `arrangement::pair_contact` refuses first, by
     // `CylinderPairContact`.
     //
     // The ruling machinery's own refusal. The gate records the lines of two secant classes, of a
@@ -1241,6 +1248,8 @@ impl RejectReason {
             | Self::ObliqueCylinderCut
             | Self::CylinderPairContact
             | Self::CylinderPairEdge
+            // A ruling read as its whole line, past the face the edge ends with.
+            | Self::CircleCrossesRuling
             | Self::CylinderGateUndecided
             // A coordinate outside `Rat`'s range or a frame past `i128`: the *kernel* cannot
             // represent it exactly, not that no answer exists — a wider rational would lift it.
@@ -1298,8 +1307,6 @@ impl RejectReason {
             | Self::PartialCircleUncut
             | Self::ObliqueCircleClass
             | Self::EdgeCurveUnderived
-            // A crossing the pair rule proved could not happen, measured on the drawn edges.
-            | Self::CircleCrossesRuling
             | Self::MissingSeam
             // Two stages of the cylinder road disagree about a fact an earlier one settled.
             | Self::CylinderStagesDisagree => RejectClass::SuspectedDefect,

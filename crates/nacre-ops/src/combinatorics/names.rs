@@ -569,10 +569,11 @@ pub(crate) fn shared_lines_of(
 /// **The recorded line a segment on wall `wall` lies along, among one class's `lines`** — `None`
 /// when the pair is no recorded line. The one lookup every reader of a segment's line makes (pass
 /// A's cut of a line at its vertices, and the ruling split's crossings, its fold and the test of
-/// whether it folds at all). A wall whose line with the class is a ruling of
-/// **two** cylinders puts two laterals on that line, which is two cylinders meeting:
-/// [`RejectReason::CylinderPairContact`], the gate's name for it (measured: no such pair reaches
-/// the arrangement in the suite, the census or the ignored sweep).
+/// whether it folds at all). A segment folds onto one cylinder's ruling, so a wall whose line
+/// with the class is a ruling of **two** is refused by the name of two surfaces meeting,
+/// [`RejectReason::CylinderPairContact`]. **The two side faces need not meet there**: an edge of one
+/// solid can stand on a ruling both surfaces hold, past one face or both
+/// (`a_point_or_a_line_the_faces_do_not_share_is_refused_by_the_pairs_name`).
 pub(crate) fn line_along(
     lines: &[SharedLine],
     wall: usize,

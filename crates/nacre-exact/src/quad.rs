@@ -545,6 +545,15 @@ impl MeetLine {
     pub fn point_at(&self, t: Rat) -> Option<V3> {
         vec_add_rat(&self.base, &vec_scale_rat(&self.dir, t)?)
     }
+
+    /// The line's point at a root `s` of a meet, `base + s·dir`, as stated numbers — unbounded,
+    /// where [`MeetLine::point_at`] is not.
+    pub fn stated_at(&self, s: &QuadVal) -> [crate::NumDef; 3] {
+        let s = crate::NumDef::from(s);
+        core::array::from_fn(|k| {
+            crate::NumDef::from(self.base[k]).add(&crate::NumDef::from(self.dir[k]).mul(&s))
+        })
+    }
 }
 
 /// What two planes and a cylinder share — every outcome has its own name, no silent

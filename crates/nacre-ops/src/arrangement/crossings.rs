@@ -772,7 +772,7 @@ type SplitRulings = Option<(Vec<MergedSeg>, Vec<MergedRuling>)>;
 /// (there is no blanket refusal that says otherwise), so what keeps the pair of splits
 /// complete is not «they never share a class» but the sharper fact that **a class's edge is
 /// some face's boundary**: two edges of different cylinders meeting would put two lateral faces on
-/// one point, which `crate::planes::lateral_faces_clear` denies. That one sentence covers
+/// one point, which [`pair_contact`] denies. That one sentence covers
 /// every pair no split cuts — circle×circle and ruling×ruling as well as this one — and
 /// [`split_class_edges`] carries a shipped backstop over the pair that has an exact predicate
 /// ([`crate::RejectReason::CircleCrossesRuling`]).
@@ -798,16 +798,16 @@ pub(super) fn split_rulings(
         return Ok(None);
     }
     // **Every node of a ruling piece is a pierce name of the piece's own cylinder**, as the chart
-    // reads it (`cyl_chart::ruling_side_of`, the same refusal) — asked of the pieces the cut at the
-    // line's vertices made and below of the nodes this split cuts at. An early round's name for a point can
-    // be one the settled table reads otherwise; the refusal stands because a round's refusal is
-    // read only where the table stopped growing (`fixed_point`).
-    let pierce_of = |n: NodeId, cyl: usize| {
-        if combinatorics::pierce_name(n).is_some_and(|(_, c, _)| c == cyl) {
-            Ok(())
-        } else {
-            Err(reject(RejectReason::CylinderStagesDisagree))
-        }
+    // reads it (`cyl_chart::ruling_side_of`) — asked of the pieces the cut at the line's vertices
+    // made and below of the nodes this split cuts at. An early round's name for a point can be one
+    // the settled table reads otherwise; the refusal stands because a round's refusal is read only
+    // where the table stopped growing (`fixed_point`). A node named on another cylinder is a point
+    // of both: a corner of one solid can stand on both surfaces where their faces do not meet, and
+    // the table keeps one of its names.
+    let pierce_of = |n: NodeId, cyl: usize| match combinatorics::pierce_name(n) {
+        Some((_, c, _)) if c == cyl => Ok(()),
+        Some(_) => Err(reject(RejectReason::CylinderPairContact)),
+        None => Err(reject(RejectReason::CylinderStagesDisagree)),
     };
     for r in rulings {
         pierce_of(r.end[0], r.cyl)?;
