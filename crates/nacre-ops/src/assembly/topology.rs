@@ -300,7 +300,7 @@ impl RimSpoke {
 /// counter-clockwise in the cap's frame ([`crate::planes::arc_ccw_in_frame`]).
 ///
 /// A lateral on the arc is one of cylinder `k`'s, the cylinder the arc's key names: an arc on two
-/// cylinders' laterals is a contact the pair rule refuses (`CylinderPairContact`), so another reads as
+/// cylinders' laterals is a contact the arrangement refuses (`CylinderPairContact`), so another reads as
 /// the stages disagreeing.
 fn arc_spoke(
     jd: &Judge<'_, WorkingPlane>,
@@ -534,7 +534,7 @@ fn plane_spokes(
 /// ruling and the gate's record of it says ([`combinatorics::shared_line`]).
 ///
 /// Every lateral and ruling wall here is cylinder `k`'s: a line on two cylinders' laterals is a
-/// contact the pair rule refuses (`CylinderPairContact`), and a ruling's `side` means nothing against
+/// contact the arrangement refuses (`CylinderPairContact`), and a ruling's `side` means nothing against
 /// another cylinder, so a stranger reads as the stages disagreeing.
 fn ruling_spokes(
     jd: &Judge<'_, WorkingPlane>,

@@ -3,6 +3,7 @@
 
 use crate::{BoolError, OrReject, RejectReason, reject};
 use nacre_exact::Mag;
+use nacre_exact::cylinder_pair::PairCurve;
 use nacre_geom::Plane;
 use nacre_judge::predicate::Judge;
 use nacre_judge::{ProofStandard, WitnessPoint};
@@ -703,6 +704,45 @@ pub(crate) struct WorkingCyl {
     /// ([`LateralThrough`]). The knife a parting wall draws on a face is these stretches, read
     /// rather than decided again on the arrangement's rings.
     pub(crate) through: Vec<LateralThrough>,
+    /// **Where other solids' lateral faces cross this class's** — `arrangement::pair_contact`'s
+    /// record.
+    pub(crate) crossings: Vec<LateralCrossing>,
+}
+
+/// **Where a lateral face of another solid crosses one of this class's** — the whole pieces of the
+/// curve the two cylinders share that lie on both faces, read with this cylinder first.
+#[derive(Clone, Debug)]
+pub(crate) struct LateralCrossing {
+    /// The other cylinder's class.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) other: usize,
+    /// Whose face crosses: what is on its two sides of the curve differs in this solid.
+    pub(crate) by: SolidSide,
+    /// The two cylinders, this one first.
+    pub(crate) pair: nacre_exact::cylinder_pair::Pair,
+    pub(crate) curve: PairCurve,
+    /// The pieces on both faces, by their index in `curve`.
+    pub(crate) pieces: Vec<usize>,
+}
+
+impl LateralCrossing {
+    pub(crate) fn piece(&self, i: usize) -> &nacre_exact::cylinder_pair::Piece {
+        let PairCurve::Curve { pieces, .. } = &self.curve else {
+            unreachable!("a crossing has pieces")
+        };
+        &pieces[i]
+    }
+
+    /// The rulings a branch starts and ends at; `None` over every ruling.
+    pub(crate) fn ends(
+        &self,
+        b: nacre_exact::cylinder_pair::Branch,
+    ) -> Option<[&nacre_exact::cylinder_pair::Ruling; 2]> {
+        let PairCurve::Curve { points, arcs, .. } = &self.curve else {
+            unreachable!("a crossing has arcs")
+        };
+        arcs[b.arc].ends(points)
+    }
 }
 
 /// **Where one lateral face runs through a tangent wall's line** — an entry of

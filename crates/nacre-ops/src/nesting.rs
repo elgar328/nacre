@@ -28,8 +28,8 @@ use crate::tolerant::Judge;
 /// three-plane names come out **empty** and the road refuses with a name about rays it never cast.
 /// The shape is the same circle either way, and this is what says so.
 ///
-/// **Why the chain is the whole circle.** No lateral face of one operand shares a point with one of
-/// the other on another cylinder ([`crate::planes::cylinder_gate`], then
+/// **Why the chain is the whole circle.** No plane class holds a point of two lateral faces of
+/// different operands on two cylinders ([`crate::planes::cylinder_gate`], then
 /// `arrangement::pair_contact`, else `CylinderPairContact`), and an arc of a class lies on a
 /// lateral face — so arcs of two cylinders on one class **cannot meet**, though the circles they
 /// ride may: arcs that chain head-to-tail all ride the same circle, and running one way round
@@ -73,7 +73,7 @@ fn ring_own_circle<'a>(ring: &'a [combinatorics::RingEdge]) -> Option<&'a nacre_
 /// parallel axes, whether cylinder `a` lies strictly inside cylinder `b`: `r_a < r_b` and the
 /// distance between the axes below `r_b − r_a`. A section lies inside another iff its rim does,
 /// and two whole rims of two classes never meet (each lies on a lateral face, and no two of those
-/// share a point, or the solid is valid);
+/// share a point of a plane class, or the solid is valid);
 /// on a class across parallel axes one section is inside the other exactly where one cylinder is
 /// inside the other, whether the class is perpendicular to them (two circles) or oblique (two
 /// ellipses) — concentric or not.

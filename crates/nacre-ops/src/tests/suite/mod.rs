@@ -599,6 +599,7 @@ fn pinned_ends_ordered(at: [f64; 3], dir: [f64; 3], kind: BoolKind) -> usize {
                 boxes: Vec::new(),
                 parting: Vec::new(),
                 through: Vec::new(),
+                crossings: Vec::new(),
             }
         })
         .collect();
@@ -1092,6 +1093,7 @@ pub(crate) fn hand_stated_cyls(defs: &[nacre_topo::CylinderRat]) -> Vec<crate::p
                 boxes: Vec::new(),
                 parting: Vec::new(),
                 through: Vec::new(),
+                crossings: Vec::new(),
             }
         })
         .collect()

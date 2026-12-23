@@ -748,12 +748,12 @@ fn a_bores_wall_faces_its_axis_and_a_bosss_faces_away() {
 /// between *parallel* axes reads its own blind spot here as contact ("two cylinders touch or
 /// overlap").
 ///
-/// The pair rule fires on the **second** boolean — the first result already carries a
-/// cylindrical face — so a single cut would not exercise it at all.
+/// The two cylinders face each other in the **second** boolean — the first result already carries
+/// a cylindrical face — so a single cut would not exercise the pair at all.
 ///
 /// The second half is what keeps the first honest: slide the tunnel onto the bore and the
 /// refusal must come back, because two cylinders that really do meet cross in a quartic curve
-/// nothing here computes. (Measured with the guard removed: the result kept the *same* volume
+/// no face of a result is bounded by. (Measured with the guard removed: the result kept the *same* volume
 /// as the disjoint case — a silent wrong answer, validate clean.)
 #[test]
 fn a_tunnel_clear_of_a_bore_is_cut_and_one_through_it_is_refused() {

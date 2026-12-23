@@ -9,6 +9,12 @@
 //! cannot spell a region that crosses a line transversally in one slab and ends on it in another:
 //! the corner it asks for is a node no class has.
 //!
+//! **Two cells are neighbours across an event where they share more than a point of its
+//! generator** ([`across`]). A branch is over some slabs only, so a gap has no number that holds
+//! from one slab to the next, and one cell may have several beside it.
+//!
+//! The regions ([`regions`]) stand for every chart; the faces ([`faces`]) for one with no crossing.
+//!
 //! **«Same engine» is the same stages, not the same code.** The planar DCEL's `walk_cells`
 //! orders half-edges by angle at a vertex, `nest_cells` asks `point_in_ring` on the plane and
 //! `label_cells` propagates from an unbounded root; the chart is an annulus (no unbounded
@@ -380,6 +386,27 @@ pub(crate) fn regions(
     })
 }
 
+#[cfg(test)]
+impl Regions {
+    /// How often each boundary walk goes round the axis.
+    pub(crate) fn windings(&self, chart: &Chart) -> Vec<Vec<i64>> {
+        let turn = |cyc: &Vec<Edge>| {
+            cyc.iter()
+                .map(|e| match *e {
+                    Edge::Arc { ccw: true, .. } => 1,
+                    Edge::Arc { ccw: false, .. } => -1,
+                    Edge::Ruling { .. } => 0,
+                })
+                .sum::<i64>()
+                / chart.slabs.len() as i64
+        };
+        self.cycles
+            .iter()
+            .map(|r| r.iter().map(turn).collect())
+            .collect()
+    }
+}
+
 /// The corners a directed edge runs from and to.
 fn ends(chart: &Chart, e: Edge) -> (Corner, Corner) {
     let (a, b, forward) = match e {
@@ -441,9 +468,9 @@ pub(crate) fn faces(
             _ => false,
         }
     };
-    // The class of a line, where this cylinder marks a circle on it — cut or whole.
+    // The class of a section, where this cylinder marks a circle on it — cut or whole.
     let class_on = |line: usize| -> Option<usize> {
-        let c = chart.lines[line];
+        let c = chart.section(line)?;
         (curved.split_rims.contains_key(&(k, c)) || curved.disk_labels.contains_key(&(k, c)))
             .then_some(c)
     };

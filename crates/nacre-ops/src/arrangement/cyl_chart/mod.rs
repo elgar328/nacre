@@ -17,9 +17,11 @@
 //!
 //! A curve on the lateral is a ruling (θ fixed) or a graph over θ: a plane not along the axis
 //! meets the cylinder in `z(θ) = a + b·cosθ + c·sinθ`, a circle at one height when it is across
-//! the axis. The chart's **lines** are such sections, and all it asks of two of them is which is
-//! higher on a generator ([`combinatorics::line_order`] — one comparator); a slab's order and a
-//! generator's heights hold the answers ([`Chart::slabs`], [`Event::height`]). The population gate
+//! the axis. A branch of the curve another cylinder shares with this one is a graph over the θ of
+//! its arc. The chart's **lines** are those two ([`Line`]), and all it asks of two of them is which is
+//! higher on a generator ([`combinatorics::line_order`] for two sections, [`branches`] where one is
+//! a branch); a slab's order and a generator's heights hold the answers ([`Chart::slabs`],
+//! [`Event::height`]). The population gate
 //! (`planes`) sorts every `(plane class, cylinder class)` pair into five, and three leave a mark
 //! on the lateral:
 //!
@@ -32,8 +34,9 @@
 //! | oblique | — | a **section** — a line of the chart, crossing others, which the class draws on its own arrangement (`CylRecord::Sections`) wherever the plane touches none of the lateral's circles; a cell it bounds on one side only is a face with an elliptical edge | 298 |
 //!
 //! So the chart's lines are the sections the arrangement traced on this cylinder — every class with
-//! a label or a cut rim of it — and its events the rulings' stations,
-//! the rims' cuts and the points two lines cross or touch at. Not a grid, though: a ruling exists
+//! a label or a cut rim of it — and the branches of the crossings recorded on it
+//! ([`WorkingCyl::crossings`]); its events are the rulings' stations, the rims' cuts, the points two
+//! lines cross or touch at and the turns of the crossings. Not a grid, though: a ruling exists
 //! between two lines and a cut circle is arcs, so the cells are what those leave between the
 //! lines — a slab crossed with a gap.
 //!
@@ -84,12 +87,13 @@
 
 use crate::arrangement::{ArcLabel, Curved, DiskLabel, Label, SegKind};
 use crate::draft::LocalFace;
-use crate::planes::{SolidSide, WorkingCyl, WorkingPlane};
+use crate::planes::{LateralCrossing, SolidSide, WorkingCyl, WorkingPlane};
 use crate::tolerant::Judge;
 use crate::{BoolError, BoolKind, OrReject, RejectReason, combinatorics, reject};
 use core::cmp::Ordering;
 use nacre_exact::quad::Toward;
 
+pub(crate) mod branches;
 #[cfg(test)]
 #[path = "../../tests/probes/chart_census.rs"]
 mod census;
@@ -230,38 +234,62 @@ pub(crate) enum ChordSays {
     NoPiece,
 }
 
+/// A line of a chart: a graph over θ.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Line {
+    /// The section of a plane class, over every ruling.
+    Section(usize),
+    /// One branch of the curve this cylinder shares with another, over its arc — by the class's
+    /// crossing ([`WorkingCyl::crossings`]).
+    Branch {
+        crossing: usize,
+        branch: nacre_exact::cylinder_pair::Branch,
+    },
+}
+
 /// One cylinder class's chart: its lines, its rulings and events, and the slabs' orders.
 #[derive(Clone, Debug, Default)]
 pub(crate) struct Chart {
-    /// **The lines**: the plane classes the chart carries, each a graph `z(θ)` on the lateral — a
-    /// class across the axis is a circle at one height. Ordered nowhere: their order is a slab's
+    /// **The lines**, the sections first. Ordered nowhere: their order is a slab's
     /// ([`Chart::slabs`]).
-    pub(crate) lines: Vec<usize>,
+    pub(crate) lines: Vec<Line>,
     pub(crate) theta: Vec<ThetaSeg>,
     /// **Every θ something happens at, in θ order** ([`combinatorics::theta_groups`], the seam
-    /// first): a ruling's station, a node a rim is cut at, a point two lines cross or touch at.
-    /// Between two consecutive events (a *slab*) no line is cut, no two lines meet and no ruling
-    /// stands, so a slab of a gap is one cell, and a rim's arc covering it is one arc.
+    /// first): a ruling's station, a node a rim is cut at, a point two lines cross or touch at, a
+    /// turn of a crossing. Between two consecutive events (a *slab*) no line is cut, starts or stops,
+    /// no two lines meet and no ruling stands, so a slab of a gap is one cell, and a rim's arc covering it is one arc.
     pub(crate) events: Vec<Event>,
     /// For each class whose rim the split cut on this cylinder, the event of each of its
     /// [`crate::draft::CutRim`] nodes, in the rim's own order.
     pub(crate) rim_events: std::collections::HashMap<usize, Vec<usize>>,
-    /// **The lines of each slab, lowest first** — `slabs[u]` the order just after event `u`
-    /// ([`combinatorics::line_order`], the one comparator), which holds until the next event; one
-    /// slab, asked at no generator, when there is no event.
+    /// **The lines over each slab, lowest first** — `slabs[u]` the order just after event `u`, which
+    /// holds until the next event; one slab, asked at no generator, when there is no event. A
+    /// section is over every slab, a branch over those of its arc.
     pub(crate) slabs: Vec<Vec<usize>>,
 }
 
-/// **One event of the chart** — a generator of the cylinder where a ruling stands or a rim is cut.
+/// Where an event is.
+#[derive(Clone, Debug)]
+pub(crate) enum EventAt {
+    /// Through a node of a section or a ruling.
+    Node(Box<combinatorics::ExactPoint>),
+    /// A turn of a crossing, on no section and no ruling. An event and never a vertex: the curve is
+    /// smooth there, and only this cylinder's θ turns back.
+    Turn(nacre_exact::cylinder_pair::Ruling),
+}
+
+/// **One event of the chart** — a generator of the cylinder where something happens
+/// ([`Chart::events`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Event {
-    /// A point on the generator — where the lines are compared.
-    pub(crate) at: combinatorics::ExactPoint,
+    /// Which generator — where the lines are compared.
+    pub(crate) at: EventAt,
     /// The rulings standing on it — indices into [`Chart::theta`], one name among them
     /// ([`Chart::ruling_name`]), between several pairs of lines.
     pub(crate) rulings: Vec<usize>,
-    /// Each line's height on this generator, as a rank: lines that meet here share one.
-    pub(crate) height: Vec<usize>,
+    /// Each line's height on this generator, as a rank: lines that meet here share one. `None` for a
+    /// branch whose arc does not reach it.
+    pub(crate) height: Vec<Option<usize>>,
 }
 
 /// A ruling's **name**: the wall class that cut it, and which of the two roots it is.
@@ -308,7 +336,7 @@ fn ruling_side_of(
 ///
 /// Addressed by `(slab, gap)` rather than kept as a flat list, because the region walk
 /// ([`regions`]) asks for **neighbours**: crossing a line moves to the gap above or below,
-/// crossing an event to the slab beside. That adjacency is *derivable* from this address,
+/// crossing an event to the cells of the slab beside that share height with it. That adjacency is *derivable* from this address,
 /// and deriving it is the reader's job — building it here would be a field with no consumer.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) struct Cell {
@@ -339,8 +367,9 @@ impl Chart {
     pub(crate) fn cells(&self) -> Vec<Cell> {
         let n = self.events.len();
         let mut out = Vec::new();
-        for g in 0..self.lines.len().saturating_sub(1) {
-            for u in 0..n.max(1) {
+        let gaps = self.slabs.iter().map(|s| s.len().saturating_sub(1));
+        for g in 0..gaps.max().unwrap_or(0) {
+            for u in (0..n.max(1)).filter(|&u| g + 1 < self.slabs[u].len()) {
                 let lines = [self.slabs[u][g], self.slabs[u][g + 1]];
                 let walls = if n == 0 {
                     [None, None]
@@ -377,12 +406,42 @@ impl Chart {
         })
     }
 
-    /// The height of line `l` on event `e`'s generator; with no event, its place in the one slab.
+    /// The height of line `l` on event `e`'s generator, over which it runs; with no event, its
+    /// place in the one slab.
     pub(crate) fn height(&self, e: usize, l: usize) -> usize {
         match self.events.get(e) {
-            Some(ev) => ev.height[l],
+            Some(ev) => ev.height[l].expect("the line runs over this generator"),
             None => self.rank(0, l),
         }
+    }
+
+    /// The plane class whose section line `l` is.
+    pub(crate) fn section(&self, l: usize) -> Option<usize> {
+        match self.lines[l] {
+            Line::Section(c) => Some(c),
+            Line::Branch { .. } => None,
+        }
+    }
+
+    /// **The sections a cell lies between, and the branches between it and each** — below, above.
+    /// A present crossing runs between a face's ends, which are sections, so there is one either way.
+    fn bay(&self, cell: &Cell) -> Option<[(usize, Vec<usize>); 2]> {
+        let order = &self.slabs[cell.slab];
+        let to = |mut it: Box<dyn Iterator<Item = usize> + '_>| {
+            let mut crossed = Vec::new();
+            it.find_map(|l| match self.lines[l] {
+                Line::Section(c) => Some(c),
+                Line::Branch { crossing, .. } => {
+                    crossed.push(crossing);
+                    None
+                }
+            })
+            .map(|c| (c, crossed))
+        };
+        Some([
+            to(Box::new(order[..=cell.gap].iter().rev().copied()))?,
+            to(Box::new(order[cell.gap + 1..].iter().copied()))?,
+        ])
     }
 
     /// Where line `l` stands in slab `u`'s order.
@@ -390,7 +449,7 @@ impl Chart {
         self.slabs[u]
             .iter()
             .position(|&x| x == l)
-            .expect("every slab orders every line")
+            .expect("the line runs over this slab")
     }
 
     /// A ruling's **name** — `(wall class, side)`, the key the panel join on the other side of
@@ -408,8 +467,8 @@ impl Chart {
     }
 }
 
-/// **Every section the arrangement traced on this cylinder, and every ruling on it** — per cylinder
-/// *class*.
+/// **Every section the arrangement traced on this cylinder, every ruling on it and every crossing
+/// recorded on it** ([`branches::draw`]) — per cylinder *class*.
 ///
 /// **No clip to a face.** Clipping the lines to a face's ends would answer about a face; a class
 /// has no such ends — one lateral surface can carry several faces with gaps between them, which is
@@ -430,7 +489,7 @@ pub(crate) fn chart_of(
     curved: &Curved,
 ) -> Result<Chart, BoolError> {
     let def = &cyls[k].def;
-    // **The lines are the curves the arrangement traced on this cylinder** — every class with a
+    // **The sections are the ones the arrangement traced on this cylinder** — every class with a
     // label or a cut rim of it. Not every class not along the axis: the chart reads a cell off the
     // traces at its ends («a face that is here has a circle at both its ends»), and a section no
     // class drew carries none. A class across the axis traces its circle within every face's span
@@ -516,16 +575,21 @@ pub(crate) fn chart_of(
     } else {
         events
             .iter()
-            .map(|e| order(Some(&e.at)))
+            .map(|e| match &e.at {
+                EventAt::Node(at) => order(Some(at)),
+                EventAt::Turn(_) => Err(reject(RejectReason::CylinderStagesDisagree)),
+            })
             .collect::<Result<_, _>>()?
     };
-    Ok(Chart {
-        lines,
+    let mut chart = Chart {
+        lines: lines.into_iter().map(Line::Section).collect(),
         theta,
         events,
         rim_events,
         slabs,
-    })
+    };
+    branches::draw(jd, &cyls[k], &mut chart)?;
+    Ok(chart)
 }
 
 /// **The line a ruling's end stops on** — the plane of its name that is a line of the chart. The
@@ -610,7 +674,9 @@ fn events_of(
         .iter()
         .map(|g| {
             Ok(Event {
-                at: combinatorics::exact_point(jd, k, def, nodes[g[0]]).or_reject()?,
+                at: EventAt::Node(Box::new(
+                    combinatorics::exact_point(jd, k, def, nodes[g[0]]).or_reject()?,
+                )),
                 rulings: Vec::new(),
                 height: Vec::new(),
             })
@@ -623,12 +689,14 @@ fn events_of(
         // The heights on this generator: the lines sorted by the comparator asked at it, lines
         // that meet here sharing a rank.
         let mut by_height: Vec<usize> = (0..lines.len()).collect();
-        let at = &ev.at;
+        let EventAt::Node(at) = &ev.at else {
+            unreachable!("a node's event")
+        };
         combinatorics::try_sort_by(&mut by_height, |&a, &b| height(a, b, at))?;
-        ev.height = vec![0; lines.len()];
+        let mut h = vec![0; lines.len()];
         for w in 1..by_height.len() {
             let (a, b) = (by_height[w - 1], by_height[w]);
-            ev.height[b] = ev.height[a] + usize::from(height(a, b, at)? == Ordering::Less);
+            h[b] = h[a] + usize::from(height(a, b, at)? == Ordering::Less);
         }
         // **One stretch of a generator, one name.** Rulings of several walls may stand on one
         // generator between different lines; two over one stretch are one line under two names
@@ -636,7 +704,6 @@ fn events_of(
         for (x, &i) in ev.rulings.iter().enumerate() {
             for &j in &ev.rulings[x + 1..] {
                 let ([a0, a1], [b0, b1]) = (theta[i].on, theta[j].on);
-                let h = &ev.height;
                 if h[a0] < h[b1] && h[b0] < h[a1] {
                     let name = |j: usize| -> Result<RulingName, BoolError> {
                         let t = &theta[j];
@@ -653,6 +720,7 @@ fn events_of(
                 }
             }
         }
+        ev.height = h.into_iter().map(Some).collect();
     }
     let mut rim_events = std::collections::HashMap::new();
     for (c, idx) in rims {

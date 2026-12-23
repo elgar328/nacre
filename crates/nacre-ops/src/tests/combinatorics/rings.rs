@@ -119,6 +119,7 @@ fn z_cylinder_table(radii: &[f64]) -> Vec<crate::planes::WorkingCyl> {
                 boxes: Vec::new(),
                 parting: Vec::new(),
                 through: Vec::new(),
+                crossings: Vec::new(),
             }
         })
         .collect()

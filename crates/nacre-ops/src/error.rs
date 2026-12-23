@@ -831,8 +831,8 @@ pub enum RejectReason {
     /// **Crossing, not merely meeting.** A circle that only touches the line is not refused under
     /// this name.
     ///
-    /// The two edges themselves do not cross: two cylinders whose side faces meet are refused
-    /// before this, as [`RejectReason::CylinderPairContact`]. Edges that some direction shows apart
+    /// The two edges themselves do not cross: two cylinders whose side faces share a point of the
+    /// flat face's plane are refused before this, as [`RejectReason::CylinderPairContact`]. Edges that some direction shows apart
     /// pass, whatever their lines do. What is left is read wider than the edges are — the ruling as
     /// its whole line, and an arc with an end at no rational point as its whole circle — so a
     /// crossing past the end of either is refused with it.
@@ -854,8 +854,8 @@ pub enum RejectReason {
     //
     // **«A class carrying both circles and rulings» is not one of those guards**: it would refuse a
     // population it has no reason to — the two conflict only where they *meet*, and a meeting means
-    // two lateral faces share a point, which `arrangement::pair_contact` refuses first, by
-    // `CylinderPairContact`.
+    // two lateral faces share a point of the class's plane, which `arrangement::pair_contact`
+    // refuses first, by `CylinderPairContact`.
     //
     // The ruling machinery's own refusal. The gate records the lines of two secant classes, of a
     // secant and a tangent one, or of a secant and a sectioned class whose hinge it is, that lie on

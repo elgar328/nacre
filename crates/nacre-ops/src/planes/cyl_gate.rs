@@ -27,8 +27,8 @@ use super::*;
 /// face pair apart along a direction, or one face inside the other cylinder, or for parallel axes
 /// apart in the cross-section: [`pieces_clear`]). A pair these do not part is handed back, last of
 /// the three answers: whether its faces share a point is asked of the curve the two cylinders share,
-/// and refused there (`arrangement::pair_contact`). **Every caller that goes on to arrange owes that
-/// question.**
+/// and what they share is recorded or refused there (`arrangement::pair_contact`). **Every caller
+/// that goes on to arrange owes that question.**
 #[allow(clippy::type_complexity)]
 pub(crate) fn cylinder_gate(
     model: &Model,
@@ -90,6 +90,7 @@ pub(crate) fn cylinder_gate(
             boxes: Vec::new(),
             parting: Vec::new(),
             through: Vec::new(),
+            crossings: Vec::new(),
         });
     }
 
@@ -316,8 +317,8 @@ pub(crate) fn cylinder_gate(
         return Err(reject(RejectReason::ObliqueCylinderCut));
     }
 
-    // **The pair rule asks whether two classes' faces of different solids share a point, and
-    // writes what it cannot prove.** The proposition is "no face of one solid on the one class
+    // **The footprints ask whether two classes' faces of different solids share a point, and
+    // write what they cannot prove.** The proposition is "no face of one solid on the one class
     // shares a point with a face of the other solid on the other", decided in order of cost. Two
     // faces of one solid share none by construction — a valid solid's faces meet only along their
     // edges — so those pairs are not asked (the fillets of one plate, the two half cylinders of one

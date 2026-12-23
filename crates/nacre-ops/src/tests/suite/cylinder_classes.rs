@@ -638,6 +638,7 @@ fn named_in_class_space(at: [f64; 3]) -> (Vec<bool>, Vec<i8>) {
                 boxes: Vec::new(),
                 parting: Vec::new(),
                 through: Vec::new(),
+                crossings: Vec::new(),
             }
         })
         .collect();

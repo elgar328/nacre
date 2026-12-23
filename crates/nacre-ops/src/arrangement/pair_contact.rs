@@ -1,18 +1,24 @@
-//! **Do two lateral faces share a point?** — asked of the pairs of cylinder classes the gate's
-//! footprints could not part ([`cylinder_gate`]), and answered on the curve the two cylinders
-//! share. A pair of faces of different solids that share one is refused
-//! ([`RejectReason::CylinderPairContact`]): the curve is an edge of the result, which the
-//! arrangement does not draw.
+//! **What do two lateral faces share?** — asked of the pairs of cylinder classes the gate's
+//! footprints could not part ([`cylinder_gate`]), over the faces of different solids, and answered
+//! on the curve the two cylinders share. Nothing, and the pair is clear; whole closed pieces of the
+//! curve that no plane class meets on both faces, and each class records them as a line of its chart
+//! ([`WorkingCyl::crossings`]); anything else is refused ([`RejectReason::CylinderPairContact`]).
+//! Where it cannot be read whether they share a point, the refusal is the reading's own cause
+//! ([`faces_share_a_point`]).
 //!
-//! **What everything after this leans on.** A plane class may carry a circle or an ellipse of one
-//! cylinder and rulings of another at once, and no split cuts one kind at the other: a crossing of
-//! two such **edges** would be a node no road mints. An edge of a class lies on a lateral face, so
-//! two that cross are two lateral faces sharing a point — which is what this denies.
+//! **What everything after this leans on: no plane class holds a point of two such faces.** A class
+//! may carry a circle or an ellipse of one cylinder and rulings of another at once, and no split
+//! cuts one kind at the other: a crossing of two such **edges** would be a node no road mints. An
+//! edge of a class lies on a lateral face, so two that cross are two lateral faces sharing a point
+//! of the class's plane.
 
 use super::*;
 use crate::combinatorics::{Carrier, LateralLoop, NamedRing, StatedPoint};
-use nacre_exact::NumDef;
-use nacre_exact::cylinder_pair::{Frame, PairCurve, PairMeet, pair_curve, plane_cylinder_pair};
+use crate::planes::LateralCrossing;
+use nacre_exact::cylinder_pair::{
+    Frame, Pair, PairCurve, PairMeet, PieceEnds, PointKind, pair_curve, plane_cylinder_pair,
+};
+use nacre_exact::{NumDef, Rat};
 use nacre_geom::intersect::RingSide;
 use nacre_topo::CylinderRat;
 use std::collections::hash_map::Entry;
@@ -48,6 +54,40 @@ impl LateralFace<'_> {
     }
 }
 
+/// Two lateral faces a point is asked of, each read on its own cylinder's frame.
+struct Both<'a> {
+    jd: &'a Judge<'a, WorkingPlane>,
+    faces: [(&'a LateralFace<'a>, Frame); 2],
+}
+
+impl<'a> Both<'a> {
+    fn new(
+        jd: &'a Judge<'a, WorkingPlane>,
+        a: &'a LateralFace<'a>,
+        b: &'a LateralFace<'a>,
+    ) -> Both<'a> {
+        Both {
+            jd,
+            faces: [a, b].map(|f| (f, Frame::new(f.def))),
+        }
+    }
+
+    /// Whether both closed faces hold `p`. A point off one is not common, whether or not the other
+    /// can be read.
+    fn hold(&self, p: &[NumDef; 3]) -> Result<bool, RejectReason> {
+        let [a, b] = [0, 1].map(|i| {
+            let (face, frame) = &self.faces[i];
+            let x = StatedPoint::new(face.def, frame, p);
+            combinatorics::loop_parity(self.jd, face.def, &face.loops, &x)
+                .map(|side| side != RingSide::Outside)
+        });
+        match (a, b) {
+            (Ok(false), _) | (_, Ok(false)) => Ok(false),
+            (a, b) => Ok(a? && b?),
+        }
+    }
+}
+
 /// **Do the closed faces `a` and `b`, on two cylinders, share a point?**
 ///
 /// The points asked are the ones a plane of either boundary shares with the two cylinders, and the
@@ -68,24 +108,14 @@ pub(super) fn faces_share_a_point(
     a: &LateralFace<'_>,
     b: &LateralFace<'_>,
 ) -> Result<bool, RejectReason> {
-    let frames = [Frame::new(a.def), Frame::new(b.def)];
+    let both = Both::new(jd, a, b);
     let mut unread: Option<RejectReason> = None;
-    let on = |face: &LateralFace<'_>, frame: &Frame, p: &[NumDef; 3]| {
-        let x = StatedPoint::new(face.def, frame, p);
-        combinatorics::loop_parity(jd, face.def, &face.loops, &x)
-            .map(|side| side != RingSide::Outside)
-    };
     let common = |points: &[[NumDef; 3]], unread: &mut Option<RejectReason>| {
         points.iter().any(|p| {
-            // A point off one face is not common, whether or not the other can be read.
-            match (on(a, &frames[0], p), on(b, &frames[1], p)) {
-                (Ok(true), Ok(true)) => true,
-                (Ok(false), _) | (_, Ok(false)) => false,
-                (Err(e), _) | (_, Err(e)) => {
-                    unread.get_or_insert(e);
-                    false
-                }
-            }
+            both.hold(p).unwrap_or_else(|e| {
+                unread.get_or_insert(e);
+                false
+            })
         })
     };
 
@@ -123,16 +153,93 @@ pub(super) fn faces_share_a_point(
     unread.map_or(Ok(false), Err)
 }
 
-/// **Refuse the recorded pairs whose faces meet** — every pair of `pairs` (two cylinder classes
-/// whose footprints did not part), over the faces of different solids. Two faces of one solid meet
-/// only along their edges, and an operand holds no edge of two cylinders
+/// **Record on each class where faces of the other solid cross it, or refuse** — every pair of
+/// `pairs` (two cylinder classes whose footprints did not part), over the faces of different solids.
+/// Two faces of one solid meet only along their edges, and an operand holds no edge of two cylinders
 /// ([`RejectReason::CylinderPairEdge`]): asking them too would change no answer, only cost.
-pub(super) fn refuse_faces_that_meet(
+pub(super) fn record_crossings(
+    model: &Model,
+    setup: &PlaneSetup,
+    cyls: &mut [WorkingCyl],
+    pairs: &[(usize, usize)],
+) -> Result<(), BoolError> {
+    for (k, x) in crossings(model, setup, cyls, pairs)? {
+        cyls[k].crossings.push(x);
+    }
+    Ok(())
+}
+
+/// **The planes a point on both cylinders' side faces can be on**: every plane class but one the gate
+/// proved a cylinder beside. `None` where one of them has no world statement to ask by.
+fn planes_near(jd: &Judge<'_, WorkingPlane>, pair: [&WorkingCyl; 2]) -> Option<Vec<[Rat; 4]>> {
+    (0..jd.planes.len())
+        .filter(|&c| pair.iter().all(|cyl| cyl.beside(c).is_none()))
+        .map(|c| jd.world_rat(c))
+        .collect()
+}
+
+/// The crossing of two faces that share a point, as `a`'s class states it: its own cylinder first,
+/// so that a branch is a graph over its own rulings.
+///
+/// `None` unless what they share is whole closed pieces of the curve and nothing else — each then
+/// decided by its anchor. It is, where none of `planes` puts a point of the curve on both faces
+/// and no vertex but an anchor is on both: a part of the curve that ends, ends on a boundary, and so
+/// on a plane of one; the vertices are where a piece ends or stands alone. What cannot be read is
+/// not whole: that the faces meet is known.
+fn crossing(
+    jd: &Judge<'_, WorkingPlane>,
+    a: &LateralFace<'_>,
+    b: &LateralFace<'_>,
+    other: usize,
+    by: SolidSide,
+    planes: &[[Rat; 4]],
+) -> Option<LateralCrossing> {
+    let both = Both::new(jd, a, b);
+    let off = |p: &[NumDef; 3]| both.hold(p) == Ok(false);
+    for w in planes {
+        match plane_cylinder_pair(w, a.def, b.def) {
+            PairMeet::Points(points) if points.iter().all(off) => {}
+            _ => return None,
+        }
+    }
+    let pair = Pair::new(a.def, b.def);
+    let curve = pair.curve();
+    let PairCurve::Curve { points, pieces, .. } = &curve else {
+        return None;
+    };
+    if !points
+        .iter()
+        .all(|p| p.kind == PointKind::Anchor || off(&p.at))
+    {
+        return None;
+    }
+    let mut on_both = Vec::new();
+    for (i, piece) in pieces.iter().enumerate() {
+        if let PieceEnds::Closed { anchor, .. } = piece.ends
+            && both.hold(&points[anchor].at).ok()?
+        {
+            on_both.push(i);
+        }
+    }
+    Some(LateralCrossing {
+        other,
+        by,
+        pair,
+        curve,
+        pieces: on_both,
+    })
+}
+
+/// The crossings of `pairs`, each by the class it is recorded on: a crossing is stated once for each
+/// of its two cylinders, and the two statements hold as many pieces.
+fn crossings(
     model: &Model,
     setup: &PlaneSetup,
     cyls: &[WorkingCyl],
     pairs: &[(usize, usize)],
-) -> Result<(), BoolError> {
+) -> Result<Vec<(usize, LateralCrossing)>, BoolError> {
+    let contact = || reject(RejectReason::CylinderPairContact);
+    let mut out = Vec::new();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
     let mut faces: HashMap<usize, Vec<(SolidSide, LateralFace<'_>)>> = HashMap::new();
     for &(i, j) in pairs {
@@ -143,13 +250,22 @@ pub(super) fn refuse_faces_that_meet(
         }
         for (side_a, a) in &faces[&i] {
             for (side_b, b) in &faces[&j] {
-                if side_a != side_b && faces_share_a_point(&jd, a, b).or_reject()? {
-                    return Err(reject(RejectReason::CylinderPairContact));
+                if side_a == side_b || !faces_share_a_point(&jd, a, b).or_reject()? {
+                    continue;
                 }
+                let planes = planes_near(&jd, [&cyls[i], &cyls[j]]).ok_or_else(contact)?;
+                let read =
+                    |a, b, other, by| crossing(&jd, a, b, other, by, &planes).ok_or_else(contact);
+                let x = read(a, b, j, *side_b)?;
+                let y = read(b, a, i, *side_a)?;
+                if x.pieces.is_empty() || x.pieces.len() != y.pieces.len() {
+                    return Err(reject(RejectReason::CylinderStagesDisagree));
+                }
+                out.extend([(i, x), (j, y)]);
             }
         }
     }
-    Ok(())
+    Ok(out)
 }
 
 /// Every lateral face of cylinder class `k`, with whose it is, its loops read as the tracer reads

@@ -239,9 +239,10 @@ fn a_disk_clears_a_strip_or_spans_it() {
 
 /// **Why no circle and ruling that meet reach the net, frozen by name.**
 ///
-/// A circle and a ruling of one class meet only if two lateral faces share a point, and the
-/// pair rule (`arrangement::pair_contact`) refuses that before any class is traced. This is that
-/// rule seen from outside: two cylinders on crossing axes, one per operand, whose surfaces intersect. The refusal
+/// A circle and a ruling of one class meet only if two lateral faces share a point of the class's
+/// plane, and the pair rule (`arrangement::pair_contact`) refuses that before any class is traced.
+/// This is that rule seen from outside: two cylinders on crossing axes, one per operand, whose curve
+/// crosses itself on both faces. The refusal
 /// is `CylinderPairContact` — *not* the arrangement's name — so a guard for this case inside the
 /// arrangement would stand where nothing can arrive.
 #[test]

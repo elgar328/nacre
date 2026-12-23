@@ -772,7 +772,7 @@ type SplitRulings = Option<(Vec<MergedSeg>, Vec<MergedRuling>)>;
 /// (there is no blanket refusal that says otherwise), so what keeps the pair of splits
 /// complete is not «they never share a class» but the sharper fact that **a class's edge is
 /// some face's boundary**: two edges of different cylinders meeting would put two lateral faces on
-/// one point, which [`pair_contact`] denies. That one sentence covers
+/// one point of the class's plane, which [`pair_contact`] denies. That one sentence covers
 /// every pair no split cuts — circle×circle and ruling×ruling as well as this one — and
 /// [`split_class_edges`] carries a shipped backstop over the pair that has an exact predicate
 /// ([`crate::RejectReason::CircleCrossesRuling`]).

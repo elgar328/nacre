@@ -293,22 +293,29 @@ impl Chart {
     ///
     /// No sign is derived here: `band_is_above` is `planes::plus_t_is_above` at the low end and
     /// its negation at the high end, a wall's side is `plus_theta_is_above`, and the bits come out
-    /// through [`read_bits`]. A face that is here has a circle at both its ends, so the horizontal
-    /// lines always speak (`census` asserts `src0_present == 0`); the walls' rulings check them.
+    /// through [`read_bits`]. A face that is here has a section at both its ends, so the sections
+    /// above and below the cell always speak (`census` asserts `src0_present == 0`), each read over
+    /// the branches between it and the cell; the walls' rulings check them.
+    ///
+    /// **A ruling's label is read over no branch**: a ruling and a branch share no point, because the
+    /// ruling's wall is a plane class and none meets a crossing (`pair_contact`'s `crossing`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn read_cell<'a>(
         &self,
         jd: &Judge<'_, WorkingPlane>,
         k: usize,
         def: &nacre_topo::CylinderRat,
+        crossings: &[LateralCrossing],
         kind: BoolKind,
         cell: &Cell,
         curved: &'a Curved,
     ) -> Result<CellRead<'a>, BoolError> {
         let mut ends: Vec<End<'a>> = Vec::with_capacity(2);
         let mut above: [bool; 2] = [false; 2];
-        for (e, &line) in cell.lines.iter().enumerate() {
-            let c = self.lines[line];
+        let bay = self
+            .bay(cell)
+            .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+        for (e, &(c, _)) in bay.iter().enumerate() {
             // The band leaves the low line toward `+t` and arrives at the high line from `−t`.
             let world = jd.planes[c]
                 .world
@@ -343,7 +350,7 @@ impl Chart {
         // ── Membership: every side that speaks must say the same. ──
         //
         // **A `Label` carries the material on both sides of its own plane**, so a
-        // **ruling**'s label answers the cells beside it exactly as a rim's answers the cells
+        // **ruling**'s label answers the cells beside it exactly as a section's answers the cells
         // above and below — the chart's two axes state one chamber, and the rule is one for all
         // four sides: the chamber stands when every side that speaks says the same, and two sides
         // that contradict each other leave none (the emitter then refuses a present cell by name).
@@ -395,9 +402,20 @@ impl Chart {
                 y.and_then(|y| vertical(y, false)),
             ],
         };
+        // Each branch between the cell and a section is where another solid's lateral crosses: past
+        // it that solid's membership is the other one.
+        let across = |(mut a, mut b): (bool, bool), crossed: &[usize]| {
+            for &x in crossed {
+                match crossings[x].by {
+                    SolidSide::A => a = !a,
+                    SolidSide::B => b = !b,
+                }
+            }
+            (a, b)
+        };
         let (chamber, disagree) = match agreement(
             (0..2)
-                .filter_map(|e| ends[e].chamber(above[e]))
+                .filter_map(|e| Some(across(ends[e].chamber(above[e])?, &bay[e].1)))
                 .chain(walls.into_iter().flatten()),
         ) {
             Agreement::One(b) => (Some(b), false),

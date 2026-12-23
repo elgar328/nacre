@@ -551,6 +551,7 @@ fn vertex_names(
                 boxes: Vec::new(),
                 parting: Vec::new(),
                 through: Vec::new(),
+                crossings: Vec::new(),
             }
         })
         .collect();

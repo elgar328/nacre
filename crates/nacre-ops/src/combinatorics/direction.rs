@@ -315,7 +315,7 @@ pub(crate) fn antiparallel(a: &EdgeDir, b: &EdgeDir) -> bool {
 /// the skeleton around it — the identity above becomes a cross product with one quadratic factor,
 /// whose sign closes over `QuadVal::sign` (the tangent `m × (p − o)` is *linear* in the pierce
 /// point, so no biquadratic is needed; two tangents at one vertex would be quadratic, and that is
-/// two circles meeting, already refused as `CylinderPairContact`).
+/// two circles meeting on their plane, already refused as `CylinderPairContact`).
 ///
 /// **What catches a mistake here, measured.** Negating this product fails **83** tests — but
 /// *not* `arrangement`'s `angular_order_…_ccw` nor `a_reflex_node_turns_against_its_ring`, the two
@@ -383,9 +383,10 @@ pub(crate) fn turn(
             -sense * arc_side(jd, p, *carrier, arc)?
         }
         // Two arcs of one circle at one node are tangent: no turn to read. (Two *different*
-        // circles cannot meet at a node: side faces of different operands share no point
-        // (`arrangement::pair_contact`'s module doc), and an operand whose own arcs meet at a corner — two cylinders on
-        // one edge — is refused before the arrangement, `CylinderPairEdge`.)
+        // circles cannot meet at a node: side faces of different operands share no point of a plane
+        // class (`arrangement::pair_contact`'s module doc), and an operand whose own arcs meet at a
+        // corner — two cylinders on one edge — is refused before the arrangement,
+        // `CylinderPairEdge`.)
         (EdgeDir::Arc(_), EdgeDir::Arc(_)) => 0,
         // **A segment against a ruling collapses the same way the arc arm did.** The ruling's
         // direction is `±m` and it lies *in* the class (`m · n_P = 0`), so BAC-CAB leaves
@@ -411,8 +412,8 @@ pub(crate) fn turn(
         (EdgeDir::Ruling(_), EdgeDir::Ruling(_)) => 0,
         // A ruling and an arc cannot meet at a node: their classes demand the axis parallel and
         // perpendicular to `P` respectively, so the node would lie on two distinct cylinders —
-        // faces that share no point (different operands, `arrangement::pair_contact`) or faces of
-        // one valid operand, which do not cross. `0` sends a surprise to the bucket whose
+        // faces that share no point of `P` (different operands, `arrangement::pair_contact`) or
+        // faces of one valid operand, which do not cross. `0` sends a surprise to the bucket whose
         // walk names it (`UnorderedEdges`) rather than ranking it.
         (EdgeDir::Ruling(_), EdgeDir::Arc(_)) | (EdgeDir::Arc(_), EdgeDir::Ruling(_)) => 0,
     })

@@ -445,6 +445,7 @@ fn rod() -> Rod {
         boxes: Vec::new(),
         parting: Vec::new(),
         through: Vec::new(),
+        crossings: Vec::new(),
     }];
     let mut rows = Vec::new();
     for s in [rod.solid, low, high, slant, steep, kiss, touch] {

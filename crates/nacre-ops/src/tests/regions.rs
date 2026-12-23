@@ -5,7 +5,10 @@ use super::*;
 /// Two lines crossing at event `1`: line `0` below line `1` in slab `0`, above it in slab `1`.
 fn crossing() -> Chart {
     Chart {
-        lines: vec![7, 9],
+        lines: vec![
+            super::super::Line::Section(7),
+            super::super::Line::Section(9),
+        ],
         slabs: vec![vec![0, 1], vec![1, 0]],
         ..Chart::default()
     }

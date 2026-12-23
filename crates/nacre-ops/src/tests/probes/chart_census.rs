@@ -40,7 +40,7 @@ pub(crate) fn census(
         // rim class lands, with exact equality of its plane, on a line the chart collected.
         for w in &boundary {
             assert!(
-                chart.lines.iter().any(|&c| jd.world_rat(c) == Some(*w)),
+                sections(&chart).any(|c| jd.world_rat(c) == Some(*w)),
                 "a chart lost a line its own boundary rule names: cyl {k}, plane {w:?}"
             );
         }
@@ -54,7 +54,7 @@ pub(crate) fn census(
                 .chain(&lf.inner)
                 .any(|b| matches!(b, crate::draft::Bound::Circle { cyl } if *cyl == k));
             assert!(
-                !bounded || chart.lines.contains(&c),
+                !bounded || sections(&chart).any(|x| x == c),
                 "a face bounded by a circle of this cylinder is on no line: cyl {k}, class {c}"
             );
         }
@@ -102,7 +102,7 @@ pub(crate) fn census(
         // name's reading and the geometry's, two spellings that would part silently otherwise.
         for t in &chart.theta {
             for e in 0..2 {
-                let on_plane = jd.world_rat(chart.lines[t.on[e]]).is_some_and(|w| {
+                let on_plane = jd.world_rat(section(&chart, t.on[e])).is_some_and(|w| {
                     crate::combinatorics::pierce_meet(jd, k, &cyls[k].def, t.end[e])
                         .and_then(crate::combinatorics::PiercePoint::into_exact)
                         .is_some_and(|(l, s)| {
@@ -124,28 +124,46 @@ pub(crate) fn census(
         // order and is not seen here.)
         let n = chart.events.len();
         for u in 0..n {
-            let at = &chart.events[(u + 1) % n].at;
-            let mut before = chart.slabs[u].clone();
+            // A slab's lines stand in its order, no lower at either end — a line another crosses
+            // with no event there does not.
+            for e in [u, (u + 1) % n] {
+                let h: Vec<usize> = chart.slabs[u].iter().map(|&l| chart.height(e, l)).collect();
+                assert!(
+                    h.is_sorted(),
+                    "a slab's order does not hold: cyl {k}, slab {u}: {h:?}"
+                );
+            }
+            // A turn of a crossing is on no section, and asks nothing of their order.
+            let EventAt::Node(at) = &chart.events[(u + 1) % n].at else {
+                continue;
+            };
+            let of_sections = |u: usize| -> Vec<usize> {
+                let mut v = chart.slabs[u].clone();
+                v.retain(|&l| chart.section(l).is_some());
+                v
+            };
+            let mut before = of_sections(u);
             crate::combinatorics::try_sort_by(&mut before, |&a, &b| {
                 crate::combinatorics::line_order(
                     jd,
                     def,
-                    chart.lines[a],
-                    chart.lines[b],
+                    section(&chart, a),
+                    section(&chart, b),
                     Some(at),
                     nacre_exact::quad::Toward::Before,
                 )
             })
             .expect("the chart ordered these lines, so their order can be formed");
             assert_eq!(
-                before, chart.slabs[u],
+                before,
+                of_sections(u),
                 "a slab's lines change places between two events: cyl {k}, slab {u}"
             );
         }
         // A line that is no circle: an oblique section.
         let oblique = |l: usize| {
             let w = jd
-                .world_rat(chart.lines[l])
+                .world_rat(section(&chart, l))
                 .expect("a line has a world statement");
             !crate::planes::class_carries_circle(&[w[0], w[1], w[2]], &cyls[k].def.dir())
         };
@@ -163,7 +181,7 @@ pub(crate) fn census(
         // chart is still recorded, with the comparison empty and the refusal counted.
         let reads: Vec<CellRead<'_>> = match cells
             .iter()
-            .map(|c| chart.read_cell(jd, k, def, kind, c, curved))
+            .map(|c| chart.read_cell(jd, k, def, &cyls[k].crossings, kind, c, curved))
             .collect::<Result<Vec<_>, BoolError>>()
         {
             Ok(v) => v,
@@ -189,8 +207,8 @@ pub(crate) fn census(
         // and two adjacent emitted cells lie in one face. A refusal here is the emitter's, made
         // on the same input.
         {
-            // Crossing an event keeps the gap.
-            {
+            // Where no other cylinder's curve is drawn, crossing an event keeps the gap.
+            if cyls[k].crossings.is_empty() {
                 let in_slab = regions::by_slab(&chart, &cells);
                 let n = chart.events.len();
                 for (c, across) in cells.iter().zip(regions::across(&chart, &cells, &in_slab)) {
@@ -206,9 +224,16 @@ pub(crate) fn census(
                     }
                 }
             }
-            match regions::regions(jd, def, kind, &chart, &cells, &reads).and_then(|w| {
-                regions::faces(jd, k, def, &chart, &cells, &reads, curved, &w).map(|f| (w, f))
-            }) {
+            let faces_of = |w: &regions::Regions| {
+                if cyls[k].crossings.is_empty() {
+                    regions::faces(jd, k, def, &chart, &cells, &reads, curved, w)
+                } else {
+                    Ok(Vec::new())
+                }
+            };
+            match regions::regions(jd, def, kind, &chart, &cells, &reads)
+                .and_then(|w| faces_of(&w).map(|f| (w, f)))
+            {
                 Ok((w, faces)) => {
                     let mut owner: Vec<Option<usize>> = vec![None; cells.len()];
                     for (f, cs) in w.cells_of.iter().enumerate() {
@@ -258,7 +283,7 @@ pub(crate) fn census(
                         chart
                             .lines
                             .iter()
-                            .position(|&x| x == c)
+                            .position(|&x| x == Line::Section(c))
                             .is_some_and(oblique)
                     };
                     for f in &faces {
@@ -409,8 +434,14 @@ pub(crate) fn census(
             // An interval: a gap bounded by the same two lines all the way round, the band the
             // walk below goes round. A gap two crossing lines bound differently slab to slab is no
             // band.
-            let pair = [chart.slabs[0][i], chart.slabs[0][i + 1]];
-            if chart.slabs.iter().any(|o| [o[i], o[i + 1]] != pair) {
+            let Some(&[a, b]) = chart.slabs[0].get(i..i + 2) else {
+                break;
+            };
+            let pair = [a, b];
+            if pair.iter().any(|&l| chart.section(l).is_none()) {
+                continue;
+            }
+            if chart.slabs.iter().any(|o| o.get(i..i + 2) != Some(&pair)) {
                 continue;
             }
             let alive: Vec<&ThetaSeg> = (0..chart.events.len())
@@ -445,12 +476,12 @@ pub(crate) fn census(
                     nacre_exact::AxisRelation::Oblique => {
                         use nacre_exact::quad::{SectionOrder, Toward, section_height_order};
                         let beyond = |line: usize, side| {
-                            jd.world_rat(chart.lines[line]).is_some_and(|l| {
+                            jd.world_rat(section(&chart, line)).is_some_and(|l| {
                                 section_height_order(&w, &l, def, None, Toward::At)
                                     == Some(SectionOrder::Ordered(side))
                             })
                         };
-                        chart.lines.contains(&j)
+                        sections(&chart).any(|x| x == j)
                             || beyond(pair[0], core::cmp::Ordering::Less)
                             || beyond(pair[1], core::cmp::Ordering::Greater)
                     }
@@ -609,4 +640,13 @@ pub(crate) fn boundary_lines(
     out.sort();
     out.dedup();
     Ok(out)
+}
+
+/// The chart's sections, by plane class.
+fn sections(chart: &Chart) -> impl Iterator<Item = usize> + '_ {
+    (0..chart.lines.len()).filter_map(|l| chart.section(l))
+}
+
+fn section(chart: &Chart, l: usize) -> usize {
+    chart.section(l).expect("a section")
 }

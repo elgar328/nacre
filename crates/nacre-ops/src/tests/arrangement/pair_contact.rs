@@ -56,7 +56,7 @@ fn boss_less(m: &mut Model, seam: [f64; 3], boxes: &[[[f64; 3]; 2]]) -> Handle<S
 }
 
 /// The polygon `(z, x)` extruded along `y` from `y0` over `dist`.
-fn zx_prism(m: &mut Model, y0: f64, dist: f64, pts: [[f64; 2]; 4]) -> Handle<Solid> {
+pub(super) fn zx_prism(m: &mut Model, y0: f64, dist: f64, pts: [[f64; 2]; 4]) -> Handle<Solid> {
     let plane = crate::SketchPlane::from_axes(
         Point3::from_array([0.0, y0, 0.0]),
         Vector3::from_array(Z),
@@ -755,12 +755,22 @@ fn an_unread_pair_is_not_a_clear_one() {
 
 /// **A point one face cannot be asked about is not «off it»**: every boundary plane is stated, and
 /// the corners of the boss's window are named with a class that is not — its back wall, which no
-/// lateral edge lies on — so an arc of the window cannot say whether it spans a point.
+/// lateral edge lies on — so an arc of the window cannot say whether it spans a point. A point off
+/// the other face is off the pair whatever the boss cannot say: the pin clear of the boss.
 #[test]
 fn a_point_that_cannot_be_asked_leaves_the_pair_unread() {
+    for (start, length, want) in [
+        (0.7, 2.3, Err(RejectReason::CylinderGateUndecided)),
+        (1.5, 1.5, Ok(false)),
+    ] {
+        asked_of_an_unreadable_boss(start, length, want);
+    }
+}
+
+fn asked_of_an_unreadable_boss(start: f64, length: f64, want: Result<bool, RejectReason>) {
     let mut m = Model::new();
     let a = windowed_boss(&mut m, 0.6, -1.0);
-    let b = pin(&mut m, [0.7, 0.0, 2.0], X, 0.25, 2.3);
+    let b = pin(&mut m, [start, 0.0, 2.0], X, 0.25, length);
     let mut l = Laterals::of(&m, a, b);
     assert_eq!(l.answers(&m), [Ok(false)]);
     let bound: Vec<usize> = points_by_plane(&l, &m)
@@ -796,7 +806,8 @@ fn a_point_that_cannot_be_asked_leaves_the_pair_unread() {
     for (x, y) in [(0, 1), (1, 0)] {
         assert_eq!(
             faces_share_a_point(&l.jd(), &face(x), &face(y)),
-            Err(RejectReason::CylinderGateUndecided),
+            want,
+            "the pin from {start}"
         );
     }
 }

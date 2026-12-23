@@ -135,6 +135,7 @@ impl Counts {
     }
 }
 
+mod crossing_chart;
 mod curved;
 mod declines_and_spikes;
 mod line_sweep;

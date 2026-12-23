@@ -2608,10 +2608,10 @@ fn measure_census() {
                 }),
             ),
             // **Why a crossing never reaches the class-edge net, held as a row.** Two cylinders on
-            // crossing axes, one per operand, whose faces meet. A class could otherwise carry
-            // one's circle and the other's rulings *touching*, which no split cuts; the pair rule
-            // refuses the pair (`CylinderPairContact`) before any class is traced, and this row is
-            // what would notice that stopping.
+            // crossing axes, one per operand, of one radius: their faces share two ellipses, which
+            // cross. A class could otherwise carry one's circle and the other's rulings *touching*,
+            // which no split cuts; the pair rule refuses the pair (`CylinderPairContact`) before any
+            // class is traced, and this row is what would notice that stopping.
             (
                 "crossing cylinders",
                 Box::new(|m| {
