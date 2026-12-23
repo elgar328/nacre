@@ -30,14 +30,11 @@ pub(crate) enum ArcSpan {
 /// that merely stand at one place under two names are a zero-span arc. Coordinates alone cannot
 /// tell the two apart.
 #[derive(Clone, Copy, Debug)]
-pub(crate) enum ArcEnds<'a> {
+pub(crate) enum ArcEnds<P> {
     /// Two nodes, `lo` then `hi` counter-clockwise.
-    Open(
-        &'a (nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
-        &'a (nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
-    ),
+    Open(P, P),
     /// One node, the arc running its whole turn from it back to it.
-    Closed(&'a (nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)),
+    Closed(P),
 }
 
 /// **Is the circle point `root` in the arc's CCW span `lo → hi`, or at one of its ends?** — the
@@ -53,15 +50,24 @@ pub(crate) enum ArcEnds<'a> {
 /// running out.
 pub(crate) fn arc_span(
     def: &nacre_topo::CylinderRat,
-    ends: ArcEnds<'_>,
+    ends: ArcEnds<&(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)>,
     root: &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
 ) -> Option<ArcSpan> {
-    use core::cmp::Ordering;
-    use nacre_exact::quad::{MeetLine, QuadVal, circular_order_about_seam};
+    use nacre_exact::quad::circular_order_about_seam;
     let (o, m, rd) = (def.origin(), def.dir(), def.ref_dir());
-    let ord = |p: &(MeetLine, QuadVal), qq: &(MeetLine, QuadVal)| -> Option<Ordering> {
-        Some(circular_order_about_seam(&o, &m, &rd, (&p.0, &p.1), (&qq.0, &qq.1))?.seam_first())
-    };
+    span_about_seam(ends, root, |p, q| {
+        Some(circular_order_about_seam(&o, &m, &rd, (&p.0, &p.1), (&q.0, &q.1))?.seam_first())
+    })
+}
+
+/// [`arc_span`]'s rule for points held any way: `ord` is their order about the axis,
+/// counter-clockwise, the seam first. `None` for a zero-span arc and where `ord` has no answer.
+pub(crate) fn span_about_seam<P: Copy>(
+    ends: ArcEnds<P>,
+    root: P,
+    ord: impl Fn(P, P) -> Option<core::cmp::Ordering>,
+) -> Option<ArcSpan> {
+    use core::cmp::Ordering;
     let (e_lo, e_hi) = match ends {
         ArcEnds::Closed(node) => {
             return Some(if ord(root, node)? == Ordering::Equal {

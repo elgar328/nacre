@@ -765,7 +765,8 @@ impl<'a> ChartPoint<'a> {
 /// section [`section_of`]), `θ` by [`arc_span`], a ruling by its own carrier
 /// (`plane_side(plane) == 0 ∧ ruling_side_signed(plane) == side`, against the plane its side was
 /// measured against — the predicate `crossing_on_ruling` names stations with). An arc below `x`
-/// needs no `θ`, and a rim apart from `x`'s section needs no point at all.
+/// needs no `θ`, and a rim apart from `x`'s section needs no point at all. What answers the three
+/// questions is how the point is held ([`OnLateral`]).
 ///
 /// **A point with no exact meet** ([`ChartPoint::named`]) is asked the same rule: its heights are
 /// orders of sections and need no generator; what does — `θ` against an open arc, the point on a
@@ -787,33 +788,14 @@ pub(crate) fn loop_parity(
     jd: &Judge<'_, WorkingPlane>,
     def: &nacre_topo::CylinderRat,
     loops: &[LateralLoop],
-    x: &ChartPoint<'_>,
+    x: &impl OnLateral,
 ) -> Result<RingSide, RejectReason> {
     use core::cmp::Ordering::{Equal, Greater, Less};
-    use nacre_exact::Orient;
-    use nacre_exact::quad::plane_side;
-    let width = RejectReason::WitnessNotRational;
-    let silent = RejectReason::CylinderGateUndecided;
     let stated = |c: usize| jd.world_rat(c).ok_or_else(|| jd.planes[c].world_absent());
-    // `x` against the section of plane `w`: `Less` below it, `Equal` on it. A missing generator is
-    // the point's to name; with it, no order is a curve along the axis.
-    let order = |w: &[nacre_exact::Rat; 4]| -> Result<core::cmp::Ordering, RejectReason> {
-        x.order(w, def)
-            .ok_or_else(|| x.missing().unwrap_or(RejectReason::CylinderStagesDisagree))
-    };
-    // Where `x` stands to the curve on plane class `c`: `Less` below it — the ray up the axis
-    // crosses it — `Equal` on it.
-    let against = |c: usize| order(&stated(c)?);
-    // The pierce point an arc end or a named point stands for, exactly or as its box.
-    let meet_of = |cyl: usize, d: &nacre_topo::CylinderRat, n: NodeId| {
-        pierce_meet(jd, cyl, d, n).ok_or_else(|| name_undecided(jd, n))
-    };
-    // A named point's box, where the generator is wanted.
-    let boxed = x.name.filter(|_| x.generator().is_none());
     let mut crossings = 0usize;
     for lp in loops {
         match lp {
-            LateralLoop::Rim(c) => match against(*c)? {
+            LateralLoop::Rim(c) => match x.height(def, &stated(*c)?)? {
                 Less => crossings += 1,
                 Greater => {}
                 Equal => return Ok(RingSide::OnBoundary),
@@ -822,38 +804,16 @@ pub(crate) fn loop_parity(
                 for e in edges {
                     match &e.carrier {
                         Carrier::Arc(arc) => {
-                            let side = against(arc.plane)?;
+                            let side = x.height(def, &stated(arc.plane)?)?;
                             if side == Greater {
                                 continue; // the arc is below the point
                             }
-                            let (lo_nd, hi_nd) = if arc.ccw {
+                            let (lo, hi) = if arc.ccw {
                                 (e.node, e.to)
                             } else {
                                 (e.to, e.node)
                             };
-                            if let Some((k, n)) = boxed {
-                                // Closed: the whole circle, the node counted as its `lo`.
-                                let within = lo_nd == hi_nd
-                                    || between_on_circle_hp(jd, k, &arc.def, lo_nd, hi_nd, n)
-                                        .ok_or(silent)?;
-                                if within {
-                                    if side == Equal {
-                                        return Ok(RingSide::OnBoundary);
-                                    }
-                                    crossings += 1;
-                                }
-                                continue;
-                            }
-                            let unmet =
-                                |n| meet_of(arc.cyl, &arc.def, n)?.into_exact().ok_or(silent);
-                            let (e_lo, e_hi) = (unmet(lo_nd)?, unmet(hi_nd)?);
-                            let ends = if lo_nd == hi_nd {
-                                ArcEnds::Closed(&e_lo)
-                            } else {
-                                ArcEnds::Open(&e_lo, &e_hi)
-                            };
-                            let at = x.generator().ok_or_else(|| x.missing().unwrap_or(width))?;
-                            let span = arc_span(&arc.def, ends, at).ok_or(width)?;
+                            let span = x.about_arc(jd, arc, lo, hi)?;
                             if side == Equal {
                                 // At the arc's own height: on the arc iff within its closed span.
                                 if span == ArcSpan::Outside {
@@ -868,37 +828,18 @@ pub(crate) fn loop_parity(
                             }
                         }
                         Carrier::Ruling(rl) => {
-                            // The plane the ruling's `side` was measured against, carried — not
-                            // the corner name's ∥ class, which can be another plane through the
-                            // same line — and the signed side, which answers `0` for a tangent
-                            // one. Off its line, `x` is nowhere on the piece, whatever its heights.
-                            let w = stated(rl.plane)?;
-                            if let Some((k, n)) = boxed {
-                                let point = meet_of(k, def, n)?;
-                                match point.side(jd, rl.plane) {
-                                    Some(0) => {}
-                                    Some(_) => continue,
-                                    None => return Err(silent),
-                                }
-                                if point.ruling_side(jd, rl.plane, def).ok_or(silent)? != rl.side {
-                                    continue;
-                                }
-                            } else {
-                                let (meet, s) =
-                                    x.generator().ok_or_else(|| x.missing().unwrap_or(width))?;
-                                if plane_side(&w, meet, s) != Orient::Zero
-                                    || ruling_side_signed(&w, def, (meet, s)).ok_or(width)?
-                                        != rl.side
-                                {
-                                    continue;
-                                }
+                            // Off its line, `x` is nowhere on the piece, whatever its heights.
+                            if !x.on_ruling_line(jd, def, rl, &stated(rl.plane)?)? {
+                                continue;
                             }
                             // Between the piece's two ends on its generator, ends included: on
                             // it. Each end stands on its section ([`section_of`]), so `x` is
                             // between them where it is on neither end's far side — at or above
                             // one and at or below the other.
                             let end = |n: NodeId| {
-                                order(&section_of(jd, def, n).ok_or_else(|| section_unread(jd, n))?)
+                                let section =
+                                    section_of(jd, def, n).ok_or_else(|| section_unread(jd, n))?;
+                                x.height(def, &section)
                             };
                             let (s0, s1) = (end(e.node)?, end(e.to)?);
                             if (s0 != Less && s1 != Greater) || (s1 != Less && s0 != Greater) {
@@ -918,6 +859,132 @@ pub(crate) fn loop_parity(
     } else {
         RingSide::Outside
     })
+}
+
+/// **What [`loop_parity`] asks of a point of a cylinder** — three questions, each answered by the
+/// way the point is held. The walk over the loops is one, whatever holds the point.
+pub(crate) trait OnLateral {
+    /// Where the point stands to the section of plane `w` on its own generator: `Less` below it —
+    /// the ray up the axis crosses the section — `Equal` on it.
+    fn height(
+        &self,
+        def: &nacre_topo::CylinderRat,
+        w: &[nacre_exact::Rat; 4],
+    ) -> Result<core::cmp::Ordering, RejectReason>;
+
+    /// Where the point's generator is about the span `lo → hi`, counter-clockwise, of `arc`: one
+    /// node twice is the whole circle.
+    fn about_arc(
+        &self,
+        jd: &Judge<'_, WorkingPlane>,
+        arc: &ArcCarrier,
+        lo: NodeId,
+        hi: NodeId,
+    ) -> Result<ArcSpan, RejectReason>;
+
+    /// Is the point on the line of the ruling piece `rl`: on its plane `w` — the one `side` was
+    /// measured against, carried, not the corner name's ∥ class, which can be another plane
+    /// through the same line — and on its side, which is `0` for a tangent one.
+    fn on_ruling_line(
+        &self,
+        jd: &Judge<'_, WorkingPlane>,
+        def: &nacre_topo::CylinderRat,
+        rl: &RulingCarrier,
+        w: &[nacre_exact::Rat; 4],
+    ) -> Result<bool, RejectReason>;
+}
+
+/// The point the pierce name `n` stands for, exactly or as its box.
+fn pierce_point(
+    jd: &Judge<'_, WorkingPlane>,
+    cyl: usize,
+    def: &nacre_topo::CylinderRat,
+    n: NodeId,
+) -> Result<PiercePoint, RejectReason> {
+    pierce_meet(jd, cyl, def, n).ok_or_else(|| name_undecided(jd, n))
+}
+
+/// The exact point the end `n` of `arc` stands for — `CylinderGateUndecided` where its name has a
+/// box alone.
+pub(crate) fn arc_end(
+    jd: &Judge<'_, WorkingPlane>,
+    arc: &ArcCarrier,
+    n: NodeId,
+) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), RejectReason> {
+    pierce_point(jd, arc.cyl, &arc.def, n)?
+        .into_exact()
+        .ok_or(RejectReason::CylinderGateUndecided)
+}
+
+impl OnLateral for ChartPoint<'_> {
+    /// A missing generator is the point's to name; with it, no order is a curve along the axis.
+    fn height(
+        &self,
+        def: &nacre_topo::CylinderRat,
+        w: &[nacre_exact::Rat; 4],
+    ) -> Result<core::cmp::Ordering, RejectReason> {
+        self.order(w, def).ok_or_else(|| {
+            self.missing()
+                .unwrap_or(RejectReason::CylinderStagesDisagree)
+        })
+    }
+
+    fn about_arc(
+        &self,
+        jd: &Judge<'_, WorkingPlane>,
+        arc: &ArcCarrier,
+        lo: NodeId,
+        hi: NodeId,
+    ) -> Result<ArcSpan, RejectReason> {
+        let width = RejectReason::WitnessNotRational;
+        if let Some((k, n)) = self.name {
+            // Closed: the whole circle, the node counted as its `lo`.
+            let within = lo == hi
+                || between_on_circle_hp(jd, k, &arc.def, lo, hi, n)
+                    .ok_or(RejectReason::CylinderGateUndecided)?;
+            return Ok(if within {
+                ArcSpan::Inside
+            } else {
+                ArcSpan::Outside
+            });
+        }
+        let (e_lo, e_hi) = (arc_end(jd, arc, lo)?, arc_end(jd, arc, hi)?);
+        let ends = if lo == hi {
+            ArcEnds::Closed(&e_lo)
+        } else {
+            ArcEnds::Open(&e_lo, &e_hi)
+        };
+        let at = self
+            .generator()
+            .ok_or_else(|| self.missing().unwrap_or(width))?;
+        arc_span(&arc.def, ends, at).ok_or(width)
+    }
+
+    fn on_ruling_line(
+        &self,
+        jd: &Judge<'_, WorkingPlane>,
+        def: &nacre_topo::CylinderRat,
+        rl: &RulingCarrier,
+        w: &[nacre_exact::Rat; 4],
+    ) -> Result<bool, RejectReason> {
+        let width = RejectReason::WitnessNotRational;
+        let silent = RejectReason::CylinderGateUndecided;
+        if let Some((k, n)) = self.name {
+            let point = pierce_point(jd, k, def, n)?;
+            return match point.side(jd, rl.plane) {
+                Some(0) => Ok(point.ruling_side(jd, rl.plane, def).ok_or(silent)? == rl.side),
+                Some(_) => Ok(false),
+                None => Err(silent),
+            };
+        }
+        let (meet, s) = self
+            .generator()
+            .ok_or_else(|| self.missing().unwrap_or(width))?;
+        if nacre_exact::quad::plane_side(w, meet, s) != nacre_exact::Orient::Zero {
+            return Ok(false);
+        }
+        Ok(ruling_side_signed(w, def, (meet, s)).ok_or(width)? == rl.side)
+    }
 }
 
 /// **Where the line `line[0] ∩ line[1]` crosses one lateral face, and how many of those lie on
