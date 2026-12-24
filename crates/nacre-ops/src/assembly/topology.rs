@@ -200,11 +200,18 @@ pub(super) fn face_components(
     // read off the kind of bound ([`Bound::on`] — the first reader of a whole circle's key, so a
     // circle spelled on the wrong face kind is named here, before anything is grouped).
     let mut rims: BTreeMap<(usize, usize), Vec<(usize, RimSpoke)>> = BTreeMap::new();
+    // **A whole piece of two cylinders' curve** has no star to ask: two laterals of two solids cross
+    // along it, and an operation keeps one side of each.
+    let mut whole: BTreeMap<PieceName, Vec<usize>> = BTreeMap::new();
     for (i, lf) in faces.iter().enumerate() {
         let bounds = std::iter::once((&lf.outer, true)).chain(lf.inner.iter().map(|b| (b, false)));
         for (b, outer) in bounds {
             let (key, spoke) = match b.on(lf.surf)? {
                 FaceBound::Ring(_) => continue,
+                FaceBound::Piece { name, .. } => {
+                    whole.entry(name).or_default().push(i);
+                    continue;
+                }
                 FaceBound::Cap { cyl, plane } if outer => ((cyl, plane), RimSpoke::CapInside),
                 FaceBound::Cap { cyl, plane } => ((cyl, plane), RimSpoke::CapOutside),
                 FaceBound::Rim {
@@ -254,6 +261,14 @@ pub(super) fn face_components(
                     join(a, b);
                 }
             }
+        }
+    }
+    for us in whole.values() {
+        match us[..] {
+            // An open shell, which the closed-shell guard names.
+            [_] => {}
+            [a, b] => join(a, b),
+            _ => return Err(reject(RejectReason::CylinderStagesDisagree)),
         }
     }
     let mut label: HashMap<usize, usize> = HashMap::new();

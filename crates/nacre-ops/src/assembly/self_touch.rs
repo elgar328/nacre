@@ -398,7 +398,10 @@ pub(super) fn self_touch_reject(
         // or it is slanted to the axis — its plane touches the arc's
         // circle at that point, which the gate refuses for every circle a lateral's boundary rides
         // (`ObliqueCylinderCut`) — or the face's bound is another cylinder's arc
-        // (`CylinderPairContact`); the last two lean on a refusal before this. A vertex resting on
+        // (`CylinderPairContact`); the last two lean on a refusal before this. An edge along two
+        // cylinders' curve leans on the same refusal: where it meets a face it does not bound, that
+        // point is on a plane class, which the pair rule asks of every such curve, or two laterals of
+        // one operand meet there, on an edge the door refuses. A vertex resting on
         // a rim: the arrangement cuts the rim's two faces at it, so it bounds both, and the result
         // check names the pinch (`NonManifoldVertex`). A point of a lateral on the stretch of a
         // tangent line a tangency row speaks for, a result face of the row's wall covering it: a
@@ -620,7 +623,7 @@ pub(super) fn self_touch_reject(
         // theirs past their plane test; and what a reading cannot answer is held by its cause (the
         // arms' comment above). The bounds are read at the first candidate past the sieve,
         // which is the lateral's box: the hull of the whole circles its bounds lie on, which holds
-        // the face; with no exact circle it holds everything.
+        // the face; with no exact circle, or a bound that is on none, it holds everything.
         if laterals.is_empty() {
             continue;
         }
@@ -641,8 +644,9 @@ pub(super) fn self_touch_reject(
             };
             let mut own: std::collections::HashSet<NodeId> = Default::default();
             let mut own_edges: std::collections::HashSet<NodeEdge> = Default::default();
-            // A lateral is bounded by rims and rings; a circle bound is a cap's, which no lateral
-            // carries — read as a box that holds everything rather than one that drops a candidate.
+            // The box is read off rims and rings. A piece of two cylinders' curve has none here, and
+            // a circle bound is a cap's, which no lateral carries — read as a box that holds
+            // everything rather than one that drops a candidate.
             let mut unbounded = false;
             for b in std::iter::once(&lf.outer).chain(&lf.inner) {
                 match b {
@@ -656,7 +660,7 @@ pub(super) fn self_touch_reject(
                             }
                         }
                     }
-                    Bound::Circle { .. } => unbounded = true,
+                    Bound::Circle { .. } | Bound::Piece { .. } => unbounded = true,
                 }
             }
             if unbounded {
@@ -973,7 +977,7 @@ fn shares_a_curve(g: &LocalFace, lat: &LocalFace, k: usize) -> bool {
             .walls
             .iter()
             .any(|w| matches!(*w, Wall::Arc { cyl, plane, .. } if cyl == k && plane == p)),
-        Bound::Circle { .. } => false,
+        Bound::Circle { .. } | Bound::Piece { .. } => false,
     });
     let g_on_k = bounds(g).any(|b| match b {
         Bound::Circle { cyl } => *cyl == k,
@@ -981,7 +985,7 @@ fn shares_a_curve(g: &LocalFace, lat: &LocalFace, k: usize) -> bool {
             .walls
             .iter()
             .any(|w| matches!(*w, Wall::Arc { cyl, .. } if cyl == k)),
-        Bound::Rim { .. } => false,
+        Bound::Rim { .. } | Bound::Piece { .. } => false,
     });
     lateral_on_p && g_on_k
 }

@@ -79,4 +79,15 @@ impl OnLateral for StatedPoint<'_> {
         Ok(nacre_exact::plane_side_stated(w, self.at) == Orient::Zero
             && nacre_exact::ruling_side_stated(w, def, self.at).signum() == rl.side)
     }
+
+    /// A stated point is asked of the operands' faces, and an operand with an edge on two cylinders
+    /// is refused at the door.
+    fn about_branch(
+        &self,
+        _def: &CylinderRat,
+        _pair: &nacre_exact::cylinder_pair::Pair,
+        _branch: &PieceBranch,
+    ) -> Result<Option<core::cmp::Ordering>, RejectReason> {
+        Err(RejectReason::CylinderStagesDisagree)
+    }
 }

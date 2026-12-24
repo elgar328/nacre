@@ -224,12 +224,9 @@ pub(crate) fn census(
                     }
                 }
             }
+            let across = &cyls[k].crossings;
             let faces_of = |w: &regions::Regions| {
-                if cyls[k].crossings.is_empty() {
-                    regions::faces(jd, k, def, &chart, &cells, &reads, curved, w)
-                } else {
-                    Ok(Vec::new())
-                }
+                regions::faces(jd, k, def, &chart, &cells, &reads, curved, across, w)
             };
             match regions::regions(jd, def, kind, &chart, &cells, &reads)
                 .and_then(|w| faces_of(&w).map(|f| (w, f)))

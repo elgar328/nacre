@@ -327,8 +327,8 @@ pub(super) fn lateral_circle_heights(
 /// loop is a wrapping rim, and that rim's arcs alone close the circle.
 ///
 /// **The extent is never narrower than the face.** A lateral face is bounded on its chart by
-/// rulings and arcs of plane sections — a boolean refuses two cylinders whose faces meet
-/// (`CylinderPairContact`), so no operand carries anything else — and every plane section not along
+/// rulings and arcs of plane sections — a boolean refuses an operand with an edge on two cylinders
+/// (`CylinderPairEdge`), so none carries anything else — and every plane section not along
 /// the axis is a graph over θ, so at every angle the face covers, its upper and lower boundaries
 /// are such arcs: the face's angular projection is the union of its arcs'. What the extent does not see is a **hole** in the face, the conservative
 /// side. Every reader of a face's angle leans on this — the reaches ([`arc_extent`]), the box, the

@@ -14,7 +14,7 @@
 //! module-graph gate asserts exactly it.
 
 use crate::combinatorics::{NodeId, NodeKind, Wall};
-use crate::planes::{ClassIx, WorkingPlane};
+use crate::planes::{ClassIx, PieceName, WorkingPlane};
 use crate::tolerant::Judge;
 use crate::{BoolError, RejectReason, combinatorics, reject};
 use nacre_store::Handle;
@@ -216,7 +216,9 @@ impl Ring {
 /// cuts on it (`Rim`). A whole circle has no nodes or walls and is assembled through the rim
 /// machinery (`push_edge([lateral, plane], [v, v])` + an `OnSeam` vertex), never through the
 /// seam-vertex table. A lateral that wraps the axis is bounded by two of its own rims — each a
-/// `Rim`, or a ring of arcs and rulings where the rim is cut (a chain) — and no seam edge.
+/// `Rim`, or a ring of arcs and rulings where the rim is cut (a chain) — or by another cylinder's
+/// curve in a rim's place, and no seam edge. Such a curve bounds two laterals and no plane face: a
+/// whole closed `Piece` of it, one vertex and one edge as a whole circle is.
 #[derive(Clone, Debug)]
 pub(crate) enum Bound {
     Ring(Ring),
@@ -230,10 +232,16 @@ pub(crate) enum Bound {
         plane: usize,
         ccw: bool,
     },
+    /// A whole closed piece of the curve the lateral's cylinder shares with another; `forward` when
+    /// the face's boundary goes the way the piece runs in the lower class's reading.
+    Piece {
+        name: PieceName,
+        forward: bool,
+    },
 }
 
-/// A [`Bound`] read on its face ([`Bound::on`]): the ring, or the whole circle `(cyl, plane)`
-/// it is.
+/// A [`Bound`] read on its face ([`Bound::on`]): the ring, the whole circle `(cyl, plane)`
+/// it is, or the whole piece of two cylinders' curve.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum FaceBound<'a> {
     Ring(&'a Ring),
@@ -249,16 +257,21 @@ pub(crate) enum FaceBound<'a> {
         plane: usize,
         ccw: bool,
     },
+    /// A lateral's [`Bound::Piece`], the lateral's cylinder one of the piece's two.
+    Piece {
+        name: PieceName,
+        forward: bool,
+    },
 }
 
 impl Bound {
-    /// The polygon ring, `None` for a whole circle — the consumers that want a *polygon
+    /// The polygon ring, `None` for a whole circle or piece — the consumers that want a *polygon
     /// boundary* filter on this, and the node-level ones (the seam table, vertex minting, the
     /// node join, the naming tables) read every bound's through it.
     pub(crate) fn ring(&self) -> Option<&Ring> {
         match self {
             Bound::Ring(r) => Some(r),
-            Bound::Circle { .. } | Bound::Rim { .. } => None,
+            Bound::Circle { .. } | Bound::Rim { .. } | Bound::Piece { .. } => None,
         }
     }
 
@@ -279,16 +292,19 @@ impl Bound {
                 plane: *plane,
                 ccw: *ccw,
             }),
-            (Bound::Circle { .. }, ClassIx::Cyl(_)) | (Bound::Rim { .. }, ClassIx::Plane(_)) => {
-                Err(reject(RejectReason::CylinderStagesDisagree))
+            (&Bound::Piece { name, forward }, ClassIx::Cyl(cyl)) if name.cyls.contains(&cyl) => {
+                Ok(FaceBound::Piece { name, forward })
             }
+            (Bound::Circle { .. }, ClassIx::Cyl(_))
+            | (Bound::Rim { .. }, ClassIx::Plane(_))
+            | (Bound::Piece { .. }, _) => Err(reject(RejectReason::CylinderStagesDisagree)),
         }
     }
 
     pub(crate) fn ring_mut(&mut self) -> Option<&mut Ring> {
         match self {
             Bound::Ring(r) => Some(r),
-            Bound::Circle { .. } | Bound::Rim { .. } => None,
+            Bound::Circle { .. } | Bound::Rim { .. } | Bound::Piece { .. } => None,
         }
     }
 
@@ -303,6 +319,7 @@ impl Bound {
             Bound::Rim { plane, .. } => {
                 panic!("a polygon-only path got a lateral's rim (plane {plane})")
             }
+            Bound::Piece { name, .. } => panic!("a polygon-only path got a piece ({name:?})"),
         }
     }
 }

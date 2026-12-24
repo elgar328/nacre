@@ -3,7 +3,8 @@
 //! The plane side's stages, on the chart: cells → labels (read off the neighbouring classes)
 //! → emitted cells → **connected components** → the boundary of each component → the boundary's
 //! runs cut into the **neighbouring class's own pieces** (a rim's arcs between its cut nodes, a
-//! wall's ruling pieces) → cycles → a `Bound`. A band, a panel, a chain rim, a hole and a
+//! wall's ruling pieces) → cycles → a `Bound`. A cycle along another cylinder's curve is a whole
+//! closed piece of it and is cut into nothing ([`whole_piece`]). A band, a panel, a chain rim, a hole and a
 //! notched panel are one thing here: a component and its boundary cycles. There is no band /
 //! panel dispatch, no both-rims-cut rule and no run ladder — a per-interval vocabulary
 //! cannot spell a region that crosses a line transversally in one slab and ends on it in another:
@@ -12,8 +13,6 @@
 //! **Two cells are neighbours across an event where they share more than a point of its
 //! generator** ([`across`]). A branch is over some slabs only, so a gap has no number that holds
 //! from one slab to the next, and one cell may have several beside it.
-//!
-//! The regions ([`regions`]) stand for every chart; the faces ([`faces`]) for one with no crossing.
 //!
 //! **«Same engine» is the same stages, not the same code.** The planar DCEL's `walk_cells`
 //! orders half-edges by angle at a vertex, `nest_cells` asks `point_in_ring` on the plane and
@@ -36,7 +35,7 @@ use crate::arrangement::Curved;
 use crate::combinatorics::Wall;
 use crate::combinatorics::{ChartWay, NodeId, chart_way_out};
 use crate::draft::{Bound, LocalFace, Ring};
-use crate::planes::{ClassIx, WorkingPlane};
+use crate::planes::{ClassIx, LateralCrossing, PieceName, WorkingPlane};
 use crate::tolerant::Judge;
 use crate::{BoolError, OrReject, RejectReason, reject};
 
@@ -428,6 +427,73 @@ fn ends(chart: &Chart, e: Edge) -> (Corner, Corner) {
     if forward { (a, b) } else { (b, a) }
 }
 
+/// **A cycle along another cylinder's curve, as a bound** — one closed piece of the curve, walked
+/// once the whole way round and one way, on class `k`'s chart. `None` for a cycle along no such
+/// curve. A crossing meets no section, no ruling and no other crossing ([`super::branches`]), so a
+/// cycle that is on a piece and is not the whole of it is the stages disagreeing.
+fn whole_piece(
+    k: usize,
+    chart: &Chart,
+    crossings: &[LateralCrossing],
+    cyc: &[Edge],
+) -> Result<Option<Bound>, BoolError> {
+    // The crossing and the branch an edge is on, and whether it is walked counter-clockwise.
+    let on = |e: Edge| match e {
+        Edge::Line { line, ccw, .. } => match chart.lines[line] {
+            super::Line::Branch { crossing, branch } => Some((crossing, branch, ccw)),
+            super::Line::Section(_) => None,
+        },
+        Edge::Ruling { .. } => None,
+    };
+    let Some((x, first, _)) = cyc.iter().find_map(|&e| on(e)) else {
+        return Ok(None);
+    };
+    let crossing = &crossings[x];
+    let runs = |p: usize| &crossing.piece(p).branches;
+    let piece = crossing
+        .pieces
+        .iter()
+        .find(|p| runs(p.local).iter().any(|&(b, _)| b == first))
+        .ok_or_else(split_disagrees)?;
+    let run = runs(piece.local);
+    // Whether the walk goes the way the piece runs here, the same at every edge of it.
+    let mut forward = None;
+    for &e in cyc {
+        let (y, branch, ccw) = on(e).ok_or_else(split_disagrees)?;
+        let &(_, along) = run
+            .iter()
+            .find(|&&(b, _)| y == x && b == branch)
+            .ok_or_else(split_disagrees)?;
+        if *forward.get_or_insert(ccw == along) != (ccw == along) {
+            return Err(split_disagrees());
+        }
+    }
+    // A walk takes an edge once, so as many edges as the piece has slabs are the piece.
+    let whole = chart
+        .slabs
+        .iter()
+        .flatten()
+        .filter(|&&l| match chart.lines[l] {
+            super::Line::Branch { crossing, branch } => {
+                crossing == x && run.iter().any(|&(b, _)| b == branch)
+            }
+            super::Line::Section(_) => false,
+        })
+        .count();
+    if cyc.len() != whole {
+        return Err(split_disagrees());
+    }
+    let mut cyls = [k, crossing.other];
+    cyls.sort_unstable();
+    Ok(forward.map(|way| Bound::Piece {
+        name: PieceName {
+            cyls,
+            place: piece.place,
+        },
+        forward: way == piece.same,
+    }))
+}
+
 /// **Each region as a face**: its cycles cut into the neighbouring classes' own pieces.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(crate) fn faces(
@@ -438,6 +504,7 @@ pub(crate) fn faces(
     cells: &[Cell],
     reads: &[CellRead<'_>],
     curved: &Curved,
+    crossings: &[LateralCrossing],
     found: &Regions,
 ) -> Result<Vec<LocalFace>, BoolError> {
     let ns = chart.events.len();
@@ -513,6 +580,17 @@ pub(crate) fn faces(
             ccw: true,
         };
         for cyc in cycles {
+            let w = winding(cyc)?;
+            // The outer cycle of a component that does not wrap the axis is the one holding the
+            // bottom of its lowest cell in a slab — below it the slab runs on without the
+            // component, so it is never a hole's side. Each cycle is one bound, in order.
+            if cyc.contains(&bottom) && lowest_bottom.is_none() {
+                lowest_bottom = Some(bounds.len());
+            }
+            if let Some(piece) = whole_piece(k, chart, crossings, cyc)? {
+                bounds.push((piece, w));
+                continue;
+            }
             let mut runs: Vec<Vec<Edge>> = Vec::new();
             for &e in cyc {
                 match runs.last_mut() {
@@ -635,7 +713,6 @@ pub(crate) fn faces(
                     }
                 }
             }
-            let w = winding(cyc)?;
             // An uncut rim is a cycle by itself: anything else on its cycle meets the rim, and
             // a rim something meets is cut — the stages disagree, and the other runs would be
             // dropped with the rim kept whole.
@@ -665,13 +742,6 @@ pub(crate) fn faces(
                 }
                 nodes.push(piece.ends.0);
                 walls.push(piece.wall);
-            }
-            // The outer cycle of a component that does not wrap the axis is the one holding the
-            // bottom of its lowest cell in a slab — below it the slab runs on without the
-            // component, so it is never a hole's side.
-            let holds_lowest_bottom = cyc.contains(&bottom);
-            if holds_lowest_bottom && lowest_bottom.is_none() {
-                lowest_bottom = Some(bounds.len());
             }
             bounds.push((Bound::Ring(Ring::new(nodes, walls)), w));
         }

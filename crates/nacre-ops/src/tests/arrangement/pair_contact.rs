@@ -533,7 +533,8 @@ fn a_pin_that_reaches_the_lateral_is_refused() {
 /// **Every recorded pair is asked, and every face of a class** — two solids where one pair of side
 /// faces meets and the one beside it does not: two pins on a bar, one in the boss's window and one
 /// through its wall; and a boss sawn in two on one plate, a pin through one half. The answer that
-/// refuses is not the only one, and which is read first turns with the operands.
+/// says «they meet» is not the only one, and which is read first turns with the operands. The engine
+/// builds both; the door keeps them.
 #[test]
 fn a_pair_that_meets_is_refused_whatever_stands_beside_it() {
     type Build = fn(&mut Model) -> (Handle<Solid>, Handle<Solid>);
@@ -576,17 +577,14 @@ fn a_pair_that_meets_is_refused_whatever_stands_beside_it() {
                 let mut answers = laterals.answers(&m);
                 answers.sort_by_key(|x| *x == Ok(true));
                 assert_eq!(answers, [Ok(false), Ok(true)], "{name}, swap {swap}");
-                let got = boolean(&mut m, kind, a, b);
-                assert!(
-                    matches!(
-                        got,
-                        Err(BoolError::Rejected {
-                            reason: RejectReason::CylinderPairContact,
-                            ..
-                        })
-                    ),
-                    "{name}, {kind:?}, swap {swap}: {got:?}"
+                assert_eq!(
+                    crate::boolean(&mut m, kind, a, b).err(),
+                    Some(reject(RejectReason::CylinderPairContact)),
+                    "{name}, {kind:?}, swap {swap}"
                 );
+                let got = boolean(&mut m, kind, a, b);
+                assert!(got.is_ok(), "{name}, {kind:?}, swap {swap}: {got:?}");
+                assert_eq!(nacre_validate::validate(&m), [], "{name}, {kind:?}, {swap}");
             }
         }
     }
@@ -827,7 +825,9 @@ fn a_common_point_proved_is_common_whatever_is_unread() {
             .iter()
             .map(|lp| match lp {
                 LateralLoop::Rim(c) => *c,
-                LateralLoop::Ring(_) => panic!("a whole lateral is bounded by its rims"),
+                LateralLoop::Ring(_) | LateralLoop::Piece(_) => {
+                    panic!("a whole lateral is bounded by its rims")
+                }
             })
             .collect();
         c.sort_unstable();
@@ -969,7 +969,8 @@ enum Slant {
     Window,
 }
 
-/// The three questions of [`OnLateral`], asked of both holdings of one point for every edge.
+/// The questions of [`OnLateral`] about an operand's face, asked of both holdings of one point for
+/// every edge.
 fn assert_same_reading(
     jd: &Judge<'_, WorkingPlane>,
     def: &CylinderRat,
@@ -980,6 +981,7 @@ fn assert_same_reading(
     use crate::combinatorics::Carrier;
     for lp in loops {
         match lp {
+            LateralLoop::Piece(_) => panic!("an operand has no edge on two cylinders"),
             LateralLoop::Rim(c) => {
                 let w = jd.world_rat(*c).expect("stated");
                 assert_eq!(a.height(def, &w), b.height(def, &w), "rim {c}");

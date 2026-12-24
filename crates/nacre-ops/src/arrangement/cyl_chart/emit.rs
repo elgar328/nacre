@@ -5,9 +5,7 @@ use super::*;
 /// of one operand or of both — the reading is the same. What is refused here by name: a class with
 /// no row (`CylinderStagesDisagree`), a θ order that cannot be formed, and a **present cell whose
 /// chamber could not be read** — two speaking sides disagreed (`LabelConflict`) or no side spoke
-/// (`CylinderStagesDisagree`); the walk names its own — and, once every chart is read, **any
-/// crossing** ([`WorkingCyl::crossings`], `CylinderPairContact`): its class has its regions, and no
-/// [`crate::draft::Bound`] states an edge along the curve two cylinders share.
+/// (`CylinderStagesDisagree`); the walk names its own.
 ///
 /// No sign is derived here: chambers come from [`Chart::read_cell`], the keep rule is
 /// `draft::keep` on them, the ruling identity is [`Chart::ruling_name`], the rim's nodes are the
@@ -45,14 +43,17 @@ pub(crate) fn emit_lateral(
             ));
         }
         let found = regions::regions(jd, def, kind, &chart, &cells, &reads)?;
-        if cyls[k].crossings.is_empty() {
-            out.extend(regions::faces(
-                jd, k, def, &chart, &cells, &reads, curved, &found,
-            )?);
-        }
-    }
-    if cyls.iter().any(|c| !c.crossings.is_empty()) {
-        return Err(reject(RejectReason::CylinderPairContact));
+        out.extend(regions::faces(
+            jd,
+            k,
+            def,
+            &chart,
+            &cells,
+            &reads,
+            curved,
+            &cyls[k].crossings,
+            &found,
+        )?);
     }
     Ok(out)
 }

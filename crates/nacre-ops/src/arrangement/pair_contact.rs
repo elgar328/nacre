@@ -38,6 +38,8 @@ impl LateralFace<'_> {
         for lp in &self.loops {
             match lp {
                 LateralLoop::Rim(c) => out.push(*c),
+                // An operand with an edge on two cylinders is refused at the door.
+                LateralLoop::Piece(_) => return Err(RejectReason::CylinderStagesDisagree),
                 LateralLoop::Ring(edges) => {
                     for e in edges {
                         out.push(match &e.carrier {

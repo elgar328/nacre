@@ -30,7 +30,7 @@
 //! `∫ (p + q·x)·2√(R² − x²) dx` has a closed form ([`slab`]). The bodies' volumes are checked against
 //! the closed forms above.
 
-use super::oblique_cut_rod::{mesh_volume, prism, rod, zx_prism};
+use super::oblique_cut_rod::{prism, rod, zx_prism};
 use super::*;
 
 const PI: f64 = std::f64::consts::PI;

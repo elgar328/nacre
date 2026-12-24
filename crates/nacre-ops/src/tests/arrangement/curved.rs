@@ -1208,7 +1208,7 @@ fn lateral_lattice(staircase: bool) {
         .iter()
         .filter_map(|l| match l {
             combinatorics::LateralLoop::Rim(c) => Some(*c),
-            combinatorics::LateralLoop::Ring(_) => None,
+            combinatorics::LateralLoop::Ring(_) | combinatorics::LateralLoop::Piece(_) => None,
         })
         .collect();
     if staircase {

@@ -46,6 +46,60 @@ pub(crate) enum BoundEdges {
     Lateral(Vec<LateralLoop>),
 }
 
+/// A whole closed piece of the curve the face's cylinder shares with another, as the face's cylinder
+/// reads it.
+#[derive(Clone, Debug)]
+pub(crate) struct PieceLoop {
+    /// The two cylinders, the face's own first.
+    pub(crate) pair: nacre_exact::cylinder_pair::Pair,
+    pub(crate) branches: Vec<PieceBranch>,
+}
+
+/// One branch of a [`PieceLoop`]: over the rulings of `ends`, both included, the upper crossing with
+/// the other cylinder or the lower; over every ruling where `ends` is `None`. Two branches of one
+/// piece end together at a turn, so a ruling there meets the piece twice at one height.
+#[derive(Clone, Debug)]
+pub(crate) struct PieceBranch {
+    pub(crate) upper: bool,
+    pub(crate) ends: Option<[nacre_exact::cylinder_pair::Ruling; 2]>,
+}
+
+impl PieceLoop {
+    pub(crate) fn of(
+        crossing: &crate::planes::LateralCrossing,
+        piece: crate::planes::CrossingPiece,
+    ) -> Self {
+        PieceLoop {
+            pair: crossing.pair.clone(),
+            branches: crossing
+                .piece(piece.local)
+                .branches
+                .iter()
+                .map(|&(b, _)| PieceBranch {
+                    upper: b.upper,
+                    ends: crossing.ends(b).map(|ends| ends.map(Clone::clone)),
+                })
+                .collect(),
+        }
+    }
+}
+
+impl PieceBranch {
+    /// Whether the branch is over the ruling `at`.
+    pub(crate) fn over(
+        &self,
+        at: &nacre_exact::cylinder_pair::Ruling,
+    ) -> Result<bool, RejectReason> {
+        let Some([lo, hi]) = &self.ends else {
+            return Ok(true);
+        };
+        // The order always answers, so a missing span is an arc of none, which no branch is over.
+        span_about_seam(ArcEnds::Open(lo, hi), at, |p, q| Some(p.about_seam(q)))
+            .map(|span| span != ArcSpan::Outside)
+            .ok_or(RejectReason::CylinderStagesDisagree)
+    }
+}
+
 /// One boundary loop of a lateral face on the cylinder's chart `(θ, z)`.
 #[derive(Clone, Debug)]
 pub(crate) enum LateralLoop {
@@ -53,6 +107,8 @@ pub(crate) enum LateralLoop {
     Rim(usize),
     /// A ring of arcs (on ⊥ classes) and rulings (on ∥ classes), its corners pierce names.
     Ring(Vec<RingEdge>),
+    /// A whole piece of the curve shared with another cylinder ([`crate::draft::Bound::Piece`]).
+    Piece(Box<PieceLoop>),
 }
 
 /// A component face's surface, as the ray needs it.

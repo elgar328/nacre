@@ -146,7 +146,7 @@ pub(crate) fn unify_coplanar_faces(
         if mem.iter().any(|&fi| {
             kept[fi]
                 .as_ref()
-                .is_some_and(|lf| matches!(lf.outer, Bound::Rim { .. }))
+                .is_some_and(|lf| matches!(lf.outer, Bound::Rim { .. } | Bound::Piece { .. }))
         }) {
             continue;
         }
@@ -509,7 +509,7 @@ fn merge_component(
                     }
                     continue;
                 }
-                Bound::Rim { .. } => return Ok(None),
+                Bound::Rim { .. } | Bound::Piece { .. } => return Ok(None),
             };
             let ring = outer.edges(jd, cyls, Some(wc))?;
             // A mixed outer takes the rational road - the (None, None) arm of the
@@ -601,7 +601,7 @@ fn merge_component(
                 Bound::Circle { cyl: oc } => {
                     crate::nesting::disk_in_disk(jd, wc, def, &cyls[*oc].def)?
                 }
-                Bound::Rim { .. } => return Ok(None),
+                Bound::Rim { .. } | Bound::Piece { .. } => return Ok(None),
             };
             if inside {
                 if owner.is_some() {

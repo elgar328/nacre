@@ -1,4 +1,6 @@
 use super::*;
+use nacre_exact::cylinder_pair::PieceEnds;
+use std::collections::hash_map::Entry;
 /// Rebuild the result solids from the arrangement's faces. Pushes into the arena; it does not take
 /// the operands at all, which is the point — the live set is its caller's to move.
 #[allow(clippy::too_many_arguments)]
@@ -105,18 +107,27 @@ pub(crate) fn reconstruct(
     //
     // The group is in the key for the reason it is in `vh`'s: two result solids must not share a
     // handle.
+    //
+    // **A whole piece of two cylinders' curve is minted beside it**, by its name: its one vertex is
+    // the piece's anchor.
     let mut rim: RimTable = HashMap::new();
+    let mut whole: HashMap<(usize, PieceName), Handle<Edge>> = HashMap::new();
     let rims_built = (|| -> Result<(), BoolError> {
         for (fi, lf) in faces.iter().enumerate() {
             let g = group_of[fi];
             for b in std::iter::once(&lf.outer).chain(lf.inner.iter()) {
                 // A circle its solid still cuts never reaches here ([`closed_shell_reject`]).
-                let (FaceBound::Cap { cyl: k, plane: c }
-                | FaceBound::Rim {
-                    cyl: k, plane: c, ..
-                }) = b.on(lf.surf)?
-                else {
-                    continue;
+                let (k, c) = match b.on(lf.surf)? {
+                    FaceBound::Ring(_) => continue,
+                    FaceBound::Piece { name, .. } => {
+                        if let Entry::Vacant(slot) = whole.entry((g, name)) {
+                            slot.insert(whole_piece_edge(model, cyls, name, memo)?);
+                        }
+                        continue;
+                    }
+                    FaceBound::Cap { cyl, plane } | FaceBound::Rim { cyl, plane, .. } => {
+                        (cyl, plane)
+                    }
                 };
                 if rim.contains_key(&(g, k, c)) {
                     continue;
@@ -410,6 +421,14 @@ pub(crate) fn reconstruct(
                         half_edges: vec![HalfEdge { edge, forward: ccw }],
                     })
                 }
+                FaceBound::Piece { name, forward } => {
+                    let &edge = whole
+                        .get(&(g, name))
+                        .ok_or_else(|| reject(RejectReason::MissingSeam))?;
+                    Ok(Loop {
+                        half_edges: vec![HalfEdge { edge, forward }],
+                    })
+                }
             }
         };
         let mut inner: Vec<Loop> = match lf
@@ -560,6 +579,57 @@ pub(crate) fn reconstruct(
     out
 }
 
+/// **The closed edge of a whole piece of two cylinders' curve**, from its anchor back to it the way
+/// the piece runs — stated, as the piece is named, about the lower class.
+fn whole_piece_edge(
+    model: &mut Model,
+    cyls: &[crate::planes::WorkingCyl],
+    name: PieceName,
+    memo: &mut crate::realize::PlaneMemo,
+) -> Result<Handle<Edge>, BoolError> {
+    let stages = || reject(RejectReason::CylinderStagesDisagree);
+    let [lo, hi] = name.cyls;
+    let (crossing, piece) = cyls[lo].piece_named(name).ok_or_else(stages)?;
+    let PieceEnds::Closed { anchor, .. } = crossing.piece(piece.local).ends else {
+        return Err(stages());
+    };
+    // The nearest `f64`s of the exact point, which stand where the realization declines.
+    let at = &crossing.point(anchor).at;
+    let [Some(x), Some(y), Some(z)] = [&at[0], &at[1], &at[2]].map(|c| c.nearest_f64()) else {
+        return Err(reject(RejectReason::EdgeCurveUnderived));
+    };
+    let on = [cyls[lo].surf, cyls[hi].surf];
+    // A curve has a few pieces and points at most.
+    let small = |i: usize| u8::try_from(i).map_err(|_| stages());
+    let vertex = Vertex::PairCurve {
+        cylinders: on,
+        rank: small(anchor)?,
+    };
+    let edge = nacre_topo::EdgePiece::Of {
+        about_second: false,
+        place: small(name.place)?,
+    };
+    let value = Point3::from_array([x, y, z]);
+    let v = crate::realize::push_vertex_realized(
+        model,
+        vertex,
+        PointCache::Unrealized { value },
+        crate::realize::ChainLink::Fresh,
+    );
+    // The figure is not read once the vertex is realized, so a wrong one would show nowhere else.
+    // A realization states a coordinate it cannot tell from zero as zero.
+    debug_assert!(
+        !matches!(model.vertex_cache(v), PointCache::Realized { value: at, .. }
+            if (0..3).any(|k| at[k] != value[k] && at[k] != 0.0)),
+        "a crossing's anchor is not where its vertex realizes",
+    );
+    crate::realize::push_edge_realized(model, on, [v, v], edge, memo).map_err(|d| match d {
+        // The curve crosses, and the two cylinders' `f64` numbers cannot be told from a touch's.
+        nacre_topo::EdgeDecline::Degenerate => reject(RejectReason::CylinderPairContact),
+        d => edge_refused(d),
+    })
+}
+
 /// The lowest-handle vertex of `solid` whose definition names a surface none of the faces using
 /// it lies on, `None` when every vertex is named by its own faces.
 ///
@@ -604,7 +674,9 @@ pub(crate) fn norm_edge(a: NodeId, b: NodeId) -> (NodeId, NodeId) {
 
 /// **What an edge the assembly asked for and could not have means here** — one reject per
 /// [`nacre_topo::EdgeDecline`] cause. Every edge the assembly pushes joins two distinct nodes on
-/// classes the gate admitted, so every cause is a broken promise, named for the promise.
+/// classes the gate admitted, or is a whole circle or a whole piece of two cylinders' curve, so
+/// every cause is a broken promise, named for the promise — but a curve too near a touch, which
+/// [`whole_piece_edge`] names itself.
 fn edge_refused(d: nacre_topo::EdgeDecline) -> crate::BoolError {
     use nacre_topo::EdgeDecline::*;
     reject(match d {

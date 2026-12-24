@@ -1154,6 +1154,21 @@ pub(crate) fn rounded_plate(m: &mut Model, fillets: usize, bores: usize) -> Hand
     solid
 }
 
+/// The volume the mesh's triangles enclose over `solids`' faces.
+pub(crate) fn mesh_volume(m: &Model, solids: &[Handle<Solid>]) -> f64 {
+    let t = nacre_tess::tessellate(m, &nacre_tess::TessConfig::default()).expect("the mesh");
+    let o = Point3::origin();
+    m.reachable_from(solids)
+        .faces
+        .iter()
+        .flat_map(|f| &t.by_face[f])
+        .map(|&tri| {
+            let [a, b, c] = t.triangles.get(tri).vertices.map(|v| t.vertices.get(v).pos);
+            (a - o).dot((b - o).cross(c - o)) / 6.0
+        })
+        .sum()
+}
+
 /// [`rounded_plate`]'s volume with every corner rounded and all four bores, by hand: a 90 × 50
 /// rectangle less four fillet corners, twelve thick, less four bores.
 fn rounded_plate_volume() -> f64 {

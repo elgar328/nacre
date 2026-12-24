@@ -154,8 +154,10 @@ enum Meet {
 ///    no meet). **Two curves of two cylinders are not asked: on a result they never meet**, and
 ///    neither does a node of one cylinder with a curve of another. A plane face's curve of a
 ///    cylinder is an edge it shares with that cylinder's lateral, and a result's lateral is part of
-///    an operand's. Two cylinders of two operands: their laterals are proved apart
-///    exactly, or no result is built (`CylinderPairContact`). Two of one operand: two faces of a solid
+///    an operand's. Two cylinders of two operands: what their laterals share is proved to be nothing,
+///    or whole closed pieces of the cylinders' curve that no plane class meets on both faces, or no
+///    result is built (`CylinderPairContact`) — and a point of another bound on such a piece is on a
+///    plane class, or on two laterals of one operand. Two of one operand: two faces of a solid
 ///    meet only at its edges and vertices — here an edge on both cylinders, which the boolean's
 ///    door refuses (`CylinderPairEdge`), or a vertex on both, which a vertex names by both surfaces
 ///    (`Vertex::CylinderPair`) and the kernel builds only at such an edge. The day an operand with
@@ -269,6 +271,8 @@ pub(crate) fn face_bounds_meet(
                         }
                     }
                 }
+                // It meets no other bound of its face, and itself nowhere (part 3).
+                FaceBound::Piece { .. } => {}
                 // A cap's whole circle, a lateral's whole rim: the whole section.
                 FaceBound::Cap { cyl, plane } | FaceBound::Rim { cyl, plane, .. } => {
                     pieces.push(BoundPiece::Circle { cyl, plane });

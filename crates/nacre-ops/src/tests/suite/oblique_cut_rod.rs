@@ -530,21 +530,6 @@ fn scoreboard(windowed: bool, want: impl Fn(&Tool) -> [[Cell; 3]; 2] + Sync) {
     });
 }
 
-/// The volume the mesh's triangles enclose over `solids`' faces.
-pub(super) fn mesh_volume(m: &Model, solids: &[Handle<Solid>]) -> f64 {
-    let t = nacre_tess::tessellate(m, &nacre_tess::TessConfig::default()).expect("the mesh");
-    let o = Point3::origin();
-    m.reachable_from(solids)
-        .faces
-        .iter()
-        .flat_map(|f| &t.by_face[f])
-        .map(|&tri| {
-            let [a, b, c] = t.triangles.get(tri).vertices.map(|v| t.vertices.get(v).pos);
-            (a - o).dot((b - o).cross(c - o)) / 6.0
-        })
-        .sum()
-}
-
 /// **The scoreboard's commons are what a second road builds** — one on which no operand carries a
 /// slanted rim: a flat tool is cut by the slant first and then met with the rod; a tool with a
 /// cylinder is met with the rod first (the slant would leave an ellipse on it) and the piece then

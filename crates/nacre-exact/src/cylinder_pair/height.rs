@@ -169,11 +169,23 @@ impl Pair {
         Some(if upper { side } else { -side }.into())
     }
 
+    /// The height of the upper crossing or the lower on the ruling, along the first axis from its
+    /// origin in lengths of its stated direction. `None` where there is none: the ruling does not
+    /// reach the second cylinder, or is parallel to its axis. A ruling that touches has one
+    /// crossing, which is both.
+    pub fn height_on(&self, upper: bool, at: &Ruling) -> Option<NumDef> {
+        let mut heights = self.heights(at)?.into_iter();
+        if upper {
+            heights.next_back()
+        } else {
+            heights.next()
+        }
+    }
+
     /// **The height of one crossing against another's, on one ruling**: this pair's upper or lower
     /// crossing and `other`'s, the two over one first cylinder as stated. Exact.
     ///
-    /// `None` where either has no height there: the ruling does not reach that second cylinder, or
-    /// is parallel to its axis. A ruling that touches has one crossing, which is both.
+    /// `None` where either has no height there ([`Pair::height_on`]).
     ///
     /// The two heights are one radical apiece over a ruling between two events, whose sign costs
     /// less than reading the ruling does, so none is read.
@@ -188,14 +200,7 @@ impl Pair {
             self.frame == other.frame,
             "two pairs over one first cylinder"
         );
-        let height = |pair: &Pair, upper: bool| {
-            let mut heights = pair.heights(at)?.into_iter();
-            if upper {
-                heights.next_back()
-            } else {
-                heights.next()
-            }
-        };
-        Some(height(self, upper)?.cmp_value(&height(other, other_upper)?))
+        let height = self.height_on(upper, at)?;
+        Some(height.cmp_value(&other.height_on(other_upper, at)?))
     }
 }

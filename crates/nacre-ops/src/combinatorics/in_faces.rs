@@ -795,6 +795,15 @@ pub(crate) fn loop_parity(
                 Greater => {}
                 Equal => return Ok(RingSide::OnBoundary),
             },
+            LateralLoop::Piece(piece) => {
+                for branch in &piece.branches {
+                    match x.about_branch(def, &piece.pair, branch)? {
+                        None | Some(Greater) => {}
+                        Some(Less) => crossings += 1,
+                        Some(Equal) => return Ok(RingSide::OnBoundary),
+                    }
+                }
+            }
             LateralLoop::Ring(edges) => {
                 for e in edges {
                     match &e.carrier {
@@ -856,7 +865,7 @@ pub(crate) fn loop_parity(
     })
 }
 
-/// **What [`loop_parity`] asks of a point of a cylinder** — three questions, each answered by the
+/// **What [`loop_parity`] asks of a point of a cylinder** — four questions, each answered by the
 /// way the point is held. The walk over the loops is one, whatever holds the point.
 pub(crate) trait OnLateral {
     /// Where the point stands to the section of plane `w` on its own generator: `Less` below it —
@@ -887,6 +896,15 @@ pub(crate) trait OnLateral {
         rl: &RulingCarrier,
         w: &[nacre_exact::Rat; 4],
     ) -> Result<bool, RejectReason>;
+
+    /// Where the point stands to `branch`, a crossing of its generator with the second cylinder of
+    /// `pair`, as [`OnLateral::height`] says it; `None` where the branch is not over the generator.
+    fn about_branch(
+        &self,
+        def: &nacre_topo::CylinderRat,
+        pair: &nacre_exact::cylinder_pair::Pair,
+        branch: &PieceBranch,
+    ) -> Result<Option<core::cmp::Ordering>, RejectReason>;
 }
 
 /// The point the pierce name `n` stands for, exactly or as its box.
@@ -979,6 +997,31 @@ impl OnLateral for ChartPoint<'_> {
             return Ok(false);
         }
         Ok(ruling_side_signed(w, def, (meet, s)).ok_or(width)? == rl.side)
+    }
+
+    fn about_branch(
+        &self,
+        def: &nacre_topo::CylinderRat,
+        pair: &nacre_exact::cylinder_pair::Pair,
+        branch: &PieceBranch,
+    ) -> Result<Option<core::cmp::Ordering>, RejectReason> {
+        let (line, s) = self
+            .generator()
+            .ok_or_else(|| self.missing().unwrap_or(RejectReason::WitnessNotRational))?;
+        let frame = nacre_exact::cylinder_pair::Frame::new(def);
+        let (at, _) = frame.ruling_of(&line.stated_at(s));
+        if !branch.over(&at)? {
+            return Ok(None);
+        }
+        // The section is not along the axis and the branch is over the ruling, so both have a height.
+        pair.section_beside_branch(
+            &self.section,
+            branch.upper,
+            &at,
+            nacre_exact::quad::Toward::At,
+        )
+        .map(Some)
+        .ok_or(RejectReason::CylinderStagesDisagree)
     }
 }
 
@@ -1090,9 +1133,14 @@ pub(crate) fn lateral_face_crossings(
 /// vertex, so the edge already ends at it; asking a piece at a time keeps the question «does the
 /// open segment meet the region» rather than leaning on that.
 ///
-/// `Err` is why it could not say, and only where no piece answered `Inside` or `OnBoundary`: a plane
-/// with no world statement (its silence or width), an end whose name has no plane across the ruling
-/// (`RingNaming`), a piece [`loop_parity`] cannot place, checked arithmetic running out.
+/// A piece of two cylinders' curve cuts the edge at no height of its own: the point where it crosses
+/// the ruling inside the edge would be on both of the edge's planes, and a curve that meets a plane
+/// class on two side faces is refused before this (`arrangement::pair_contact`). One that does is
+/// the stages disagreeing (`CylinderStagesDisagree`), not a touch that may be missed.
+///
+/// `Err` is why it could not say, otherwise only where no piece answered `Inside` or `OnBoundary`: a
+/// plane with no world statement (its silence or width), an end whose name has no plane across the
+/// ruling (`RingNaming`), a piece [`loop_parity`] cannot place, checked arithmetic running out.
 pub(crate) fn ruling_meets_lateral(
     jd: &Judge<'_, WorkingPlane>,
     def: &nacre_topo::CylinderRat,
@@ -1138,10 +1186,28 @@ pub(crate) fn ruling_meets_lateral(
     };
     let (a, b) = (z_of(ends[0])?, z_of(ends[1])?);
     let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
+    let stated = |t: Rat| nacre_exact::NumDef::rat(nacre_exact::BigRat::from(t));
     let mut ts = vec![lo, hi];
     for lp in loops {
         match lp {
             LateralLoop::Rim(c) => ts.push(crossing(*c)?),
+            LateralLoop::Piece(piece) => {
+                let on = nacre_exact::cylinder_pair::Frame::new(def)
+                    .ruling_of(&at.map(stated))
+                    .0;
+                for branch in &piece.branches {
+                    if !branch.over(&on)? {
+                        continue;
+                    }
+                    let z = piece
+                        .pair
+                        .height_on(branch.upper, &on)
+                        .ok_or(RejectReason::CylinderStagesDisagree)?;
+                    if z.cmp_value(&stated(lo)).is_gt() && z.cmp_value(&stated(hi)).is_lt() {
+                        return Err(RejectReason::CylinderStagesDisagree);
+                    }
+                }
+            }
             LateralLoop::Ring(edges) => {
                 for e in edges {
                     if let Carrier::Arc(arc) = &e.carrier {

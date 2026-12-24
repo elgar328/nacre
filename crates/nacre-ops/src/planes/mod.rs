@@ -714,7 +714,6 @@ pub(crate) struct WorkingCyl {
 #[derive(Clone, Debug)]
 pub(crate) struct LateralCrossing {
     /// The other cylinder's class.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) other: usize,
     /// Whose face crosses: what is on its two sides of the curve differs in this solid.
     pub(crate) by: SolidSide,
@@ -731,14 +730,30 @@ pub(crate) struct LateralCrossing {
 pub(crate) struct CrossingPiece {
     /// Its index in this reading's [`LateralCrossing::curve`].
     pub(crate) local: usize,
-    /// Its index in the lower class's reading.
-    // Read by the tests alone until a face is bounded by a piece.
-    #[cfg_attr(not(test), allow(dead_code))]
+    /// Its index in the lower class's reading — [`PieceName::place`].
     pub(crate) place: usize,
     /// Whether the two readings run it the same way.
-    // As `place`.
-    #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) same: bool,
+}
+
+/// **The name of a whole closed piece of the curve two cylinder classes share** — one for both
+/// their side faces, so that the two say the same edge.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub(crate) struct PieceName {
+    /// The two classes, the lower first.
+    pub(crate) cyls: [usize; 2],
+    /// Its index in the lower class's reading.
+    pub(crate) place: usize,
+}
+
+impl WorkingCyl {
+    /// The piece `name` as this class — one of its two — reads it, with the crossing it is of.
+    pub(crate) fn piece_named(&self, name: PieceName) -> Option<(&LateralCrossing, CrossingPiece)> {
+        self.crossings
+            .iter()
+            .filter(|x| name.cyls.contains(&x.other))
+            .find_map(|x| Some((x, *x.pieces.iter().find(|p| p.place == name.place)?)))
+    }
 }
 
 impl LateralCrossing {
@@ -747,6 +762,14 @@ impl LateralCrossing {
             unreachable!("a crossing has pieces")
         };
         &pieces[i]
+    }
+
+    /// The vertex `i` of the curve, as this reading counts them.
+    pub(crate) fn point(&self, i: usize) -> &nacre_exact::cylinder_pair::CurvePoint {
+        let PairCurve::Curve { points, .. } = &self.curve else {
+            unreachable!("a crossing has points")
+        };
+        &points[i]
     }
 
     /// The rulings a branch starts and ends at; `None` over every ruling.

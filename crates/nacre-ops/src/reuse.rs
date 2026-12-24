@@ -310,6 +310,8 @@ pub(crate) enum CanonNode {
     Circle(usize),
     /// A lateral's whole rim, by its plane class and the way it is walked.
     Rim(usize, bool),
+    /// A whole piece of two cylinders' curve, by its name and the way it is walked.
+    Piece(crate::planes::PieceName, bool),
 }
 
 /// `(plane, flip, outer ring, hole rings)` — every field of a [`LocalFace`] but those freedoms.
@@ -352,12 +354,16 @@ pub(crate) fn canonical(faces: &[LocalFace]) -> Vec<CanonFace> {
         .map(|f| {
             // A **curved** bound canonicalizes by its classes rather than by nodes, because it
             // has none. The key still has to *separate* faces the two routes could disagree
-            // about, so a circle contributes its cylinder class and a rim its plane class and
-            // sense — spelled as one-element lists so they share the vessel with the node lists.
+            // about, so a circle contributes its cylinder class, a rim its plane class and sense,
+            // and a piece its name and sense — spelled as one-element lists so they share the vessel
+            // with the node lists.
             let ring_b = |b: &crate::draft::Bound| match b {
                 crate::draft::Bound::Ring(r) => ring(r),
                 crate::draft::Bound::Circle { cyl } => vec![CanonNode::Circle(*cyl)],
                 crate::draft::Bound::Rim { plane, ccw } => vec![CanonNode::Rim(*plane, *ccw)],
+                crate::draft::Bound::Piece { name, forward } => {
+                    vec![CanonNode::Piece(*name, *forward)]
+                }
             };
             let mut inner: Vec<Vec<CanonNode>> = f.inner.iter().map(ring_b).collect();
             inner.sort();

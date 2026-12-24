@@ -9,8 +9,9 @@ use crate::combinatorics::Said;
 ///
 /// A **lateral** face's bounds become one list of loops on its cylinder's chart
 /// ([`combinatorics::LateralLoop`]): a band's rims (a whole circle by its class, a chain by its
-/// edges), a panel's ring, and the holes — outer and holes together, because on the chart's
-/// annulus a wrapping loop has no inside and the face is a parity over all of them.
+/// edges), a panel's ring, a whole piece of the curve it shares with another cylinder, and the
+/// holes — outer and holes together, because on the chart's annulus a wrapping loop has no inside
+/// and the face is a parity over all of them.
 /// A lateral ring's corners are pierce names (the region walk's stations and rim nodes), so its
 /// edges need no plane class to pin a three-plane end and refuse one by name (`RingNaming`).
 pub(crate) fn comp_face(
@@ -27,9 +28,11 @@ pub(crate) fn comp_face(
                         combinatorics::BoundEdges::Ring(r.edges(jd, cyls, Some(c))?)
                     }
                     Bound::Circle { cyl } => circle(*cyl),
-                    // A lateral's rim bounds a cylinder, never a plane — a producer error the
-                    // ray abstains on by name.
-                    Bound::Rim { .. } => combinatorics::BoundEdges::Lateral(Vec::new()),
+                    // A lateral's rim, or a piece of two cylinders' curve, bounds a cylinder, never
+                    // a plane — a producer error the ray abstains on by name.
+                    Bound::Rim { .. } | Bound::Piece { .. } => {
+                        combinatorics::BoundEdges::Lateral(Vec::new())
+                    }
                 })
             };
             Ok(combinatorics::CompFace {
@@ -51,6 +54,14 @@ pub(crate) fn comp_face(
                 match b {
                     Bound::Ring(r) => loops.push(ring_loop(r)?),
                     Bound::Rim { plane, .. } => loops.push(combinatorics::LateralLoop::Rim(*plane)),
+                    Bound::Piece { name, .. } => {
+                        let (crossing, piece) = cyls[k]
+                            .piece_named(*name)
+                            .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+                        loops.push(combinatorics::LateralLoop::Piece(Box::new(
+                            combinatorics::PieceLoop::of(crossing, piece),
+                        )));
+                    }
                     // A circle bound on a cylinder face has no producer; the ray abstains on
                     // it by name rather than guess.
                     Bound::Circle { cyl } => {

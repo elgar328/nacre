@@ -4,11 +4,13 @@
 use super::*;
 
 /// **One weld of the result, as the minting will make it** — within a group, a ring edge by its
-/// node-space identity ([`NodeEdge`], the key the edge welding reads), or a whole circle by its
-/// cylinder and plane (the rim table's key). One weld is one minted edge.
+/// node-space identity ([`NodeEdge`], the key the edge welding reads), a whole circle by its
+/// cylinder and plane (the rim table's key), or a whole piece of two cylinders' curve by its name.
+/// One weld is one minted edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Weld {
     Rim { cyl: usize, plane: usize },
+    Piece(PieceName),
     Edge(NodeEdge),
 }
 
@@ -27,8 +29,9 @@ enum Weld {
 /// one edge here (`cyl_chart::regions` spells it so).
 ///
 /// The witness is the offending weld the minting would make first, not a hash map's first hit:
-/// the rims (in face order), then each face's holes and then its outer bound, edge by edge — the
-/// edge as its first face runs it, an arc from its `from` end. A rim has no node to name it by.
+/// the rims and the whole pieces (in face order), then each face's holes and then its outer bound,
+/// edge by edge — the edge as its first face runs it, an arc from its `from` end. A rim and a piece
+/// have no node to name them by.
 ///
 /// Before any count, each whole circle is asked whether it can be one weld at all: a circle its
 /// solid still cuts (`cut`, [`crate::draft::HeldRims::cut_per_group`]) — one of that solid's faces
@@ -54,13 +57,15 @@ pub(super) fn closed_shell_reject(
     for (fi, lf) in faces.iter().enumerate() {
         let g = group_of[fi];
         for b in std::iter::once(&lf.outer).chain(&lf.inner) {
-            if let FaceBound::Cap { cyl, plane } | FaceBound::Rim { cyl, plane, .. } =
-                b.on(lf.surf)?
-            {
-                if cut.contains(&(g, cyl, plane)) {
-                    return Err(reject(RejectReason::CylinderStagesDisagree));
+            match b.on(lf.surf)? {
+                FaceBound::Ring(_) => {}
+                FaceBound::Piece { name, .. } => seen((g, Weld::Piece(name)), None),
+                FaceBound::Cap { cyl, plane } | FaceBound::Rim { cyl, plane, .. } => {
+                    if cut.contains(&(g, cyl, plane)) {
+                        return Err(reject(RejectReason::CylinderStagesDisagree));
+                    }
+                    seen((g, Weld::Rim { cyl, plane }), None);
                 }
-                seen((g, Weld::Rim { cyl, plane }), None);
             }
         }
     }
@@ -80,6 +85,9 @@ pub(super) fn closed_shell_reject(
                         seen(key, Some(ends));
                         *uses.entry(key).or_default() += 1;
                     }
+                }
+                FaceBound::Piece { name, .. } => {
+                    *uses.entry((g, Weld::Piece(name))).or_default() += 1;
                 }
                 FaceBound::Cap { cyl, plane } | FaceBound::Rim { cyl, plane, .. } => {
                     *uses.entry((g, Weld::Rim { cyl, plane })).or_default() += 1;

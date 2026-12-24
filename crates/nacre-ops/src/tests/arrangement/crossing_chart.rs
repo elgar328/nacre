@@ -170,13 +170,6 @@ fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape> {
         let by = cyls[k].crossings.iter().map(|x| x.by).collect();
         shapes.push((by, faces.join(" ")));
     }
-    // On the product's road the same charts are drawn and the boolean stops before its faces, a class
-    // no curve crosses among them or not.
-    assert_eq!(
-        boolean(&mut m, kind, sa, sb).err(),
-        Some(reject(RejectReason::CylinderPairContact)),
-        "{name}, {kind:?}"
-    );
     shapes
 }
 
@@ -587,20 +580,264 @@ fn rows() -> Vec<(&'static str, Body, Body, Vec<[&'static str; 4]>)> {
             pin([-0.2, 0.1, 2.5], X, Z, 0.5, 3.0),
             vec![["+-o", "+-o", "o", "o"], ["+-", "+-", "+-", "+-"]],
         ),
+        // Two side faces on one cylinder class, and a pin across both.
+        (
+            "fork",
+            Body(
+                Prim::Rod([0.0; 3], Z, X, 1.0, 4.0),
+                vec![(BoolKind::Cut, Prim::Box([-0.2, -2.0, 1.0], [0.2, 2.0, 5.0]))],
+            ),
+            pin([-2.0, 0.0, 2.5], X, Z, 0.3, 4.0),
+            vec![
+                ["+-oo", "+-oo", "o o", "o o"],
+                ["+- +- +-", "+- +-", "+- +- +-", "+- +-"],
+            ],
+        ),
     ]
+}
+
+/// Each operation with its operands both ways round, and the column of [`rows`] it reads.
+const WAYS: [(BoolKind, bool, usize); 6] = [
+    (BoolKind::Fuse, false, 0),
+    (BoolKind::Fuse, true, 0),
+    (BoolKind::Cut, false, 1),
+    (BoolKind::Cut, true, 2),
+    (BoolKind::Common, false, 3),
+    (BoolKind::Common, true, 3),
+];
+
+/// The lines [`volumes`] sums along, and two axes across them: square to no axis, plane or side of a
+/// layout, so no height jumps from one line to the next.
+const ALONG: V = [0.48, 0.64, 0.6];
+const ACROSS: [V; 2] = [[0.8, -0.6, 0.0], [0.36, 0.48, -0.8]];
+
+impl Prim {
+    /// The slabs of a solid with flat sides alone: a normal, and the two values between which it is.
+    fn slabs(self) -> Option<[(V, f64, f64); 3]> {
+        match self {
+            Prim::Rod(..) => None,
+            Prim::Box(a, b) => Some([(X, a[0], b[0]), (Y, a[1], b[1]), (Z, a[2], b[2])]),
+            // Its slant and its top are no pair, so each side's far end is where the other ends it.
+            Prim::Roof(c) => Some([(X, -2.0, 2.0), (Y, -3.0, 3.0), (Z, c - 1.0, 6.0)]),
+        }
+    }
+
+    /// Where the line `p + t·ALONG` enters the solid and leaves it. Every one of them is convex, so
+    /// it is one stretch.
+    fn stretch(self, p: V) -> Option<[f64; 2]> {
+        // Where the line is between two planes of one normal.
+        let between = |(n, lo, hi): (V, f64, f64)| {
+            let (a, b) = (dot(p, n), dot(ALONG, n));
+            let ends = [(lo - a) / b, (hi - a) / b];
+            [ends[0].min(ends[1]), ends[0].max(ends[1])]
+        };
+        let mut parts: Vec<[f64; 2]> = self.slabs().into_iter().flatten().map(between).collect();
+        match self {
+            Prim::Rod(o, d, _, r, h) => {
+                let from = dot(o, d);
+                parts.push(between((d, from, from + h)));
+                let w: V = core::array::from_fn(|i| p[i] - o[i]);
+                let (wd, ud) = (dot(w, d), dot(ALONG, d));
+                let (a, b, c) = (
+                    1.0 - ud * ud,
+                    dot(w, ALONG) - wd * ud,
+                    dot(w, w) - wd * wd - r * r,
+                );
+                let root = (b * b - a * c).max(0.0).sqrt();
+                parts.push([(-b - root) / a, (-b + root) / a]);
+            }
+            Prim::Roof(c) => parts.push(between(([-0.5, 0.0, 1.0], c, f64::INFINITY))),
+            Prim::Box(..) => {}
+        }
+        let lo = parts.iter().map(|s| s[0]).fold(f64::NEG_INFINITY, f64::max);
+        let hi = parts.iter().map(|s| s[1]).fold(f64::INFINITY, f64::min);
+        (lo < hi).then_some([lo, hi])
+    }
+
+    /// The furthest the solid reaches against and along the unit `e`.
+    fn reach(self, e: V) -> [f64; 2] {
+        let mut out = [0.0; 2];
+        match self {
+            Prim::Rod(o, d, _, r, h) => {
+                let (from, to) = (dot(o, e), dot(o, e) + h * dot(d, e));
+                let wide = r * (1.0 - dot(d, e).powi(2)).max(0.0).sqrt();
+                out = [from.min(to) - wide, from.max(to) + wide];
+            }
+            Prim::Box(..) | Prim::Roof(_) => {
+                for (n, lo, hi) in self.slabs().into_iter().flatten() {
+                    let ends = [lo * dot(n, e), hi * dot(n, e)];
+                    out[0] += ends[0].min(ends[1]);
+                    out[1] += ends[0].max(ends[1]);
+                }
+            }
+        }
+        out
+    }
+}
+
+/// The volumes of `a`, of `b` and of what they share, off the solids' own statement: over a grid of
+/// parallel lines, each cut where it enters or leaves a primitive and every stretch between two cuts
+/// asked at its middle.
+fn volumes(a: &Body, b: &Body) -> [f64; 3] {
+    const N: usize = 400;
+    let prims: Vec<Prim> = [a, b]
+        .iter()
+        .flat_map(|s| std::iter::once(s.0).chain(s.1.iter().map(|&(_, p)| p)))
+        .collect();
+    let [(x0, dx), (y0, dy)] = ACROSS.map(|e| {
+        let (lo, hi) = prims
+            .iter()
+            .map(|p| p.reach(e))
+            .fold((f64::INFINITY, f64::NEG_INFINITY), |(lo, hi), [l, h]| {
+                (lo.min(l), hi.max(h))
+            });
+        (lo, (hi - lo) / N as f64)
+    });
+    let mut sum = [0.0; 3];
+    let mut cuts = Vec::new();
+    for i in 0..N * N {
+        let (x, y) = (
+            x0 + ((i % N) as f64 + 0.5) * dx,
+            y0 + ((i / N) as f64 + 0.5) * dy,
+        );
+        let foot: V = core::array::from_fn(|k| x * ACROSS[0][k] + y * ACROSS[1][k]);
+        cuts.clear();
+        cuts.extend(prims.iter().filter_map(|p| p.stretch(foot)).flatten());
+        cuts.sort_unstable_by(f64::total_cmp);
+        for w in cuts.windows(2) {
+            let t = 0.5 * (w[0] + w[1]);
+            let mid = core::array::from_fn(|k| foot[k] + t * ALONG[k]);
+            let (in_a, in_b) = (a.holds(mid), b.holds(mid));
+            for (s, held) in sum.iter_mut().zip([in_a, in_b, in_a && in_b]) {
+                if held {
+                    *s += (w[1] - w[0]) * dx * dy;
+                }
+            }
+        }
+    }
+    sum
+}
+
+/// The way each half-edge of `solids` runs an edge on two cylinders, by that edge.
+fn uses_of_pieces(
+    m: &Model,
+    solids: &[Handle<Solid>],
+) -> std::collections::BTreeMap<u32, Vec<bool>> {
+    let cylinder = |h| matches!(m.surface(h), nacre_topo::Surface::Cylinder { .. });
+    let mut uses: std::collections::BTreeMap<u32, Vec<bool>> = Default::default();
+    for &f in &m.reachable_from(solids).faces {
+        let f = m.face(f);
+        for he in std::iter::once(&f.outer)
+            .chain(&f.inner)
+            .flat_map(|l| &l.half_edges)
+        {
+            let e = m.edge(he.edge);
+            if e.surfaces.iter().all(|&s| cylinder(s)) {
+                assert_eq!(e.vertices[0], e.vertices[1], "a whole piece is one edge");
+                uses.entry(he.edge.index()).or_default().push(he.forward);
+            }
+        }
+    }
+    uses
+}
+
+/// **What the engine builds of two crossing solids is what the solids say, and the door keeps it.**
+/// The mesh's volume is the one the two solids' own statements give — signed, so a shell whose
+/// curves all run the wrong way is not its own answer — the model is valid, and every piece the two
+/// share is one edge that two side faces run opposite ways.
+#[test]
+fn a_crossing_is_built_and_the_door_keeps_it() {
+    let mut unwitnessed = 0;
+    for (name, a, b, _) in &rows() {
+        let [va, vb, both] = volumes(a, b);
+        // The sum, on two solids whose volumes a road that builds no crossing has.
+        let mut m = Model::new();
+        for (body, sum) in [(a, va), (b, vb)] {
+            let solid = body.build(&mut m);
+            let exact = nacre_props::mass_props(&m, solid).expect("props").volume;
+            assert!(
+                (sum - exact).abs() < 2e-3 * exact,
+                "{name}: the lines sum to {sum}, the operand holds {exact}"
+            );
+        }
+        for (kind, swap, _) in WAYS {
+            let (x, y) = if swap { (b, a) } else { (a, b) };
+            let at = format!("{name}, {kind:?}, swapped {swap}");
+            let mut m = Model::new();
+            let (sa, sb) = (x.build(&mut m), y.build(&mut m));
+            let pieces: usize = plane_index_setup(&m, sa, sb)
+                .expect("the crossing is recorded")
+                .cyls
+                .iter()
+                .flat_map(|c| &c.crossings)
+                .map(|x| x.pieces.len())
+                .sum();
+            let live = m.live_solids().to_vec();
+            let door = crate::boolean(&mut m, kind, sa, sb).err();
+            assert_eq!(m.live_solids(), live, "{at}: a refusal keeps the operands");
+            let out = match boolean(&mut m, kind, sa, sb) {
+                Ok(out) => out,
+                // Two shells bounded by pieces alone, and nothing on either to compare them by.
+                Err(e) => {
+                    assert_eq!(e, reject(RejectReason::RingHasNoWitness), "{at}");
+                    assert_eq!(door, Some(e), "{at}");
+                    unwitnessed += 1;
+                    continue;
+                }
+            };
+            assert_eq!(
+                door,
+                Some(reject(RejectReason::CylinderPairContact)),
+                "{at}"
+            );
+            assert_eq!(nacre_validate::validate(&m), [], "{at}");
+            let want = match kind {
+                BoolKind::Fuse => va + vb - both,
+                BoolKind::Cut => (if swap { vb } else { va }) - both,
+                BoolKind::Common => both,
+            };
+            let got = crate::tests::mesh_volume(&m, &out);
+            assert!(
+                (got - want).abs() < 1e-3 * (va + vb),
+                "{at}: the mesh holds {got}, the solids {want}"
+            );
+            let uses = uses_of_pieces(&m, &out);
+            // Each is recorded on both its classes.
+            assert_eq!(2 * uses.len(), pieces, "{at}: a piece is one edge");
+            for (e, mut ways) in uses {
+                ways.sort_unstable();
+                assert_eq!(ways, [false, true], "{at}: edge {e}");
+            }
+        }
+    }
+    assert_eq!(unwitnessed, 14);
+}
+
+/// **A crossing a rounding away from a touch is refused by the touch's name.** The rod's side is
+/// half an ulp of its radius inside the post's, so the curve is there and exact, and the `f64`
+/// cylinders its edge is computed from only touch.
+#[test]
+fn a_crossing_too_near_a_touch_for_its_curve_is_refused_as_one() {
+    let post = Body(Prim::Rod([0.0; 3], Z, X, 1.0, 4.0), Vec::new());
+    let rod = |r: f64| Body(Prim::Rod([-3.0, 0.5, 2.0], X, Z, r, 6.0), Vec::new());
+    for (kind, swap, _) in WAYS {
+        let mut m = Model::new();
+        let near = rod(0.499_999_999_999_999_94);
+        let solids = [post.build(&mut m), near.build(&mut m)];
+        let [a, b] = if swap { [solids[1], solids[0]] } else { solids };
+        assert_eq!(
+            boolean(&mut m, kind, a, b),
+            Err(reject(RejectReason::CylinderPairContact)),
+            "{kind:?}, swapped {swap}"
+        );
+        assert_eq!(m.live_solids(), solids, "a refusal keeps the operands");
+    }
 }
 
 #[test]
 fn every_cell_beside_a_crossing_is_what_the_solids_say() {
     for (name, a, b, faces) in &rows() {
-        for (kind, swap, col) in [
-            (BoolKind::Fuse, false, 0),
-            (BoolKind::Fuse, true, 0),
-            (BoolKind::Cut, false, 1),
-            (BoolKind::Cut, true, 2),
-            (BoolKind::Common, false, 3),
-            (BoolKind::Common, true, 3),
-        ] {
+        for (kind, swap, col) in WAYS {
             let (x, y) = if swap { (b, a) } else { (a, b) };
             let got = check(name, kind, x, y);
             // The classes the solid written first is on, then the other's.
@@ -611,6 +848,84 @@ fn every_cell_beside_a_crossing_is_what_the_solids_say() {
             let want: Vec<&str> = faces.iter().map(|f| f[col]).collect();
             assert_eq!(seen, want, "{name}, {kind:?}, swapped {swap}");
         }
+    }
+}
+
+/// **An edge along a ruling that a piece crosses inside it is the stages disagreeing**, by the
+/// piece's lower crossing or its upper alike; one that ends where the piece does, or is on a ruling
+/// the piece is not over, is asked as any other.
+///
+/// The pair rule refuses every solid with such an edge, so no boolean hands one over: the edges'
+/// planes here are another model's.
+#[test]
+fn an_edge_a_piece_crosses_inside_is_refused() {
+    use combinatorics::{LateralLoop, PieceLoop, QuadRoot};
+    use nacre_geom::intersect::RingSide::{Inside, Outside};
+    // The pin leaves the post on one side, at `z = 2 ± 0.5` over the ruling `x = 1`.
+    let mut m = Model::new();
+    let post = Prim::Rod([0.0; 3], Z, X, 1.0, 4.0).build(&mut m);
+    let pin = Prim::Rod([0.0, 0.0, 2.0], X, Z, 0.5, 3.0).build(&mut m);
+    let crossed = plane_index_setup(&m, post, pin).expect("the crossing is recorded");
+    let upright = |c: &&WorkingCyl| c.def.dir()[0] == Rat::from_int(0);
+    let post = crossed.cyls.iter().find(upright).expect("the post's side");
+    let [crossing] = &post.crossings[..] else {
+        panic!("one other cylinder")
+    };
+    let [piece] = crossing.pieces[..] else {
+        panic!("one piece")
+    };
+
+    let mut m = Model::new();
+    let steps = Body(
+        Prim::Box([-3.0, -3.0, 0.0], [3.0, 3.0, 4.0]),
+        vec![
+            (
+                BoolKind::Cut,
+                Prim::Box([-4.0, -4.0, 1.5], [-2.0, -2.0, 5.0]),
+            ),
+            (BoolKind::Cut, Prim::Box([2.0, -4.0, 2.0], [4.0, -2.0, 5.0])),
+            (BoolKind::Cut, Prim::Box([2.0, 2.0, 2.5], [4.0, 4.0, 5.0])),
+        ],
+    );
+    let steps = steps.build(&mut m);
+    let low = Prim::Box([-1.0; 3], [1.0; 3]).build(&mut m);
+    let setup = plane_index_setup(&m, steps, low).expect("flat solids");
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    // The class of the plane whose normal is along axis `k`, at `tenths` on it.
+    let plane = |k: usize, tenths: i128| {
+        let far = Rat::new(tenths, 10).expect("a height");
+        let on = |c: &usize| {
+            jd.world_rat(*c).is_some_and(|p| {
+                (0..3).all(|i| (i == k) == (p[i] != Rat::from_int(0)))
+                    && p[k].checked_mul(far).and_then(|x| x.checked_add(p[3]))
+                        == Some(Rat::from_int(0))
+            })
+        };
+        (0..jd.planes.len()).find(on).expect("a plane there")
+    };
+    let end = |tenths| NodeId::pierce(plane(2, tenths), plane(1, 10), 0, QuadRoot::Lo);
+    let loops = [
+        LateralLoop::Rim(plane(2, 40)),
+        LateralLoop::Piece(Box::new(PieceLoop::of(crossing, piece))),
+    ];
+    let said = |at: [i128; 3], [u, v]: [i128; 2]| {
+        let ends = [end(u), end(v)];
+        combinatorics::ruling_meets_lateral(&jd, &post.def, &loops, at.map(Rat::from_int), ends)
+    };
+    let stages = Err(RejectReason::CylinderStagesDisagree);
+    for (at, ends, want) in [
+        ([1, 0, 0], [0, 40], stages),
+        ([1, 0, 0], [0, 20], stages),
+        ([1, 0, 0], [20, 40], stages),
+        ([1, 0, 0], [0, 15], Ok(Inside)),
+        ([1, 0, 0], [25, 40], Ok(Inside)),
+        ([1, 0, 0], [15, 25], Ok(Outside)),
+        ([-1, 0, 0], [0, 40], Ok(Inside)),
+        ([0, 1, 0], [0, 40], Ok(Inside)),
+    ] {
+        assert_eq!(said(at, ends), want, "{at:?}, {ends:?}");
+        let [u, v] = ends;
+        assert_eq!(said(at, [v, u]), want, "{at:?}, {ends:?} the other way");
     }
 }
 
