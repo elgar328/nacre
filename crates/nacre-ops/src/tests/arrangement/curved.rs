@@ -3534,7 +3534,9 @@ fn a_restatement_reads_a_cutting_plane_with_no_world_statement() {
 /// while a line over the bore, whose two roots are values, declines.
 #[test]
 fn a_ray_past_rat_counts_a_miss_and_declines_a_crossing() {
-    use crate::combinatorics::{CurvedHit, lateral_face_crossings};
+    use crate::combinatorics::{
+        BoundEdges, CompFace, CompSurf, CurvedHit, Said, lateral_face_crossings, point_in_faces_rat,
+    };
     use nacre_exact::Rat;
     let d = |x: f64| Rat::from_decimal(x).expect("a decimal");
     let ri = Rat::from_int;
@@ -3576,11 +3578,24 @@ fn a_ray_past_rat_counts_a_miss_and_declines_a_crossing() {
             "{what}: the checked meet runs out"
         );
         assert_eq!(
-            lateral_face_crossings(&jd, [&p, &q], &def, &[], &half),
+            lateral_face_crossings(&jd, [&p, &q], &def, &[], |line: &_, s: &_| {
+                Some(nacre_exact::quad::plane_side(&half, line, s))
+            }),
             want,
             "{what}"
         );
     }
+    // The ray that declines is short of a value: it has grazed nothing.
+    let bore = CompFace {
+        surf: CompSurf::Cylinder(Box::new(def)),
+        outer: BoundEdges::Lateral(Vec::new()),
+        inner: Vec::new(),
+    };
+    let (from, along) = ([ri(0), d(h), d(s)], [ri(1), ri(0), ri(0)]);
+    assert_eq!(
+        point_in_faces_rat(&jd, &[], &from, &along, &[bore]),
+        Ok(Said::Unformed)
+    );
 }
 
 /// **A point with no exact meet is placed by its box where the generator is wanted.** The cylinder

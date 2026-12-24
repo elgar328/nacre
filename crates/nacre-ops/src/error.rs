@@ -699,8 +699,8 @@ pub enum RejectReason {
     NoClearRay,
     // The containment roads draw their witnesses from a ring's *corners*, and on a plane class
     // every corner is one — a pierce-named corner casts its ray along its pair's line; the 3D depth
-    // classification draws them from a component's vertices and, failing those, from its cut caps'
-    // interiors, and a thin segment of a disk can offer neither.
+    // classification draws them from a component's vertices, failing those from its cut caps'
+    // interiors, and last from its edges and side faces.
     //
     // The one rule is `crate::nesting::cell_inside`. Reading `Self::NoClearRay` for this one sends
     // a diagnosis to the wrong layer.
@@ -709,7 +709,8 @@ pub enum RejectReason {
     // an offset boss's Common is a 0.2-deep segment prism whose halves have pierce-named corners
     // only and no cap candidate from the centre inside — so the cut cap offers two points per
     // **chord** (`ring_interior_candidates`). What would still reach it is a segment cut again
-    // along its chord's normal line, in a multi-body result. The remedy for every such shape at
+    // along its chord's normal line, in a multi-body result — its side face has vertices on every
+    // loop, which `combinatorics::lateral_probes` reads no height of. The remedy for every such shape at
     // once is to widen the probe's **type** so a pierce corner is itself a witness, as the plane
     // classes' nesting already does.
     //

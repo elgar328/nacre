@@ -163,6 +163,36 @@ impl NumDef {
         NumDef::rat(BigRat::zero()).sub(self)
     }
 
+    /// A rational strictly between two values, the first the lower: halved down to from whole
+    /// numbers past both. `None` where none on the way down fits.
+    #[doc(hidden)]
+    pub fn rational_between(lo: &NumDef, hi: &NumDef) -> Option<Rat> {
+        use core::cmp::Ordering::{Greater, Less};
+        assert!(
+            lo.cmp_value(hi) == Less,
+            "halving an empty interval would not end"
+        );
+        let against = |r: Rat, v: &NumDef| NumDef::from(r).cmp_value(v);
+        let mut reach = Rat::from_int(1);
+        let (mut below, mut above) = loop {
+            let under = Rat::from_int(0).checked_sub(reach)?;
+            if against(under, lo) == Less && against(reach, hi) == Greater {
+                break (under, reach);
+            }
+            reach = reach.checked_add(reach)?;
+        };
+        loop {
+            let mid = below.checked_add(above)?.checked_mul(Rat::new(1, 2)?)?;
+            if against(mid, lo) != Greater {
+                below = mid;
+            } else if against(mid, hi) != Less {
+                above = mid;
+            } else {
+                return Some(mid);
+            }
+        }
+    }
+
     /// `self / o` — `None` when `o` is zero, decided exactly.
     #[allow(clippy::should_implement_trait)]
     pub fn div(&self, o: &NumDef) -> Option<NumDef> {

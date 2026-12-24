@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::arrangement::cyl_chart::{Chart, Line, branches, chart_of, regions};
+use crate::combinatorics::Said;
 use crate::fixtures::{cuboid, cylinder_with_seam};
 use crate::planes::LateralCrossing;
 use nacre_exact::cylinder_pair::{
@@ -110,6 +111,59 @@ fn word(windings: &[i64]) -> String {
     w.into_iter().collect()
 }
 
+/// The plane faces of `kind` on the two solids, and what the planes found of the cylinders.
+fn traced(
+    m: &Model,
+    kind: BoolKind,
+    [a, b]: [Handle<Solid>; 2],
+    setup: &PlaneSetup,
+    jd: &Judge<'_, WorkingPlane>,
+) -> Result<(Vec<LocalFace>, Curved), BoolError> {
+    let trace_in = combinatorics::trace_input(
+        m,
+        [(a, &setup.inc_a), (b, &setup.inc_b)],
+        &setup.surf_ix,
+        setup.planes.len(),
+        jd,
+        &setup.plane_ix,
+        &setup.cyls,
+    );
+    trace_result_faces_full_for_test(
+        m,
+        kind,
+        a,
+        b,
+        jd,
+        &setup.planes,
+        &setup.plane_ix,
+        &setup.cyls,
+        setup.n_a,
+        &setup.class_owner,
+        &trace_in,
+    )
+}
+
+/// Every face of `kind` on the two solids, before any is a face of the model.
+fn result_faces(
+    m: &Model,
+    kind: BoolKind,
+    solids: [Handle<Solid>; 2],
+    setup: &PlaneSetup,
+    jd: &Judge<'_, WorkingPlane>,
+) -> Vec<LocalFace> {
+    let (faces, curved) = traced(m, kind, solids, setup, jd).expect("traces");
+    let whole = whole_result_faces(
+        kind,
+        jd,
+        &setup.cyls,
+        faces,
+        &curved,
+        &setup.planes,
+        &setup.plane_ix,
+    );
+    whole.expect("the result's faces").0
+}
+
 /// Every cell of every crossed cylinder's chart, against the solids: its middle just inside and
 /// just outside the cylinder says what is kept there and whether a face of the result is.
 fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape> {
@@ -118,29 +172,8 @@ fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape> {
     let setup = plane_index_setup(&m, sa, sb).unwrap_or_else(|e| panic!("{name}: {e:?}"));
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
     let cyls = &setup.cyls;
-    let trace_in = combinatorics::trace_input(
-        &m,
-        [(sa, &setup.inc_a), (sb, &setup.inc_b)],
-        &setup.surf_ix,
-        setup.planes.len(),
-        &jd,
-        &setup.plane_ix,
-        cyls,
-    );
-    let (_, curved) = trace_result_faces_full_for_test(
-        &m,
-        kind,
-        sa,
-        sb,
-        &jd,
-        &setup.planes,
-        &setup.plane_ix,
-        cyls,
-        setup.n_a,
-        &setup.class_owner,
-        &trace_in,
-    )
-    .unwrap_or_else(|e| panic!("{name}, {kind:?}: {e:?}"));
+    let (_, curved) = traced(&m, kind, [sa, sb], &setup, &jd)
+        .unwrap_or_else(|e| panic!("{name}, {kind:?}: {e:?}"));
     let mut shapes = Vec::new();
     for k in 0..cyls.len() {
         if cyls[k].crossings.is_empty() {
@@ -742,80 +775,16 @@ fn uses_of_pieces(
 }
 
 /// **What the engine builds of two crossing solids is what the solids say, and the door keeps it.**
-/// The mesh's volume is the one the two solids' own statements give — signed, so a shell whose
-/// curves all run the wrong way is not its own answer — the model is valid, and every piece the two
-/// share is one edge that two side faces run opposite ways.
 #[test]
 fn a_crossing_is_built_and_the_door_keeps_it() {
-    let mut unwitnessed = 0;
     for (name, a, b, _) in &rows() {
-        let [va, vb, both] = volumes(a, b);
-        // The sum, on two solids whose volumes a road that builds no crossing has.
-        let mut m = Model::new();
-        for (body, sum) in [(a, va), (b, vb)] {
-            let solid = body.build(&mut m);
-            let exact = nacre_props::mass_props(&m, solid).expect("props").volume;
-            assert!(
-                (sum - exact).abs() < 2e-3 * exact,
-                "{name}: the lines sum to {sum}, the operand holds {exact}"
-            );
-        }
-        for (kind, swap, _) in WAYS {
-            let (x, y) = if swap { (b, a) } else { (a, b) };
-            let at = format!("{name}, {kind:?}, swapped {swap}");
-            let mut m = Model::new();
-            let (sa, sb) = (x.build(&mut m), y.build(&mut m));
-            let pieces: usize = plane_index_setup(&m, sa, sb)
-                .expect("the crossing is recorded")
-                .cyls
-                .iter()
-                .flat_map(|c| &c.crossings)
-                .map(|x| x.pieces.len())
-                .sum();
-            let live = m.live_solids().to_vec();
-            let door = crate::boolean(&mut m, kind, sa, sb).err();
-            assert_eq!(m.live_solids(), live, "{at}: a refusal keeps the operands");
-            let out = match boolean(&mut m, kind, sa, sb) {
-                Ok(out) => out,
-                // Two shells bounded by pieces alone, and nothing on either to compare them by.
-                Err(e) => {
-                    assert_eq!(e, reject(RejectReason::RingHasNoWitness), "{at}");
-                    assert_eq!(door, Some(e), "{at}");
-                    unwitnessed += 1;
-                    continue;
-                }
-            };
-            assert_eq!(
-                door,
-                Some(reject(RejectReason::CylinderPairContact)),
-                "{at}"
-            );
-            assert_eq!(nacre_validate::validate(&m), [], "{at}");
-            let want = match kind {
-                BoolKind::Fuse => va + vb - both,
-                BoolKind::Cut => (if swap { vb } else { va }) - both,
-                BoolKind::Common => both,
-            };
-            let got = crate::tests::mesh_volume(&m, &out);
-            assert!(
-                (got - want).abs() < 1e-3 * (va + vb),
-                "{at}: the mesh holds {got}, the solids {want}"
-            );
-            let uses = uses_of_pieces(&m, &out);
-            // Each is recorded on both its classes.
-            assert_eq!(2 * uses.len(), pieces, "{at}: a piece is one edge");
-            for (e, mut ways) in uses {
-                ways.sort_unstable();
-                assert_eq!(ways, [false, true], "{at}: edge {e}");
-            }
-        }
+        built_as_the_solids_say(name, a, b);
     }
-    assert_eq!(unwitnessed, 14);
 }
 
 /// **A crossing a rounding away from a touch is refused by the touch's name.** The rod's side is
 /// half an ulp of its radius inside the post's, so the curve is there and exact, and the `f64`
-/// cylinders its edge is computed from only touch.
+/// cylinders its edge is computed from only touch. A ten-trillionth inside, it builds.
 #[test]
 fn a_crossing_too_near_a_touch_for_its_curve_is_refused_as_one() {
     let post = Body(Prim::Rod([0.0; 3], Z, X, 1.0, 4.0), Vec::new());
@@ -831,6 +800,376 @@ fn a_crossing_too_near_a_touch_for_its_curve_is_refused_as_one() {
             "{kind:?}, swapped {swap}"
         );
         assert_eq!(m.live_solids(), solids, "a refusal keeps the operands");
+    }
+    built_as_the_solids_say("a ten-trillionth", &post, &rod(0.5 - 1e-13));
+}
+
+/// **Shells bounded by whole pieces alone are told apart** — a room two bores make inside a host,
+/// closed by the hosts' own walls; and two rods' common part beside a box.
+#[test]
+fn a_shell_with_no_vertex_and_no_cap_is_told_from_the_others() {
+    let cube = |c: f64, bores: &[Prim]| {
+        let bores = bores.iter().map(|&p| (BoolKind::Cut, p)).collect();
+        Body(Prim::Box([-c; 3], [c; 3]), bores)
+    };
+    let drum = |seam, bore| {
+        Body(
+            Prim::Rod([0.0, 0.0, -2.0], Z, seam, 3.0, 4.0),
+            vec![(BoolKind::Cut, bore)],
+        )
+    };
+    let up = Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0);
+    let across = |y: f64, z: f64, r: f64| Prim::Rod([-3.5, y, z], X, Z, r, 7.0);
+    let fuse = |p| (BoolKind::Fuse, p);
+    let rows = [
+        (
+            "same box",
+            cube(2.0, &[up]),
+            cube(2.0, &[across(0.0, 0.0, 0.6)]),
+        ),
+        (
+            "offset",
+            cube(2.0, &[up]),
+            cube(2.0, &[across(0.7, 0.0, 0.6)]),
+        ),
+        (
+            "other box",
+            cube(2.0, &[up]),
+            cube(2.5, &[across(0.1, 0.0, 0.6)]),
+        ),
+        (
+            "round host",
+            drum(X, up),
+            drum(Y, Prim::Rod([-2.0, 0.0, 0.0], X, Z, 0.6, 4.0)),
+        ),
+        (
+            "two cavities",
+            cube(2.0, &[up]),
+            cube(2.0, &[across(0.0, 1.0, 0.4), across(0.0, -1.0, 0.4)]),
+        ),
+        (
+            "a box beside",
+            Body(
+                Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0),
+                vec![
+                    fuse(Prim::Box([-4.0, -4.0, 2.5], [4.0, 4.0, 3.5])),
+                    fuse(Prim::Box([0.0, 2.0, 0.7], [0.8, 3.0, 2.6])),
+                ],
+            ),
+            Body(
+                Prim::Rod([-4.0, 0.0, 0.0], X, Z, 0.5, 8.0),
+                vec![
+                    fuse(Prim::Box([3.5, -4.0, -1.0], [4.5, 4.0, 1.0])),
+                    fuse(Prim::Box([-0.5, 2.2, -0.8], [3.6, 2.8, 0.9])),
+                ],
+            ),
+        ),
+    ];
+    for (name, a, b) in &rows {
+        built_as_the_solids_say(name, a, b);
+    }
+}
+
+/// **What touches a side face is said to touch it**: a point on a whole piece is on the boundary, a
+/// ray that starts on the face has no side of it, and a ray that lies in a flat face's plane and
+/// reaches the face says nothing. A closed shell stops such a ray at the face next to it too, so no
+/// boolean tells the last two.
+#[test]
+fn a_touch_of_a_side_face_or_a_ray_in_a_faces_plane_is_no_answer() {
+    use combinatorics::{BoundEdges, ChartPoint, CompFace, CompSurf, CurvedHit, LateralLoop};
+    use nacre_exact::Rat;
+    use nacre_exact::quad::{CylinderMeet, line_meet_exact};
+    let mut m = Model::new();
+    let post = Prim::Rod([0.0; 3], Z, X, 1.0, 4.0).build(&mut m);
+    let rod = Prim::Rod([-2.0, 0.0, 2.0], X, Z, 0.6, 4.0).build(&mut m);
+    let setup = plane_index_setup(&m, post, rod).expect("the crossing is recorded");
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let faces: Vec<CompFace> = result_faces(&m, BoolKind::Cut, [post, rod], &setup, &jd)
+        .iter()
+        .map(|f| crate::assembly::comp_face(&jd, &setup.cyls, f).expect("a face"))
+        .collect();
+    let whole = |l: &_| matches!(l, LateralLoop::Rim(_));
+    let (def, loops) = faces
+        .iter()
+        .find_map(|f| match (&f.surf, &f.outer) {
+            (CompSurf::Cylinder(def), BoundEdges::Lateral(loops)) => {
+                loops.iter().any(whole).then_some((def, loops))
+            }
+            _ => None,
+        })
+        .expect("the post's side");
+    let ri = Rat::from_int;
+    let wall = [ri(0), ri(1), ri(0), ri(0)];
+    // The two places `y = 0` crosses the post at the height `tenths`.
+    let at = |tenths: i128| {
+        let z = Rat::new(tenths, 10).expect("a height");
+        let across = [ri(0), ri(0), ri(1), ri(0).checked_sub(z).expect("fits")];
+        let Ok(CylinderMeet::Pair { line, s }) = line_meet_exact(&wall, &across, def) else {
+            panic!("a wall through the axis")
+        };
+        (across, line, s)
+    };
+    // The curve is at `z = 2 ± 0.6` there, and the face goes on past it.
+    for (tenths, want) in [
+        (26, nacre_geom::intersect::RingSide::OnBoundary),
+        (30, nacre_geom::intersect::RingSide::Inside),
+    ] {
+        let (across, line, s) = at(tenths);
+        for s in s {
+            let x = ChartPoint::realized(across, line.clone(), s);
+            assert_eq!(combinatorics::loop_parity(&jd, def, loops, &x), Ok(want));
+        }
+    }
+    let (across, _, _) = at(30);
+    assert_eq!(
+        combinatorics::lateral_face_crossings(&jd, [&wall, &across], def, loops, |_, _| {
+            Some(nacre_exact::Orient::Zero)
+        }),
+        Some(CurvedHit::Graze)
+    );
+    // Along the plane of the post's upper cap, from either place its side meets that plane.
+    let cap = faces
+        .iter()
+        .find(|f| matches!(f.surf, CompSurf::Plane(q) if jd.world_rat(q).is_some_and(|p| p == at(40).0)))
+        .expect("the upper cap");
+    let (across, line, s) = at(40);
+    let said = |from| {
+        let ray = combinatorics::RootRay {
+            walls: [wall, across],
+            line: line.clone(),
+            from,
+        };
+        combinatorics::root_in_faces(&jd, &setup.cyls, &ray, std::slice::from_ref(cap))
+    };
+    for s in s {
+        assert_eq!(said(s), Ok(combinatorics::Said::Abstain));
+    }
+}
+
+/// **A point a side face names is on the result's boundary** — just inside the cylinder there and
+/// just outside, one is the result's and the other is not. A crossed side face has more than one
+/// stretch on a ruling, and what a hole takes is between two of them.
+#[test]
+fn a_point_a_side_face_names_is_on_the_boundary() {
+    let mut gaps = [0; 2];
+    for (name, a, b, _) in &rows() {
+        for (kind, swap, _) in WAYS {
+            let (x, y) = if swap { (b, a) } else { (a, b) };
+            let mut m = Model::new();
+            let (sa, sb) = (x.build(&mut m), y.build(&mut m));
+            let setup = plane_index_setup(&m, sa, sb).expect("the crossing is recorded");
+            let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+            let holds = |p: V| match kind {
+                BoolKind::Fuse => x.holds(p) || y.holds(p),
+                BoolKind::Cut => x.holds(p) && !y.holds(p),
+                BoolKind::Common => x.holds(p) && y.holds(p),
+            };
+            for f in &result_faces(&m, kind, [sa, sb], &setup, &jd) {
+                let ClassIx::Cyl(k) = f.surf else { continue };
+                let def = &setup.cyls[k].def;
+                let (o, d) = (def.origin(), def.dir());
+                let [o, d]: [V; 2] = [o, d].map(|v| v.map(|c| c.to_f64()));
+                let f = crate::assembly::comp_face(&jd, &setup.cyls, f).expect("a face");
+                let probes = combinatorics::lateral_probes(&jd, std::slice::from_ref(&f));
+                let combinatorics::BoundEdges::Lateral(loops) = &f.outer else {
+                    panic!("{name}: a side face")
+                };
+                let ringed = |l: &_| matches!(l, combinatorics::LateralLoop::Ring(_));
+                assert!(
+                    !probes.is_empty() || loops.iter().any(ringed),
+                    "{name}, {kind:?}, swapped {swap}: a face with no point"
+                );
+                gaps[usize::from(loops.len() > 2)] += probes.len();
+                for x in &probes {
+                    let combinatorics::Probe::Root(ray) = x else {
+                        panic!("{name}: a point of a side face is a root")
+                    };
+                    let at = ray.line.stated_at(&ray.from);
+                    let p: V = at.map(|c| c.nearest_f64().expect("a coordinate"));
+                    let w: V = core::array::from_fn(|i| p[i] - o[i]);
+                    let t = dot(w, d) / dot(d, d);
+                    let beside =
+                        |far: f64| holds(core::array::from_fn(|i| p[i] + far * (w[i] - t * d[i])));
+                    assert_ne!(
+                        beside(-1e-6),
+                        beside(1e-6),
+                        "{name}, {kind:?}, swapped {swap}: {p:?}"
+                    );
+                }
+            }
+        }
+    }
+    assert!(
+        gaps.iter().all(|&n| n > 0),
+        "faces with and without a hole: {gaps:?}"
+    );
+}
+
+/// **A slanted rim is as high as it is on the ruling**, not as its plane is on the axis: every
+/// height between it and the edge the pin left below is a point of the face, on both rulings of each
+/// wall. The rim is on `z = 2.2 + 1.4x`; half way to its low side it is at `1.5`, and the middle of
+/// the pin's `1.15` and the axis' `2.2` is above that.
+#[test]
+fn a_slanted_rim_is_read_on_the_ruling() {
+    let mut m = Model::new();
+    let post = Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 7.0).build(&mut m);
+    let steep = super::pair_contact::zx_prism(
+        &mut m,
+        -3.0,
+        6.0,
+        [[-0.6, -2.0], [5.0, 2.0], [6.0, 2.0], [6.0, -2.0]],
+    );
+    let post = boolean(&mut m, BoolKind::Cut, post, steep).expect("the slanted end")[0];
+    let pin = Prim::Rod([0.0, -2.0, 0.0], Y, X, 1.25, 4.0).build(&mut m);
+    let solids = [post, pin];
+    let setup = plane_index_setup(&m, solids[0], solids[1]).expect("the crossing is recorded");
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let offered: Vec<_> = result_faces(&m, BoolKind::Cut, solids, &setup, &jd)
+        .iter()
+        .filter(|f| matches!(f.surf, ClassIx::Cyl(_)))
+        .map(|f| crate::assembly::comp_face(&jd, &setup.cyls, f).expect("a face"))
+        .map(|f| combinatorics::lateral_probes(&jd, &[f]).len())
+        .collect();
+    // The post's two stubs have two loops, two rulings each, one gap, two heights, two roots of the
+    // wall; the pin's two patches have one loop, and one of a wall's rulings is on each.
+    assert_eq!(offered, [16, 16, 8, 8]);
+}
+
+/// **A point a side face names says what a cap's centre does** — of a rod-shaped void in a host, the
+/// one shape that has both: every such point that is counted agrees with the centres, and at least
+/// one is. They lie on two planes along the axis and two across it, so an edge of the other
+/// component that is in the way of one is not in the way of all.
+///
+/// A ray that lies in the plane of the other component's cap is not counted, so no cap of the void is
+/// at a height the drum's side face names.
+#[test]
+fn a_point_of_a_side_face_says_what_a_caps_centre_does() {
+    let host = Prim::Box([-3.0; 3], [3.0; 3]);
+    let drum = Prim::Rod([0.0, 0.0, -3.0], Z, X, 3.0, 6.0);
+    let rod = |o, axis, seam| Prim::Rod(o, axis, seam, 0.5, 2.0);
+    let rows = [
+        // How many of the two components have a side face.
+        ("along z", host, rod([0.0, 0.0, -1.0], Z, X), 1),
+        ("along x", host, rod([-1.0, 0.7, 0.4], X, Z), 1),
+        (
+            "tilted",
+            host,
+            rod([-0.9, 0.3, -0.2], [0.96, 0.0, 0.28], [-0.28, 0.0, 0.96]),
+            1,
+        ),
+        ("one axis", drum, rod([0.0, 0.0, -1.1], Z, Y), 2),
+        ("beside the axis", drum, rod([1.0, 0.5, -1.1], Z, Y), 2),
+        ("across", drum, rod([-1.0, 0.2, 0.1], X, Z), 2),
+    ];
+    for (name, host, void, want) in rows {
+        let mut m = Model::new();
+        let (sa, sb) = (host.build(&mut m), void.build(&mut m));
+        let setup = plane_index_setup(&m, sa, sb).expect("an enclosed void");
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let cyls = &setup.cyls;
+        let faces = result_faces(&m, BoolKind::Cut, [sa, sb], &setup, &jd);
+        let (label, n) = crate::assembly::face_components(&jd, cyls, &faces).expect("components");
+        assert_eq!(n, 2, "{name}");
+        let of = |c: usize| -> combinatorics::ComponentFaces {
+            let mine = faces.iter().zip(&label).filter(|&(_, &l)| l == c);
+            mine.map(|(f, _)| crate::assembly::comp_face(&jd, cyls, f).expect("a face"))
+                .collect()
+        };
+        let both = [of(0), of(1)];
+        let mut sided = 0;
+        for c in 0..2 {
+            let says = |x: &combinatorics::Probe| {
+                combinatorics::probe_in_component(&jd, cyls, x, &both[1 - c]).expect("an answer")
+            };
+            let probes = combinatorics::lateral_probes(&jd, &both[c]);
+            if probes.is_empty() {
+                continue;
+            }
+            sided += 1;
+            for k in 0..2 {
+                let mut planes: Vec<_> = probes
+                    .iter()
+                    .map(|x| match x {
+                        combinatorics::Probe::Root(ray) => ray.walls[k],
+                        _ => panic!("{name}: a point of a side face is a root"),
+                    })
+                    .collect();
+                planes.sort_unstable();
+                planes.dedup();
+                assert!(planes.len() >= 2, "{name}: one plane under every ray");
+            }
+            let counted = |x: &Vec<combinatorics::Probe>| -> Vec<Said> {
+                let says = x.iter().map(&says);
+                says.filter(|s| matches!(s, Said::In | Said::Out)).collect()
+            };
+            let caps = combinatorics::coord_probes(&jd, cyls, &both[c]).expect("caps");
+            let mut said = counted(&probes);
+            assert!(
+                !said.is_empty(),
+                "{name}: no point of component {c} is counted"
+            );
+            said.extend(counted(&caps));
+            assert!(said.iter().all(|s| s == &said[0]), "{name}: {c}, {said:?}");
+        }
+        assert_eq!(sided, want, "{name}");
+    }
+}
+
+/// The three operations on `a` and `b`, both ways round. The mesh's volume is the one the two
+/// solids' own statements give — signed, so a shell whose curves all run the wrong way is not its
+/// own answer — the model is valid, and every piece the two share is one edge that two side faces
+/// run opposite ways.
+fn built_as_the_solids_say(name: &str, a: &Body, b: &Body) {
+    let [va, vb, both] = volumes(a, b);
+    // The sum, on two solids whose volumes a road that builds no crossing has.
+    let mut m = Model::new();
+    for (body, sum) in [(a, va), (b, vb)] {
+        let solid = body.build(&mut m);
+        let exact = nacre_props::mass_props(&m, solid).expect("props").volume;
+        assert!(
+            (sum - exact).abs() < 2e-3 * exact,
+            "{name}: the lines sum to {sum}, the operand holds {exact}"
+        );
+    }
+    for (kind, swap, _) in WAYS {
+        let (x, y) = if swap { (b, a) } else { (a, b) };
+        let at = format!("{name}, {kind:?}, swapped {swap}");
+        let mut m = Model::new();
+        let (sa, sb) = (x.build(&mut m), y.build(&mut m));
+        let pieces: usize = plane_index_setup(&m, sa, sb)
+            .unwrap_or_else(|e| panic!("{at}: {e:?}"))
+            .cyls
+            .iter()
+            .flat_map(|c| &c.crossings)
+            .map(|x| x.pieces.len())
+            .sum();
+        let live = m.live_solids().to_vec();
+        let door = crate::boolean(&mut m, kind, sa, sb).err();
+        assert_eq!(m.live_solids(), live, "{at}: a refusal keeps the operands");
+        let out = boolean(&mut m, kind, sa, sb).unwrap_or_else(|e| panic!("{at}: {e:?}"));
+        assert_eq!(
+            door,
+            Some(reject(RejectReason::CylinderPairContact)),
+            "{at}"
+        );
+        assert_eq!(nacre_validate::validate(&m), [], "{at}");
+        let want = match kind {
+            BoolKind::Fuse => va + vb - both,
+            BoolKind::Cut => (if swap { vb } else { va }) - both,
+            BoolKind::Common => both,
+        };
+        let got = crate::tests::mesh_volume(&m, &out);
+        assert!(
+            (got - want).abs() < 1e-3 * (va + vb),
+            "{at}: the mesh holds {got}, the solids {want}"
+        );
+        let uses = uses_of_pieces(&m, &out);
+        // Each is recorded on both its classes.
+        assert_eq!(2 * uses.len(), pieces, "{at}: a piece is one edge");
+        for (e, mut ways) in uses {
+            ways.sort_unstable();
+            assert_eq!(ways, [false, true], "{at}: edge {e}");
+        }
     }
 }
 

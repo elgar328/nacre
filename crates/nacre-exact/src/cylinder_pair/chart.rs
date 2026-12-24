@@ -204,6 +204,27 @@ impl Frame {
         Ruling::new(self.rim(), rat_leaf(&Q::zero()))
     }
 
+    /// The plane along the axis that holds `at`, square to the first of the frame's axes — so it
+    /// holds the ruling's mirror in that axis too. `None` where `a` is not stated as a rational
+    /// ([`Frame::ruling_between`] states it so) or a coefficient does not fit.
+    pub fn wall_of(&self, at: &Ruling) -> Option<[Rat; 4]> {
+        let d = -(dot(&self.e1, &self.o) + &at.a.as_rat()?.0 * &self.ee1);
+        let [x, y, z] = &self.e1;
+        let fit = |v: &Q| crate::BigRat(v.clone()).narrow();
+        Some([fit(x)?, fit(y)?, fit(z)?, fit(&d)?])
+    }
+
+    /// The height at which `plane` cuts the ruling, along the axis from its origin in lengths of its
+    /// stated direction. `None` for a plane along the axis.
+    pub fn height_of(&self, plane: &[Rat; 4], at: &Ruling) -> Option<NumDef> {
+        let [p0, pa, pb, pz] = self.plane(plane);
+        if pz.is_zero() {
+            return None;
+        }
+        let over = |p: Q| rat_leaf(&(-p / &pz));
+        Some(over(p0).add(&over(pa).mul(&at.a)).add(&over(pb).mul(&at.b)))
+    }
+
     /// **A ruling strictly between two**, going about the axis from the first to the second —
     /// all the way round but for the one ruling where the two are one, and any ruling at all
     /// where `ends` is `None`. Its `a` is rational and its `b` one radical, whatever the ends

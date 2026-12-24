@@ -173,7 +173,7 @@ pub(crate) fn check_result_topology(
 /// faces that merely lie on the same plane without touching must each survive on their own".
 ///
 /// An enclosed void is its own component — its boundary shares no edge with the outer.
-pub(super) fn face_components(
+pub(crate) fn face_components(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     faces: &[LocalFace],

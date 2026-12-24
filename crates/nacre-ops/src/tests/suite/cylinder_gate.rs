@@ -1215,23 +1215,23 @@ fn boss_on_the_wall(m: &mut Model, z0: f64, h: f64) -> Handle<Solid> {
 /// heights already reach the boss's: only the crossing, bounded through the two boxes, lies clear.
 ///
 /// The oracle is the inputs': the block is `432 − 6·16 = 336` (the slot's section is `8 × 2` at any
-/// turn and stays inside the block), the boss `(5/2)²π`, and they are apart. The union is refused
-/// apart from the line: grouping cannot place the two components against each other
-/// (`assembly::grouping`, `CylinderGateUndecided` with no place).
+/// turn and stays inside the block), the boss `(5/2)²π`, and they are apart, so the union is the two
+/// of them. Every point the boss names on an edge or a cap leaves grouping undecided; it is a point
+/// inside its side face (`combinatorics::witnesses`, `lateral_probes`) that places the two apart.
 #[test]
 fn a_boss_in_a_turned_hole_is_no_pinch() {
     let block = 336.0;
     let boss = 6.25 * std::f64::consts::PI;
     for deg in [7, 8, 10] {
-        let undecided = Want::Refused(RejectReason::CylinderGateUndecided);
+        let both = Want::Built(2, block + boss);
         every_kind(
             |m| {
                 let a = block_with_a_turned_slot(m, deg, 6.0, 1.0, 2.0);
                 (a, boss_on_the_wall(m, 1.5, 1.0))
             },
             [
-                [undecided, Want::Built(1, block), Want::Built(0, 0.0)],
-                [undecided, Want::Built(1, boss), Want::Built(0, 0.0)],
+                [both, Want::Built(1, block), Want::Built(0, 0.0)],
+                [both, Want::Built(1, boss), Want::Built(0, 0.0)],
             ],
         );
     }

@@ -157,7 +157,8 @@ pub(super) fn group_faces(
             Ok(named)
         }
     };
-    // **The supply a component's *edges* name, tried only when its corners are exhausted**.
+    // **The supply a component's *edges* and side faces name, tried only when its corners are
+    // exhausted**.
     // `probes_of` above offers a polyhedral component nothing but its **vertices** — the
     // two fallbacks beside it both need a cylinder (`corner_probes` wants pierce corners,
     // `coord_probes` a cap's circle), so a planar component has none. A void whose every corner
@@ -167,9 +168,11 @@ pub(super) fn group_faces(
     // said exactly that, with the same witness segment; the two differed only in **how many**
     // corners were degenerate, which is a fact about the supply and not about the geometry.
     //
-    // Every point comes from [`combinatorics::edge_interior_points`] — the same rule the 2-D
+    // An edge's points come from [`combinatorics::edge_interior_points`] — the same rule the 2-D
     // witness supply reads, not a second spelling of it — so each is **on** this component's
-    // boundary, which is [`combinatorics::Probe`]'s invariant.
+    // boundary, which is [`combinatorics::Probe`]'s invariant. A component with neither corner nor
+    // cap — two rods' common part — has its side faces' own points
+    // ([`combinatorics::lateral_probes`]).
     //
     // **Built only on exhaustion**, because `probes_of` is eager and asked at three sites: a
     // component with 8 vertices has some 30 edge points behind it, and paying for them where a
@@ -205,6 +208,7 @@ pub(super) fn group_faces(
                 }
             }
         }
+        out.extend(combinatorics::lateral_probes(jd, &comp_faces[c]));
         out
     };
     // Try `f` at each node in turn: the first node that **decides** wins, a node that abstains

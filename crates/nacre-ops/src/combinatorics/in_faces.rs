@@ -34,8 +34,7 @@ pub(crate) fn point_in_faces_rat(
     dir: &[nacre_exact::Rat; 3],
     faces: &[CompFace],
 ) -> Result<Said, BoolError> {
-    use nacre_exact::Rat;
-    let zero = Rat::from_int(0);
+    let zero = nacre_exact::Rat::from_int(0);
     if dir.iter().all(|c| *c == zero) {
         return Err(reject(RejectReason::DegenerateWitness));
     }
@@ -46,9 +45,106 @@ pub(crate) fn point_in_faces_rat(
     else {
         return Ok(Said::Unformed);
     };
-    let Some(line) = planes_through_line(p, dir) else {
+    let Some(walls) = planes_through_line(p, dir) else {
         return Ok(Said::Unformed);
     };
+    ray_in_faces(
+        jd,
+        cyls,
+        &Ray {
+            walls: &walls,
+            base: *p,
+            dir: *dir,
+            start: Start::Base { ahead: &ahead },
+        },
+        faces,
+    )
+}
+
+/// **Is the point `ray` starts from inside this component** — [`point_in_faces_rat`] for a point
+/// whose place on its line is a radical.
+pub(crate) fn root_in_faces(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    ray: &RootRay,
+    faces: &[CompFace],
+) -> Result<Said, BoolError> {
+    ray_in_faces(
+        jd,
+        cyls,
+        &Ray {
+            walls: &ray.walls,
+            base: ray.line.base(),
+            dir: ray.line.dir(),
+            start: Start::Root(ray),
+        },
+        faces,
+    )
+}
+
+/// A ray as [`ray_in_faces`] reads it: the line `base + t·dir`, which two rational planes also
+/// state, from a start on it.
+struct Ray<'a> {
+    walls: &'a [[nacre_exact::Rat; 4]; 2],
+    base: [nacre_exact::Rat; 3],
+    dir: [nacre_exact::Rat; 3],
+    start: Start<'a>,
+}
+
+/// Where on its line a [`Ray`] starts.
+enum Start<'a> {
+    /// At `t = 0`; `ahead` is the plane across the line there, the ray on its negative side.
+    Base { ahead: &'a [nacre_exact::Rat; 4] },
+    /// At [`RootRay::from`], in the parameter of [`RootRay::line`].
+    Root(&'a RootRay),
+}
+
+impl Ray<'_> {
+    /// Where the parameter `t` is against the start. `None`: past `Rat`.
+    fn about_start(&self, t: nacre_exact::Rat) -> Option<core::cmp::Ordering> {
+        match &self.start {
+            Start::Base { .. } => Some(t.sign().into()),
+            Start::Root(ray) => nacre_exact::quad::QuadVal::from_rat(t).cmp_value(&ray.from),
+        }
+    }
+
+    /// The side of the start a crossing of the line with a cylinder is on, `Negative` ahead of it.
+    fn half(
+        &self,
+        line: &nacre_exact::quad::MeetLine,
+        s: &nacre_exact::quad::QuadVal,
+    ) -> Option<nacre_exact::Orient> {
+        match &self.start {
+            Start::Base { ahead } => Some(nacre_exact::quad::plane_side(ahead, line, s)),
+            Start::Root(ray) => {
+                // The parameter of a meet is the two planes' alone, whichever cylinder is asked;
+                // on two parameters the order would say nothing.
+                let one = line.base() == ray.line.base() && line.dir() == ray.line.dir();
+                debug_assert!(one, "two planes' line under two parameters");
+                one.then(|| ray.from.cmp_value(s).map(nacre_exact::Orient::from))
+                    .flatten()
+            }
+        }
+    }
+}
+
+/// **The one count behind a coordinate ray and a root's**: how many times it passes through the
+/// component's faces, past its start.
+fn ray_in_faces(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    ray: &Ray<'_>,
+    faces: &[CompFace],
+) -> Result<Said, BoolError> {
+    use core::cmp::Ordering;
+    use nacre_exact::Rat;
+    let zero = Rat::from_int(0);
+    let Ray {
+        walls: line,
+        base: p,
+        dir,
+        ..
+    } = ray;
 
     let mut count = 0usize;
     for f in faces {
@@ -59,12 +155,14 @@ pub(crate) fn point_in_faces_rat(
                 let BoundEdges::Lateral(loops) = &f.outer else {
                     return Ok(Said::Abstain);
                 };
-                match lateral_face_crossings(jd, [&line[0], &line[1]], def, loops, &ahead) {
+                let half = |meet: &_, s: &_| ray.half(meet, s);
+                match lateral_face_crossings(jd, [&line[0], &line[1]], def, loops, half) {
                     Some(CurvedHit::Counted(k)) => {
                         count += k;
                         continue;
                     }
-                    Some(CurvedHit::Graze) | None => return Ok(Said::Abstain),
+                    Some(CurvedHit::Graze) => return Ok(Said::Abstain),
+                    None => return Ok(Said::Unformed),
                 }
             }
             CompSurf::Plane(q) => *q,
@@ -85,7 +183,7 @@ pub(crate) fn point_in_faces_rat(
             if !unstated {
                 return Ok(Said::Unformed);
             }
-            if ray_misses_face(jd, cyls, q, &line, &ahead, f) {
+            if ray_misses_face(jd, cyls, q, ray, f) {
                 continue;
             }
             return Ok(Said::Silent);
@@ -102,10 +200,17 @@ pub(crate) fn point_in_faces_rat(
         // plane, where it never passes from one side of the face to the other — zero crossings —
         // *unless* the origin is on the face itself, and then "is the origin inside the component"
         // has no answer. That is exactly the `t == 0` policy below, so the two are one arm: a
-        // coplanar ray is the origin's own crossing.
+        // coplanar ray is the origin's own crossing. An origin with no rational coordinates is
+        // not asked of the face: the ray misses the face, or this ray says nothing.
         let t = if nd == zero {
             if residual != zero {
                 continue;
+            }
+            if matches!(ray.start, Start::Root(_)) {
+                if ray_misses_face(jd, cyls, q, ray, f) {
+                    continue;
+                }
+                return Ok(Said::Abstain);
             }
             zero
         } else {
@@ -117,7 +222,10 @@ pub(crate) fn point_in_faces_rat(
             };
             t
         };
-        if t < zero {
+        let Some(place) = ray.about_start(t) else {
+            return Ok(Said::Unformed);
+        };
+        if place == Ordering::Less {
             continue; // behind the origin
         }
         let Some(x) = (|| nacre_exact::vec_add_rat(p, &nacre_exact::vec_scale_rat(dir, t)?))()
@@ -132,7 +240,7 @@ pub(crate) fn point_in_faces_rat(
             Said::Out => false,
             why @ (Said::Unformed | Said::Silent | Said::Abstain) => return Ok(why),
         };
-        if t == zero {
+        if place == Ordering::Equal {
             // The crossing is the ray's own origin — either the ray meets this plane there, or it
             // lies in it. On the face's material the query sits on the component's boundary, where
             // "inside" has no answer; off it, the plane is touched (or run along) at points
@@ -151,16 +259,15 @@ pub(crate) fn point_in_faces_rat(
 
 /// **Does the ray miss this face, provably?** — the points whose box holds the face's outline, in
 /// the judge's interval arithmetic ([`ring_box_points_hp`]), all strictly on one side of either
-/// plane through the ray (`line`: the ray's line misses the outline's hull), or all strictly on the
-/// positive side of `ahead` (behind the origin, the half this road does not count). `false` — not
-/// shown, not "crossed" — for an outline that is not a ring or a point the precision could not
-/// separate. `q` is the face's class.
+/// plane through the ray (the ray's line misses the outline's hull), or all strictly behind the
+/// origin, the half this road does not count — asked where a rational plane parts the two halves,
+/// so not of a ray that starts at a root. `false` — not shown, not "crossed" — for an outline that
+/// is not a ring or a point the precision could not separate. `q` is the face's class.
 fn ray_misses_face(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     q: usize,
-    line: &[[nacre_exact::Rat; 4]; 2],
-    ahead: &[nacre_exact::Rat; 4],
+    ray: &Ray<'_>,
     f: &CompFace,
 ) -> bool {
     let BoundEdges::Ring(r) = &f.outer else {
@@ -177,11 +284,9 @@ fn ray_misses_face(
             .collect();
         signs.iter().all(|s| *s == Some(true)) || signs.iter().all(|s| *s == Some(false))
     };
-    one_side(&line[0])
-        || one_side(&line[1])
-        || corners
-            .iter()
-            .all(|x| plane_sign_hp(ahead, x, prec) == Some(true))
+    ray.walls.iter().any(one_side)
+        || matches!(ray.start, Start::Base { ahead }
+            if corners.iter().all(|x| plane_sign_hp(ahead, x, prec) == Some(true)))
 }
 
 /// **Where `p` is against this circle** — inside its disk, outside, or on the circle.
@@ -604,7 +709,8 @@ fn curved_count(
     })() else {
         return Err(Said::Abstain);
     };
-    match lateral_face_crossings(jd, [&ca, &cb], def, loops, &half) {
+    let side = |meet: &_, s: &_| Some(nacre_exact::quad::plane_side(&half, meet, s));
+    match lateral_face_crossings(jd, [&ca, &cb], def, loops, side) {
         Some(CurvedHit::Counted(k)) => Ok(k),
         Some(CurvedHit::Graze) | None => Err(Said::Abstain),
     }
@@ -613,7 +719,10 @@ fn curved_count(
 /// A rim's plane restated with the **axis** as its normal — `[m, −m·(o + t·m)]`, so
 /// [`nacre_exact::quad::plane_side`] at a point of the cylinder is the sign of `z − t` along
 /// the axis. The loops road builds it for every ⊥ class it meets.
-fn rim_plane(def: &nacre_topo::CylinderRat, t: nacre_exact::Rat) -> Option<[nacre_exact::Rat; 4]> {
+pub(super) fn rim_plane(
+    def: &nacre_topo::CylinderRat,
+    t: nacre_exact::Rat,
+) -> Option<[nacre_exact::Rat; 4]> {
     let (o, m) = (def.origin(), def.dir());
     let at = nacre_exact::vec_add_rat(&o, &nacre_exact::vec_scale_rat(&m, t)?)?;
     nacre_exact::plane_coeffs_at_rat(&m, &at)
@@ -1030,13 +1139,14 @@ impl OnLateral for ChartPoint<'_> {
 ///
 /// **One copy, two roads.** The named-point probe and the coordinate-point road both state
 /// their ray as *two rational planes*, so both ask this. Writing the arms twice is how the two
-/// would come to disagree about a graze. A `half` is a rational plane through the ray's origin,
-/// and a crossing counts exactly when it is on that plane's **negative** side — so each road
-/// states its own half and nothing here has a front or a back: the named road's normal is the
-/// line's direction [`stored_line_dir`], the one [`order_along`] orders the ray's plane faces by
-/// (so it counts **behind** the query, as their `fwd == 1` does), the coordinate road's is `−dir`
-/// (**ahead** of the origin). Only the half reads a sense — the roots are points, so which way
-/// the meet line of `line` runs does not change a count.
+/// would come to disagree about a graze. `half` says which side of the ray's origin a crossing is
+/// on, and one counts exactly when that is **negative** — so each road states its own half and
+/// nothing here has a front or a back: the named road asks the plane through the query along
+/// the line's direction [`stored_line_dir`], the one [`order_along`] orders the ray's plane faces
+/// by (so it counts **behind** the query, as their `fwd == 1` does), the coordinate road the plane
+/// across `−dir` (**ahead** of the origin), and a ray from a root the order of the two roots. Only
+/// the half reads a sense — the roots are points, so which way the meet line of `line` runs does
+/// not change a count.
 ///
 /// Each root asks the face by [`loop_parity`] **before** the half — a root off the face is not
 /// a crossing whichever side it is on, and a root on the face at the ray's own origin is the
@@ -1046,13 +1156,17 @@ impl OnLateral for ChartPoint<'_> {
 /// every root and every graze — and the loops also read a panel, a chain rim or a hole, where the
 /// span has nothing to say.
 ///
-/// `None` is a crossing pair whose roots `Rat` cannot carry — an honest decline, never a guess.
+/// `None` is a crossing pair whose roots `Rat` cannot carry, or order against the origin — an
+/// honest decline, never a guess.
 pub(crate) fn lateral_face_crossings(
     jd: &Judge<'_, WorkingPlane>,
     line: [&[nacre_exact::Rat; 4]; 2],
     def: &nacre_topo::CylinderRat,
     loops: &[LateralLoop],
-    half: &[nacre_exact::Rat; 4],
+    half: impl Fn(
+        &nacre_exact::quad::MeetLine,
+        &nacre_exact::quad::QuadVal,
+    ) -> Option<nacre_exact::Orient>,
 ) -> Option<CurvedHit> {
     use nacre_exact::Orient;
     use nacre_exact::quad::{CylinderMeet, LineShape, QuadVal};
@@ -1096,7 +1210,7 @@ pub(crate) fn lateral_face_crossings(
             // face — the banded arm's `Graze` on a rim, generalized.
             Err(_) | Ok(RingSide::OnBoundary) => return Some(CurvedHit::Graze),
             Ok(RingSide::Outside) => continue,
-            Ok(RingSide::Inside) => match nacre_exact::quad::plane_side(half, &meet, s) {
+            Ok(RingSide::Inside) => match half(&meet, s)? {
                 Orient::Zero => return Some(CurvedHit::Graze),
                 Orient::Negative => count += 1,
                 Orient::Positive => {}

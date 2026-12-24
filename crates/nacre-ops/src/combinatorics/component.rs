@@ -103,7 +103,8 @@ impl PieceBranch {
 /// One boundary loop of a lateral face on the cylinder's chart `(θ, z)`.
 #[derive(Clone, Debug)]
 pub(crate) enum LateralLoop {
-    /// A whole rim: the plane class it rides (⊥ to the axis) — `draft::Bound::Rim`'s plane.
+    /// A whole rim: the plane class whose section it is, a circle or an ellipse —
+    /// `draft::Bound::Rim`'s plane.
     Rim(usize),
     /// A ring of arcs (on ⊥ classes) and rulings (on ∥ classes), its corners pierce names.
     Ring(Vec<RingEdge>),
@@ -194,14 +195,16 @@ pub(super) fn decided(side: Option<RingSide>) -> Option<bool> {
 
 /// **A component's probe** — a point to ask "how deep is this component nested" from.
 ///
-/// The two variants are two *descriptions of a point*, not two policies: a three-plane name is
+/// The variants are *descriptions of a point*, not policies: a three-plane name is
 /// exact without coordinates at all (so it survives a rotated class, where no rational coordinate
-/// exists), and rational coordinates are what a component describes when **none of its faces
-/// carries a vertex** — a lone cylinder's boundary is two disks and a band.
+/// exists), rational coordinates are what a component describes when **none of its faces
+/// carries a vertex** — a lone cylinder's boundary is two disks and a band — and a crossing of a
+/// line with a cylinder is what a side face describes, where there is no disk either
+/// ([`lateral_probes`]).
 ///
-/// **Both are points *on* the component's boundary**, which is what makes their depths
-/// comparable: today's named probe is a face vertex, and [`coord_probes`] takes a cap disk's
-/// **centre**, which lies on that face. An *interior* witness — the axis midpoint, say — would
+/// **Each is a point *on* the component's boundary**, which is what makes their depths
+/// comparable: a named probe is a face vertex, [`coord_probes`] takes a cap disk's
+/// **centre**, which lies on that face, and [`lateral_probes`] a point inside a side face. An *interior* witness — the axis midpoint, say — would
 /// also answer containment, but it is a different kind of point and could be separated from the
 /// boundary by another component's wall.
 pub(crate) enum Probe {
@@ -210,9 +213,21 @@ pub(crate) enum Probe {
         p: [nacre_exact::Rat; 3],
         dir: [nacre_exact::Rat; 3],
     },
+    Root(Box<RootRay>),
 }
 
-/// **Is this probe inside the component?** — the one door in front of the two roads.
+/// A point of a cylinder and the ray it is asked along: the line two rational planes share, from
+/// one of the line's two crossings with the cylinder on. The point has no rational coordinates in
+/// general; its place on the line is one radical.
+#[derive(Clone, Debug)]
+pub(crate) struct RootRay {
+    pub(crate) walls: [[nacre_exact::Rat; 4]; 2],
+    /// The meet of `walls`, and where on it the ray starts.
+    pub(crate) line: nacre_exact::quad::MeetLine,
+    pub(crate) from: nacre_exact::quad::QuadVal,
+}
+
+/// **Is this probe inside the component?** — the one door in front of the roads.
 /// [`Said::In`]/[`Said::Out`] decide; [`Said::Abstain`], [`Said::Unformed`] and [`Said::Silent`]
 /// are this probe's circumstance, and the next probe is their remedy.
 pub(crate) fn probe_in_component(
@@ -224,5 +239,6 @@ pub(crate) fn probe_in_component(
     match probe {
         Probe::Named(x) => point_in_component(jd, cyls, *x, faces),
         Probe::Coord { p, dir } => point_in_faces_rat(jd, cyls, p, dir, faces),
+        Probe::Root(ray) => root_in_faces(jd, cyls, ray, faces),
     }
 }

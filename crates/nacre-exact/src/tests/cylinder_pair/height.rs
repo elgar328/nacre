@@ -83,6 +83,12 @@ fn a_section_is_beside_a_branch_as_its_heights_are() {
             .map(|x| ri(0).checked_sub(x).expect("small numbers"));
         for row in &rows {
             let at = &row[1];
+            let height = frame.height_of(&case.plane, at);
+            assert_eq!(height.is_none(), along, "row {n}");
+            if let Some(height) = height {
+                let want = section_height(&case.plane, at, frame);
+                assert_eq!(height.cmp_value(&want), Ordering::Equal, "row {n}");
+            }
             for upper in [false, true] {
                 for (toward, sample) in SIDES.into_iter().zip(row) {
                     let ask =

@@ -51,6 +51,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "a class index, then an exact `Rat` span end",
     ),
     (
+        "nacre-ops/src/combinatorics/witnesses.rs",
+        1,
+        "heights on one ruling: exact signs of stated numbers",
+    ),
+    (
         "nacre-store/src/lib.rs",
         2,
         "`Handle`'s `Ord`/`PartialOrd`: its integer index",

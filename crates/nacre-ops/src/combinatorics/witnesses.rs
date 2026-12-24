@@ -394,6 +394,121 @@ fn holed_cap_candidates(
     Some(out)
 }
 
+/// **Points inside a component's side faces**, for a component with no vertex and no cap that names
+/// one — two rods' common part is bounded by whole pieces of their curves alone.
+///
+/// On a ruling the face's boundary is read as heights: every loop with no vertex on it — a rim, the
+/// branches of a piece ([`crate::draft::Bound::Piece`]) — crosses the ruling at one height apiece,
+/// and strictly between two neighbours there is a rational height. The point there is where a line
+/// across the axis meets the cylinder, and it is offered where [`loop_parity`] says it is
+/// `RingSide::Inside`. A loop with vertices is left out of the heights: a point it would have
+/// parted is turned away by the parity, and a component that has one has a vertex to offer first.
+///
+/// The rulings are taken over each loop's own arcs, where at least that loop has a height. **Two
+/// rulings an arc and two heights a gap**: a ray lies in the plane along the axis its ruling names
+/// and in the one across the axis its height names, and one edge of another component in either is
+/// in the way of every ray of that ruling, or of that height.
+pub(crate) fn lateral_probes(jd: &Judge<'_, WorkingPlane>, faces: &[CompFace]) -> Vec<Probe> {
+    use nacre_exact::NumDef;
+    use nacre_exact::cylinder_pair::{Frame, Ruling};
+    let mut out = Vec::new();
+    for f in faces {
+        let (CompSurf::Cylinder(def), BoundEdges::Lateral(loops)) = (&f.surf, &f.outer) else {
+            continue;
+        };
+        let frame = Frame::new(def);
+        let two_over = |ends: Option<&[Ruling; 2]>| {
+            let first = frame.ruling_between(ends.map(|[a, b]| [a, b]));
+            // Past the first and short of where the arc ends: once round, where it has no end.
+            let end = ends.map_or(&first, |[_, b]| b);
+            let second = frame.ruling_between(Some([&first, end]));
+            [first, second]
+        };
+        let heights_on = |at: &Ruling| -> Option<Vec<NumDef>> {
+            let mut heights = Vec::new();
+            for lp in loops {
+                match lp {
+                    LateralLoop::Rim(c) => {
+                        heights.push(frame.height_of(&jd.world_rat(*c)?, at)?);
+                    }
+                    LateralLoop::Piece(piece) => {
+                        for branch in &piece.branches {
+                            if branch.over(at).ok()? {
+                                heights.push(piece.pair.height_on(branch.upper, at)?);
+                            }
+                        }
+                    }
+                    LateralLoop::Ring(_) => {}
+                }
+            }
+            heights.sort_by(|a, b| a.cmp_value(b));
+            Some(heights)
+        };
+        let mut offer = |at: &Ruling| -> Option<()> {
+            let wall = frame.wall_of(at)?;
+            for gap in heights_on(at)?.windows(2) {
+                let [lo, hi] = gap else { continue };
+                // Two branches of a piece meet over the ends of their arcs, and two rims are apart.
+                if lo.cmp_value(hi) != core::cmp::Ordering::Less {
+                    continue;
+                }
+                let Some(high) = NumDef::rational_between(lo, hi) else {
+                    continue;
+                };
+                let low = NumDef::rational_between(lo, &high.into());
+                for z in [Some(high), low].into_iter().flatten() {
+                    let rays = roots_on(jd, def, loops, wall, z);
+                    out.extend(rays.into_iter().map(|ray| Probe::Root(Box::new(ray))));
+                }
+            }
+            Some(())
+        };
+        for lp in loops {
+            let arcs: Vec<_> = match lp {
+                LateralLoop::Rim(_) => vec![None],
+                LateralLoop::Piece(piece) => {
+                    piece.branches.iter().map(|b| b.ends.as_ref()).collect()
+                }
+                LateralLoop::Ring(_) => continue,
+            };
+            for at in arcs.into_iter().flat_map(two_over) {
+                // A ruling with a height that cannot be read offers nothing.
+                let _ = offer(&at);
+            }
+        }
+    }
+    out
+}
+
+/// The rays from the points at the axis parameter `z` that `wall`, a plane along the axis, holds
+/// inside the face `loops` bounds: a wall crosses the cylinder in two rulings, and either will do.
+fn roots_on(
+    jd: &Judge<'_, WorkingPlane>,
+    def: &nacre_topo::CylinderRat,
+    loops: &[LateralLoop],
+    wall: [nacre_exact::Rat; 4],
+    z: nacre_exact::Rat,
+) -> Vec<RootRay> {
+    use nacre_exact::quad::{CylinderMeet, line_meet_exact};
+    let Some(across) = super::in_faces::rim_plane(def, z) else {
+        return Vec::new();
+    };
+    let Ok(CylinderMeet::Pair { line, s }) = line_meet_exact(&wall, &across, def) else {
+        return Vec::new();
+    };
+    s.into_iter()
+        .filter(|&s| {
+            let x = ChartPoint::realized(across, line.clone(), s);
+            loop_parity(jd, def, loops, &x) == Ok(nacre_geom::intersect::RingSide::Inside)
+        })
+        .map(|from| RootRay {
+            walls: [wall, across],
+            line: line.clone(),
+            from,
+        })
+        .collect()
+}
+
 /// **Two rational planes whose meet is the line through `p` along `dir`.**
 ///
 /// The normals are **basis crosses** (`ê_k × dir`), whose components are a shuffle of `dir`'s —
