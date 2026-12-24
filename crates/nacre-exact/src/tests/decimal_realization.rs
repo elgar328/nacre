@@ -433,6 +433,21 @@ fn the_big_road_agrees_with_the_rat_oracle_under_sweep() {
         }
     }
     println!("boundary agreements={carries}");
+    // Just under a power of two, numerator and denominator as long as each other: a value within
+    // half a step of the power at 52 bits, and nearer the `f64` below it at 53.
+    for den in [
+        50_000_000_000_000_000i128,
+        3 << 60,
+        1_000_000_000_000_000_000,
+        7 << 58,
+    ] {
+        for j in 1..=2000 {
+            for (num, den) in [(den - j, den), (4 * (j - den), den), (den - j, 8 * den)] {
+                let got = nearest_f64_big(&BigInt::from(num), &BigInt::from(den)).map(|(v, _)| v);
+                bad += usize::from(got != Rat::new(num, den).map(|r| r.to_f64()));
+            }
+        }
+    }
     assert_eq!(bad, 0, "{bad} disagreements with the Rat oracle");
 }
 

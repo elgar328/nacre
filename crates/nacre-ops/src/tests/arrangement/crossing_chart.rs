@@ -870,6 +870,16 @@ fn a_shell_with_no_vertex_and_no_cap_is_told_from_the_others() {
     }
 }
 
+/// **A crossing whose anchor is just under a power of two** — `x = 0.99999999999999994`, nearer
+/// the `f64` below one than one — is placed once: the point its piece states and the one its vertex
+/// realizes are one `f64`.
+#[test]
+fn an_anchor_under_a_power_of_two_is_one_point() {
+    let post = Body(Prim::Rod([1.5, 0.0, 0.0], Z, X, 0.8, 4.0), Vec::new());
+    let rod = Prim::Rod([0.5, -1.0, 2.0], Y, X, 0.499_999_999_999_999_94, 8.0);
+    built_as_the_solids_say("an anchor under one", &post, &Body(rod, Vec::new()));
+}
+
 /// **What touches a side face is said to touch it**: a point on a whole piece is on the boundary, a
 /// ray that starts on the face has no side of it, and a ray that lies in a flat face's plane and
 /// reaches the face says nothing. A closed shell stops such a ray at the face next to it too, so no

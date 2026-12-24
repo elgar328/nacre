@@ -469,25 +469,25 @@ pub fn nearest_f64_big(num: &num_bigint::BigInt, den: &num_bigint::BigInt) -> Op
     if num.sign() == num_bigint::Sign::NoSign {
         return Some((0.0, true));
     }
-    // `value ∈ (2^(e-1), 2^(e+1))`, so `52 - e` aims the mantissa at 53 bits and lands one short
-    // at worst — one nudge, never two. Below the normal range the scale stops at `2¹⁰⁷⁴`, the
-    // subnormal grid's: `q` is then the grid index itself, shorter than 53 bits and rounded once.
-    // Rounding to 53 bits there and again onto the grid would round twice, and two roundings do not
-    // compose into one.
+    // The scale that leaves 53 bits before the point is read off the value, never off a rounded
+    // quotient: a value half a step under a power of two rounds up to it at one bit too few, and
+    // the bits counted there are the power's. Below the normal range the scale stops at `2¹⁰⁷⁴`,
+    // the subnormal grid's: `q` is then the grid index itself, shorter than 53 bits and rounded
+    // once. Rounding to 53 bits there and again onto the grid would round twice, and two roundings
+    // do not compose into one.
     //
-    // A carry out of the top bit needs no correction, measured. Rounding can push `q` to exactly
-    // `2^53` (from `2^53 - ½`, the only way), or on the grid to `2^52`, and `q · 2^-k` is
-    // representable exactly either way, so the wide `q` still spells the right `f64`. A branch for
-    // it, planted against a 20,000-pair sweep plus a power-of-two boundary family, never changed
-    // an answer.
+    // A carry out of the top bit needs no correction: at this scale it takes `q` to exactly `2^53`,
+    // or on the grid to `2^52`, and `q · 2^-k` is representable either way.
     const SUBNORMAL_SCALE: i64 = 1074;
-    let e = num.magnitude().bits() as i64 - den.magnitude().bits() as i64;
-    let mut k = (52 - e).min(SUBNORMAL_SCALE);
-    let mut q = round_shifted(num, den, k);
-    if q.magnitude().bits() < 53 && k < SUBNORMAL_SCALE {
-        k += 1;
-        q = round_shifted(num, den, k);
-    }
+    let (n, d) = (num.magnitude(), den.magnitude());
+    // `|value| ∈ (2^(e-1), 2^(e+1))`.
+    let e = n.bits() as i64 - d.bits() as i64;
+    let under = match e >= 0 {
+        true => *n < (d << e as usize),
+        false => (n << (-e) as usize) < *d,
+    };
+    let k = (52 - e + i64::from(under)).min(SUBNORMAL_SCALE);
+    let q = round_shifted(num, den, k);
     let m = i64::try_from(&q).ok()? as f64;
     // A value that rounds to zero keeps its sign, as IEEE's does: `q` is then the integer `0`.
     let m = if m == 0.0 && num.sign() == num_bigint::Sign::Minus {

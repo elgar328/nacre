@@ -49,6 +49,7 @@ While the version is `0.0.z`, every release may break anything.
 - `tess::tessellate` draws a face bounded by a short arc and the line between the same two corners — a sliver a box shaves off a rod — and a face with a hole smaller than the rim's chord sags, right beside the rim; both were refused with `tess::TessError::DegenerateRing`.
 - `tess::tessellate` draws a face whose loop joins a whole circle to straight edges at the circle's one vertex whichever side of the vertex an edge runs beside the circle; on one side it was refused with `tess::TessError::DegenerateRing`.
 - `tess::tessellate` with no angular budget, or one past 45°, holds every triangle within 45° of its surface, and lets no edge inside a face turn its surface by more; it could return triangles facing into the solid. What cannot be drawn so is refused with `tess::TessError::OverBudget`.
+- `exact::NumDef::nearest_f64`, and the realized coordinate of a point, is the nearest `f64` just under a power of two too: `0.99999999999999994` came out as `1`.
 
 ## [0.0.2] - 2026-12-16
 
