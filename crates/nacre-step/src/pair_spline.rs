@@ -6,11 +6,10 @@
 
 use crate::uncertainty::{Round, V3, half_ulp, hp, sub, upper, v3};
 use nacre_exact::HpBounded;
-use nacre_geom::{PAIR_FIT_DEGREE, PAIR_FIT_ORDER, PairArc, PairFit};
+use nacre_geom::{PAIR_FIT_DEGREE, PAIR_FIT_ORDER, PairArc};
 use nacre_store::Handle;
 use nacre_topo::Edge;
 use std::collections::HashMap;
-use std::num::NonZeroUsize;
 
 /// The spline of each edge on two cylinders' curve, fitted once.
 pub(crate) type Fits = HashMap<Handle<Edge>, PairSpline>;
@@ -20,214 +19,282 @@ const DEGREE: usize = PAIR_FIT_DEGREE;
 /// matches, so the spline is one smooth curve and not a chain.
 const INNER: usize = DEGREE - PAIR_FIT_ORDER;
 
-/// The spans the search starts from and the most it goes to.
-const FEWEST: usize = 16;
-const MOST: usize = 4096;
 /// Within how many half spacings of the largest coordinate a gap is taken for the rounding of the
-/// numbers themselves. It answers nothing: a spline whose rounding is wider is only sought up to
-/// [`MOST`] for want of it, and the least gap found is the one kept.
+/// numbers themselves.
 const ROUNDING: f64 = 16.0;
 
-/// A non-rational B-spline of [`DEGREE`] over `spans` equal spans.
+/// The least part of the stretch a span is, so that every knot is a whole number of it and every
+/// difference of two an `f64`, and no two knots are neighbouring ones, which a reader may take for
+/// one. A stretch's own end is a vertex's numbers, and beside one that stands along the curve from
+/// where the curve's numbers put it no span is short enough.
+const SHORTEST: f64 = f64::EPSILON;
+
+type Bezier<T> = [T; DEGREE + 1];
+
+/// A non-rational B-spline of [`DEGREE`], its spans as long as the curve lets each be.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct PairSpline {
-    pub(crate) spans: usize,
+    /// Where the spans meet and the two ends, in fractions of the stretch: whole numbers of
+    /// [`SHORTEST`]. A reader's tolerance on a parameter is an absolute number, so the range is one.
+    pub(crate) knots: Vec<f64>,
     pub(crate) control_points: Vec<[f64; 3]>,
     /// No point of it stands further from either of the two cylinders it was fitted to; `None`
     /// where that was not proven.
     pub(crate) gap: Option<f64>,
 }
 
+/// A part of the stretch between two fractions of its length, and the span fitted to it.
+struct Part {
+    from: f64,
+    to: f64,
+    bezier: Bezier<[f64; 3]>,
+}
+
 impl PairSpline {
-    /// **The spline of `arc` whose numbers can get no nearer**: the spans are doubled until the
-    /// proven gap is down to the rounding of the control points and that no longer halves it, or
-    /// there are [`MOST`].
+    /// **The spline of `arc` whose numbers can get no nearer: a span is halved until it is as near
+    /// the two cylinders as the numbers go and halving it no longer halves its gap.** One rule for
+    /// every span, so a sharp turn is cut fine and what is beside it is not.
     ///
-    /// Not halving is not enough by itself: a curve that passes close by a singular point bends
-    /// sharply there, and until the spans are as short as the bend a doubling may gain nothing. It
-    /// may still be closing at [`MOST`]; the gap is then what was proven, and is stated so.
+    /// As the numbers go is the rounding of the coordinates, or twice what the span's own ends stand
+    /// off, where the curve's numbers are worse than that: a span is held at its ends and gets no
+    /// nearer than they are.
+    ///
+    /// Not halving is not enough by itself: until a span is as short as the turn inside it, halving
+    /// it may gain nothing.
+    ///
+    /// What is asked is how far off the two cylinders it is, as in all a file states. Where the two
+    /// are all but tangent, a point that near to both can stand further off the curve.
     pub(crate) fn of(arc: &PairArc) -> PairSpline {
         let on = arc.cylinders().map(|c| Round::of(&c));
-        let at = |spans: usize| {
-            let count = NonZeroUsize::new(spans).expect("a doubling of a positive number");
-            let mut spline = PairSpline::joined(&arc.fit(count));
-            spline.gap = on.iter().try_fold(0.0, |far: f64, round| {
-                Some(far.max(spline.off(round.as_ref()?)?))
-            });
-            spline
+        let near = match &on {
+            [Some(a), Some(b)] => Near::to(&[a, b]),
+            _ => None,
         };
-        let mut best = at(FEWEST);
-        let mut had = best.gap;
-        let mut spans = FEWEST;
-        while spans < MOST {
-            spans *= 2;
-            let next = at(spans);
-            let (Some(before), Some(has)) = (had, next.gap) else {
-                break;
-            };
-            had = next.gap;
-            if best.gap.is_some_and(|least| has < least) {
-                best = next;
-            }
-            if has > before / 2.0 && best.gap <= Some(ROUNDING * best.spacing()) {
-                break;
-            }
-        }
-        best
+        let whole = Part::of(arc, 0.0, 1.0);
+        let parts = match &near {
+            Some(near) => PairSpline::parts(arc, whole, near),
+            None => vec![whole],
+        };
+        let mut spline = PairSpline::joined(&parts);
+        spline.gap = near.and_then(|near| spline.off(&near));
+        spline
     }
 
-    /// The chain with its spans joined: its Bézier points where a knot's neighbours are the ends of
-    /// one span, and between them the blossom at `i` times the knot before the joint and `k` times
-    /// the one after, which either span carried on past the joint gives — the nearer is read.
-    fn joined(fit: &PairFit) -> PairSpline {
-        let points: Vec<[f64; 3]> = fit.control_points.iter().map(|p| p.as_array()).collect();
-        let spans = (points.len() - 1) / DEGREE;
-        // With `c = 2b − a`, `f(…, c) = 2 f(…, b) − f(…, a)`, once for each of the `k`.
-        let past = |joint: usize, before: bool, near: usize, k: usize| {
-            let mut sum = [0.0; 3];
-            for s in 0..=k {
-                let sign = if (k - s).is_multiple_of(2) { 1.0 } else { -1.0 };
-                let weight = sign * binomial(k, s) * (1u64 << s) as f64;
-                let away = near + k - s;
-                let p = points[if before { joint - away } else { joint + away }];
-                sum = core::array::from_fn(|c| sum[c] + weight * p[c]);
+    /// The spans of [`PairSpline::of`], in order. A span whose halves' gaps cannot be proven is let
+    /// be, and [`PairSpline::off`] has the last word.
+    fn parts(arc: &PairArc, whole: Part, near: &Near) -> Vec<Part> {
+        let reach = arc.bounds().into_iter().flat_map(|p| p.as_array());
+        let rounding = ROUNDING * half_ulp(reach.fold(0.0, |most, c| c.abs().max(most)));
+        // The two halves of a span that is cut.
+        let cut = |part: &Part, gap: f64| -> Option<[(Part, f64); 2]> {
+            if part.to - part.from <= SHORTEST {
+                return None;
             }
-            sum
+            let mid = f64::midpoint(part.from, part.to);
+            let halves = [(part.from, mid), (mid, part.to)].map(|(from, to)| {
+                let half = Part::of(arc, from, to);
+                let gap = near.span(&half.points()?)?;
+                Some((half, gap))
+            });
+            let [Some(before), Some(after)] = halves else {
+                return None;
+            };
+            let gains = before.1.max(after.1) < gap / 2.0;
+            let [start, end] = [&part.bezier[0], &part.bezier[DEGREE]].map(|p| near.point(p));
+            let held = start?.max(end?);
+            (gains || gap > rounding && gap > 2.0 * held).then_some([before, after])
         };
-        let mut out = points[..=PAIR_FIT_ORDER].to_vec();
-        for joint in (1..spans).map(|s| s * DEGREE) {
-            for k in 0..=PAIR_FIT_ORDER {
-                let i = PAIR_FIT_ORDER - k;
-                out.push(if k <= i {
-                    past(joint, true, i, k)
-                } else {
-                    past(joint, false, k, i)
-                });
+        let mut done = Vec::new();
+        let gap = whole.points().and_then(|points| near.span(&points));
+        let mut rest = vec![(whole, gap.unwrap_or(f64::INFINITY))];
+        while let Some((part, gap)) = rest.pop() {
+            match cut(&part, gap) {
+                Some([before, after]) => rest.extend([after, before]),
+                None => done.push(part),
             }
         }
-        out.extend_from_slice(&points[points.len() - 1 - PAIR_FIT_ORDER..]);
+        done
+    }
+
+    /// **The spans joined.** A joint's three control points are the blossom at the joint's knot three
+    /// times over and twice the knot before, once each, and twice the one after. The first and the
+    /// last are Bézier points of the two spans. The middle one either span gives, carried on past
+    /// the joint by the other's length: with `c = (1 + by)·b − by·a`, `f(…, c)` is
+    /// `(1 + by)·f(…, b) − by·f(…, a)`. The longer is read, so `by` is at most one.
+    fn joined(parts: &[Part]) -> PairSpline {
+        let (first, last) = (&parts[0], &parts[parts.len() - 1]);
+        let mut control_points = first.bezier[..=PAIR_FIT_ORDER].to_vec();
+        for pair in parts.windows(2) {
+            let [before, after] = pair else {
+                unreachable!()
+            };
+            let ([.., p3, p4, _], [_, q1, q2, ..]) = (&before.bezier, &after.bezier);
+            let [one, other] = [before.to - before.from, after.to - after.from];
+            let carried = |near: &[f64; 3], far: &[f64; 3], by: f64| {
+                core::array::from_fn(|c| (1.0 + by) * near[c] - by * far[c])
+            };
+            let middle = if other <= one {
+                carried(p4, p3, other / one)
+            } else {
+                carried(q1, q2, one / other)
+            };
+            control_points.extend([*p3, middle, *q2]);
+        }
+        control_points.extend_from_slice(&last.bezier[DEGREE - PAIR_FIT_ORDER..]);
         PairSpline {
-            spans,
-            control_points: out,
+            knots: core::iter::once(0.0)
+                .chain(parts.iter().map(|part| part.to))
+                .collect(),
+            control_points,
             gap: None,
         }
     }
 
-    /// Half the spacing of the numbers at the largest coordinate written.
-    fn spacing(&self) -> f64 {
-        let written = self.control_points.iter().flatten();
-        half_ulp(written.fold(0.0, |most, c| c.abs().max(most)))
-    }
-
     /// The knots, and how often each repeats.
     pub(crate) fn knots(&self) -> (Vec<f64>, Vec<usize>) {
-        let knots = (0..=self.spans).map(|k| k as f64).collect();
-        let mut times = vec![INNER; self.spans + 1];
+        let mut times = vec![INNER; self.knots.len()];
         times[0] = DEGREE + 1;
-        times[self.spans] = DEGREE + 1;
-        (knots, times)
+        times[self.knots.len() - 1] = DEGREE + 1;
+        (self.knots.clone(), times)
     }
 
-    /// **How far any point of the spline stands from a round surface, at most.**
-    ///
-    /// Over one span the point is a polynomial `P(t)` of [`DEGREE`], so
-    /// `|(P − o) × a|² − r²|a|²` is one of twice that, and lies between the least and the greatest of
-    /// its Bernstein coefficients, which are read off the span's Bézier points. Over `|a|²·r` that
-    /// bounds the distance, as `off_round` has it for a point.
-    pub(crate) fn off(&self, round: &Round) -> Option<f64> {
-        let level = round.level();
+    /// **How far any point of the spline stands from the surfaces, at most**, read off the control
+    /// points written.
+    pub(crate) fn off(&self, near: &Near) -> Option<f64> {
         let points: Vec<V3> = self
             .control_points
             .iter()
             .map(|p| v3(*p))
             .collect::<Option<_>>()?;
-        // `(P − o) × a` is linear in `P`, so it is taken once a control point and blended after.
-        let arms: Vec<V3> = points.iter().map(|p| round.arm(p)).collect();
-        let weights = product_weights()?;
-        let [first, inner, last] = [0, 1, self.spans - 1].map(|s| self.bezier_of(s));
-        let mut worst = 0.0f64;
-        for span in 0..self.spans {
-            let blend = match span {
-                0 => &first,
-                s if s + 1 == self.spans => &last,
-                _ => &inner,
-            };
-            let local = &arms[span * INNER..=span * INNER + DEGREE];
-            let bezier: Vec<V3> = blend
-                .iter()
-                .map(|row| blended(row, local))
-                .collect::<Option<_>>()?;
-            for (k, terms) in weights.iter().enumerate() {
-                let mut c = hp(0.0)?;
-                for (i, w) in terms {
-                    c = c.add(&w.mul(&dot(&bezier[*i], &bezier[k - i]), PREC), PREC);
-                }
-                let c = c.div(&hp(binomial(2 * DEGREE, k))?, PREC)?;
-                worst = worst.max(upper(&c.sub(&level, PREC))?);
-            }
-        }
-        round.over(worst)
+        (0..self.knots.len() - 1).try_fold(0.0, |far: f64, span| {
+            Some(far.max(near.span(&self.bezier_of(span, &points)?)?))
+        })
     }
 
     /// The knot at an index of the whole knot row, every repeat counted.
     fn knot(&self, i: usize) -> f64 {
-        match i.checked_sub(DEGREE + 1) {
-            None => 0.0,
-            Some(past) => (past / INNER + 1).min(self.spans) as f64,
-        }
+        let last = self.knots.len() - 1;
+        self.knots[match i.checked_sub(DEGREE + 1) {
+            None => 0,
+            Some(past) => (past / INNER + 1).min(last),
+        }]
     }
 
-    /// The Bézier points of a span over its [`DEGREE`]` + 1` control points: row `j` the blossom at
-    /// `j` times the span's end and the rest its start, by de Boor's recursion. Two knots of the
-    /// recursion are one or two apart, so every number here is a dyadic fraction and exact.
-    fn bezier_of(&self, span: usize) -> [[f64; DEGREE + 1]; DEGREE + 1] {
-        core::array::from_fn(|j| {
-            let mut rows: [[f64; DEGREE + 1]; DEGREE + 1] =
-                core::array::from_fn(|a| core::array::from_fn(|b| f64::from(u8::from(a == b))));
+    /// The Bézier points of a span: the blossom at `j` times the span's end and the rest its start,
+    /// by de Boor's recursion. The knots' differences are exact ([`SHORTEST`]).
+    fn bezier_of(&self, span: usize, points: &[V3]) -> Option<Bezier<V3>> {
+        let mut out: Vec<V3> = Vec::with_capacity(DEGREE + 1);
+        for j in 0..=DEGREE {
+            let mut row = points[span * INNER..=span * INNER + DEGREE].to_vec();
             for r in 1..=DEGREE {
-                let t = (span + usize::from(r <= j)) as f64;
+                let t = self.knots[span + usize::from(r <= j)];
                 for a in (r..=DEGREE).rev() {
                     let i = span * INNER + a;
                     let (low, high) = (self.knot(i), self.knot(i + DEGREE + 1 - r));
-                    let to = (t - low) / (high - low);
-                    let before = rows[a - 1];
-                    for (x, b) in rows[a].iter_mut().zip(before) {
-                        *x = (1.0 - to) * b + to * *x;
+                    if t == high {
+                        continue;
                     }
+                    row[a] = if t == low {
+                        row[a - 1].clone()
+                    } else {
+                        let whole = hp(high - low)?;
+                        let (to, from) = (hp(t - low)?, hp(high - t)?);
+                        let mut at = Vec::with_capacity(3);
+                        for c in 0..3 {
+                            let sum = from
+                                .mul(&row[a - 1][c], PREC)
+                                .add(&to.mul(&row[a][c], PREC), PREC);
+                            at.push(sum.div(&whole, PREC)?);
+                        }
+                        at.try_into().expect("three coordinates")
+                    };
                 }
             }
-            rows[DEGREE]
+            out.push(row.swap_remove(DEGREE));
+        }
+        out.try_into().ok()
+    }
+}
+
+impl Part {
+    fn of(arc: &PairArc, from: f64, to: f64) -> Part {
+        let bezier = arc.fit(from, to).map(|p| p.as_array());
+        Part { from, to, bezier }
+    }
+
+    fn points(&self) -> Option<Bezier<V3>> {
+        let points: Vec<V3> = self.bezier.iter().map(|p| v3(*p)).collect::<Option<_>>()?;
+        points.try_into().ok()
+    }
+}
+
+/// How far a span is from round surfaces.
+pub(crate) struct Near<'a> {
+    /// Each with what the square of an arm on it is, and what the square's excess over that is
+    /// taken with to bound the distance ([`Round::level`], [`Round::over`]).
+    on: Vec<(&'a Round, HpBounded, HpBounded)>,
+    weights: Vec<Vec<(usize, HpBounded)>>,
+}
+
+impl<'a> Near<'a> {
+    pub(crate) fn to(on: &[&'a Round]) -> Option<Near<'a>> {
+        Some(Near {
+            on: on
+                .iter()
+                .map(|round| Some((*round, round.level(), round.over()?)))
+                .collect::<Option<_>>()?,
+            weights: product_weights()?,
         })
+    }
+
+    /// **How far any point of a span stands from the furthest of them, at most.**
+    ///
+    /// The point is a polynomial `P(t)` of [`DEGREE`], so `|(P − o) × a|² − r²|a|²` is one of twice
+    /// that, and lies between the least and the greatest of its Bernstein coefficients, which are
+    /// read off the span's Bézier points. Over `|a|²·r` that bounds the distance, as `off_round` has
+    /// it for a point.
+    fn span(&self, bezier: &Bezier<V3>) -> Option<f64> {
+        self.on
+            .iter()
+            .try_fold(0.0, |far: f64, (round, level, over)| {
+                // `(P − o) × a` is linear in `P`, so it is taken once a point.
+                let arms = bezier.each_ref().map(|p| round.arm(p));
+                let mut worst = 0.0f64;
+                for (k, terms) in self.weights.iter().enumerate() {
+                    let mut c = hp(0.0)?;
+                    for (i, w) in terms {
+                        c = c.add(&w.mul(&dot(&arms[*i], &arms[k - i]), PREC), PREC);
+                    }
+                    worst = worst.max(upper(&c.sub(level, PREC).mul(over, PREC))?);
+                }
+                Some(far.max(worst))
+            })
+    }
+
+    fn point(&self, p: &[f64; 3]) -> Option<f64> {
+        let p = v3(*p)?;
+        self.on
+            .iter()
+            .try_fold(0.0, |far: f64, (round, level, over)| {
+                let arm = round.arm(&p);
+                let excess = dot(&arm, &arm).sub(level, PREC);
+                Some(far.max(upper(&excess.mul(over, PREC))?))
+            })
     }
 }
 
 const PREC: usize = crate::uncertainty::PREC;
 
-/// `Σ row[i]·points[i]`, each weight exact.
-fn blended(row: &[f64; DEGREE + 1], points: &[V3]) -> Option<V3> {
-    let mut sum = v3([0.0; 3])?;
-    for (w, p) in row.iter().zip(points) {
-        if *w == 0.0 {
-            continue;
-        }
-        let w = hp(*w)?;
-        sum = core::array::from_fn(|c| sum[c].add(&w.mul(&p[c], PREC), PREC));
-    }
-    Some(sum)
-}
-
 /// For each Bernstein coefficient `k` of a span's `q·q`, the `i ≤ k − i` and what `qᵢ·q₍ₖ₋ᵢ₎` is
-/// taken with, over `C(2·DEGREE, k)`.
+/// taken with.
 fn product_weights() -> Option<Vec<Vec<(usize, HpBounded)>>> {
     (0..=2 * DEGREE)
         .map(|k| {
             (k.saturating_sub(DEGREE)..=k / 2)
                 .map(|i| {
                     let twice = if 2 * i == k { 1.0 } else { 2.0 };
-                    Some((
-                        i,
-                        hp(twice * binomial(DEGREE, i) * binomial(DEGREE, k - i))?,
-                    ))
+                    let of = hp(twice * binomial(DEGREE, i) * binomial(DEGREE, k - i))?;
+                    Some((i, of.div(&hp(binomial(2 * DEGREE, k))?, PREC)?))
                 })
                 .collect()
         })

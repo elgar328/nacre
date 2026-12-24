@@ -2,7 +2,8 @@ use super::*;
 use crate::uncertainty::tests::{B3, STAMP, b3, bcross, bdot, big, bsub, turn, within_round};
 use crate::uncertainty::{Uncertainty, uncertainty_with};
 use nacre_exact::Axis;
-use nacre_geom::{Curve, Cylinder};
+use nacre_geom::{Curve, Cylinder, PairEnd, PairReach, PairRun};
+use nacre_math::{Point3, Vector3};
 use nacre_ops::fixtures::{CylinderPairOf, cylinder_common, halved_plug};
 use nacre_topo::{Model, Solid};
 use num_bigint::BigInt;
@@ -50,30 +51,43 @@ fn on(m: &Model, e: Handle<Edge>) -> PairArc {
     }
 }
 
-/// How much of a whole a level of [`point_of`]'s recursion is taken in.
-const LEVEL: i64 = 16;
-
-/// The point at `eighths / 8` of a B-spline with whole knots one apart, in units of
-/// `LEVEL^degree` to a grid step ([`big`]): de Boor's recursion in whole numbers.
-fn point_of(points: &[[f64; 3]], knots: &[f64], degree: usize, eighths: i64) -> B3 {
-    let knots: Vec<i64> = knots.iter().map(|k| *k as i64 * 8).collect();
-    let last = points.len() - 1;
-    let k = (degree..=last)
-        .rev()
-        .find(|&k| knots[k] <= eighths && knots[k] < knots[k + 1])
-        .expect("inside");
-    let mut row: Vec<B3> = (k - degree..=k).map(|i| b3(points[i])).collect();
+/// The point `eighths / 8` of the way over a span of a B-spline whose knots are whole numbers of
+/// `2⁻⁵³`, and what it is in units of to a grid step ([`big`]): de Boor's recursion in whole
+/// numbers.
+fn point_of(
+    points: &[[f64; 3]],
+    knots: &[f64],
+    degree: usize,
+    span: f64,
+    eighths: i64,
+) -> (B3, BigInt) {
+    let whole = |k: f64| {
+        let k = k * 2f64.powi(53);
+        assert_eq!(k.fract(), 0.0);
+        BigInt::from(k as i64) * 8
+    };
+    let k = knots.iter().rposition(|k| *k == span).expect("a knot");
+    let at = whole(span) + (whole(knots[k + 1]) - whole(span)) / 8 * eighths;
+    let mut row: Vec<(B3, BigInt)> = (k - degree..=k)
+        .map(|i| (b3(points[i]), BigInt::from(1)))
+        .collect();
     for r in 1..=degree {
         for a in (r..=degree).rev() {
             let i = k - degree + a;
-            let (low, high) = (knots[i], knots[i + degree + 1 - r]);
-            let to = LEVEL * (eighths - low);
-            assert_eq!(to % (high - low), 0);
-            let to = to / (high - low);
-            row[a] = core::array::from_fn(|c| &row[a - 1][c] * (LEVEL - to) + &row[a][c] * to);
+            let (low, high) = (whole(knots[i]), whole(knots[i + degree + 1 - r]));
+            let (before, after) = (&row[a - 1], &row[a]);
+            // Over the two scales' product.
+            let (x, y) = ((&high - &at) * &after.1, (&at - &low) * &before.1);
+            let p = core::array::from_fn(|c| &before.0[c] * &x + &after.0[c] * &y);
+            row[a] = (p, (high - low) * &before.1 * &after.1);
         }
     }
-    row[degree].clone()
+    row.swap_remove(degree)
+}
+
+fn repeated((knots, times): (Vec<f64>, Vec<usize>)) -> Vec<f64> {
+    let spread = knots.into_iter().zip(times);
+    spread.flat_map(|(k, n)| vec![k; n]).collect()
 }
 
 /// Whether `p`, in units of `scale` to a grid step, stands within `u` of the round surface.
@@ -119,23 +133,30 @@ fn the_spline_in_the_file_stands_within_the_stated_distance() {
         for (&e, fit) in &fits {
             let gap = fit.gap.expect("a proven gap");
             assert!(gap <= u, "{name}");
+            let round = on(&m, e).cylinders().map(|c| Round::of(&c).unwrap());
+            let near = Near::to(&[&round[0], &round[1]]).unwrap();
+            assert_eq!(
+                fit.off(&near),
+                Some(gap),
+                "{name}: not of the points written"
+            );
             let read = curves
                 .iter()
                 .find(|c| c.control_points == fit.control_points)
                 .unwrap_or_else(|| panic!("{name}: no curve of the file is the one fitted"));
             assert_eq!(read.degree, DEGREE);
             assert!(read.weights.iter().all(|w| *w == 1.0));
-            let (knots, times) = fit.knots();
-            let spread = knots.iter().zip(&times);
-            let expected: Vec<f64> = spread.flat_map(|(k, n)| vec![*k; *n]).collect();
-            assert_eq!(read.knots, expected, "{name}");
-            let scale = BigInt::from(LEVEL).pow(DEGREE as u32);
-            for span in 0..fit.spans as i64 {
+            assert_eq!(read.knots, repeated(fit.knots()), "{name}");
+            assert_eq!(read.knots.last(), Some(&1.0), "{name}");
+            for &span in &fit.knots[..fit.knots.len() - 1] {
                 for part in [1, 4] {
-                    let at = 8 * span + part;
-                    let p = point_of(&read.control_points, &read.knots, DEGREE, at);
+                    let (p, scale) =
+                        point_of(&read.control_points, &read.knots, DEGREE, span, part);
                     for c in on(&m, e).cylinders() {
-                        assert!(within(&p, &scale, &c, gap), "{name}: {at}/8 past {gap:e}");
+                        assert!(
+                            within(&p, &scale, &c, gap),
+                            "{name}: {part}/8 past {span}, past {gap:e}"
+                        );
                     }
                 }
             }
@@ -143,81 +164,357 @@ fn the_spline_in_the_file_stands_within_the_stated_distance() {
     }
 }
 
-/// **The gap proven of a coarse fit is over the widest one found on it, and under four times it.**
-/// A Bernstein coefficient stands over the polynomial: what a fit matched at a span's ends leaves
-/// goes as `t³(1 − t)³`, whose one coefficient is 64/20 of its height.
+/// The spline over the parts of `arc` between those fractions.
+fn over(arc: &PairArc, fractions: &[f64]) -> PairSpline {
+    let on = arc.cylinders().map(|c| Round::of(&c).unwrap());
+    let near = Near::to(&[&on[0], &on[1]]).unwrap();
+    let parts: Vec<Part> = fractions
+        .windows(2)
+        .map(|w| Part::of(arc, w[0], w[1]))
+        .collect();
+    let mut spline = PairSpline::joined(&parts);
+    spline.gap = spline.off(&near);
+    spline
+}
+
+/// **The gap proven of a coarse fit is over the widest one found on it, and under four times it**,
+/// whether its spans are as long as one another or not. A Bernstein coefficient stands over the
+/// polynomial: what a fit matched at a span's ends leaves goes as `t³(1 − t)³`, whose one
+/// coefficient is 64/20 of its height.
 #[test]
 fn the_proven_gap_is_close_over_the_widest_found() {
-    let scale = BigInt::from(LEVEL).pow(DEGREE as u32);
+    let even = |n: usize| (0..=n).map(|i| i as f64 / n as f64).collect::<Vec<_>>();
+    let uneven = [0, 4, 8, 9, 10, 11, 12, 16, 20, 24, 28, 32].map(|i| f64::from(i) / 32.0);
+    // From a span of a millionth up to a sixteenth, each as long as all before it.
+    let steep: Vec<f64> = core::iter::once(0.0)
+        .chain((5..=20).rev().map(|k| 0.5f64.powi(k)))
+        .chain((1..=16).map(|i| f64::from(i) / 16.0))
+        .collect();
+    // The widest span the last.
+    let last: Vec<f64> = (0..=14).map(|i| f64::from(i) / 16.0).chain([1.0]).collect();
+    // And the first.
+    let first: Vec<f64> = last.iter().rev().map(|k| 1.0 - k).collect();
     for (name, m, s) in solids() {
         for e in fitted(&m, s).1.into_keys() {
             let arc = on(&m, e);
-            for spans in [4, 16, 32] {
-                let fit = PairSpline::joined(&arc.fit(NonZeroUsize::new(spans).unwrap()));
-                let (knots, times) = fit.knots();
-                let knots: Vec<f64> = knots
+            for fractions in [
+                even(4),
+                even(16),
+                even(32),
+                uneven.to_vec(),
+                steep.clone(),
+                last.clone(),
+                first.clone(),
+            ] {
+                let fit = over(&arc, &fractions);
+                let knots = repeated(fit.knots());
+                let points: Vec<(B3, BigInt)> = fit.knots[..fit.knots.len() - 1]
                     .iter()
-                    .zip(&times)
-                    .flat_map(|(k, n)| vec![*k; *n])
+                    .flat_map(|&span| (0..=8).map(move |at| (span, at)))
+                    .map(|(span, at)| point_of(&fit.control_points, &knots, DEGREE, span, at))
                     .collect();
                 for c in arc.cylinders() {
-                    let gap = fit.off(&Round::of(&c).unwrap()).expect("a proven gap");
-                    let points: Vec<B3> = (0..=8 * spans as i64)
-                        .map(|at| point_of(&fit.control_points, &knots, DEGREE, at))
-                        .collect();
-                    assert!(
-                        points.iter().all(|p| within(p, &scale, &c, gap)),
-                        "{name}, {spans} spans: past {gap:e}"
-                    );
-                    assert!(
-                        !points.iter().all(|p| within(p, &scale, &c, gap / 4.0)),
-                        "{name}, {spans} spans: {gap:e} is idle"
-                    );
+                    let round = Round::of(&c).unwrap();
+                    let gap = fit.off(&Near::to(&[&round]).unwrap()).unwrap();
+                    assert!(fit.gap.unwrap() >= gap);
+                    let held = |u: f64| points.iter().all(|(p, scale)| within(p, scale, &c, u));
+                    let of = format!("{name}, {} spans", fractions.len() - 1);
+                    assert!(held(gap), "{of}: past {gap:e}");
+                    assert!(!held(gap / 4.0), "{of}: idle");
                 }
             }
         }
     }
 }
 
-/// **The fit is carried on until it is the numbers' rounding that is left**: on these solids within
-/// eight spacings of the largest coordinate written.
+fn shortest(fit: &PairSpline) -> f64 {
+    let widths = fit.knots.windows(2).map(|k| k[1] - k[0]);
+    widths.fold(1.0, f64::min)
+}
+
+/// Pairs that come close to a singular one: by a part in `10¹⁵` of a radius from either side, and
+/// one whose axes meet, whose curve bends all along.
+fn sharp() -> Vec<(String, Model, Handle<Solid>)> {
+    let mut of = vec![
+        ("wide".to_string(), CylinderPairOf::square([5, 4], 0)),
+        (
+            "far apart".to_string(),
+            CylinderPairOf::square([100_000, 90_000], 9_999),
+        ),
+    ];
+    for e in [3, 9, 15] {
+        let r = 10i128.pow(e);
+        for past in [-2, 2] {
+            let pair = CylinderPairOf::square([2 * r, r], r + past);
+            of.push((format!("{past} of 1e{e}"), pair));
+        }
+    }
+    of.into_iter()
+        .map(|(name, pair)| {
+            let mut m = Model::new();
+            let s = cylinder_common(&mut m, pair);
+            (name, m, s)
+        })
+        .collect()
+}
+
+/// **Every span is cut until it is the numbers' rounding that is left, and no finer than the turn
+/// in it asks**: within sixteen spacings of the largest coordinate written, on a curve that passes
+/// a singular point by the last digit of its numbers too, where the shortest span is some 10⁻⁸ of
+/// the curve and the longest over 10⁻³.
 #[test]
-fn the_fit_is_carried_to_the_rounding_of_its_numbers() {
-    for (name, m, s) in solids() {
-        for fit in fitted(&m, s).1.values() {
+fn every_span_is_cut_to_the_rounding_of_its_numbers() {
+    let plain = solids().into_iter().map(|(n, m, s)| (n.to_string(), m, s));
+    for (name, m, s) in plain.chain(sharp()) {
+        for (e, fit) in fitted(&m, s).1 {
             let gap = fit.gap.expect("a proven gap");
-            assert!(
-                gap <= 16.0 * fit.spacing(),
-                "{name}: {gap:e} at {} spans",
-                fit.spans
-            );
+            let written = fit.control_points.iter().flatten();
+            let largest = written.fold(0.0f64, |most, c| c.abs().max(most));
+            assert!(gap <= 32.0 * half_ulp(largest), "{name}: {gap:e}");
+            let shortest = shortest(&fit);
+            assert!(shortest >= 2f64.powi(-27), "{name}: a span of {shortest:e}");
+            assert!(fit.knots.len() <= 4096, "{name}: {} knots", fit.knots.len());
+            // Where it is, not only how far off: beside a singular point the other piece is near
+            // both cylinders too.
+            let arc = on(&m, e);
+            let knots = repeated(fit.knots());
+            for pair in fit.knots.windows(2) {
+                let (p, scale) = point_of(&fit.control_points, &knots, DEGREE, pair[0], 4);
+                let at = arc.point_at(arc.length() * f64::midpoint(pair[0], pair[1]));
+                let far = bsub(&p, &b3(at.as_array()).map(|x| x * &scale));
+                let room = big(1e-8 * largest) * &scale;
+                assert!(bdot(&far, &far) <= &room * &room, "{name}: off the curve");
+            }
         }
     }
 }
 
-/// **A doubling that gains nothing does not end the search** while the gap is wider than rounding:
-/// a pair that passes close by a singular point holds one gap over several doublings, until the
-/// spans are as short as the bend.
+/// **A halving that gains nothing does not end the search** while the gap is wider than rounding: a
+/// pair that passes close by a singular point holds one gap over several halvings, until the spans
+/// are as short as the turn.
 #[test]
-fn a_doubling_that_gains_nothing_does_not_end_the_search() {
+fn a_halving_that_gains_nothing_does_not_end_the_search() {
     let mut m = Model::new();
     let s = cylinder_common(&mut m, CylinderPairOf::square([100_000, 90_000], 9_999));
-    let (_, fits) = fitted(&m, s);
-    assert_eq!(fits.len(), 2);
     let mut held = false;
-    for (&e, fit) in &fits {
-        let round = on(&m, e).cylinders().map(|c| Round::of(&c).unwrap());
-        let at = |spans| {
-            let fit = PairSpline::joined(&on(&m, e).fit(NonZeroUsize::new(spans).unwrap()));
-            round
-                .iter()
-                .map(|c| fit.off(c).unwrap())
-                .fold(0.0, f64::max)
-        };
-        let gaps: Vec<f64> = (4..8).map(|k| at(1 << k)).collect();
+    for (e, fit) in fitted(&m, s).1 {
+        let even = |n: usize| (0..=n).map(|i| i as f64 / n as f64).collect::<Vec<_>>();
+        let gaps: Vec<f64> = (4..8)
+            .map(|k| over(&on(&m, e), &even(1 << k)).gap.unwrap())
+            .collect();
         held |= gaps.windows(2).any(|w| w[1] > w[0] / 2.0);
-        assert_eq!(fit.spans, MOST);
-        assert!(fit.gap.unwrap() < 1e-5, "{:?}", fit.gap);
+        let gap = fit.gap.unwrap();
+        assert!(gap <= 32.0 * half_ulp(100_000.0), "{gap:e}");
     }
-    assert!(held, "no doubling here gains nothing");
+    assert!(held, "no halving here gains nothing");
+}
+
+/// **A span is let be where the curve's own numbers are worse than their rounding**: a pair whose
+/// axes meet, turned, has points of its curve that stand further off than the rounding a span is
+/// asked for, and cutting on there would go down to the shortest there is.
+#[test]
+fn a_span_as_near_as_its_ends_is_let_be() {
+    let mut m = Model::new();
+    let s = cylinder_common(&mut m, CylinderPairOf::square([50, 6], 0));
+    let s = turn(&mut m, s, Axis::X, 153);
+    let (_, fits) = fitted(&m, s);
+    assert!(!fits.is_empty());
+    for (e, fit) in fits {
+        let arc = on(&m, e);
+        let round = arc.cylinders().map(|c| Round::of(&c).unwrap());
+        let near = Near::to(&[&round[0], &round[1]]).unwrap();
+        let held = fit.knots.windows(2).fold(0.0f64, |far, k| {
+            let start = arc.fit(k[0], k[1])[0];
+            far.max(near.point(&start.as_array()).unwrap())
+        });
+        let gap = fit.gap.unwrap();
+        let reach = arc.bounds().into_iter().flat_map(|p| p.as_array());
+        let rounding = ROUNDING * half_ulp(reach.fold(0.0, |most, c| c.abs().max(most)));
+        assert!(gap > rounding, "{gap:e} is under the rounding {rounding:e}");
+        assert!(gap <= 2.0 * held, "{gap:e} of {held:e}");
+        assert!(shortest(&fit) >= 1.0 / 1024.0);
+    }
+}
+
+/// **A span is cut while that brings it nearer**, past the rounding of the largest coordinate too:
+/// where the two axes are nearly parallel the curve goes far along them, and only the numbers
+/// across them, which are small, say how far off the cylinders it is.
+#[test]
+fn a_halving_that_gains_goes_on_past_the_rounding() {
+    let mut m = Model::new();
+    let of = CylinderPairOf {
+        dir: [1, 0, 100],
+        ..CylinderPairOf::square([1, 1_000_000], 999_997)
+    };
+    let s = cylinder_common(&mut m, of);
+    let (_, fits) = fitted(&m, s);
+    assert!(!fits.is_empty());
+    for fit in fits.values() {
+        let written = fit.control_points.iter().flatten();
+        let largest = written.fold(0.0f64, |most, c| c.abs().max(most));
+        let gap = fit.gap.unwrap();
+        assert!(gap < half_ulp(largest) / 16.0, "{gap:e} by {largest:e}");
+    }
+}
+
+/// **A span within the rounding is let be** where its ends happen to stand nearer still: cutting on
+/// would follow the rounding itself down.
+#[test]
+fn a_span_within_the_rounding_is_let_be() {
+    let mut m = Model::new();
+    let of = CylinderPairOf {
+        dir: [1, 0, 100],
+        ..CylinderPairOf::square([2, 3], 0)
+    };
+    let s = cylinder_common(&mut m, of);
+    let (_, fits) = fitted(&m, s);
+    assert!(!fits.is_empty());
+    for fit in fits.values() {
+        let shortest = shortest(fit);
+        assert!(shortest >= 2f64.powi(-12), "a span of {shortest:e}");
+    }
+}
+
+/// **Every cut is one the rule asks, and none it asks is missing**: a span left has halves whose gap
+/// is not under half its own, and a gap within the rounding or twice what its ends stand off, and
+/// every span above it, up to the whole, was cut for one of those not being so.
+#[test]
+fn a_span_is_cut_exactly_where_the_rule_says() {
+    for (name, m, s) in solids() {
+        for (e, fit) in fitted(&m, s).1 {
+            let arc = on(&m, e);
+            let on = arc.cylinders().map(|c| Round::of(&c).unwrap());
+            let each = [&on[0], &on[1]].map(|c| Near::to(&[c]).unwrap());
+            let off = |of: &dyn Fn(&Near) -> f64| each.iter().map(of).fold(0.0, f64::max);
+            let gap = |from: f64, to: f64| {
+                let points = Part::of(&arc, from, to).points().unwrap();
+                off(&|near| near.span(&points).unwrap())
+            };
+            let reach = arc.bounds().into_iter().flat_map(|p| p.as_array());
+            let rounding = ROUNDING * half_ulp(reach.fold(0.0, |most, c| c.abs().max(most)));
+            let cut = |from: f64, to: f64| {
+                let whole = gap(from, to);
+                let mid = f64::midpoint(from, to);
+                let ends = arc.fit(from, to);
+                let held = [ends[0], ends[DEGREE]]
+                    .map(|p| off(&|near| near.point(&p.as_array()).unwrap()));
+                2.0 * gap(from, mid).max(gap(mid, to)) < whole
+                    || whole > rounding && whole > 2.0 * held[0].max(held[1])
+            };
+            let mut leaves = fit.knots.windows(2);
+            let mut rest = vec![(0.0, 1.0)];
+            let mut next = leaves.next();
+            while let Some((from, to)) = rest.pop() {
+                let left = next.is_some_and(|k| *k == [from, to]);
+                assert_eq!(cut(from, to), !left, "{name}: {from} to {to}");
+                if left {
+                    next = leaves.next();
+                } else {
+                    let mid = f64::midpoint(from, to);
+                    rest.extend([(mid, to), (from, mid)]);
+                }
+            }
+            assert!(next.is_none(), "{name}");
+        }
+    }
+}
+
+/// **A point is as far off as it is from the further of the two**, whichever comes first.
+#[test]
+fn a_point_is_as_far_off_as_from_the_further() {
+    let mut m = Model::new();
+    let s = cylinder_common(&mut m, CylinderPairOf::square([5, 2], 1));
+    for e in fitted(&m, s).1.into_keys() {
+        let arc = on(&m, e);
+        let [a, b] = arc.cylinders();
+        for (own, other) in [(a, b), (b, a)] {
+            // On the one and at least a radius of the smaller off the other.
+            let mut on_own = (0..64).map(|i| own.point_at(f64::from(i) / 10.0, 0.0));
+            let p = on_own.find(|p| other.distance(*p) > 1.0).unwrap();
+            let round = [a, b].map(|c| Round::of(&c).unwrap());
+            let near = Near::to(&[&round[0], &round[1]]).unwrap();
+            assert!(near.point(&p.as_array()).unwrap() >= other.distance(p));
+        }
+    }
+}
+
+/// **A short span beside a long one costs no rounding**: the point between the two is read off the
+/// long one. Off the short one it would be carried two thousand of its lengths.
+#[test]
+fn a_short_span_beside_a_long_one_costs_no_rounding() {
+    let mut m = Model::new();
+    let s = cylinder_common(&mut m, CylinderPairOf::square([5, 2], 1));
+    let even = (1..=512).map(|i| f64::from(i) / 512.0);
+    let fractions: Vec<f64> = [0.0, 2f64.powi(-20)].into_iter().chain(even).collect();
+    let back: Vec<f64> = fractions.iter().rev().map(|k| 1.0 - k).collect();
+    for e in fitted(&m, s).1.into_keys() {
+        for fractions in [&fractions, &back] {
+            let gap = over(&on(&m, e), fractions).gap.unwrap();
+            assert!(gap <= 32.0 * half_ulp(5.0), "{gap:e}");
+        }
+    }
+}
+
+/// Half a turn of the curve of two cylinders whose axes cross at a right angle `off` apart, the
+/// second the thinner, and the stretch between those ends of it.
+fn half_turn(radii: [f64; 2], off: f64, ends: [Point3; 2]) -> PairArc {
+    let cylinder = |y: f64, axis: [f64; 3], reference: [f64; 3], radius: f64| {
+        let [axis, reference] = [axis, reference].map(Vector3::from_array);
+        let origin = Point3::from_array([0.0, y, 0.0]);
+        Cylinder::from_unit_frame(origin, axis, reference, radius).unwrap()
+    };
+    let run = PairRun {
+        first: true,
+        second: true,
+        forward: true,
+    };
+    PairArc::new(
+        cylinder(0.0, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], radii[0]),
+        cylinder(off, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], radii[1]),
+        [PairReach::Second; 2],
+        &[run],
+        ends.map(PairEnd::Joint),
+    )
+    .expect("a stretch")
+}
+
+/// The same with its own ends.
+fn own_half_turn(radii: [f64; 2], off: f64) -> PairArc {
+    let own = half_turn(radii, off, [Point3::from_array([0.0; 3]); 2]);
+    half_turn(radii, off, [0.0, own.length()].map(|t| own.point_at(t)))
+}
+
+/// **A stretch whose ends stand along the curve from where its numbers put them is still fitted**:
+/// no span beside either is short enough, and the search ends while two knots still have an `f64`
+/// between them.
+#[test]
+fn an_end_off_its_own_place_ends_the_search() {
+    let (radii, off) = ([5.0, 2.0], 1.0);
+    let own = own_half_turn(radii, off);
+    let ends = [1e-6, own.length() - 1e-6].map(|t| own.point_at(t));
+    let fit = PairSpline::of(&half_turn(radii, off, ends));
+    assert!(fit.gap.expect("a proven gap") < 1e-11);
+    let least = 2f64.powi(-52);
+    assert_eq!(shortest(&fit), least);
+    assert_eq!(fit.knots[1], least);
+    assert_eq!(fit.knots[fit.knots.len() - 2], 1.0 - least);
+}
+
+/// **A gap is proven where its square is past `f64`**, and where only a whole stretch's own is: a
+/// rod that all but reaches the other's side turns so sharply that the numbers of one span over it
+/// leave the range, and those of a shorter one do not.
+#[test]
+fn a_gap_is_proven_up_to_the_range_of_the_numbers() {
+    for (radii, off) in [
+        ([1e160, 0.5e160], 0.3e160),
+        ([1e302, 0.5e302 - 1e293], 0.5e302),
+    ] {
+        let fit = PairSpline::of(&own_half_turn(radii, off));
+        let gap = fit.gap.expect("a proven gap");
+        assert!(
+            gap <= 32.0 * half_ulp(radii[0]),
+            "{gap:e} at {:e}",
+            radii[0]
+        );
+    }
 }

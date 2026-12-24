@@ -3,9 +3,8 @@
 use crate::Cylinder;
 use core::f64::consts::{FRAC_PI_2, PI, TAU};
 use nacre_math::{Point3, Vector3};
-use std::num::NonZeroUsize;
 
-/// The degree of the spans [`PairArc::fit`] gives, odd: half of a span's control points come from
+/// The degree of the span [`PairArc::fit`] gives, odd: half of a span's control points come from
 /// each of its ends.
 #[doc(hidden)]
 pub const PAIR_FIT_DEGREE: usize = 5;
@@ -122,15 +121,6 @@ pub struct PairArc {
     from: f64,
     way: f64,
     length: f64,
-}
-
-/// A chain of spans over a [`PairArc`]: Bézier control points, each span's last the next one's
-/// first, so `spans · degree + 1` of them.
-#[derive(Clone, Debug, PartialEq)]
-#[doc(hidden)]
-pub struct PairFit {
-    pub degree: usize,
-    pub control_points: Vec<Point3>,
 }
 
 /// The two axes about their common perpendicular ([`PairArc`]).
@@ -668,17 +658,18 @@ impl PairArc {
         [-1.0, 1.0].map(|sign| Point3::from_array([0, 1, 2].map(|i| bound(i, sign))))
     }
 
-    /// **The stretch as a chain of `spans` Bézier spans** of degree [`PAIR_FIT_DEGREE`], equal in
-    /// the parameter, each with the stretch's point and [`PAIR_FIT_ORDER`] derivatives at its two
-    /// ends. The first and the last control point are [`PairArc::ends`] bit for bit.
+    /// **A Bézier span over a part of the stretch**, of degree [`PAIR_FIT_DEGREE`]: from the
+    /// fraction `from` of its length to the fraction `to`, with the stretch's point and
+    /// [`PAIR_FIT_ORDER`] derivatives at both, so two spans that meet are smooth there whatever
+    /// their lengths. At `0` and `1` the control point is [`PairArc::ends`]' bit for bit.
     ///
-    /// How far the chain is from the two cylinders is not claimed: it falls with the span's
-    /// `PAIR_FIT_DEGREE + 1`st power once a span is short beside the sharpest turn the stretch
-    /// makes, and near a singular pair that turn is sharp.
+    /// How far the span is from the two cylinders is not claimed: it falls with the span's
+    /// `PAIR_FIT_DEGREE + 1`st power once the span is short beside the sharpest turn the stretch
+    /// makes there, and near a singular pair one turn is sharp.
     #[doc(hidden)]
-    pub fn fit(&self, spans: NonZeroUsize) -> PairFit {
-        let count = spans.get();
-        let h = self.length / count as f64;
+    pub fn fit(&self, from: f64, to: f64) -> [Point3; PAIR_FIT_DEGREE + 1] {
+        let h = self.length * (to - from);
+        let ends = [from, to].map(|t| self.at(self.length * t));
         // Control points `0..=PAIR_FIT_ORDER` from an end, a step `h` away from the other:
         // `P_k = Σ_j C(k, j)·(n − j)!/n!·hʲ·Dʲ`, and `Dʲ` is `j!` times the series' coefficient.
         let beside = |at: &[Series; 3], h: f64, k: usize| {
@@ -691,24 +682,12 @@ impl PairArc {
                 sum
             }))
         };
-        let mut control_points = Vec::with_capacity(count * PAIR_FIT_DEGREE + 1);
-        let mut here = self.at(0.0);
-        control_points.push(self.ends[0]);
-        for i in 1..=count {
-            let next = self.at(self.length * (i as f64 / count as f64));
-            control_points.extend((1..=PAIR_FIT_ORDER).map(|k| beside(&here, h, k)));
-            control_points.extend((1..=PAIR_FIT_ORDER).rev().map(|k| beside(&next, -h, k)));
-            control_points.push(if i == count {
-                self.ends[1]
-            } else {
-                beside(&next, -h, 0)
-            });
-            here = next;
-        }
-        PairFit {
-            degree: PAIR_FIT_DEGREE,
-            control_points,
-        }
+        core::array::from_fn(|k| match k {
+            0 if from == 0.0 => self.ends[0],
+            PAIR_FIT_DEGREE if to == 1.0 => self.ends[1],
+            k if k <= PAIR_FIT_ORDER => beside(&ends[0], h, k),
+            k => beside(&ends[1], -h, PAIR_FIT_DEGREE - k),
+        })
     }
 }
 

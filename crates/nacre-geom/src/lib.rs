@@ -33,7 +33,7 @@ pub use nurbs::{NurbsCurve, NurbsSurface};
 pub use pair_arc::PairArc;
 // What builds one and what a file writes of it: the kernel's own wiring.
 #[doc(hidden)]
-pub use pair_arc::{PAIR_FIT_DEGREE, PAIR_FIT_ORDER, PairEnd, PairFit, PairReach, PairRun};
+pub use pair_arc::{PAIR_FIT_DEGREE, PAIR_FIT_ORDER, PairEnd, PairReach, PairRun};
 pub use plane::Plane;
 pub use region::planar_region_area_centroid;
 

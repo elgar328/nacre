@@ -400,8 +400,7 @@ fn a_chain_has_the_given_ends_and_goes_on_through_its_joints() {
             .expect(row.name);
         for spans in [1, 2, 7, 64] {
             let chain = fit(&arc, spans);
-            let points = &chain.control_points;
-            assert_eq!(chain.degree, PAIR_FIT_DEGREE);
+            let points = &chain;
             assert_eq!(points.len(), spans * PAIR_FIT_DEGREE + 1);
             assert_eq!([points[0], points[points.len() - 1]], given);
             for joint in (1..spans).map(|i| i * PAIR_FIT_DEGREE) {
@@ -890,18 +889,20 @@ fn a_translated_stretch_is_the_same_one_moved() {
     }
 }
 
-fn fit(arc: &PairArc, spans: usize) -> PairFit {
-    arc.fit(NonZeroUsize::new(spans).unwrap())
+/// The stretch in `spans` equal spans, each span's last point the next one's first.
+fn fit(arc: &PairArc, spans: usize) -> Vec<Point3> {
+    let at = |i: usize| i as f64 / spans as f64;
+    let mut chain = vec![arc.fit(0.0, at(1))[0]];
+    for i in 0..spans {
+        chain.extend_from_slice(&arc.fit(at(i), at(i + 1))[1..]);
+    }
+    chain
 }
 
 /// The farthest a chain goes from the two cylinders, at 16 places inside each span.
-fn gap(arc: &PairArc, fit: &PairFit) -> f64 {
+fn gap(arc: &PairArc, chain: &[Point3]) -> f64 {
     let mut worst = 0f64;
-    for span in fit
-        .control_points
-        .windows(fit.degree + 1)
-        .step_by(fit.degree)
-    {
+    for span in chain.windows(PAIR_FIT_DEGREE + 1).step_by(PAIR_FIT_DEGREE) {
         for i in 0..16 {
             worst = worst.max(arc.distance(casteljau(span, (f64::from(i) + 0.5) / 16.0)));
         }

@@ -76,7 +76,7 @@ impl From<brep_to_step::Error> for StepError {
 /// Planar and cylindrical faces (`Surface::{Plane, Cylinder}`) bounded by lines, circles and
 /// ellipses, whole or in arcs (`Curve::{Line, Ellipse}`), and by the curve two cylinders share
 /// (`Curve::PairArc`), which the format has no name for: it is written as a B-spline of degree 5,
-/// cut finer until its written numbers get no nearer to the two cylinders, or into 4,096 pieces.
+/// each piece cut finer until its written numbers get no nearer to the two cylinders.
 /// A whole rim is a closed edge
 /// (`vertices: [v, v]`, start == end, `v` its seam vertex) that emits a closed STEP `CIRCLE` or
 /// `ELLIPSE`. A solid with cavity shells is exported as a `BREP_WITH_VOIDS`. Coordinates are

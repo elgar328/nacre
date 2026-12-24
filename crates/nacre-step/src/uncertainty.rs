@@ -1,6 +1,6 @@
 //! The uncertainty a file states: how far apart the numbers it writes may stand where they meet.
 
-use crate::pair_spline::{Fits, PairSpline, off_ends};
+use crate::pair_spline::{Fits, Near, PairSpline, off_ends};
 use nacre_exact::HpBounded;
 use nacre_geom::Curve;
 use nacre_store::Handle;
@@ -196,11 +196,11 @@ impl Round {
         self.radius.mul(&self.radius, PREC).mul(&aa, PREC)
     }
 
-    /// How far a point stands from the surface, at most, whose arm's square is within `excess` of
-    /// [`Round::level`] ([`off_round`]).
-    pub(crate) fn over(&self, excess: f64) -> Option<f64> {
+    /// `1/(r|a|²)`: the distance of a point from the surface is at most this times what the square
+    /// of its [`Round::arm`] is off [`Round::level`] ([`off_round`]).
+    pub(crate) fn over(&self) -> Option<HpBounded> {
         let aa = dot(&self.axis, &self.axis);
-        upper(&ratio(&hp(excess)?, &aa.mul(&self.radius, PREC))?)
+        ratio(&hp(1.0)?, &aa.mul(&self.radius, PREC))
     }
 }
 
@@ -463,7 +463,7 @@ impl<'a> Path<'a> {
                 if arc.cylinders().contains(&round.written) {
                     spline.gap
                 } else {
-                    spline.off(round)
+                    spline.off(&Near::to(&[round])?)
                 }
             }
             // It lies in no plane, so a face on one is not bounded by it.
@@ -518,9 +518,9 @@ fn ratio(num: &HpBounded, den: &HpBounded) -> Option<HpBounded> {
     num.div(den, PREC)
 }
 
-/// An `f64` at or above every magnitude `x` holds.
+/// An `f64` at or above every magnitude `x` holds, a finite one.
 pub(crate) fn upper(x: &HpBounded) -> Option<f64> {
-    x.abs_upper_f64()
+    x.abs_upper_f64().filter(|far| far.is_finite())
 }
 
 /// An `f64` at or above `√|x|`: the square root of the upper bound, one step up.

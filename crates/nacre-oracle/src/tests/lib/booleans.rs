@@ -878,3 +878,47 @@ fn cylinders_crossing_match_occt() {
         }
     });
 }
+
+/// **A rod whose side all but reaches the post's still reads back**: their curve turns sharply
+/// there, so its spline has spans of very different lengths. Of nearly equal radii (the last row)
+/// OCCT reads the wire as crossing itself once the knots run to the millions. OCCT's own boolean of
+/// the two is percents off, so what is compared is the volume the rod's sections add up to, and as
+/// loosely as OCCT adds up a face on such a curve.
+#[test]
+#[ignore = "requires OCCT DRAWEXE (run with --ignored)"]
+fn a_rod_just_inside_a_posts_side_reads_back_in_occt() {
+    use std::f64::consts::PI;
+    let v3 = Vector3::from_array;
+    // The two radii, and how far apart the two sides are.
+    let rows = [(1.0, 0.5, 1e-16), (1e3, 500.0, 1e-13), (1e3, 999.0, 1e-12)];
+    std::thread::scope(|scope| {
+        for (post, rod, apart) in rows {
+            scope.spawn(move || {
+                let (r, off) = (rod - apart, post - rod);
+                let mut m = Model::new();
+                let mut cylinder = |p: [f64; 3], axis, seam, r, h| {
+                    let p = Point3::from_array(p);
+                    nacre_ops::fixtures::cylinder_with_seam(&mut m, p, v3(axis), v3(seam), r, h)
+                        .solid
+                };
+                let (x, z) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+                let upright = cylinder([0.0; 3], z, x, post, 4.0 * post);
+                let across = cylinder([-3.0 * post, off, 2.0 * post], x, z, r, 6.0 * post);
+                let out = boolean(&mut m, BoolKind::Common, upright, across).unwrap();
+                let step = nacre_step::to_step_solids(&m, &out, "oracle").unwrap();
+                let got = occt_props(&step).unwrap().volume;
+                let n = 100_000;
+                let section = |i: i32| {
+                    let t = ((f64::from(i) + 0.5) / f64::from(n) - 0.5) * PI;
+                    let y = off + r * t.sin();
+                    4.0 * (post * post - y * y).max(0.0).sqrt() * (r * t.cos()).powi(2)
+                };
+                let want = (0..n).map(section).sum::<f64>() * PI / f64::from(n);
+                assert!(
+                    (got / want - 1.0).abs() < 2e-3,
+                    "{post} and {rod}, {apart:e} apart: {got} vs {want}"
+                );
+            });
+        }
+    });
+}
