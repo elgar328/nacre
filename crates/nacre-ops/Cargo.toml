@@ -80,7 +80,7 @@ nacre-validate = { path = "../nacre-validate" }
 # surface stays clean (no cycle: neither depends on nacre-ops).
 nacre-step = { path = "../nacre-step" }
 nacre-tess = { path = "../nacre-tess", features = ["test-util"] }
-# Boolean tests diff result volumes against the analytic mass properties.
+# Boolean tests diff result volumes against the mass properties.
 nacre-props = { path = "../nacre-props" }
 # NOTE: cargo-husky is intentionally NOT declared here. The repo-global git
 # pre-commit hook is owned solely by nacre-store; this crate inherits it.

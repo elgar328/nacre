@@ -45,6 +45,7 @@ While the version is `0.0.z`, every release may break anything.
 
 ### Fixed
 
+- `props::mass_props`, `props::centroid` and `props::face_props` measure a small feature with arcs of a large cylinder at its own size: the error grew with the square of the radius over the feature, so a body a unit wide on a cylinder of radius 3·10⁵ could have its centroid half a unit off, and at 3·10⁹ a negative volume.
 - `tess::tessellate` no longer leaks on a thin slice of a cylinder — a lens two steep planes cut off a rod, a chip off a rod's end — where a plane face and the cylinder's side face hold the same samples: both drew the segment between two of them, and four triangles stood on it.
 - `tess::tessellate` no longer draws a face inside out where two straight edges meet between a short arc and the arc's one chord — a chip of a disk narrower than one step of the angular budget.
 - `tess::tessellate` draws a face bounded by a short arc and the line between the same two corners — a sliver a box shaves off a rod — and a face with a hole smaller than the rim's chord sags, right beside the rim; both were refused with `tess::TessError::DegenerateRing`.

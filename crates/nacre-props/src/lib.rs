@@ -2,9 +2,9 @@
 //! per-face facts ([`FaceProps`]) a caller needs to *name* a face from its geometry rather than
 //! by an index that shifts under it.
 //!
-//! Computed **analytically** from the solid's surfaces (the divergence theorem), not from a
-//! mesh, so the numbers carry the geometry's own precision rather than a mesh resolution's. The
-//! arithmetic is `f64`, on the realized coordinates.
+//! Computed from the solid's surfaces and the curves that bound them (the divergence theorem), not
+//! from a mesh, so the numbers carry the geometry's own precision rather than a mesh resolution's.
+//! The arithmetic is `f64`, on the realized coordinates.
 //!
 //! Precondition: the solid is a valid closed, outward-oriented b-rep — what the operations
 //! produce and `validate` accepts.
@@ -55,7 +55,7 @@ impl std::fmt::Display for PropsError {
 
 impl std::error::Error for PropsError {}
 
-/// Mass properties of one solid, computed analytically via the divergence theorem.
+/// Mass properties of one solid, by the divergence theorem over its faces.
 ///
 /// `V = (1/3) ∮ (r − R)·n̂ dA`, area `= Σ face area`, summed face by face, with `R` a vertex of
 /// the solid.
@@ -160,15 +160,10 @@ pub fn face_props(model: &Model, face: Handle<Face>) -> Result<FaceProps, PropsE
         }
         SurfaceCache::Cylinder { cache: cyl } => {
             let cyl = cyl.value();
-            let m = lateral_moments(model, face, cyl)?;
-            // The mean of `p = a₀ + z·axis + r·n̂(θ)` over the region: the axis point at the
-            // mean axial station, plus `r·∬n̂ / ∬1` radially (exactly zero for a full band, whose
-            // mean is on the axis). Every `sign` cancels in a ratio of two moments.
+            let m = lateral_integrals(model, face, cyl, cyl.axis().origin())?;
             Ok(FaceProps {
-                area: cyl.radius() * sign * m.j1,
-                centroid: cyl.axis().origin()
-                    + cyl.axis().direction() * (m.jz / m.j1 + m.z0)
-                    + m.jn * (cyl.radius() / m.j1),
+                area: sign * m.area,
+                centroid: m.centroid,
                 normal: None,
             })
         }
@@ -177,7 +172,7 @@ pub fn face_props(model: &Model, face: Handle<Face>) -> Result<FaceProps, PropsE
 
 /// The centroid of one solid — the mean point of its material, planar and cylindrical faces alike.
 ///
-/// A measurement, like [`mass_props`]: computed analytically from the realized geometry in `f64`.
+/// A measurement, like [`mass_props`]: computed from the realized geometry in `f64`.
 /// A solid's centroid is in general not a number the kernel's exact types hold (a half disk's sits
 /// `4r/(3π)` off its chord), so it is a value to report, not a point to build on.
 ///
@@ -207,13 +202,14 @@ pub fn centroid(model: &Model, solid: Handle<Solid>) -> Result<Point3, PropsErro
 /// **Curve-aware, not a hull of the vertices.** A cylinder's lateral face bulges
 /// past its two seam vertices, so a vertex sweep would report a box that is
 /// silently too small. A full circle of radius `r` and normal `n̂` extends
-/// `±r·√(1 − (n̂·e)²)` along each axis `e`, which is exact; a cylinder band is
-/// bounded by its two rim circles, so walking every edge covers it.
+/// `±r·√(1 − (n̂·e)²)` along each axis `e`, which is exact. Walking every edge
+/// covers the faces too: where a cylinder's side is farthest out it is so along a
+/// whole ruling, and a ruling runs to the face's boundary.
 ///
 /// **An arc counts as its whole circle** (or ellipse), so a solid with arcs can get
 /// a box wider than itself, never a narrower one: the unit half disk `y ≥ 0` swept
-/// along `z` gets `y ∈ [−1, 1]`. Where the side matters, ask [`centroid`] or the
-/// faces ([`face_props`]).
+/// along `z` gets `y ∈ [−1, 1]`. Where the side matters, ask
+/// [`centroid`] or the faces ([`face_props`]).
 pub fn bounds(model: &Model, solid: Handle<Solid>) -> Result<(Point3, Point3), PropsError> {
     let solid = model.solid(solid);
     let mut lo = [f64::INFINITY; 3];
@@ -253,17 +249,14 @@ pub fn bounds(model: &Model, solid: Handle<Solid>) -> Result<(Point3, Point3), P
 /// surface natural normal × orientation sign.
 ///
 /// **One field for the first moment.** With `q = p − R`, `∂ⱼ(qᵢ qⱼ) = 4 qᵢ`, so the divergence
-/// theorem gives `∫_V q dV = ¼ ∮ q (q·n̂) dA` — and any face may be integrated by its own closed
-/// form, because the faces of one closed surface share the field.
+/// theorem gives `∫_V q dV = ¼ ∮ q (q·n̂) dA` — and any face may be integrated in its own
+/// way, because the faces of one closed surface share the field.
 ///
 /// - **A plane** has `q·n̂ = h` constant, so its term is `¼·h·A·(c − R) = ¾·vᵢ·(c − R)`: the cone over
 ///   the face from `R`, whose centroid sits three quarters of the way from apex to base for any
 ///   outline. Holes need no case of their own — `A` and `c` are the region's.
-/// - **A lateral**, `q = b + z·â + r·n̂(θ)` with `b` the axis point at the moments' `z0` less `R`, has
-///   `q·n̂ = r + b·n̂` and `dA = r dθ dz`, so its term is
-///   `¼·r·[ r·b·j1 + r·â·jz + r²·jn + b·(b·jn) + â·(b·jzn) + r·(jnn·b) ]` over [`LateralMoments`],
-///   whose `sign` cancels the outward normal's as in the flux. `b` is taken at `z0`, not at the
-///   axis origin, because `jzn` moves when `z` is shifted and the moments measure `z` from `z0`.
+/// - **A lateral** is summed along its boundary ([`LateralIntegrals`]); the sense its loops are
+///   walked in is the outward normal's, so only the area needs `sign`.
 fn face_integrals(
     model: &Model,
     face: &Face,
@@ -280,35 +273,16 @@ fn face_integrals(
             // hole's contribution (divergence theorem, n̂ constant on a plane).
             let normal = plane.normal() * sign;
             let (area, centroid) = planar_region(model, face)?;
-            let arm = centroid - reference;
-            let flux = normal.dot(arm) * area;
-            Ok((area, flux, arm * (0.75 * (flux / 3.0))))
+            let first = *(face.outer.half_edges.first()).ok_or(PropsError::UnsupportedBoundary)?;
+            // The plane's height off `reference`, from a corner: the centroid is a rounded point.
+            let height = normal.dot(model.vertex_point(model.he_start(first)) - reference);
+            let flux = height * area;
+            Ok((area, flux, (centroid - reference) * (0.25 * flux)))
         }
         SurfaceCache::Cylinder { cache: cyl } => {
             let cyl = cyl.value();
-            // With `p = a₀ + z·axis + r·n̂(θ)` and outward `sign·n̂`, `(p−R)·n̂ = r + (a₀−R)·n̂`
-            // (the axial term drops: `axis·n̂ = 0`), so over the region
-            //   ∮(p−R)·n̂_out dA = sign·r·( r·∬1 + (a₀−R)·∬n̂ ).
-            // The moments below are already `sign`-carrying, so the two signs **cancel** and
-            // none is written here; the area, which must come out positive, keeps one.
-            let m = lateral_moments(model, face, cyl)?;
-            let r = cyl.radius();
-            let axis = cyl.axis().direction();
-            let a0 = cyl.axis().origin();
-            let flux = r * (r * m.j1 + (a0 - reference).dot(m.jn));
-            let b = (a0 + axis * m.z0) - reference;
-            let (u, w) = (cyl.ref_dir(), axis.cross(cyl.ref_dir()));
-            let (bu, bw) = (b.dot(u), b.dot(w));
-            let [cc, cs, ss] = m.jnn;
-            let nn_b = u * (bu * cc + bw * cs) + w * (bu * cs + bw * ss);
-            let moment = (b * (r * m.j1)
-                + axis * (r * m.jz)
-                + m.jn * (r * r)
-                + b * b.dot(m.jn)
-                + axis * b.dot(m.jzn)
-                + nn_b * r)
-                * (0.25 * r);
-            Ok((r * sign * m.j1, flux, moment))
+            let m = lateral_integrals(model, face, cyl, reference)?;
+            Ok((sign * m.area, m.flux, m.moment * 0.25))
         }
     }
 }
@@ -330,8 +304,8 @@ fn planar_region(model: &Model, face: &Face) -> Result<(f64, Point3), PropsError
     Ok((area, c_out + moment * (1.0 / area)))
 }
 
-/// Area and area-weighted centroid of one planar loop: a straight polygon, or a
-/// single full circle (a cylinder cap).
+/// Area and area-weighted centroid of one planar loop: a straight polygon, one whole circle or
+/// ellipse (a cylinder's cap), or a loop with arcs in it.
 fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError> {
     let all_lines = outer
         .half_edges
@@ -347,73 +321,50 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
         // `nacre-ops` needs the same computation for its sketch frames).
         nacre_geom::planar_region_area_centroid(&points, &[]).ok_or(PropsError::UnsupportedBoundary)
     } else if outer.half_edges.len() == 1 {
-        // **`len() == 1` is what makes the whole-circle formula safe when arcs arrive**, and the
-        // reason is structural rather than a check: an arc has two *different* endpoints, so it
-        // cannot close a loop alone — the smallest arc-bounded loop is an arc plus a chord, two
-        // half-edges, which lands in the `else` and declines. Written down so the next reader does
-        // not "fix" a formula that is not wrong. (A loop *mixing* arcs with lines is the same
-        // decline, and `nacre-validate::loop_winding` names it as its own landing site.)
+        // One edge closes a loop alone only as a whole turn: an arc has two different ends.
         match &edge_curve(model, outer.half_edges[0]) {
             Curve::Ellipse(curve) => Ok((curve.area(), curve.center())),
             Curve::Line(_) | Curve::PairArc(_) => Err(PropsError::UnsupportedBoundary),
         }
     } else {
-        // **The mixed arm**: a loop of chords and circular arcs. The chord polygon is
-        // a signed fan from the first vertex; each arc half-edge then adds or removes its
-        // **circular segment** — area `r²(Δθ − sin Δθ)/2`, centroid `4r·sin³(Δθ/2) /
-        // (3(Δθ − sin Δθ))` out along the bisector — with Δθ read from the edge's stored
-        // `[from, to]` order (**CCW about the axis**, the arc convention;
-        // [`Ellipse::angle_of`] is the one spelling of the angle; a closed edge `[v, v]` is the
-        // whole turn) and the sign from which way this traversal walks it. A digon (chord + arc)
-        // is the degenerate case the fan contributes nothing to: one segment is the whole answer.
+        // **The mixed arm**: a loop of straight and curved edges, summed as signed triangles from
+        // the first vertex — a straight edge's is `½ p × q` with its middle a third of `p + q`, and
+        // each small step `dq` of a curve ([`edge_steps`]) gives the sliver `½ q × dq` with its
+        // middle at `⅔ q`. All are taken on one normal, the first arc's plane's
+        // ([`Ellipse::plane_normal`], the face's plane either way up), and which way up cancels out
+        // of `moment / area`.
         //
-        // Every contribution is scalarized on one reference normal — the first arc's plane
-        // normal ([`Ellipse::plane_normal`], the face's plane either way up; a circle's is the
-        // cylinder axis) — so segments, which are areas in that plane, and the fan's true areas
-        // combine by plain signs, and the signs cancel out of `moment / area` (the centroid is
-        // winding-independent, like the polygon road's).
-        let points = loop_points(model, outer);
-        let n_ref = outer
-            .half_edges
-            .iter()
-            .find_map(|&he| match &edge_curve(model, he) {
-                Curve::Ellipse(c) => Some(c.plane_normal()),
-                Curve::Line(_) | Curve::PairArc(_) => None,
-            })
-            .ok_or(PropsError::UnsupportedBoundary)?;
-        let base = points[0];
-        let mut area = 0.0;
-        let mut moment = Vector3::zero(); // Σ aᵢ·(cᵢ − base)
-        for i in 1..points.len().saturating_sub(1) {
-            let (u, v) = (points[i] - base, points[i + 1] - base);
-            let a = 0.5 * u.cross(v).dot(n_ref);
-            area += a;
-            // (base + pᵢ + pᵢ₊₁)/3 − base = (u + v)/3.
-            moment += (u + v) * (a / 3.0);
-        }
-        for he in &outer.half_edges {
-            let c = match edge_curve(model, *he) {
-                Curve::Line(_) => continue,
-                Curve::Ellipse(c) => c,
+        // A curve two cylinders share is in no flat face: it is in a plane only as an ellipse, and
+        // an edge lies on both its faces' surfaces.
+        let mut n_ref = None;
+        for &he in &outer.half_edges {
+            match edge_curve(model, he) {
+                Curve::Line(_) => {}
+                Curve::Ellipse(c) => n_ref = n_ref.or(Some(c.plane_normal())),
                 Curve::PairArc(_) => return Err(PropsError::UnsupportedBoundary),
-            };
-            let [va, vb] = model.edge(he.edge).vertices;
-            let t0 = c.angle_of(model.vertex_point(va));
-            let t1 = c.angle_of(model.vertex_point(vb));
-            // A closed edge `[v, v]` is the whole turn — its ends cannot say so.
-            let dt = if va == vb {
-                std::f64::consts::TAU
-            } else {
-                (t1 - t0).rem_euclid(std::f64::consts::TAU)
-            };
-            let seg = c.segment_area(dt);
-            if seg <= 0.0 {
-                continue; // a zero span contributes nothing
             }
-            let sign = if he.forward { 1.0 } else { -1.0 } * c.plane_normal().dot(n_ref).signum();
-            let c_seg = c.segment_centroid(t0, dt);
-            area += sign * seg;
-            moment += (c_seg - base) * (sign * seg);
+        }
+        let n_ref = n_ref.ok_or(PropsError::UnsupportedBoundary)?;
+        let base = model.vertex_point(model.he_start(outer.half_edges[0]));
+        let mut area = 0.0;
+        let mut moment = Vector3::zero(); // `∬ (p − base) dA`
+        for &he in &outer.half_edges {
+            match edge_steps(model, he) {
+                None => {
+                    let [p, q] = model.he_ends(he).map(|v| model.vertex_point(v) - base);
+                    let a = 0.5 * p.cross(q).dot(n_ref);
+                    area += a;
+                    moment += (p + q) * (a / 3.0);
+                }
+                Some((start, steps)) => {
+                    for (q, dq) in steps {
+                        let q = (start - base) + q;
+                        let a = 0.5 * q.cross(dq).dot(n_ref);
+                        area += a;
+                        moment += q * (a * 2.0 / 3.0);
+                    }
+                }
+            }
         }
         if area == 0.0 {
             return Err(PropsError::UnsupportedBoundary);
@@ -423,208 +374,103 @@ fn planar_face(model: &Model, outer: &Loop) -> Result<(f64, Point3), PropsError>
     }
 }
 
-/// The `(θ, z)` moments of a lateral face's **region**, read off its boundary.
+/// What one side face gives, over its region. All but the centroid carry the face's
+/// `Orientation::sign()`, the sense its loops are walked in.
 ///
-/// Each is carried with the sign of the walk's sense in the chart, which is the face's
-/// `Orientation::sign()` (see [`lateral_moments`]); consumers either multiply it back in (the
-/// area) or take a ratio of two moments (the face's centroid) or have it cancel against the
-/// outward normal's own sign (the flux, and the solid's first moment in [`face_integrals`]).
-struct LateralMoments {
-    /// `∬ dθ dz` — the chart area.
-    j1: f64,
-    /// `∬ n̂(θ) dθ dz`, in world coordinates.
-    jn: Vector3,
-    /// `∬ (z − z0) dθ dz`.
-    jz: f64,
-    /// `∬ (z − z0)·n̂(θ) dθ dz`, in world coordinates.
-    jzn: Vector3,
-    /// `∬ n̂n̂ᵀ dθ dz` in the face's `(ref_dir, axis × ref_dir)` frame: `[∬cos², ∬cos·sin, ∬sin²]`.
-    jnn: [f64; 3],
-    /// The axial station, from the axis origin, that `jz` measures `z` from.
-    z0: f64,
-}
-
-/// A lateral face's moments, by **one line integral over every loop it has**.
-///
-/// **No rectangle assumption.** Reading one `Δθ` and one height off the loop's two rims and
-/// multiplying holds only for a `(θ, z)` *rectangle*, so a face with a hole, or one whose outer
-/// walk detours around a notch, would have to be refused. Green's theorem asks the boundary
-/// instead: for any region `R` in the chart and any `g` with `∂G/∂z = g`,
+/// With `q = (x, y, z)` a point measured from a corner of the face, `z` along the axis, Green's
+/// theorem turns each integral into one along the boundary:
 ///
 /// ```text
-///     ∬_R g dθ dz  =  ∮_∂R −G dθ        (∂R walked CCW in the chart)
+/// area    −∮ z ds,              ds = ((x − cx) dy − (y − cy) dx) / r
+/// mean    −∮ (x, y, z/2) z ds
+/// flux    −∮ z ω,               ω  = (x + Rx) dy − (y + Ry) dx
+/// moment  −∮ (x, y, z/2) z ω + (at − R) flux
 /// ```
 ///
-/// and the `g` this crate needs — `1`, `cos θ`, `sin θ` (area and flux), `z` (the face's centroid),
-/// and `z·cos θ`, `z·sin θ`, `cos²θ`, `cos θ·sin θ`, `sin²θ` (the solid's first moment) — all have
-/// closed-form `G`. Three consequences carry the curved arms:
-///
-/// - **Inner loops are not a special case.** The identity sums over *every* boundary component in
-///   the sense it is wound, so a hole subtracts itself.
-/// - **A straight edge contributes nothing**: a ruling sits at one θ, so `dθ = 0`.
-/// - **The sign is the walk's.** `θ̂ × ẑ = r̂`, so the chart is right-handed about the *surface's*
-///   normal; a loop is CCW about its *face's* outward normal, which is `sign · r̂`. Hence every
-///   moment carries `sign`, and the area's `sign · j1` must come out **positive** — it is not
-///   wrapped in `abs()`, because a mis-threaded walk showing up as a negative area is the only
-///   cheap net for one.
-///
-/// Honest declines (`UnsupportedBoundary`): an empty loop, or a region whose chart area is not
-/// positive.
-///
-/// **A rim's height along an arc is `z(θ) = Z + B cos θ + C sin θ`** — constant on a circle (a
-/// plane across the axis), the ellipse's [`nacre_geom::Ellipse::axial_trig`] on a plane oblique to
-/// it — so every `G` above is a trigonometric polynomial of degree three at most and closed-form
-/// ([`TiltTerms`]). A circle's terms are the constant-`z` ones alone, computed as they always were;
-/// the tilt adds its own.
-fn lateral_moments(
+/// `at` is that corner, `R` the reference, `(cx, cy)` the axis and `−(Rx, Ry)` the reference from
+/// the corner. A ruling gives
+/// nothing. Only `ds` holds the axis, and it is divided by the radius, so a small face of a large
+/// cylinder is measured at its own size: no two terms the size of `r²` are taken from each other.
+struct LateralIntegrals {
+    /// `∬ dA`.
+    area: f64,
+    /// The mean of `p`.
+    centroid: Point3,
+    /// `∬ (p − R)·n̂ dA`, with `n̂` the surface's own normal.
+    flux: f64,
+    /// `∬ (p − R) (p − R)·n̂ dA`.
+    moment: Vector3,
+}
+
+fn lateral_integrals(
     model: &Model,
     face: &Face,
     cyl: &nacre_geom::Cylinder,
-) -> Result<LateralMoments, PropsError> {
+    reference: Point3,
+) -> Result<LateralIntegrals, PropsError> {
     let axis = cyl.axis().direction();
-    let a0 = cyl.axis().origin();
     let (u, w) = (cyl.ref_dir(), axis.cross(cyl.ref_dir()));
-    let theta_of = |p: Point3| -> f64 {
-        let rel = p - a0;
-        let q = rel - axis * rel.dot(axis);
-        q.dot(w).atan2(q.dot(u))
-    };
-    let axial_of = |p: Point3| (p - a0).dot(axis);
-    // `z` is measured from the face's first vertex, to keep the magnitudes small wherever the
-    // solid sits. It is legal because `∮cos θ dθ` and `∮sin θ dθ` vanish over every closed loop
-    // and `∮dθ` over the face's loops together (a rim loop alone turns ±2π; the two rims turn
-    // opposite ways), so `z → z + c` moves neither `j1` nor `jn`; only `jz` shifts, and `z0`
-    // travels with it to the one place it is read.
-    let first = *face
-        .outer
-        .half_edges
-        .first()
-        .ok_or(PropsError::UnsupportedBoundary)?;
-    let z0 = axial_of(model.vertex_point(model.he_start(first)));
-    let (mut j1, mut jz, mut jc, mut js) = (0.0, 0.0, 0.0, 0.0);
-    let (mut cc, mut cs, mut ss, mut zc, mut zs) = (0.0, 0.0, 0.0, 0.0, 0.0);
+    let across = |v: Vector3| [v.dot(u), v.dot(w)];
+    let first = *(face.outer.half_edges.first()).ok_or(PropsError::UnsupportedBoundary)?;
+    let at = model.vertex_point(model.he_start(first));
+    let center = across(cyl.axis().origin() - at);
+    let from_reference = across(at - reference);
+    let (mut area, mut flux) = (0.0, 0.0);
+    let (mut mean, mut moment) = ([0.0; 3], [0.0; 3]);
     for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
         for &he in &lp.half_edges {
-            let c = match edge_curve(model, he) {
-                Curve::Line(_) => continue, // straight: a ruling, at one θ ⇒ dθ = 0
-                Curve::Ellipse(c) => c,
-                Curve::PairArc(_) => return Err(PropsError::UnsupportedBoundary),
-            };
-            let z = axial_of(c.center()) - z0;
-            let [tb, tc] = c.axial_trig();
-            let [start, end] = model.he_ends(he);
-            // **The travel comes from the edge's own stored order, never from a wrapped
-            // angle difference.** An arc edge stores `[from, to]` **CCW about the axis**
-            // (the boolean's arc key, `nacre_ops`'s `NodeEdge::Arc`), and `he.forward` says
-            // whether this face walks it that way. A wrapped `θ_end − θ_start` is `±π` for a
-            // **half-turn** arc with no way to tell which — and a boss standing on a wall cuts its
-            // own rim into exactly two half turns, so the ambiguous case is not a corner of the
-            // population, it *is* the population. So the span is measured CCW, from the walked
-            // start forward and from the walked end back, and `he.forward` is its sign.
-            let closed = start == end;
-            let (travel, t_start, t_end) = if closed {
-                // A closed rim: one full turn, and its trig moments are **exactly** zero — written
-                // as zero rather than differenced, so a full band carries no differencing error.
-                let turn = std::f64::consts::TAU;
-                (if he.forward { turn } else { -turn }, 0.0, 0.0)
-            } else {
-                let (t_start, t_end) = (
-                    theta_of(model.vertex_point(start)),
-                    theta_of(model.vertex_point(end)),
-                );
-                let travel = if he.forward {
-                    (t_end - t_start).rem_euclid(std::f64::consts::TAU)
-                } else {
-                    -(t_start - t_end).rem_euclid(std::f64::consts::TAU)
-                };
-                (travel, t_start, t_end)
-            };
-            j1 -= z * travel;
-            jz -= 0.5 * z * z * travel;
-            cc -= 0.5 * z * travel;
-            ss -= 0.5 * z * travel;
-            if !closed {
-                // `sin`/`cos` are periodic, so these need no unwrapping.
-                jc -= z * (t_end.sin() - t_start.sin());
-                js += z * (t_end.cos() - t_start.cos());
-                let d2 = 0.25 * ((2.0 * t_end).sin() - (2.0 * t_start).sin());
-                cc -= z * d2;
-                ss += z * d2;
-                cs -= 0.5 * z * (t_end.sin().powi(2) - t_start.sin().powi(2));
-                zc -= 0.5 * z * z * (t_end.sin() - t_start.sin());
-                zs += 0.5 * z * z * (t_end.cos() - t_start.cos());
+            if let Curve::PairArc(_) = edge_curve(model, he) {
+                return Err(PropsError::UnsupportedBoundary);
             }
-            if tb != 0.0 || tc != 0.0 {
-                // The tilt's part of every integral above: `z` gains `B cos θ + C sin θ`.
-                let i = TiltTerms::over(t_start, t_end, travel, closed);
-                let (lin, lc, ls, lcc, lcs, lss) = (
-                    tb * i.c + tc * i.s,
-                    tb * i.cc + tc * i.cs,
-                    tb * i.cs + tc * i.ss,
-                    tb * i.ccc + tc * i.ccs,
-                    tb * i.ccs + tc * i.css,
-                    tb * i.css + tc * i.sss,
-                );
-                let (b2, bc2, c2) = (tb * tb, 2.0 * tb * tc, tc * tc);
-                j1 -= lin;
-                jz -= z * lin + 0.5 * (b2 * i.cc + bc2 * i.cs + c2 * i.ss);
-                jc -= lc;
-                js -= ls;
-                cc -= lcc;
-                cs -= lcs;
-                ss -= lss;
-                zc -= z * lc + 0.5 * (b2 * i.ccc + bc2 * i.ccs + c2 * i.css);
-                zs -= z * ls + 0.5 * (b2 * i.ccs + bc2 * i.css + c2 * i.sss);
+            let Some((start, steps)) = edge_steps(model, he) else {
+                continue; // a ruling: nothing across the axis
+            };
+            let base = start - at;
+            let ([bx, by], bz) = (across(base), base.dot(axis));
+            for (q, dq) in steps {
+                let ([x, y], [dx, dy]) = (across(q), across(dq));
+                let (x, y, z) = (bx + x, by + y, bz + q.dot(axis));
+                // `−z r dθ`, and `(p − R)·n̂` of it.
+                let strip = -z * ((x - center[0]) * dy - (y - center[1]) * dx) / cyl.radius();
+                let swept = -z * ((x + from_reference[0]) * dy - (y + from_reference[1]) * dx);
+                area += strip;
+                flux += swept;
+                for (i, c) in [x, y, 0.5 * z].into_iter().enumerate() {
+                    mean[i] += strip * c;
+                    moment[i] += swept * c;
+                }
             }
         }
     }
-    if j1 == 0.0 {
+    if area == 0.0 {
         return Err(PropsError::UnsupportedBoundary);
     }
-    Ok(LateralMoments {
-        j1,
-        jn: u * jc + w * js,
-        jz,
-        jzn: u * zc + w * zs,
-        jnn: [cc, cs, ss],
-        z0,
+    let world = |[x, y, z]: [f64; 3]| u * x + w * y + axis * z;
+    Ok(LateralIntegrals {
+        area,
+        centroid: at + world(mean) * (1.0 / area),
+        flux,
+        moment: world(moment) + (at - reference) * flux,
     })
 }
 
-/// **The trigonometric integrals over one arc's travel** — `∫ f(θ) dθ` from `start` to `end` for
-/// each product of `cos θ` and `sin θ` up to degree three, walked `travel` (signed; `±2π` for a
-/// closed rim). Antiderivatives: `cos → sin`, `sin → −cos`, `cos² → θ/2 + sin 2θ/4`, `sin² → θ/2 −
-/// sin 2θ/4`, `cos·sin → sin²/2`, `cos³ → sin − sin³/3`, `sin³ → −cos + cos³/3`, `cos²·sin →
-/// −cos³/3`, `cos·sin² → sin³/3`. The `θ` parts read `travel`, the periodic parts the two ends —
-/// exactly zero over a closed rim, where the ends are one angle.
-struct TiltTerms {
-    c: f64,
-    s: f64,
-    cc: f64,
-    cs: f64,
-    ss: f64,
-    ccc: f64,
-    ccs: f64,
-    css: f64,
-    sss: f64,
-}
-
-impl TiltTerms {
-    fn over(start: f64, end: f64, travel: f64, closed: bool) -> TiltTerms {
-        let d = |f: fn(f64) -> f64| if closed { 0.0 } else { f(end) - f(start) };
-        let half = 0.5 * travel;
-        TiltTerms {
-            c: d(f64::sin),
-            s: d(|t| -t.cos()),
-            cc: half + d(|t| 0.25 * (2.0 * t).sin()),
-            cs: d(|t| 0.5 * t.sin().powi(2)),
-            ss: half - d(|t| 0.25 * (2.0 * t).sin()),
-            ccc: d(|t| t.sin() - t.sin().powi(3) / 3.0),
-            ccs: d(|t| -t.cos().powi(3) / 3.0),
-            css: d(|t| t.sin().powi(3) / 3.0),
-            sss: d(|t| -t.cos() + t.cos().powi(3) / 3.0),
-        }
+/// A curved edge's stored start and its steps from there, walked the way `he` runs; `None` for a
+/// straight one.
+fn edge_steps(
+    model: &Model,
+    he: nacre_topo::HalfEdge,
+) -> Option<(Point3, Vec<(Vector3, Vector3)>)> {
+    let vertices = model.edge(he.edge).vertices;
+    let ends = vertices.map(|v| model.vertex_point(v));
+    let mut steps = match edge_curve(model, he) {
+        Curve::Line(_) => return None,
+        Curve::Ellipse(c) => c.steps(ends, vertices[0] == vertices[1]),
+        Curve::PairArc(arc) => arc.steps(),
+    };
+    if !he.forward {
+        steps.iter_mut().for_each(|(_, dq)| *dq *= -1.0);
     }
+    Some((ends[0], steps))
 }
 
 /// The ordered start vertices of a loop's half-edges (the boundary polyline).

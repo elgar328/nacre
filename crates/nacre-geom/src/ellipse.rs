@@ -445,44 +445,15 @@ impl Ellipse {
     /// curve's plane between the chord and the arc: `r²(Δθ − sin Δθ)/2` for a circle; an ellipse is
     /// the circle's affine image along the axis, so its segment is the circle's times
     /// `|U × V| / r² = a/r` (`a` the semi-major). This is the one spelling of the number every arc
-    /// consumer adds to a chord polygon (props' integrals, validate's winding witness, the
-    /// boolean's `outer_area`), about [`Ellipse::plane_normal`]; the sign — does this traversal add
-    /// or remove the bulge — is the caller's, read from the `[from, to]`-CCW convention.
+    /// consumer adds to a chord polygon (validate's winding witness, the boolean's `outer_area`),
+    /// about [`Ellipse::plane_normal`]; the sign — does this traversal add or remove the bulge — is
+    /// the caller's, read from the `[from, to]`-CCW convention.
     #[inline]
     #[doc(hidden)]
     pub fn segment_area(self, dtheta: f64) -> f64 {
         match self.tilt {
             None => 0.5 * self.radius * self.radius * (dtheta - dtheta.sin()),
             Some(_) => 0.5 * self.radius * self.semi_major() * (dtheta - dtheta.sin()),
-        }
-    }
-
-    /// The centroid of that segment, for the segment starting at angle `theta0` and spanning CCW
-    /// `dtheta`. For a circle: on the bisector, `4r·sin³(Δθ/2) / (3(Δθ − sin Δθ))` from the center;
-    /// a degenerate span (`Δθ − sin Δθ` ≈ 0) returns the chord midpoint's direction at distance
-    /// `r` (the limit), rather than dividing by zero — its weight is zero anyway. For an ellipse:
-    /// the circle's segment centroid carried along the axis onto the plane (a centroid follows an
-    /// affine map).
-    #[inline]
-    #[doc(hidden)]
-    pub fn segment_centroid(self, theta0: f64, dtheta: f64) -> Point3 {
-        let denom = 3.0 * (dtheta - dtheta.sin());
-        let dist = if denom > 0.0 {
-            4.0 * self.radius * (0.5 * dtheta).sin().powi(3) / denom
-        } else {
-            self.radius
-        };
-        let flat = Ellipse { tilt: None, ..self };
-        let mid = flat.point_at(theta0 + 0.5 * dtheta);
-        let dir = (mid - self.center) * (1.0 / self.radius);
-        let at = self.center + dir * dist;
-        match self.tilt {
-            None => at,
-            Some([t0, t1]) => {
-                let d = at - self.center;
-                let z = (t0 * d.dot(self.ref_dir) + t1 * d.dot(self.binormal())) / self.radius;
-                at + self.axis * z
-            }
         }
     }
 

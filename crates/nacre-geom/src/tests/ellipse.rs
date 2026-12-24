@@ -192,7 +192,7 @@ fn plane_of(e: Ellipse) -> Vector3 {
 }
 
 /// The arc from `t0` over `dt`, as a fine polygon closed by its chord: `(area, centroid)` in its
-/// plane — the numbers `segment_area` and `segment_centroid` claim, measured.
+/// plane — the number `segment_area` claims and the middle of [`Ellipse::steps`]' slivers, measured.
 fn segment_by_polygon(e: Ellipse, t0: f64, dt: f64) -> (f64, Point3) {
     let n = 4000;
     let pts: Vec<Point3> = (0..=n)
@@ -238,13 +238,20 @@ proptest! {
         prop_assert!((e.derivative(theta) - central).norm() <= 1e-6 * (e.semi_major() + 1.0));
     }
 
-    /// The segment's area and centroid, and the whole curve's area, against a fine polygon.
+    /// The segment's area, its centroid by the arc's steps, and the whole curve's area, against a fine polygon.
     #[test]
     fn a_tilted_segment_is_the_polygons(e in tilted(), t0 in 0.0f64..std::f64::consts::TAU, dt in 0.2f64..6.2) {
         let (area, centroid) = segment_by_polygon(e, t0, dt);
         let scale = e.radius() * e.semi_major();
         prop_assert!((e.segment_area(dt) - area).abs() <= 1e-5 * scale, "{} vs {}", e.segment_area(dt), area);
-        prop_assert!((e.segment_centroid(t0, dt) - centroid).norm() <= 1e-4 * e.semi_major());
+        let from = e.point_at(t0);
+        let (mut twice, mut moment) = (0.0, Vector3::zero());
+        for (q, dq) in e.steps([from, e.point_at(t0 + dt)], false) {
+            let a = q.cross(dq).dot(e.plane_normal());
+            twice += a;
+            moment += q * (a * 2.0 / 3.0);
+        }
+        prop_assert!((from + moment * (1.0 / twice) - centroid).norm() <= 1e-4 * e.semi_major());
         let (whole, at) = segment_by_polygon(e, 0.0, std::f64::consts::TAU);
         prop_assert!((e.area() - whole).abs() <= 1e-5 * scale);
         prop_assert!((at - e.center()).norm() <= 1e-6 * e.semi_major());

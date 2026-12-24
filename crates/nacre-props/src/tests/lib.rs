@@ -2,8 +2,8 @@ use super::*;
 use nacre_exact::Axis;
 use nacre_math::{Point2, Vector3};
 use nacre_ops::SketchFrame;
-use nacre_ops::{OpOutput, Operation, Profile2d, apply};
-use std::f64::consts::PI;
+use nacre_ops::{DatumDef, OpOutput, Operation, Profile2d, SketchPlane, apply};
+use std::f64::consts::{PI, TAU};
 
 /// Relative-or-absolute comparison sized for accumulated f64 error.
 fn close(got: f64, expected: f64) -> bool {
@@ -13,7 +13,7 @@ fn close(got: f64, expected: f64) -> bool {
 // --- golden ---
 
 #[test]
-fn cube_mass_matches_analytic() {
+fn cube_mass_is_its_formulas() {
     let mut m = Model::new();
     let s = nacre_ops::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [2.0, 3.0, 4.0]);
     let props = mass_props(&m, s).unwrap();
@@ -22,7 +22,7 @@ fn cube_mass_matches_analytic() {
 }
 
 #[test]
-fn cylinder_mass_matches_analytic() {
+fn cylinder_mass_is_its_formulas() {
     let mut m = Model::new();
     let s = nacre_ops::fixtures::cylinder_with_seam(
         &mut m,
@@ -96,7 +96,7 @@ fn a_free_cylinders_wall_faces_away_from_its_axis() {
         _ => unreachable!(),
     };
     for k in 0..8 {
-        let u = std::f64::consts::TAU * f64::from(k) / 8.0;
+        let u = TAU * f64::from(k) / 8.0;
         let p = cyl.point_at(u, 2.5);
         let n = face_normal_at(&m, wall, p).expect("off the axis");
         let radial = p - cyl.axis().origin();
@@ -374,7 +374,8 @@ fn rounded_corner_centroid() -> [f64; 3] {
     [xy, xy, 1.0]
 }
 
-/// A plain cylinder's centroid is its axis's midpoint — on the axis because the band is whole.
+/// A plain cylinder's centroid is its axis's midpoint, and so is its side's — on the axis because
+/// the band is whole.
 #[test]
 fn a_cylinders_centroid_is_its_axis_midpoint() {
     let mut m = Model::new();
@@ -388,6 +389,16 @@ fn a_cylinders_centroid_is_its_axis_midpoint() {
     )
     .solid;
     centroid_is(&m, s, [1.0, -2.0, 5.5]);
+    let sides: Vec<_> = (m.shell(m.solid(s).outer).faces.iter())
+        .map(|&f| face_props(&m, f).unwrap())
+        .filter(|f| f.normal.is_none())
+        .collect();
+    let [side] = sides[..] else {
+        panic!("one side")
+    };
+    assert!(close(side.area, 20.0 * PI), "{side:?}");
+    let at = side.centroid - Point3::from_array([1.0, -2.0, 5.5]);
+    assert!(at.norm() < 1e-14, "{side:?}");
 }
 
 /// **A cut band, symmetric about one axis.** The half disk of radius 2 about the origin on
@@ -419,6 +430,9 @@ fn a_bore_off_centre_pulls_the_centroid_away() {
     let (vp, vb) = (200.0, 2.0 * PI);
     let off = |p: f64, b: f64| (vp * p - vb * b) / (vp - vb);
     centroid_is(&m, r[0], [off(5.0, 3.0), off(5.0, 4.0), 1.0]);
+    // The bore's wall adds to the surface though it faces its axis.
+    let area = mass_props(&m, r[0]).unwrap().area;
+    assert!(close(area, 2.0 * (100.0 - PI) + 80.0 + 4.0 * PI), "{area}");
 }
 
 /// **A cut band facing away from its axis.** The quarter of a fillet: the arc runs a quarter turn
@@ -724,64 +738,6 @@ proptest! {
     }
 }
 
-/// **The tilt's integrals are the integrals** — each of [`TiltTerms`]' nine against Simpson's rule
-/// over the same travel, forwards and backwards, and over a closed rim (where the periodic parts
-/// are exactly zero and only `∫cos² = ∫sin² = travel/2` remain).
-#[test]
-fn tilt_terms_are_the_trig_integrals() {
-    let simpson = |f: &dyn Fn(f64) -> f64, a: f64, b: f64| {
-        let n = 20_000;
-        let h = (b - a) / n as f64;
-        (0..=n)
-            .map(|i| {
-                let w = if i == 0 || i == n {
-                    1.0
-                } else if i % 2 == 1 {
-                    4.0
-                } else {
-                    2.0
-                };
-                w * f(a + h * i as f64)
-            })
-            .sum::<f64>()
-            * h
-            / 3.0
-    };
-    // Each row: the integrand's name, the integrand, and the term that claims its integral.
-    type Row<'a> = (&'a str, &'a dyn Fn(f64) -> f64, fn(&TiltTerms) -> f64);
-    let fs: [Row; 9] = [
-        ("c", &|t: f64| t.cos(), |i| i.c),
-        ("s", &|t: f64| t.sin(), |i| i.s),
-        ("cc", &|t: f64| t.cos().powi(2), |i| i.cc),
-        ("cs", &|t: f64| t.cos() * t.sin(), |i| i.cs),
-        ("ss", &|t: f64| t.sin().powi(2), |i| i.ss),
-        ("ccc", &|t: f64| t.cos().powi(3), |i| i.ccc),
-        ("ccs", &|t: f64| t.cos().powi(2) * t.sin(), |i| i.ccs),
-        ("css", &|t: f64| t.cos() * t.sin().powi(2), |i| i.css),
-        ("sss", &|t: f64| t.sin().powi(3), |i| i.sss),
-    ];
-    let tau = std::f64::consts::TAU;
-    // (start, end, travel, closed): an arc walked forwards, the same walked back, and a closed rim
-    // both ways.
-    for (a, b, travel, closed) in [
-        (0.4, 2.9, 2.5, false),
-        (2.9, 0.4, -2.5, false),
-        (5.0, 1.0, tau - 4.0, false),
-        (0.0, 0.0, tau, true),
-        (0.0, 0.0, -tau, true),
-    ] {
-        let terms = TiltTerms::over(a, b, travel, closed);
-        for (name, f, got) in &fs {
-            let want = simpson(*f, a, a + travel);
-            assert!(
-                (got(&terms) - want).abs() < 1e-9,
-                "∫{name} from {a} over {travel}: {} vs {want}",
-                got(&terms)
-            );
-        }
-    }
-}
-
 /// A solid whose outer shell reaches no vertex has no reference point, and the three whole-solid
 /// measures refuse it alike (`UnsupportedBoundary`) rather than index into an empty list. No
 /// operation builds one — the push doors assert against it — so the planting doors stand in.
@@ -813,5 +769,149 @@ fn a_solid_with_no_vertex_is_refused_by_every_whole_solid_measure() {
             bounds(&m, solid),
             Err(PropsError::UnsupportedBoundary)
         ));
+    }
+}
+
+/// `(volume, area, centroid)` of a solid beside what they are, at the solid's own size.
+fn measures(m: &Model, s: Handle<Solid>, want: (f64, f64, [f64; 3]), size: f64, off: f64) {
+    let (got, at) = (mass_props(m, s).unwrap(), centroid(m, s).unwrap());
+    let (v, a) = (got.volume / want.0 - 1.0, got.area / want.1 - 1.0);
+    assert!(v.abs() < off && a.abs() < off, "{want:?}: {got:?}");
+    for i in 0..3 {
+        assert!((at[i] - want.2[i]).abs() < off * size, "{want:?}: {at:?}");
+    }
+}
+
+/// **A small piece of a large cylinder is measured at its own size**: what a unit-thick block
+/// `x ∈ [−4, 4]`, `y ∈ [¼, 1¼]` shares with a cylinder whose side passes the origin. The integrals
+/// over the arc `x(y) = √(r² − y²) − r` are its series; the term left out is under `1/r⁵`.
+#[test]
+fn a_small_piece_of_a_large_cylinder_is_measured_at_its_own_size() {
+    let power = |k: i32| (1.25f64.powi(k + 1) - 0.25f64.powi(k + 1)) / f64::from(k + 1);
+    for r in [1e3, 1e5, 1e7, 1e9] {
+        let mut m = Model::new();
+        let axis = Vector3::from_array([0.0, 0.0, 1.0]);
+        let base = Point3::from_array([-r, 0.0, -1.0]);
+        let rod = nacre_ops::fixtures::cylinder(&mut m, base, axis, r, 3.0).solid;
+        let block = nacre_ops::fixtures::cuboid(&mut m, [-4.0, 0.25, 0.0], [4.0, 1.25, 1.0]);
+        let s = nacre_ops::boolean(&mut m, nacre_ops::BoolKind::Common, rod, block).unwrap()[0];
+
+        let x = |y: f64| -y * y / (2.0 * r) - y.powi(4) / (8.0 * r.powi(3));
+        let cap = 4.0 - power(2) / (2.0 * r) - power(4) / (8.0 * r.powi(3));
+        let first = [
+            (power(4) / (4.0 * r * r) + power(6) / (8.0 * r.powi(4)) - 16.0) / 2.0,
+            4.0 * power(1) - power(3) / (2.0 * r) - power(5) / (8.0 * r.powi(3)),
+        ];
+        let arc = 1.0 + power(2) / (2.0 * r * r) + 3.0 * power(4) / (8.0 * r.powi(4));
+        let arc_first = [
+            -power(2) / (2.0 * r) - 3.0 * power(4) / (8.0 * r.powi(3)),
+            power(1) + power(3) / (2.0 * r * r) + 3.0 * power(5) / (8.0 * r.powi(4)),
+        ];
+        let area = 2.0 * cap + arc + 1.0 + (4.0 + x(0.25)) + (4.0 + x(1.25));
+        let at = [first[0] / cap, first[1] / cap, 0.5];
+        measures(&m, s, (cap, area, at), 1.0, 1e-14);
+
+        for f in m.shell(m.solid(s).outer).faces.clone() {
+            let got = face_props(&m, f).unwrap();
+            let (area, at) = match got.normal {
+                None => (arc, [arc_first[0] / arc, arc_first[1] / arc]),
+                Some(n) if n[2] != 0.0 => (cap, [at[0], at[1]]),
+                Some(_) => continue,
+            };
+            assert!((got.area / area - 1.0).abs() < 1e-14, "{r}: {got:?}");
+            for i in 0..2 {
+                assert!((got.centroid[i] - at[i]).abs() < 1e-14, "{r}: {got:?}");
+            }
+        }
+    }
+}
+
+/// **A solid is measured as well far from the origin as at it**, where its corners are exact
+/// numbers in both places: a thin rod, a collar at the far end of a long shaft, and half a rod
+/// cut on a slant, whose rims are an arc of a circle and one of an ellipse.
+#[test]
+fn a_measure_does_not_know_how_far_the_solid_is() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let axis = Vector3::from_array([0.0, 0.0, 1.0]);
+    for o in [[0.0; 3], [1e8, -3e7, 5e7], [1e12, 2e12, -1e12]] {
+        let from = |x: f64, y: f64, z: f64| [o[0] + x, o[1] + y, o[2] + z];
+        let far = o.iter().fold(0.0f64, |far, c| far.max(c.abs()));
+        let mut m = Model::new();
+        let rod = |m: &mut Model, z: f64, r: f64, h: f64| {
+            fixtures::cylinder(m, Point3::from_array(from(0.0, 0.0, z)), axis, r, h).solid
+        };
+        let (r, h) = (0.0009765625, 1e6);
+        let thin = rod(&mut m, 0.0, r, h);
+        let want = (
+            PI * r * r * h,
+            2.0 * PI * r * (r + h),
+            from(0.0, 0.0, h / 2.0),
+        );
+        measures(&m, thin, want, h + far, 4e-15);
+
+        let [shaft, collar] =
+            [(0.0, 1.0, h), (h - 1.0, 2.0, 1.0)].map(|(z, r, h)| rod(&mut m, z, r, h));
+        let s = boolean(&mut m, BoolKind::Fuse, shaft, collar).unwrap()[0];
+        let volume = h + 3.0;
+        let z = (h * h / 2.0 + 3.0 * (h - 0.5)) / volume;
+        let want = (PI * volume, PI * (2.0 * h + 10.0), from(0.0, 0.0, z));
+        measures(&m, s, want, h + far, 4e-15);
+
+        if far > 1e9 {
+            continue; // a box there trips a debug assertion of its own
+        }
+        // The half `x ≥ 0` of a unit rod from `z = −12` up to the plane `z = 5x`.
+        let slanted = rod(&mut m, -12.0, 1.0, 24.0);
+        let [z, x] = [[0.0, 0.0, 1.0], [1.0, 0.0, 0.0]].map(Vector3::from_array);
+        let sketch = SketchPlane::from_axes(Point3::from_array(from(0.0, -2.0, 0.0)), z, x);
+        let def = DatumDef::Stated(sketch);
+        let Ok(OpOutput::DatumPlane { frame, .. }) = apply(&mut m, &Operation::DatumPlane { def })
+        else {
+            panic!("a datum")
+        };
+        let below = [[-24.0, 0.0], [-24.0, 2.0], [10.0, 2.0], [0.0, 0.0]].map(Point2::from_array);
+        let profile = Profile2d::polygon(below.to_vec()).unwrap();
+        let dist = 4.0;
+        let wedge = Operation::Extrude {
+            frame,
+            profile,
+            dist,
+        };
+        let Ok(OpOutput::Extrude { solid: wedge, .. }) = apply(&mut m, &wedge) else {
+            panic!("a wedge")
+        };
+        let s = boolean(&mut m, BoolKind::Common, slanted, wedge).unwrap()[0];
+        let volume = 6.0 * PI + 10.0 / 3.0;
+        let area = PI / 2.0 * (1.0 + 26f64.sqrt()) + 24.0 + 12.0 * PI + 10.0;
+        let x = (8.0 + 5.0 * PI / 8.0) / volume;
+        let z = (36.0 * PI + 40.0 + 25.0 * PI / 16.0) / volume - 12.0;
+        measures(&m, s, (volume, area, from(x, 0.0, z)), 12.0 + far, 4e-15);
+    }
+}
+
+/// **An arc a hair from the whole turn has its own middle**: a unit rod with a slot of width `w`
+/// cut in from one side, off the axis, so that neither the rim's chord nor its ends say where the
+/// arc's middle is but by their distance from the axis.
+#[test]
+fn a_rod_with_a_thin_slot_is_measured() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    for w in [1e-3, 1e-6, 1e-9, 1e-12] {
+        let mut m = Model::new();
+        let axis = Vector3::from_array([0.0, 0.0, 1.0]);
+        let rod = fixtures::cylinder(&mut m, Point3::origin(), axis, 1.0, 1.0).solid;
+        let (a, b): (f64, f64) = (0.3, 0.3 + w);
+        let slot = fixtures::cuboid(&mut m, [0.0, a, -1.0], [2.0, b, 2.0]);
+        let s = boolean(&mut m, BoolKind::Cut, rod, slot).unwrap()[0];
+        let half = |y: f64| (y * (1.0 - y * y).sqrt() + y.asin()) / 2.0;
+        let volume = PI - (half(b) - half(a));
+        let x = ((b - b.powi(3) / 3.0) - (a - a.powi(3) / 3.0)) / 2.0;
+        let y = ((1.0 - a * a).powf(1.5) - (1.0 - b * b).powf(1.5)) / 3.0;
+        let at = [-x / volume, -y / volume, 0.5];
+        let area = 2.0 * volume
+            + (2.0 * PI - (b.asin() - a.asin()))
+            + (1.0 - a * a).sqrt()
+            + (1.0 - b * b).sqrt()
+            + w;
+        measures(&m, s, (volume, area, at), 1.0, 4e-15);
     }
 }

@@ -705,7 +705,7 @@ fn cylinder_matches_occt() {
     assert_eq!(p.faces, 3); // lateral + 2 caps
 }
 
-// nacre-vs-OCCT diff: nacre computes volume/area analytically (nacre-props),
+// nacre-vs-OCCT diff: nacre computes volume/area from its own faces (nacre-props),
 // OCCT computes them independently from the same STEP. Agreement cross-checks
 // both — the two are wholly separate implementations. #[ignore]d like the
 // other DRAWEXE tests.
@@ -817,7 +817,7 @@ fn pad_diff_occt() {
     // Unit cube, then a 0.4-square boss of height 0.5 in the middle of the top face. The
     // padded solid's top face has a real hole (a FACE_BOUND in STEP); this checks OCCT reads
     // that holed boss as a closed solid and agrees on its volume (1.08) and area (6.8) with
-    // nacre's analytic value.
+    // nacre's own value.
     let mut model = Model::new();
     let __w13 = SketchFrame::world(&model, Axis::Z);
     let OpOutput::Extrude { faces, .. } = apply(

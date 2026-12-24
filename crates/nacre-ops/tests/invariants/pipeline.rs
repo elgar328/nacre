@@ -871,7 +871,7 @@ fn a_notched_cube_meshes() {
 /// **A wall with two windows — the case ear clipping cannot mesh.**
 ///
 /// A hub box and two bars crossing its `x = −1` face, so that face carries two inner loops. The
-/// b-rep is fine here (`validate` clean, analytic mass properties); what is at stake is the mesh.
+/// b-rep is fine here (`validate` clean, the mass properties right); what is at stake is the mesh.
 ///
 /// Ear clipping would merge each hole into the outer ring by a zero-width bridge to the first
 /// mutually visible vertex, and both holes would pick the *same* corner, so the ring would visit it
