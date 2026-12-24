@@ -187,8 +187,9 @@ impl Pair {
     ///
     /// `None` where either has no height there ([`Pair::height_on`]).
     ///
-    /// The two heights are one radical apiece over a ruling between two events, whose sign costs
-    /// less than reading the ruling does, so none is read.
+    /// Over a ruling between two events each height is one radical, and their sign costs less than
+    /// reading the ruling does. Over an event's own ruling, whose numbers are radicals, the heights
+    /// are nested; the comparison is the same.
     pub fn branch_beside_branch(
         &self,
         upper: bool,

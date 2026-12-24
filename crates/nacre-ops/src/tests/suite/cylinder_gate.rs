@@ -816,7 +816,17 @@ fn slanted_wedge(m: &mut Model) -> Handle<Solid> {
 /// bite (fused) its part `y ≥ 0`, `7.5`, less what the two share, `s/4`.
 #[test]
 fn a_lateral_cut_at_both_rims_reads_its_span_from_both() {
-    let refused_by = |out: Result<Vec<Handle<Solid>>, BoolError>, want: RejectReason| matches!(out, Err(BoolError::Rejected { reason, .. }) if reason == want);
+    let pi = std::f64::consts::PI;
+    let s = 0.5f64.acos() - 0.5 * 0.75f64.sqrt();
+    // What a bar of radius 0.2 through the axis shares with the whole cylinder: with
+    // `y = 0.2 sin t`, a smooth integrand the midpoint rule sums to rounding.
+    let steps = 4000;
+    let dt = pi / f64::from(steps);
+    let through: f64 = (0..steps)
+        .map(|i| (f64::from(i) + 0.5) * dt - pi / 2.0)
+        .map(|t| 0.16 * t.cos().powi(2) * (1.0 - 0.04 * t.sin().powi(2)).sqrt() * dt)
+        .sum();
+    let bar = 0.04 * pi;
     for built in [BoolKind::Fuse, BoolKind::Cut] {
         for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
             for z in [2.0, 0.25] {
@@ -824,13 +834,25 @@ fn a_lateral_cut_at_both_rims_reads_its_span_from_both() {
                 let band = crate::fixtures::cut_at_both_rims(&mut m, built, -2.0);
                 let across = turned_cylinder(&mut m, 0.2, 6.0, [-3.0, 0.0, z]);
                 let out = boolean(&mut m, kind, band, across);
-                assert!(
-                    refused_by(out.clone(), RejectReason::CylinderPairContact),
-                    "built by {built:?}, {kind:?} with a cylinder across at z = {z}: {out:?}"
-                );
+                let row = format!("built by {built:?}, {kind:?} with a bar across at z = {z}");
+                let out = out.unwrap_or_else(|e| panic!("{row}: {e:?}"));
+                // At `z = 0.25` the bar leaves the cylinder's axis into the lower bite: on through
+                // the box to its far wall, or stopped at the wall the bite left.
+                let (band_volume, common) = match (built, z > 1.0) {
+                    (BoolKind::Fuse, true) => (4.0 * pi + 30.0 - s, through),
+                    (BoolKind::Fuse, false) => (4.0 * pi + 30.0 - s, through / 2.0 + 3.0 * bar),
+                    (_, true) => (4.0 * pi - s, through),
+                    (_, false) => (4.0 * pi - s, through / 2.0 + 0.5 * bar),
+                };
+                let want = match kind {
+                    BoolKind::Fuse => band_volume + 6.0 * bar - common,
+                    BoolKind::Cut => band_volume - common,
+                    BoolKind::Common => common,
+                };
+                let got = mesh_volume(&m, &out);
+                assert!((got - want).abs() < 3e-4 * want, "{row}: {got} vs {want}");
+                assert_eq!(nacre_validate::validate(&m), [], "{row}");
             }
-            let s = 0.5f64.acos() - 0.5 * 0.75f64.sqrt();
-            let pi = std::f64::consts::PI;
             let (band_volume, common) = match built {
                 BoolKind::Fuse => (4.0 * pi + 30.0 - s, pi + 7.5 - s / 4.0),
                 _ => (4.0 * pi - s, pi - s / 4.0),

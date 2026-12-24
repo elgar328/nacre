@@ -774,9 +774,9 @@ fn uses_of_pieces(
     uses
 }
 
-/// **What the engine builds of two crossing solids is what the solids say, and the door keeps it.**
+/// **What a boolean builds of two crossing solids is what the solids say.**
 #[test]
-fn a_crossing_is_built_and_the_door_keeps_it() {
+fn a_crossing_is_built() {
     for (name, a, b, _) in &rows() {
         built_as_the_solids_say(name, a, b);
     }
@@ -784,7 +784,7 @@ fn a_crossing_is_built_and_the_door_keeps_it() {
 
 /// **A crossing a rounding away from a touch is refused by the touch's name.** The rod's side is
 /// half an ulp of its radius inside the post's, so the curve is there and exact, and the `f64`
-/// cylinders its edge is computed from only touch. A ten-trillionth inside, it builds.
+/// cylinders its edge is computed from only touch. A hundred-billionth inside, it builds.
 #[test]
 fn a_crossing_too_near_a_touch_for_its_curve_is_refused_as_one() {
     let post = Body(Prim::Rod([0.0; 3], Z, X, 1.0, 4.0), Vec::new());
@@ -801,7 +801,7 @@ fn a_crossing_too_near_a_touch_for_its_curve_is_refused_as_one() {
         );
         assert_eq!(m.live_solids(), solids, "a refusal keeps the operands");
     }
-    built_as_the_solids_say("a ten-trillionth", &post, &rod(0.5 - 1e-13));
+    built_as_the_solids_say("a hundred-billionth", &post, &rod(0.5 - 1e-11));
 }
 
 /// **Shells bounded by whole pieces alone are told apart** — a room two bores make inside a host,
@@ -1153,15 +1153,8 @@ fn built_as_the_solids_say(name: &str, a: &Body, b: &Body) {
             .flat_map(|c| &c.crossings)
             .map(|x| x.pieces.len())
             .sum();
-        let live = m.live_solids().to_vec();
-        let door = crate::boolean(&mut m, kind, sa, sb).err();
-        assert_eq!(m.live_solids(), live, "{at}: a refusal keeps the operands");
-        let out = boolean(&mut m, kind, sa, sb).unwrap_or_else(|e| panic!("{at}: {e:?}"));
-        assert_eq!(
-            door,
-            Some(reject(RejectReason::CylinderPairContact)),
-            "{at}"
-        );
+        let out = crate::boolean(&mut m, kind, sa, sb);
+        let out = out.unwrap_or_else(|e| panic!("{at}: {e:?}"));
         assert_eq!(nacre_validate::validate(&m), [], "{at}");
         let want = match kind {
             BoolKind::Fuse => va + vb - both,

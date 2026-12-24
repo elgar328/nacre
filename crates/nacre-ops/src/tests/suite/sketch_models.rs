@@ -952,7 +952,8 @@ fn the_gate_reads_the_arc_not_the_circle() {
     let want = 2.25 * std::f64::consts::PI;
     assert!((v - want).abs() < 1e-9, "two half disks: {v} vs {want}");
     // Negative control: the second prism moved to the other side, its arc facing the first's —
-    // the arcs cross, the bodies overlap, and the curve between two cylinders is not built yet.
+    // the arcs cross, the bodies overlap, and the lines two parallel cylinders share are not built
+    // yet.
     let mut m = Model::new();
     let a = half(&mut m, 0.0, -1.0);
     let b = half(&mut m, -2.5, 1.0);

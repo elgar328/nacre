@@ -533,10 +533,9 @@ fn a_pin_that_reaches_the_lateral_is_refused() {
 /// **Every recorded pair is asked, and every face of a class** — two solids where one pair of side
 /// faces meets and the one beside it does not: two pins on a bar, one in the boss's window and one
 /// through its wall; and a boss sawn in two on one plate, a pin through one half. The answer that
-/// says «they meet» is not the only one, and which is read first turns with the operands. The engine
-/// builds both; the door keeps them.
+/// says «they meet» is not the only one, and which is read first turns with the operands.
 #[test]
-fn a_pair_that_meets_is_refused_whatever_stands_beside_it() {
+fn a_pair_that_meets_is_built_whatever_stands_beside_it() {
     type Build = fn(&mut Model) -> (Handle<Solid>, Handle<Solid>);
     let rows: [(&str, Build, usize); 2] = [
         (
@@ -577,12 +576,7 @@ fn a_pair_that_meets_is_refused_whatever_stands_beside_it() {
                 let mut answers = laterals.answers(&m);
                 answers.sort_by_key(|x| *x == Ok(true));
                 assert_eq!(answers, [Ok(false), Ok(true)], "{name}, swap {swap}");
-                assert_eq!(
-                    crate::boolean(&mut m, kind, a, b).err(),
-                    Some(reject(RejectReason::CylinderPairContact)),
-                    "{name}, {kind:?}, swap {swap}"
-                );
-                let got = boolean(&mut m, kind, a, b);
+                let got = crate::boolean(&mut m, kind, a, b);
                 assert!(got.is_ok(), "{name}, {kind:?}, swap {swap}: {got:?}");
                 assert_eq!(nacre_validate::validate(&m), [], "{name}, {kind:?}, {swap}");
             }

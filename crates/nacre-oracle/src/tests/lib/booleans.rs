@@ -812,3 +812,69 @@ fn two_prisms_on_a_line_of_three_planes_match_occt() {
         [2, 1, 1, 0],
     );
 }
+
+/// **Two cylinders passing through each other**: a rod through a post, one that bites the post's
+/// side, one wider than the post, one that ends inside it, and one tilted — Fuse, Cut and Common.
+/// nacre has no mass properties for a body with an edge on the two cylinders' curve, so each of its
+/// bodies is measured by OCCT from the STEP it exports, and summed: what is compared is the body
+/// and the curve it is written with.
+#[test]
+#[ignore = "requires OCCT DRAWEXE (run with --ignored)"]
+fn cylinders_crossing_match_occt() {
+    // The rod's base point, axis, seam direction, radius and length; the post is the unit cylinder
+    // about `z` over `[0, 4]`. Then the bodies of the three results.
+    type Rod = ([f64; 3], [f64; 3], [f64; 3], f64, f64);
+    let x = [1.0, 0.0, 0.0];
+    let z = [0.0, 0.0, 1.0];
+    let slant = ([0.96, 0.0, 0.28], [-0.28, 0.0, 0.96]);
+    let rows: [(&str, Rod, [usize; 3]); 5] = [
+        ("through", ([-2.0, 0.0, 2.0], x, z, 0.5, 4.0), [1, 1, 1]),
+        ("bite", ([-2.0, 0.8, 2.0], x, z, 0.5, 4.0), [1, 1, 1]),
+        ("wider", ([-2.0, 0.0, 2.0], x, z, 1.25, 4.0), [1, 2, 1]),
+        ("ends inside", ([0.0, 0.1, 2.0], x, z, 0.5, 4.0), [1, 1, 1]),
+        (
+            "tilted",
+            ([-1.92, 0.1, 1.44], slant.0, slant.1, 0.4, 4.0),
+            [1, 1, 1],
+        ),
+    ];
+    let kinds = [
+        (BoolKind::Fuse, OcctBool::Fuse),
+        (BoolKind::Cut, OcctBool::Cut),
+        (BoolKind::Common, OcctBool::Common),
+    ];
+    let cylinder = |m: &mut Model, (p, axis, seam, r, h): Rod| {
+        nacre_ops::fixtures::cylinder_with_seam(
+            m,
+            Point3::from_array(p),
+            Vector3::from_array(axis),
+            Vector3::from_array(seam),
+            r,
+            h,
+        )
+        .solid
+    };
+    std::thread::scope(|scope| {
+        for (name, rod, bodies) in rows {
+            for ((kind, occt_kind), bodies) in kinds.into_iter().zip(bodies) {
+                scope.spawn(move || {
+                    let mut m = Model::new();
+                    let post = cylinder(&mut m, ([0.0; 3], z, x, 1.0, 4.0));
+                    let rod = cylinder(&mut m, rod);
+                    let want = occt_boolean_of(&m, occt_kind, post, rod).unwrap();
+                    let out = boolean(&mut m, kind, post, rod).unwrap();
+                    assert_eq!(out.len(), bodies, "{name} {kind:?}: nacre's bodies");
+                    let [volume, area] = out.iter().fold([0.0; 2], |[v, a], &s| {
+                        let step = nacre_step::to_step_solids(&m, &[s], "oracle").unwrap();
+                        let got = occt_props(&step).unwrap();
+                        [v + got.volume, a + got.area]
+                    });
+                    assert!(
+                        approx(volume, want.volume) && approx(area, want.area),
+                        "{name} {kind:?}: volume {volume}, area {area} vs {want:?}"
+                    );
+                });
+            }
+        }
+    });
+}

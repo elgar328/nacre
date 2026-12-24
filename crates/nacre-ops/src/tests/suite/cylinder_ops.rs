@@ -751,12 +751,12 @@ fn a_bores_wall_faces_its_axis_and_a_bosss_faces_away() {
 /// The two cylinders face each other in the **second** boolean — the first result already carries
 /// a cylindrical face — so a single cut would not exercise the pair at all.
 ///
-/// The second half is what keeps the first honest: slide the tunnel onto the bore and the
-/// refusal must come back, because two cylinders that really do meet cross in a quartic curve
-/// no face of a result is bounded by. (Measured with the guard removed: the result kept the *same* volume
-/// as the disjoint case — a silent wrong answer, validate clean.)
+/// The second half is what keeps the first honest: slide the tunnel onto the bore and what the two
+/// voids share is taken once — `2 ∫ 2√(1 − y²)·√(9 − y²) dy` over `|y| < 1`, the tunnel's stretch
+/// inside the bore, less than the volume read as if they were apart would say. The result has edges
+/// on the two cylinders' curve, so its volume is the mesh's.
 #[test]
-fn a_tunnel_clear_of_a_bore_is_cut_and_one_through_it_is_refused() {
+fn a_tunnel_clear_of_a_bore_and_one_through_it_are_both_cut() {
     let build = |x: f64| -> (Model, Handle<Solid>, Handle<Solid>, Handle<Solid>) {
         let mut m = Model::new();
         let plate = crate::fixtures::cuboid(&mut m, [-10.0, -10.0, -1.5], [10.0, 10.0, 1.5]);
@@ -797,19 +797,24 @@ fn a_tunnel_clear_of_a_bore_is_cut_and_one_through_it_is_refused() {
         nacre_validate::validate(&m)
     );
 
-    // Straight through the bore: refused, by a name that states a fact.
+    // Straight through the bore.
     let (mut m, plate, bore, tunnel) = build(0.0);
     let drilled = boolean(&mut m, BoolKind::Cut, plate, bore).expect("the bore cuts")[0];
+    let crossed = boolean(&mut m, BoolKind::Cut, drilled, tunnel).expect("the tunnel crosses it");
+    // With `y = sin t`, a smooth integrand the midpoint rule sums to rounding.
+    let steps = 4000;
+    let dt = std::f64::consts::PI / f64::from(steps);
+    let shared: f64 = (0..steps)
+        .map(|i| (f64::from(i) + 0.5) * dt - std::f64::consts::FRAC_PI_2)
+        .map(|t| 4.0 * t.cos().powi(2) * (9.0 - t.sin().powi(2)).sqrt() * dt)
+        .sum();
+    let vol = mesh_volume(&m, &crossed);
+    let want = want + shared;
     assert!(
-        matches!(
-            boolean(&mut m, BoolKind::Cut, drilled, tunnel),
-            Err(BoolError::Rejected {
-                reason: RejectReason::CylinderPairContact,
-                ..
-            })
-        ),
-        "a tunnel through the bore is a cylinder pair that meets"
+        (vol - want).abs() < 1e-4 * want,
+        "plate minus a bore and a tunnel through it: {vol} vs {want}"
     );
+    assert_eq!(nacre_validate::validate(&m), []);
 }
 
 /// **The mesh census is live** — the invariant itself is asserted where the fact is made.

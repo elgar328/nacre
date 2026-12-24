@@ -506,12 +506,23 @@ pub enum RejectReason {
     /// backstop.
     EdgeCurveUnderived,
     // A point's names are its surfaces', so two names on two cylinders put the point on both.
-    /// **Two cylinders' side faces, one of each operand, share a point**: the curve the two
-    /// cylinders share is there an edge of the result, which the kernel does not build. A touch at
-    /// a point or along a line is refused as a crossing is. Side faces on one cylinder surface are no pair, whichever
-    /// operands have them and however each states the surface — another origin on the axis line,
-    /// another axis sign or seam direction, a motion that carried it there: two identical circle
-    /// prisms, stacked or not, a circle swept both ways, a pin in its own bore — and build.
+    /// **Two cylinders' side faces, one of each operand, share a point that is on no closed piece of
+    /// the two cylinders' curve that the kernel builds.** A cylinder that passes through another's
+    /// side face — a drill through a shaft, a branch on a pipe — leaves whole closed pieces of that
+    /// curve, and each is an edge of the result. What is refused:
+    ///
+    /// - a curve that crosses itself, as two equal cylinders on crossing axes have;
+    /// - a curve with a point, on both side faces, that the plane of a flat face of either solid
+    ///   holds, wherever on its plane the flat face lies: a drill across a fillet, a branch cut
+    ///   short by a wall;
+    /// - parallel axes, where the two cylinders share lines;
+    /// - a touch, at a point or along a line, and a curve so near one that the cylinders' `f64`
+    ///   numbers cannot tell the two apart.
+    ///
+    /// Side faces on one cylinder surface are no pair, whichever operands have them and however each
+    /// states the surface — another origin on the axis line, another axis sign or seam direction, a
+    /// motion that carried it there: two identical circle prisms, stacked or not, a circle swept
+    /// both ways, a pin in its own bore — and build.
     ///
     /// What clears a pair: axes further apart than the two radii (skew or parallel — a drill
     /// crossing a bore with room to spare passes); for parallel axes, one cylinder strictly inside
@@ -525,16 +536,17 @@ pub enum RejectReason {
     /// against each other.
     ///
     /// Also the refusal of a pair the question cannot answer: a flat face that bounds one of the two
-    /// side faces and lies along a whole curve the two cylinders share.
+    /// side faces and lies along a whole curve the two cylinders share, or a flat face whose plane
+    /// the kernel has no exact statement of in the world and cannot show apart from either cylinder.
     ///
     /// Also raised where a point the boolean computes is proved to stand on two cylinders'
     /// surfaces, or a straight edge to run along a line of both: the two surfaces meet there, though
     /// the faces need not reach it.
     CylinderPairContact,
     /// **An operand has an edge where two of its own cylinders meet** — the ruling between two arc
-    /// walls of a prism whose profile joins two arcs of different circles. The kernel does not
-    /// build booleans on such a solid; the operand is refused before anything reads it, whatever
-    /// the other operand is.
+    /// walls of a prism whose profile joins two arcs of different circles, or the curve a boolean
+    /// left where one cylinder passed through another. The kernel does not build booleans on such a
+    /// solid; the operand is refused before anything reads it, whatever the other operand is.
     CylinderPairEdge,
     // The gate's own name, and past the gate only where its record reaches: a class with no world
     // name that the gate passed as silent about the cylinders (`WorkingCyl::is_silent`) and that a
@@ -1001,8 +1013,8 @@ pub enum DeclineKind {
     /// read as one.
     CoincidentFeatures,
     /// **A point the trace found stands on two cylinders** — two names it tied at one place, or a
-    /// corner it learnt a fourth plane through, belong to two cylinders — where two cylinders
-    /// meet, which the kernel does not build. Raised as [`RejectReason::CylinderPairContact`], its
+    /// corner it learnt a fourth plane through, belong to two cylinders — a corner of the result
+    /// where two cylinders meet, which the kernel does not build. Raised as [`RejectReason::CylinderPairContact`], its
     /// cause.
     CylinderPair,
     /// A run of the boundary along the swept line is not one interval: a run ends with none open,

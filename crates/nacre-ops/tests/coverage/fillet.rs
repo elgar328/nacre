@@ -990,7 +990,7 @@ fn a_band_off_its_face_refuses() {
 
 /// The tool reaching past what it rounds refuses, though every band lies on its face: a
 /// corner whose walls are thinner than `r·(1 − 1/√2)` — an L whose arms the cut would part, a
-/// frame it would hole —, a tunnel inside a convex tool, material inside a concave one.
+/// frame it would hole —, a tunnel or a void inside a convex tool, material inside a concave one.
 #[test]
 fn a_tool_reaching_past_what_it_rounds_refuses() {
     let through =
@@ -1038,6 +1038,22 @@ fn a_tool_reaching_past_what_it_rounds_refuses() {
     let s = fuse(&mut m, s, column);
     let e = edge(&m, s, [2.0, 2.0, 0.0], [2.0, 2.0, 10.0]);
     refuses("column", &mut m, s, vec![e], 1.0, through);
+
+    // A closed void crossing the tool's arc alone: the tool passes through its side face, and the
+    // boolean that would place the tool builds that — what refuses is what the tool reaches past.
+    let mut m = Model::new();
+    let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
+    let void = cylinder(
+        &mut m,
+        [5.0, 9.0, 8.8],
+        [1.0, 0.0, 0.0],
+        [0.0, 0.8, -0.6],
+        0.1,
+        0.9,
+    );
+    let s = cut(&mut m, bx, void);
+    let e = edge(&m, s, [0.0, 10.0, 10.0], [10.0, 10.0, 10.0]);
+    refuses("void across the arc", &mut m, s, vec![e], 2.0, through);
 }
 
 /// A cylinder of radius `r` about the normal `u × v` of the frame at `origin`, swept `dist` along

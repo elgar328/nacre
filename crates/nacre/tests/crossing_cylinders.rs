@@ -1,0 +1,163 @@
+//! Two cylinders that pass through each other, from the facade alone: what a caller can do with the
+//! solid a boolean makes of them, and what is refused by name.
+
+use nacre::ops::RejectReason;
+use nacre::prelude::*;
+use nacre::props::PropsError;
+
+const PI: f64 = std::f64::consts::PI;
+
+fn moved(m: &mut Model, solid: Handle<Solid>, by: [i128; 3]) -> Handle<Solid> {
+    let isometry = Isometry::translation(by.map(Rat::from_int));
+    match apply(m, &Operation::Transform { solid, isometry }) {
+        Ok(OpOutput::Transform { solid }) => solid,
+        other => panic!("transform: {other:?}"),
+    }
+}
+
+/// `profile` on the world plane across `axis`, swept `dist` along it and moved by `by`.
+fn swept(m: &mut Model, axis: Axis, profile: Profile2d, dist: f64, by: [i128; 3]) -> Handle<Solid> {
+    let frame = SketchFrame::world(m, axis);
+    let solid = match apply(
+        m,
+        &Operation::Extrude {
+            frame,
+            profile,
+            dist,
+        },
+    ) {
+        Ok(OpOutput::Extrude { solid, .. }) => solid,
+        other => panic!("extrude: {other:?}"),
+    };
+    moved(m, solid, by)
+}
+
+fn rod(m: &mut Model, axis: Axis, r: f64, dist: f64, by: [i128; 3]) -> Handle<Solid> {
+    let circle = Ring2d::circle(Point2::from_array([0.0, 0.0]), r).unwrap();
+    swept(
+        m,
+        axis,
+        from_paths(vec![circle]).unwrap().remove(0),
+        dist,
+        by,
+    )
+}
+
+/// A 4 × 4 × 4 block about the `z` axis, on the plane `z = 0`, with a bore of radius 1 along it.
+fn bored_block(m: &mut Model) -> Handle<Solid> {
+    let p = |x, y| Point2::from_array([x, y]);
+    let square = Profile2d::polygon(vec![p(-2.0, -2.0), p(2.0, -2.0), p(2.0, 2.0), p(-2.0, 2.0)]);
+    let block = swept(m, Axis::Z, square.unwrap(), 4.0, [0; 3]);
+    let bore = rod(m, Axis::Z, 1.0, 4.0, [0; 3]);
+    boolean(m, BoolKind::Cut, block, bore).unwrap()[0]
+}
+
+/// The volume a rod of radius `r` shares with one of radius 1 whose axis it crosses squarely:
+/// `∫ 2√(r² − y²)·2√(1 − y²) dy`, summed over `t` in `y = r·sin t`, where the integrand is smooth.
+fn shared(r: f64) -> f64 {
+    let steps = 4000;
+    let dt = PI / f64::from(steps);
+    (0..steps)
+        .map(|i| (f64::from(i) + 0.5) * dt - PI / 2.0)
+        .map(|t| 4.0 * (r * t.cos()).powi(2) * (1.0 - (r * t.sin()).powi(2)).sqrt() * dt)
+        .sum()
+}
+
+fn mesh_volume(m: &Model, solids: &[Handle<Solid>]) -> f64 {
+    let mesh = tessellate(m, &TessConfig::default()).expect("the mesh");
+    let origin = Point3::from_array([0.0; 3]);
+    m.reachable_from(solids)
+        .faces
+        .iter()
+        .flat_map(|f| &mesh.by_face[f])
+        .map(|&t| {
+            let [a, b, c] = mesh
+                .triangles
+                .get(t)
+                .vertices
+                .map(|v| mesh.vertices.get(v).pos - origin);
+            a.dot(b.cross(c)) / 6.0
+        })
+        .sum()
+}
+
+/// **A branch on a pipe and a drill across a bore, in all three operations.** Each result is valid,
+/// meshes to the volume the closed integral gives, moves and exports. What it does not have yet is
+/// said by name: mass properties, a bounding box, and another boolean on the result.
+#[test]
+fn a_solid_two_cylinders_cross_on_meshes_moves_and_exports() {
+    let r = 0.5;
+    let through = shared(r);
+    let bar = |length: f64| PI * r * r * length;
+    type Build = fn(&mut Model) -> [Handle<Solid>; 2];
+    // The name, the operands, their volumes and what they share, and how many bodies each of the
+    // three operations leaves.
+    let rows: [(&str, Build, [f64; 3], [usize; 3]); 2] = [
+        (
+            "a branch from a post's axis",
+            |m| {
+                [
+                    rod(m, Axis::Z, 1.0, 4.0, [0; 3]),
+                    rod(m, Axis::X, 0.5, 3.0, [0, 0, 2]),
+                ]
+            },
+            [4.0 * PI, bar(3.0), through / 2.0],
+            [1, 1, 1],
+        ),
+        (
+            "a drill across a bore",
+            |m| [bored_block(m), rod(m, Axis::X, 0.5, 6.0, [-3, 0, 2])],
+            [64.0 - 4.0 * PI, bar(6.0), bar(4.0) - through],
+            [1, 1, 2],
+        ),
+    ];
+    for (name, build, [a, b, both], bodies) in rows {
+        for (kind, want, bodies) in [
+            (BoolKind::Fuse, a + b - both, bodies[0]),
+            (BoolKind::Cut, a - both, bodies[1]),
+            (BoolKind::Common, both, bodies[2]),
+        ] {
+            let row = format!("{name}, {kind:?}");
+            let mut m = Model::new();
+            let [x, y] = build(&mut m);
+            let out = boolean(&mut m, kind, x, y).unwrap_or_else(|e| panic!("{row}: {e}"));
+            assert_eq!(out.len(), bodies, "{row}");
+            let near = |got: f64| (got - want).abs() < 1e-3 * want;
+            assert!(near(mesh_volume(&m, &out)), "{row}: want {want}");
+
+            let out: Vec<_> = out
+                .into_iter()
+                .map(|s| moved(&mut m, s, [7, -3, 5]))
+                .collect();
+            assert!(near(mesh_volume(&m, &out)), "{row}, moved: want {want}");
+            assert!(validate(&m).is_empty(), "{row}: {:?}", validate(&m));
+            let step = nacre::step::to_step(&m, "").expect("the export");
+            assert!(
+                step.contains("B_SPLINE_CURVE"),
+                "{row}: the curve is written"
+            );
+
+            for &s in &out {
+                assert!(
+                    matches!(mass_props(&m, s), Err(PropsError::UnsupportedBoundary)),
+                    "{row}"
+                );
+                assert!(
+                    matches!(bounds(&m, s), Err(PropsError::UnsupportedBoundary)),
+                    "{row}"
+                );
+            }
+            let other = rod(&mut m, Axis::Z, 1.0, 1.0, [40, 0, 0]);
+            assert!(
+                matches!(
+                    boolean(&mut m, BoolKind::Fuse, out[0], other),
+                    Err(BoolError::Rejected {
+                        reason: RejectReason::CylinderPairEdge,
+                        ..
+                    })
+                ),
+                "{row}: an operand of another boolean"
+            );
+        }
+    }
+}

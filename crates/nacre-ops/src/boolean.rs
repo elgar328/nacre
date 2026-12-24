@@ -82,11 +82,6 @@ pub fn boolean_with_report(
             None => reject(t),
         }));
     }
-    // A result with an edge along the curve two cylinders share is not handed out yet.
-    if result.iter().any(|&s| has_cylinder_pair_edge(model, s)) {
-        model.restore_live(snapshot);
-        return Err(surfacing(reject(RejectReason::CylinderPairContact)));
-    }
     #[cfg(test)]
     tess_census::record(model);
     Ok((result, BoolReport::of(&notes)))

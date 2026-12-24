@@ -290,7 +290,7 @@ fn disk(m: &mut Model, x: f64) -> Handle<Solid> {
 fn errors_from_the_doors_say_one_line_and_chain_their_cause() {
     use std::error::Error;
 
-    // Two cylinders whose lateral faces cross — a boolean the kernel refuses by name.
+    // Two parallel cylinders whose lateral faces meet — a boolean the kernel refuses by name.
     let mut m = Model::new();
     let (a, b) = (disk(&mut m, 0.0), disk(&mut m, 0.6));
     let refused = boolean(&mut m, BoolKind::Fuse, a, b).unwrap_err();

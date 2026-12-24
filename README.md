@@ -28,7 +28,7 @@ Nacre is at an early stage. While the version is `0.0.z`, any release may change
 |---|---|---|
 | **M1–M4**: foundation | Exact storage and handles, sketches with lines and arcs, extrude either way off a plane or a face, datum planes, rigid motions and mirroring, replay, validation, mass properties, tessellation, shape-only STEP export | **Done** |
 | **M5**: polyhedral boolean | Booleans on planar solids, including coplanar contact, containment, cavities, multiple bodies and rotated operands | **Done** |
-| **M6**: analytic-surface boolean | Any pair of planes, cylinders, cones, spheres and tori; edge fillets | **In progress**: planes with cylinders |
+| **M6**: analytic-surface boolean | Any pair of planes, cylinders, cones, spheres and tori; edge fillets | **In progress**: planes with cylinders, and cylinders that pass through each other |
 | **M7**: general NURBS | Intersections of free-form surfaces | Research track |
 
 Anything outside the current coverage is refused, never approximated.
