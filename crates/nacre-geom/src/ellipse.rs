@@ -1,5 +1,6 @@
 //! `Ellipse` — the periodic carrier of a rim, the curve a plane meets a cylinder in.
 
+use crate::gauss::gauss;
 use nacre_math::{Point3, Vector3};
 
 /// **A rim's carrier — the curve a plane meets a cylinder in**, parameterized by the cylinder's
@@ -501,6 +502,54 @@ impl Ellipse {
             None => round,
             Some([t0, t1]) => round + self.axis * (t1 * cos - t0 * sin),
         }
+    }
+
+    /// **Points of the arc from `from` counter-clockwise about the axis to `to`, each as its offset
+    /// from `from`, with the small displacement along the arc that it stands for**:
+    /// `Σ F(p)·dp` is `∫ F·dp` for a polynomial `F` of low degree. `whole` is a closed edge's whole
+    /// turn from its one end.
+    ///
+    /// Everything is measured from the two ends, not as a difference of angles about the center, so
+    /// a short arc of a large circle keeps its own size's precision wherever the circle is.
+    #[doc(hidden)]
+    pub fn steps(self, [from, to]: [Point3; 2], whole: bool) -> Vec<(Vector3, Vector3)> {
+        let (u, w, r) = (self.ref_dir, self.binormal(), self.radius);
+        let [t0, t1] = self.axial_trig();
+        let across = |v: Vector3| [v.dot(u), v.dot(w)];
+        let middle = (to - from) * 0.5;
+        let [cx, cy] = across((from - self.center) + middle);
+        let far = cx.hypot(cy);
+        // `out` is the direction from the axis to the arc's own middle, `half` half its angle.
+        let (out, half) = if whole {
+            ([-cx / far, -cy / far], std::f64::consts::PI)
+        } else {
+            let [x, y] = across(middle);
+            let chord = x.hypot(y);
+            if chord == 0.0 {
+                return Vec::new();
+            }
+            let out = [y / chord, -x / chord];
+            let side = cx * out[0] + cy * out[1];
+            // The chord's middle is off the axis along `out`: read from the longer of the two.
+            let out = if far > chord {
+                [cx, cy].map(|c| c / far.copysign(side))
+            } else {
+                out
+            };
+            (out, chord.atan2(far.copysign(side)))
+        };
+        let along = |c: f64, s: f64| {
+            let (x, y) = (c * out[0] - s * out[1], c * out[1] + s * out[0]);
+            u * (r * x) + w * (r * y) + self.axis * (t0 * x + t1 * y)
+        };
+        gauss(-half, half)
+            .map(|(t, weight)| {
+                let (sin, cos) = t.sin_cos();
+                // `cos t − cos half`, with no difference of near numbers.
+                let rise = 2.0 * ((half + t) / 2.0).sin() * ((half - t) / 2.0).sin();
+                (middle + along(rise, sin), along(-sin, cos) * weight)
+            })
+            .collect()
     }
 
     /// Distance from `p` to the curve — the tolerance-free residual (the primitive, mirroring

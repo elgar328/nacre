@@ -917,3 +917,262 @@ fn casteljau(span: &[Point3], t: f64) -> Point3 {
     }
     p[0]
 }
+
+/// How far a stretch's steps are off what its ends say — `Σ dq = p₁ − p₀` and
+/// `Σ pᵢ² dqᵢ = (p₁ᵢ³ − p₀ᵢ³)/3` — and off its two cylinders, over the size of its coordinates.
+fn steps_off(arc: &PairArc) -> f64 {
+    let [p0, p1] = arc.ends().map(|p| p.as_array());
+    let (mut sum, mut cube, mut off, mut size) = ([0.0; 3], [0.0; 3], 0.0f64, 1.0f64);
+    for (q, dq) in arc.steps() {
+        let p = arc.ends()[0] + q;
+        off = off.max(arc.distance(p));
+        for i in 0..3 {
+            size = size.max(p[i].abs());
+            sum[i] += dq[i];
+            cube[i] += p[i] * p[i] * dq[i];
+        }
+    }
+    (0..3).fold(off / size, |worst, i| {
+        let third = |p: [f64; 3]| p[i].powi(3) / 3.0;
+        let line = (sum[i] - (p1[i] - p0[i])).abs() / size;
+        let cube = (cube[i] - (third(p1) - third(p0))).abs() / size.powi(3);
+        worst.max(line).max(cube)
+    })
+}
+
+/// **A stretch's steps sum to what its two ends say, and stand on it**: over every row, and over
+/// pairs a gap away from touching on either side, where a root of the chart all but vanishes at a
+/// joint — walked either way from every start, one run to a loop, and from inside a run round to
+/// itself.
+#[test]
+fn the_steps_of_a_stretch_sum_to_what_its_ends_say() {
+    for row in rows() {
+        let off = steps_off(&row.build());
+        assert!(off < 1e-13, "{}: {off:e}", row.name);
+    }
+    let gaps = |exps: &[i32]| -> Vec<f64> { exps.iter().map(|&e| 10f64.powi(-e)).collect() };
+    let mut pairs = Vec::new();
+    for gap in gaps(&[0, 2, 4, 8, 12]) {
+        pairs.extend([3.0 - gap, 3.0 + gap].map(|d| (d, 2.0)));
+    }
+    pairs.extend(
+        gaps(&[1, 8, 16, 24, 32, 40])
+            .into_iter()
+            .map(|gap| (gap, 5.0)),
+    );
+    let (mut seen, mut most) = ([0; 2], 0);
+    for (d, radius) in pairs {
+        let cylinders = [cyl([0.0; 3], Z, 5.0), cyl([0.0, d, 0.0], X, radius)];
+        for code in 0..32 {
+            let [a, b, c, e, f] = [0, 1, 2, 3, 4].map(|bit| code >> bit & 1 == 1);
+            let row = |count| Row {
+                name: "near",
+                cylinders,
+                reach: [a, b].map(|first| if first { First } else { Second }),
+                start: run(c, e, f),
+                count,
+                off: 0.0,
+            };
+            let bare = |count| {
+                let row = row(count);
+                row.given(&row.runs(), [PairEnd::Joint(Point3::origin()); 2])
+            };
+            for count in 1..=5 {
+                let row = row(count);
+                let arc = match bare(count) {
+                    // Between two joints: its ends are the curve's own there.
+                    Some(arc) => {
+                        let ends = [0.0, arc.length()].map(|t| PairEnd::Joint(arc.point_at(t)));
+                        row.given(&row.runs(), ends)
+                    }
+                    // One run over a loop: round to a point inside its first run.
+                    None if count > 1 => bare(1).and_then(|one| {
+                        let p = one.point_at(0.3 * one.length());
+                        row.given(&row.runs(), [PairEnd::Inside(p); 2])
+                    }),
+                    None => None,
+                };
+                let Some(arc) = arc else { continue };
+                let off = steps_off(&arc);
+                assert!(off < 1e-14, "{d} {radius}, {count} from {code}: {off:e}");
+                seen[usize::from(arc.ends()[0] == arc.ends()[1])] += 1;
+                most = most.max(arc.steps().len());
+            }
+        }
+    }
+    assert!(
+        seen.iter().all(|&n| n > 50) && most > 5_000,
+        "{seen:?} {most}"
+    );
+}
+
+/// **A stretch round a small cylinder keeps the small one's precision however large the other is**:
+/// the large one's axis is its radius away, so all of the curve is within a few units of the
+/// origin, and the points it goes through are known there without the radius in them.
+#[test]
+fn the_steps_of_a_stretch_keep_the_smaller_cylinders_size() {
+    // The rod along `x` is at the angle `a` where `y = cos a`, `z = sin a`, and there the large
+    // cylinder, about `z` through `(−0.8R, −0.6R)`, is at `x = −(y² + 1.2·R·y)/(√(R² − (y + 0.6R)²) + 0.8R)`.
+    let mut worst = 0.0f64;
+    let mut seen = 0;
+    for big in [1e1f64, 1e3, 1e6, 1e9, 1e12, 1e15].map(|b| b * 3.0) {
+        let x = |y: f64| -(y * y / big + 1.2 * y) / ((1.0 - (y / big + 0.6).powi(2)).sqrt() + 0.8);
+        for swap in [false, true] {
+            let mut cylinders = [
+                cyl([-0.8 * big, -0.6 * big, 0.0], Z, big),
+                cyl([0.0; 3], X, 1.0),
+            ];
+            if swap {
+                cylinders.swap(0, 1);
+            }
+            for code in 0..32 {
+                let [a, b, c, e, f] = [0, 1, 2, 3, 4].map(|bit| code >> bit & 1 == 1);
+                let row = |count| Row {
+                    name: "small beside large",
+                    cylinders,
+                    reach: [a, b].map(|first| if first { First } else { Second }),
+                    start: run(c, e, f),
+                    count,
+                    off: 0.0,
+                };
+                for count in 1..=2 {
+                    let row = row(count);
+                    let bare = row.given(&row.runs(), [PairEnd::Joint(Point3::origin()); 2]);
+                    let Some(bare) = bare else { continue };
+                    let ends = [0.0, bare.length()].map(|t| bare.point_at(t).as_array());
+                    if ends[0][0].abs() > 10.0 {
+                        continue; // the far side of the large one
+                    }
+                    // A run goes between the rod's rulings at `y = ±1`.
+                    let [p0, p1] = ends.map(|p| [p[0], p[1].signum(), 0.0]);
+                    let (mut sum, mut cube) = ([0.0; 3], [0.0; 3]);
+                    let q1 = [x(p1[1]) - x(p0[1]), p1[1] - p0[1], p1[2] - p0[2]];
+                    for (q, dq) in bare.steps() {
+                        let (q, dq) = (q.as_array(), dq.as_array());
+                        worst = worst.max((q[0] - (x(p0[1] + q[1]) - x(p0[1]))).abs());
+                        worst = worst.max(((p0[1] + q[1]).hypot(p0[2] + q[2]) - 1.0).abs());
+                        for i in 0..3 {
+                            sum[i] += dq[i];
+                            cube[i] += q[i] * q[i] * dq[i];
+                        }
+                    }
+                    for i in 0..3 {
+                        worst = worst.max((sum[i] - q1[i]).abs());
+                        worst = worst.max((cube[i] - q1[i].powi(3) / 3.0).abs());
+                    }
+                    seen += 1;
+                }
+            }
+        }
+    }
+    assert!(worst < 2e-15 && seen == 96, "{worst:e} {seen}");
+}
+
+/// **The same where a stretch starts and stops inside its runs, and the axes point anywhere**: a
+/// rod of radius `1` about `x` and a large cylinder about `z`, which it goes into the side of, or
+/// whose side it is half through all along so that the curve goes over the large one's edge.
+#[test]
+fn the_steps_between_two_inside_ends_keep_the_smaller_cylinders_size() {
+    let turn = {
+        let k = Vector3::from_array([1.0, 2.0, 3.0]).normalize().unwrap();
+        let (s, c) = 0.7f64.sin_cos();
+        move |v: Vector3| v * c + k.cross(v) * s + k * (k.dot(v) * (1.0 - c))
+    };
+    for half_in in [false, true] {
+        let (mut worst, mut seen) = (0.0f64, 0);
+        for big in [1e1f64, 1e3, 1e6, 1e9, 1e12].map(|b| b * 3.0) {
+            // Along `x` at the height `y`, on the side of the large cylinder `side` says.
+            let x = |y: f64, side: f64| {
+                if half_in {
+                    side * ((0.5 - y) * (2.0 * big - 0.5 + y)).sqrt()
+                } else {
+                    -(y * y / big + 1.2 * y) / ((1.0 - (y / big + 0.6).powi(2)).sqrt() + 0.8)
+                }
+            };
+            let axis = if half_in {
+                [0.0, 0.5 - big, 0.0]
+            } else {
+                [-0.8 * big, -0.6 * big, 0.0]
+            };
+            for code in 0..32 {
+                let [turned, swap, c, e, f] = [0, 1, 2, 3, 4].map(|bit| code >> bit & 1 == 1);
+                // Turned, the large axis rounds by its own size, and the curve over the edge
+                // moves by the root of that: the points below would be on another one.
+                if turned && half_in {
+                    continue;
+                }
+                let to = |v: [f64; 3]| {
+                    let v = Vector3::from_array(v);
+                    if turned { turn(v) } else { v }
+                };
+                let made = |o: [f64; 3], d: [f64; 3], r| cyl(to(o).as_array(), to(d).as_array(), r);
+                let mut cylinders = [made(axis, Z, big), made([0.0; 3], X, 1.0)];
+                let mut dirs = [Z, X];
+                if swap {
+                    cylinders.swap(0, 1);
+                    dirs.swap(0, 1);
+                }
+                let [large, rod] = if swap { [1, 0] } else { [0, 1] };
+                let reach = match (half_in, swap) {
+                    (true, _) => [First, Second],
+                    (false, true) => [First; 2],
+                    (false, false) => [Second; 2],
+                };
+                let [u, v] = dirs.map(Vector3::from_array);
+                let n = u.cross(v);
+                let across = [u.cross(n), v.cross(n)];
+                let start = run(c, e, f);
+                for count in 1..=2 {
+                    let runs = walk(reach, start, count);
+                    let sides = |run: &PairRun| {
+                        let sine = [run.first, run.second].map(|s| if s { 1.0 } else { -1.0 });
+                        (sine[large] * across[large][0], sine[rod] * across[rod][2])
+                    };
+                    if !half_in && sides(&start).0 < 0.0 {
+                        continue; // the far side of the large one
+                    }
+                    let point = |y: f64, run: &PairRun| {
+                        let (side, z) = sides(run);
+                        [x(y, side), y, z * (1.0 - y * y).sqrt()]
+                    };
+                    let up = (start.forward == start.first) == (n[1] < 0.0);
+                    let stop = match (count, up) {
+                        (1, true) => 0.25,
+                        (1, false) => -0.75,
+                        _ => -0.5,
+                    };
+                    let (p0, p1) = (point(-0.25, &start), point(stop, &runs[count - 1]));
+                    let given =
+                        [p0, p1].map(|p| PairEnd::Inside(Point3::from_array(to(p).as_array())));
+                    let arc =
+                        PairArc::new(cylinders[0], cylinders[1], reach, &runs, given).unwrap();
+                    // Along `x` the half-in curve is as long as the root of the large radius.
+                    let long = if half_in { big.sqrt() } else { 1.0 };
+                    let back = [X, [0.0, 1.0, 0.0], Z].map(to);
+                    let own = |v: Vector3| back.map(|axis| v.dot(axis));
+                    let mut sum = [0.0; 3];
+                    for (q, dq) in arc.steps() {
+                        let (q, dq) = (own(q), own(dq));
+                        let y = p0[1] + q[1];
+                        worst = worst.max((y.hypot(p0[2] + q[2]) - 1.0).abs());
+                        let on = p0[0] + q[0];
+                        worst = worst.max(if half_in {
+                            (on * on / (2.0 * big - 0.5 + y) - (0.5 - y)).abs()
+                        } else {
+                            (on - x(y, 1.0)).abs()
+                        });
+                        for i in 0..3 {
+                            sum[i] += dq[i];
+                        }
+                    }
+                    for i in 0..3 {
+                        let size = if i == 0 { long } else { 1.0 };
+                        worst = worst.max((sum[i] - (p1[i] - p0[i])).abs() / size);
+                    }
+                    seen += 1;
+                }
+            }
+        }
+        assert!(worst < 3e-15 && seen == 160, "{half_in} {worst:e} {seen}");
+    }
+}

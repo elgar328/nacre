@@ -1,6 +1,7 @@
 //! `PairArc` — a stretch of the curve two cylinders share, the axes not parallel.
 
 use crate::Cylinder;
+use crate::gauss::gauss;
 use core::f64::consts::{FRAC_PI_2, PI, TAU};
 use nacre_math::{Point3, Vector3};
 
@@ -167,13 +168,18 @@ impl Frame {
             .then_some(frame)
     }
 
-    /// The size in `[0, π]` of `p`'s angle on cylinder `i`, `p` being on the side of it whose sine
-    /// is positive where `positive`. What rounding puts across that side is held to its edge.
-    fn angle(&self, i: usize, p: Point3, positive: bool) -> f64 {
-        let w = p - self.feet[i];
+    /// The sizes in `[0, π]` of `p`'s angles on cylinder `i` from `n` and from `−n`, `p` being on
+    /// the side of it whose sine is positive where `positive`. What rounding puts across that side
+    /// is held to its edge. Near `π` the second is the one with digits left.
+    ///
+    /// Any point of the axis gives them. The foot is a worse one than the cylinder's own origin:
+    /// beside a much larger cylinder, or on nearly parallel axes, it is far off and rounds by that.
+    fn angles(&self, i: usize, cylinder: &Cylinder, p: Point3, positive: bool) -> [f64; 2] {
+        let w = p - cylinder.axis().origin();
         let sine = w.dot(self.across[i]);
-        let sine = if positive { sine } else { -sine };
-        sine.max(0.0).atan2(w.dot(self.n))
+        let sine = if positive { sine } else { -sine }.max(0.0);
+        let cosine = w.dot(self.n);
+        [sine.atan2(cosine), sine.atan2(-cosine)]
     }
 }
 
@@ -406,11 +412,11 @@ impl PairArc {
         let width = chart.width();
         // How far from the highest end a point of a run is, in the parameter.
         let depth = |p: Point3, run: &PairRun| {
-            let on = |i: usize| frame.angle(i, p, sides_of(run)[i]);
+            let on = |i: usize| frame.angles(i, &cylinders[i], p, sides_of(run)[i]);
             if round {
-                on(x)
+                on(x)[0]
             } else {
-                let (sin, cos) = ((on(y) / 2.0).sin(), (on(x) / 2.0).cos());
+                let (sin, cos) = ((on(y)[0] / 2.0).sin(), (on(x)[1] / 2.0).sin());
                 (sin * ry.sqrt()).atan2(cos * rx.sqrt())
             }
         };
@@ -592,6 +598,86 @@ impl PairArc {
                 + height * axis[i]
                 + f.feet[0].as_array()[i]
         })
+    }
+
+    /// **Points of the stretch, each as its offset from [`PairArc::ends`]' first, with the small
+    /// displacement toward the second that it stands for**: `Σ F(p)·dp` is `∫ F·dp` for any `F`
+    /// smooth on the two cylinders. They come in no stated order.
+    ///
+    /// They are the Gauss points of panels of the parameter, and **no panel is longer than it is
+    /// far from the nearest place the integrand is not analytic**. Those places are where the root
+    /// of a [`Row::Clear`] is zero: off the real line by `unit·asinh √(constant/scale)`, at every
+    /// other joint, with `unit` `2` where the root is over half the parameter and `1` where it is
+    /// over the whole. A [`Row::Singular`] has none. The place then lies on an ellipse about the
+    /// panel's ends of `ρ > 4.6`, and the rule's error, which falls as `ρ⁻⁴⁰`, is under the rounding.
+    #[doc(hidden)]
+    pub fn steps(&self) -> Vec<(Vector3, Vector3)> {
+        let width = self.chart.width();
+        let start = self.chart.angles(self.from, self.way);
+        let ends = [self.from, self.from + self.way * self.length];
+        let (lo, hi) = (ends[0].min(ends[1]), ends[0].max(ends[1]));
+        let off = |row: Row, unit: f64| match row {
+            Row::Clear { constant, scale } => unit * (constant / scale).sqrt().asinh(),
+            Row::Singular { .. } => f64::INFINITY,
+        };
+        // At an even joint, then at an odd one.
+        let off = match self.chart.kind {
+            Kind::Round { rows, .. } => rows.map(|row| off(row, 2.0)),
+            Kind::Oval { rows, .. } => [off(rows[1], 1.0), off(rows[0], 1.0)],
+        };
+        let mut out = Vec::new();
+        let mut run = (lo / width).floor();
+        while run * width < hi {
+            let joints = [run * width, (run + 1.0) * width];
+            let odd = usize::from(run.rem_euclid(2.0) != 0.0);
+            let away = [off[odd], off[1 - odd]];
+            let mut left = vec![[lo.max(joints[0]), hi.min(joints[1])]];
+            while let Some([a, b]) = left.pop() {
+                let near = (a - joints[0])
+                    .hypot(away[0])
+                    .min((joints[1] - b).hypot(away[1]));
+                let mid = a + (b - a) / 2.0;
+                if b - a > near && a < mid && mid < b {
+                    left.extend([[mid, b], [a, mid]]);
+                    continue;
+                }
+                out.extend(gauss(a, b).map(|(t, weight)| {
+                    let angles = self.chart.angles(t, self.way);
+                    let along = self.placed(angles[0], angles[1][1]).map(|c| c.0[1]);
+                    (
+                        self.offset(start, angles),
+                        Vector3::from_array(along) * weight,
+                    )
+                }));
+            }
+            run += 1.0;
+        }
+        out
+    }
+
+    /// The way from the point at one pair of angles to the point at another, to the rounding of the
+    /// larger of its own size and the smaller cylinder's, however large the other cylinder is; along
+    /// the axes that is divided by the sine of the angle between them.
+    ///
+    /// Both circles go as far along `n`, which the smaller one tells the closer. Across it a circle
+    /// goes `r·(s − s₀) = −r·(c − c₀)·(c + c₀)/(s + s₀)`: for the larger one the second is the
+    /// closer, but where its sines are so small that dividing by them loses more than it saves.
+    fn offset(&self, from: [[Series; 2]; 2], to: [[Series; 2]; 2]) -> Vector3 {
+        let f = &self.frame;
+        let r = self.cylinders.map(|c| c.radius());
+        let small = usize::from(r[1] < r[0]);
+        let [from, to] = [from, to].map(|a| a.map(|a| a.map(|x| x.0[0])));
+        let rise = r[small] * (to[small][0] - from[small][0]);
+        let across = [0, 1].map(|i| {
+            let ([c0, s0], [c, s]) = (from[i], to[i]);
+            if r[i] * (s + s0).powi(2) > 4.0 * r[small] {
+                -rise * (c + c0) / (s + s0)
+            } else {
+                r[i] * (s - s0)
+            }
+        });
+        let height = (across[1] - across[0] * f.cos) / f.sin;
+        f.n * rise + f.across[0] * across[0] + self.cylinders[0].axis().direction() * height
     }
 
     /// The larger of `p`'s distances to the two cylinders. This is how far `p` is from the two

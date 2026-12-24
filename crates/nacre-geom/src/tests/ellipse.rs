@@ -439,3 +439,67 @@ fn plane_normal_eps_bounds_the_rounding_of_plane_normal() {
     assert!(worst > 0.0, "no component rounded");
     eprintln!("plane_normal_eps: worst share {worst}");
 }
+
+/// **An arc's steps sum to what its two ends say, and stand on the arc**: `Σ dq` is the chord and
+/// `Σ q × dq` about the first end is twice the segment's area, on a circle and on a tilted ellipse,
+/// from a short arc to one a hair from the whole turn, and the whole turn.
+#[test]
+fn the_steps_of_an_arc_sum_to_what_its_ends_say() {
+    let circle = Ellipse::from_center_normal(
+        Point3::origin(),
+        Vector3::from_array([0.0, 3.0, 4.0]),
+        Vector3::from_array([1.0, 0.0, 0.0]),
+        2.5,
+    )
+    .unwrap();
+    let turn = std::f64::consts::TAU;
+    for c in [circle, circle.with_tilt([0.75, -1.5]).unwrap()] {
+        for (start, span) in [
+            (0.4, 1e-7),
+            (0.4, 0.3),
+            (2.0, turn / 2.0),
+            (5.5, 5.0),
+            (0.7, turn - 1e-9),
+            (0.7, turn),
+        ] {
+            let whole = span == turn;
+            let ends = [start, if whole { start } else { start + span }].map(|t| c.point_at(t));
+            let (mut sum, mut swept) = (Vector3::zero(), 0.0);
+            for (q, dq) in c.steps(ends, whole) {
+                assert!(c.distance(ends[0] + q) < 1e-14, "{span}: off the curve");
+                sum += dq;
+                swept += q.cross(dq).dot(c.plane_normal());
+            }
+            assert!(
+                (sum - (ends[1] - ends[0])).norm() < 1e-14,
+                "{span}: {sum:?}"
+            );
+            assert!((swept - 2.0 * c.segment_area(span)).abs() < 1e-13, "{span}");
+        }
+    }
+}
+
+/// **An arc's steps are as fine as the arc, not as its circle**: a unit-wide arc of a circle of
+/// radius 3e9 still bulges from its chord by the segment's own area, and a circle's steps are the
+/// same bits wherever it stands, given ends that are exact there.
+#[test]
+fn the_steps_of_an_arc_are_measured_from_its_ends() {
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    let x = Vector3::from_array([1.0, 0.0, 0.0]);
+    let r = 3e9;
+    let wide = Ellipse::from_center_normal(Point3::from_array([-r, 0.0, 0.0]), z, x, r).unwrap();
+    let ends = [-0.5, 0.5].map(|y| Point3::from_array([-0.125 / r, y, 0.0]));
+    let twice: f64 = (wide.steps(ends, false).iter())
+        .map(|(q, dq)| q.cross(*dq).dot(z))
+        .sum();
+    assert!((twice * 6.0 * r - 1.0).abs() < 1e-9, "{twice:e}");
+
+    let steps = |o: [f64; 3], whole| {
+        let o = Point3::from_array(o);
+        let c = Ellipse::from_center_normal(o, z, x, 1.0).unwrap();
+        c.steps([o + x, if whole { o + x } else { o + z.cross(x) }], whole)
+    };
+    for whole in [false, true] {
+        assert_eq!(steps([0.0; 3], whole), steps([1e12, -3e12, 5e11], whole));
+    }
+}
