@@ -176,7 +176,7 @@ impl Pair {
 }
 
 /// [`pair_curve`] for a pair already read.
-pub(super) fn curve_of(pair: &Pair) -> PairCurve {
+fn curve_of(pair: &Pair) -> PairCurve {
     let frame = &pair.frame;
     let (ee1, ee2, cc) = (&frame.ee1, &frame.ee2, &pair.form[3][3]);
     if cc.is_zero() {

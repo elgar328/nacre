@@ -3,9 +3,7 @@
 
 use super::chart::NEAR_WORK_BITS;
 use super::height::Conic;
-use super::{
-    Arc, Branch, CurvePoint, Frame, Pair, PairCurve, PieceEnds, PointKind, Ruling, curve_of,
-};
+use super::{Arc, Branch, CurvePoint, Frame, Pair, PairCurve, PieceEnds, PointKind, Ruling};
 use crate::{CylinderRat, NumDef, Orient};
 
 /// **The place of each point in `c`'s chart order** — the angle about its axis, the seam first,
@@ -79,18 +77,38 @@ pub fn restate(from: [&CylinderRat; 2], to: [&CylinderRat; 2]) -> Option<Restate
     } else {
         return None;
     };
-    let read = |pair: &Pair| match curve_of(pair) {
+    let [pair, pair_to] = [from, to].map(|[a, b]| Pair::new(a, b));
+    let (curve, curve_to) = (pair.curve(), pair_to.curve());
+    restated((&pair, &curve), (&pair_to, &curve_to), swapped)
+}
+
+/// **[`restate`] between two readings already made**, of the same two cylinders as stated in one
+/// order and in the other: each a pair and its curve.
+pub fn exchanged(from: (&Pair, &PairCurve), to: (&Pair, &PairCurve)) -> Option<Restated> {
+    restated(from, to, true)
+}
+
+fn restated(
+    (pair, curve): (&Pair, &PairCurve),
+    (pair_to, curve_to): (&Pair, &PairCurve),
+    swapped: bool,
+) -> Option<Restated> {
+    let (
         PairCurve::Curve {
             points,
             arcs,
             pieces,
-        } => Some((points, arcs, pieces)),
-        PairCurve::OneSurface | PairCurve::Lines(_) => None,
+        },
+        PairCurve::Curve {
+            points: points_to,
+            arcs: arcs_to,
+            pieces: pieces_to,
+        },
+    ) = (curve, curve_to)
+    else {
+        return None;
     };
-    let [pair, pair_to] = [from, to].map(|[a, b]| Pair::new(a, b));
-    let (points, arcs, pieces) = read(&pair)?;
-    let (points_to, arcs_to, pieces_to) = read(&pair_to)?;
-    let finder = Finder::new(&pair_to, &arcs_to, &points_to);
+    let finder = Finder::new(pair_to, arcs_to, points_to);
 
     let isolated = |p: &CurvePoint| p.kind == PointKind::Isolated;
     let mut points_out: Vec<Option<usize>> = points
@@ -98,9 +116,9 @@ pub fn restate(from: [&CylinderRat; 2], to: [&CylinderRat; 2]) -> Option<Restate
         .map(|p| points_to.iter().position(isolated).filter(|_| isolated(p)))
         .collect();
     let mut pieces_out = Vec::with_capacity(pieces.len());
-    for piece in &pieces {
+    for piece in pieces {
         let (branch, forward) = piece.branches[0];
-        let ruling = pair.frame.ruling_between(arcs[branch.arc].ends(&points));
+        let ruling = pair.frame.ruling_between(arcs[branch.arc].ends(points));
         let heights = pair.heights(&ruling).expect("the axes are not parallel");
         let z = &heights[usize::from(branch.upper)];
         let there = finder.branch_of(&pair.frame.point(&ruling, z));

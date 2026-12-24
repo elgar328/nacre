@@ -3,7 +3,10 @@
 use super::*;
 use crate::arrangement::cyl_chart::{Chart, Line, branches, chart_of, regions};
 use crate::fixtures::{cuboid, cylinder_with_seam};
-use nacre_exact::cylinder_pair::Frame;
+use crate::planes::LateralCrossing;
+use nacre_exact::cylinder_pair::{
+    Frame, Pair, PairCurve, PairMeet, PieceEnds, plane_cylinder_pair,
+};
 use nacre_exact::{BigRat, NumDef, Rat};
 
 type V = [f64; 3];
@@ -308,13 +311,14 @@ const X: V = [1.0, 0.0, 0.0];
 const Y: V = [0.0, 1.0, 0.0];
 const Z: V = [0.0, 0.0, 1.0];
 
-#[test]
-fn every_cell_beside_a_crossing_is_what_the_solids_say() {
+/// The layouts: a name, two solids, and what each crossed class's faces read as ([`word`]) in the
+/// Fuse, the two Cuts and the Common.
+fn rows() -> Vec<(&'static str, Body, Body, Vec<[&'static str; 4]>)> {
     let boss = |seam| Body(Prim::Rod([0.0; 3], Z, seam, 1.0, 4.0), vec![]);
     let pin = |o, d, s, r, h| Body(Prim::Rod(o, d, s, r, h), vec![]);
     let up = [-0.28, 0.0, 0.96];
     let tilt = [0.96, 0.0, 0.28];
-    let rows: Vec<(&str, Body, Body, Vec<[&str; 4]>)> = vec![
+    vec![
         (
             "through",
             boss(X),
@@ -583,8 +587,12 @@ fn every_cell_beside_a_crossing_is_what_the_solids_say() {
             pin([-0.2, 0.1, 2.5], X, Z, 0.5, 3.0),
             vec![["+-o", "+-o", "o", "o"], ["+-", "+-", "+-", "+-"]],
         ),
-    ];
-    for (name, a, b, faces) in &rows {
+    ]
+}
+
+#[test]
+fn every_cell_beside_a_crossing_is_what_the_solids_say() {
+    for (name, a, b, faces) in &rows() {
         for (kind, swap, col) in [
             (BoolKind::Fuse, false, 0),
             (BoolKind::Fuse, true, 0),
@@ -604,6 +612,105 @@ fn every_cell_beside_a_crossing_is_what_the_solids_say() {
             assert_eq!(seen, want, "{name}, {kind:?}, swapped {swap}");
         }
     }
+}
+
+/// **The two classes of a crossing name each piece alike, and say how each runs it** — held against
+/// the points of the pieces themselves: the anchor of the piece, and where planes just beside the
+/// anchor cut it, are on the piece the name says in the lower class's reading and on no other, and
+/// come there in the order, or against the order, the record says.
+#[test]
+fn both_readings_of_a_crossing_name_its_pieces_alike() {
+    let (mut renamed, mut ways) = (0, [0; 2]);
+    for (name, a, b, _) in &rows() {
+        for (a, b) in [(a, b), (b, a)] {
+            let mut m = Model::new();
+            let (sa, sb) = (a.build(&mut m), b.build(&mut m));
+            let setup = plane_index_setup(&m, sa, sb).expect("the crossing is recorded");
+            for (j, high) in setup.cyls.iter().enumerate() {
+                for y in high.crossings.iter().filter(|y| y.other < j) {
+                    let low = &setup.cyls[y.other];
+                    let x = low
+                        .crossings
+                        .iter()
+                        .find(|x| {
+                            let places = |x: &LateralCrossing| -> Vec<usize> {
+                                x.pieces.iter().map(|p| p.place).collect()
+                            };
+                            x.other == j && x.by != y.by && places(x) == places(y)
+                        })
+                        .unwrap_or_else(|| panic!("{name}: the other class's record"));
+                    assert!(x.pieces.iter().all(|p| p.local == p.place && p.same));
+                    // The curve, solved again as the higher class states it.
+                    let pair = Pair::new(&high.def, &low.def);
+                    let curve = pair.curve();
+                    let PairCurve::Curve { points, pieces, .. } = &curve else {
+                        panic!("{name}: a curve")
+                    };
+                    for p in &y.pieces {
+                        let PieceEnds::Closed { anchor, .. } = pieces[p.local].ends else {
+                            panic!("{name}: a closed piece")
+                        };
+                        let start = &points[anchor].at;
+                        let mut on = vec![start.clone()];
+                        for axis in 0..3 {
+                            let c = start[axis].nearest_f64().expect("a coordinate");
+                            for d in [-0.03, 0.03] {
+                                let mut plane = [Rat::from_int(0); 4];
+                                plane[axis] = Rat::from_int(1);
+                                plane[3] = Rat::from_decimal(-((c + d) * 1e3).round() / 1e3)
+                                    .expect("a decimal");
+                                let PairMeet::Points(cut) =
+                                    plane_cylinder_pair(&plane, &high.def, &low.def)
+                                else {
+                                    panic!("{name}: a plane that holds the curve")
+                                };
+                                on.extend(
+                                    cut.into_iter()
+                                        .filter(|q| curve.place(&pair, p.local, q).is_some()),
+                                );
+                            }
+                        }
+                        let here = |q: &[NumDef; 3]| curve.place(&pair, p.local, q).expect("on it");
+                        on.sort_by(|q, r| here(q).order(&here(r)).expect("one piece"));
+                        on.dedup_by(|q, r| {
+                            here(q).order(&here(r)) == Some(std::cmp::Ordering::Equal)
+                        });
+                        assert!(on.len() >= 3, "{name}: {} points", on.len());
+                        let there: Vec<_> = on
+                            .iter()
+                            .map(|q| {
+                                let PairCurve::Curve { pieces, .. } = &x.curve else {
+                                    panic!("{name}: a curve")
+                                };
+                                let mut on =
+                                    (0..pieces.len()).filter_map(|i| x.curve.place(&x.pair, i, q));
+                                let at = on.next().expect("on the curve");
+                                assert_eq!(at.piece, p.place, "{name}: which piece");
+                                assert!(on.next().is_none(), "{name}: on one piece");
+                                at
+                            })
+                            .collect();
+                        // Round the piece once, the other reading turns back once: at its own start.
+                        let falls = (0..there.len())
+                            .filter(|&i| {
+                                let next = &there[(i + 1) % there.len()];
+                                there[i].order(next) == Some(std::cmp::Ordering::Greater)
+                            })
+                            .count();
+                        let same = falls == 1;
+                        assert!(same || falls == there.len() - 1, "{name}: {falls} falls");
+                        assert_eq!(p.same, same, "{name}: the way it runs");
+                        renamed += usize::from(p.local != p.place);
+                        ways[usize::from(same)] += 1;
+                    }
+                }
+            }
+        }
+    }
+    assert!(
+        renamed > 0 && ways.iter().all(|&w| w > 0),
+        "pieces under two numbers {renamed}, run the two ways {ways:?}"
+    );
 }
 
 /// **A section across the curve is refused before the arrangement** — one that no boundary of either

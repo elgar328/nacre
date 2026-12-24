@@ -15,7 +15,7 @@ fn crossing() -> Chart {
 }
 
 fn arc(line: usize, unit: usize, ccw: bool) -> Edge {
-    Edge::Arc { line, unit, ccw }
+    Edge::Line { line, unit, ccw }
 }
 
 /// Which of `outs` the walk leaves by, arriving by `came` — the cycle loop's own reading.

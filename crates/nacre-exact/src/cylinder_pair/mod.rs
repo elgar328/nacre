@@ -35,9 +35,8 @@ pub use curve::{
 };
 pub use place::{PiecePlace, PlaceKind, Stretch};
 pub use plane::{PairMeet, plane_cylinder_pair};
-pub use restate::{Restated, chart_ranks, restate};
+pub use restate::{Restated, chart_ranks, exchanged, restate};
 
-use curve::curve_of;
 use height::Conic;
 
 use crate::{BigRat, CylinderRat, NumDef, Orient, Rat};

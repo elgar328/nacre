@@ -14,9 +14,10 @@
 
 use super::*;
 use crate::combinatorics::{Carrier, LateralLoop, NamedRing, StatedPoint};
-use crate::planes::LateralCrossing;
+use crate::planes::{CrossingPiece, LateralCrossing};
 use nacre_exact::cylinder_pair::{
-    Frame, Pair, PairCurve, PairMeet, PieceEnds, PointKind, pair_curve, plane_cylinder_pair,
+    Frame, Pair, PairCurve, PairMeet, PieceEnds, PointKind, exchanged, pair_curve,
+    plane_cylinder_pair,
 };
 use nacre_exact::{NumDef, Rat};
 use nacre_geom::intersect::RingSide;
@@ -179,7 +180,8 @@ fn planes_near(jd: &Judge<'_, WorkingPlane>, pair: [&WorkingCyl; 2]) -> Option<V
 }
 
 /// The crossing of two faces that share a point, as `a`'s class states it: its own cylinder first,
-/// so that a branch is a graph over its own rulings.
+/// so that a branch is a graph over its own rulings. `a`'s is the class with the lower index, whose
+/// reading names the pieces.
 ///
 /// `None` unless what they share is whole closed pieces of the curve and nothing else — each then
 /// decided by its anchor. It is, where none of `planes` puts a point of the curve on both faces
@@ -218,7 +220,11 @@ fn crossing(
         if let PieceEnds::Closed { anchor, .. } = piece.ends
             && both.hold(&points[anchor].at).ok()?
         {
-            on_both.push(i);
+            on_both.push(CrossingPiece {
+                local: i,
+                place: i,
+                same: true,
+            });
         }
     }
     Some(LateralCrossing {
@@ -230,8 +236,37 @@ fn crossing(
     })
 }
 
-/// The crossings of `pairs`, each by the class it is recorded on: a crossing is stated once for each
-/// of its two cylinders, and the two statements hold as many pieces.
+/// The crossing `x` of the class `at` as the other class reads it, the pieces carried over rather
+/// than decided again. `None` where the two readings are not of one curve.
+fn mirrored(
+    x: &LateralCrossing,
+    at: usize,
+    by: SolidSide,
+    a: &CylinderRat,
+    b: &CylinderRat,
+) -> Option<LateralCrossing> {
+    let pair = Pair::new(b, a);
+    let curve = pair.curve();
+    let there = exchanged((&x.pair, &x.curve), (&pair, &curve))?;
+    let pieces = x
+        .pieces
+        .iter()
+        .map(|p| {
+            let &(local, same) = there.pieces.get(p.local)?;
+            Some(CrossingPiece { local, same, ..*p })
+        })
+        .collect::<Option<_>>()?;
+    Some(LateralCrossing {
+        other: at,
+        by,
+        pair,
+        curve,
+        pieces,
+    })
+}
+
+/// The crossings of `pairs`, each by the class it is recorded on: a crossing is read once, on the
+/// class with the lower index, and stated on the other by the same pieces.
 fn crossings(
     model: &Model,
     setup: &PlaneSetup,
@@ -243,6 +278,8 @@ fn crossings(
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
     let mut faces: HashMap<usize, Vec<(SolidSide, LateralFace<'_>)>> = HashMap::new();
     for &(i, j) in pairs {
+        debug_assert!(i < j, "the lower class first");
+        let mut planes = None;
         for k in [i, j] {
             if let Entry::Vacant(row) = faces.entry(k) {
                 row.insert(lateral_faces_of(model, setup, &jd, cyls, k)?);
@@ -253,14 +290,18 @@ fn crossings(
                 if side_a == side_b || !faces_share_a_point(&jd, a, b).or_reject()? {
                     continue;
                 }
-                let planes = planes_near(&jd, [&cyls[i], &cyls[j]]).ok_or_else(contact)?;
-                let read =
-                    |a, b, other, by| crossing(&jd, a, b, other, by, &planes).ok_or_else(contact);
-                let x = read(a, b, j, *side_b)?;
-                let y = read(b, a, i, *side_a)?;
-                if x.pieces.is_empty() || x.pieces.len() != y.pieces.len() {
-                    return Err(reject(RejectReason::CylinderStagesDisagree));
+                let planes = match &planes {
+                    Some(near) => near,
+                    None => {
+                        planes.insert(planes_near(&jd, [&cyls[i], &cyls[j]]).ok_or_else(contact)?)
+                    }
+                };
+                let x = crossing(&jd, a, b, j, *side_b, planes).ok_or_else(contact)?;
+                let stages = || reject(RejectReason::CylinderStagesDisagree);
+                if x.pieces.is_empty() {
+                    return Err(stages());
                 }
+                let y = mirrored(&x, i, *side_a, a.def, b.def).ok_or_else(stages)?;
                 out.extend([(i, x), (j, y)]);
             }
         }

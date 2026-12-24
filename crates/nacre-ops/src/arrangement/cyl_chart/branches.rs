@@ -11,14 +11,14 @@
 //! and its place in the order of the slabs between.
 
 use super::*;
-use nacre_exact::cylinder_pair::{Frame, Ruling};
+use nacre_exact::cylinder_pair::{Branch, Frame, Ruling};
 
 /// One branch on this chart: its line, and the first and last events of its arc — `None` over every
 /// ruling.
 struct Drawn<'c> {
     line: usize,
     crossing: &'c LateralCrossing,
-    upper: bool,
+    branch: Branch,
     span: Option<[usize; 2]>,
 }
 
@@ -46,8 +46,8 @@ pub(super) fn draw(
 
     let mut lines = Vec::new();
     for (x, crossing) in cyl.crossings.iter().enumerate() {
-        for &piece in &crossing.pieces {
-            for &(branch, _) in &crossing.piece(piece).branches {
+        for piece in &crossing.pieces {
+            for &(branch, _) in &crossing.piece(piece.local).branches {
                 lines.push((x, branch));
             }
         }
@@ -71,7 +71,7 @@ pub(super) fn draw(
         drawn.push(Drawn {
             line: chart.lines.len(),
             crossing,
-            upper: branch.upper,
+            branch,
             span,
         });
         chart.lines.push(Line::Branch {
@@ -104,10 +104,10 @@ pub(super) fn draw(
         let height_order = |&a: &usize, &b: &usize| -> Result<Ordering, RejectReason> {
             let against = |l: usize, d: &Drawn<'_>| {
                 let w = chart.section(l).and_then(|c| jd.world_rat(c))?;
-                let order = d
-                    .crossing
-                    .pair
-                    .section_beside_branch(&w, d.upper, r, Toward::At)?;
+                let order =
+                    d.crossing
+                        .pair
+                        .section_beside_branch(&w, d.branch.upper, r, Toward::At)?;
                 // A crossing meets no section.
                 order.is_ne().then_some(order)
             };
@@ -118,7 +118,7 @@ pub(super) fn draw(
                 (Some(x), Some(y)) => x
                     .crossing
                     .pair
-                    .branch_beside_branch(x.upper, &y.crossing.pair, y.upper, r)
+                    .branch_beside_branch(x.branch.upper, &y.crossing.pair, y.branch.upper, r)
                     // Two branches at one height are one curve's, turning.
                     .filter(|o| o.is_ne() || std::ptr::eq(x.crossing, y.crossing)),
             }
@@ -142,7 +142,7 @@ pub(super) fn draw(
                 .filter(|d| d.span.is_none_or(|s| passes(s, e, n, true)))
                 .map(|d| d.line),
         );
-        order.sort_by_key(|&l| (height[l], of(l).is_some_and(|d| d.upper)));
+        order.sort_by_key(|&l| (height[l], of(l).is_some_and(|d| d.branch.upper)));
         chart.slabs[e] = order;
         if let Some(ev) = chart.events.get_mut(e) {
             ev.height = height;

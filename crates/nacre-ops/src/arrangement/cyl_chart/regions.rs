@@ -49,7 +49,7 @@ type Corner = (usize, usize);
 enum Edge {
     /// Along line `line`, over slab `unit` (from event `unit` to `unit + 1`); `ccw` when the
     /// region lies above the line.
-    Arc { line: usize, unit: usize, ccw: bool },
+    Line { line: usize, unit: usize, ccw: bool },
     /// Along the ruling at event `station`, from height `lo` to `hi`; `up` when the region
     /// lies on the station's −θ side (the cell whose slab *ends* at the station).
     Ruling {
@@ -81,12 +81,12 @@ pub(crate) struct Regions {
 /// named by `(unit, line)` for the slab's height order ([`Chart::rank`]), or along the ruling.
 fn way_of(e: Edge) -> ChartWay<(usize, usize)> {
     match e {
-        Edge::Arc {
+        Edge::Line {
             line,
             unit,
             ccw: true,
         } => ChartWay::East((unit, line)),
-        Edge::Arc {
+        Edge::Line {
             line,
             unit,
             ccw: false,
@@ -296,7 +296,7 @@ pub(crate) fn regions(
             let u = c.slab;
             let below = c.gap.checked_sub(1).map(|g| in_slab[u][g]);
             if !below.is_some_and(in_c) {
-                edges.push(Edge::Arc {
+                edges.push(Edge::Line {
                     line: c.lines[0],
                     unit: u,
                     ccw: true,
@@ -304,7 +304,7 @@ pub(crate) fn regions(
             }
             let above = in_slab[u].get(c.gap + 1).copied();
             if !above.is_some_and(in_c) {
-                edges.push(Edge::Arc {
+                edges.push(Edge::Line {
                     line: c.lines[1],
                     unit: u,
                     ccw: false,
@@ -335,7 +335,7 @@ pub(crate) fn regions(
         // Sorted by where each edge lies — a line's place in its slab, a ruling's lower height —
         // so the cycles start where they always have.
         edges.sort_by_key(|e| match *e {
-            Edge::Arc { line, unit, ccw } => (0, chart.rank(unit, line), unit, usize::from(ccw)),
+            Edge::Line { line, unit, ccw } => (0, chart.rank(unit, line), unit, usize::from(ccw)),
             Edge::Ruling {
                 station, lo, up, ..
             } => (1, lo, station, usize::from(up)),
@@ -393,8 +393,8 @@ impl Regions {
         let turn = |cyc: &Vec<Edge>| {
             cyc.iter()
                 .map(|e| match *e {
-                    Edge::Arc { ccw: true, .. } => 1,
-                    Edge::Arc { ccw: false, .. } => -1,
+                    Edge::Line { ccw: true, .. } => 1,
+                    Edge::Line { ccw: false, .. } => -1,
                     Edge::Ruling { .. } => 0,
                 })
                 .sum::<i64>()
@@ -410,7 +410,7 @@ impl Regions {
 /// The corners a directed edge runs from and to.
 fn ends(chart: &Chart, e: Edge) -> (Corner, Corner) {
     let (a, b, forward) = match e {
-        Edge::Arc { line, unit, ccw } => {
+        Edge::Line { line, unit, ccw } => {
             let next = (unit + 1) % chart.slabs.len();
             (
                 (unit, chart.height(unit, line)),
@@ -446,10 +446,10 @@ pub(crate) fn faces(
     let same_run = |a: Edge, b: Edge| -> bool {
         match (a, b) {
             (
-                Edge::Arc {
+                Edge::Line {
                     line: l1, ccw: c1, ..
                 },
-                Edge::Arc {
+                Edge::Line {
                     line: l2, ccw: c2, ..
                 },
             ) => l1 == l2 && c1 == c2,
@@ -493,8 +493,8 @@ pub(crate) fn faces(
             let units_walked: i64 = cyc
                 .iter()
                 .map(|e| match *e {
-                    Edge::Arc { ccw: true, .. } => 1,
-                    Edge::Arc { ccw: false, .. } => -1,
+                    Edge::Line { ccw: true, .. } => 1,
+                    Edge::Line { ccw: false, .. } => -1,
                     Edge::Ruling { .. } => 0,
                 })
                 .sum();
@@ -507,7 +507,7 @@ pub(crate) fn faces(
         let mut bounds: Vec<(Bound, i64)> = Vec::new();
         let mut lowest_bottom: Option<usize> = None;
         // The bottom of the component's first cell — the lowest of its slab — is a boundary.
-        let bottom = Edge::Arc {
+        let bottom = Edge::Line {
             line: cells[members[0]].lines[0],
             unit: cells[members[0]].slab,
             ccw: true,
@@ -531,7 +531,7 @@ pub(crate) fn faces(
                 let (ca, _) = ends(chart, run[0]);
                 let (_, cb) = ends(chart, *run.last().expect("a run has an edge"));
                 match run[0] {
-                    Edge::Arc { line, ccw, .. } => {
+                    Edge::Line { line, ccw, .. } => {
                         let c = class_on(line).ok_or_else(split_disagrees)?;
                         let full = ns == 0 || run.len() == ns;
                         // An uncut rim is the assembly's closed edge — whole or nothing.

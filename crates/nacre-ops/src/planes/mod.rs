@@ -721,8 +721,24 @@ pub(crate) struct LateralCrossing {
     /// The two cylinders, this one first.
     pub(crate) pair: nacre_exact::cylinder_pair::Pair,
     pub(crate) curve: PairCurve,
-    /// The pieces on both faces, by their index in `curve`.
-    pub(crate) pieces: Vec<usize>,
+    /// The pieces on both faces.
+    pub(crate) pieces: Vec<CrossingPiece>,
+}
+
+/// **One piece of the curve two classes share, as one of them reads it and by the name both use** —
+/// the reading of the class with the lower index first is the name's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct CrossingPiece {
+    /// Its index in this reading's [`LateralCrossing::curve`].
+    pub(crate) local: usize,
+    /// Its index in the lower class's reading.
+    // Read by the tests alone until a face is bounded by a piece.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) place: usize,
+    /// Whether the two readings run it the same way.
+    // As `place`.
+    #[cfg_attr(not(test), allow(dead_code))]
+    pub(crate) same: bool,
 }
 
 impl LateralCrossing {
