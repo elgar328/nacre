@@ -38,8 +38,7 @@ pub struct MassProps {
 pub enum PropsError {
     /// A boundary these properties have no value for: a solid with no vertex to bound, a face
     /// whose loop is empty or encloses no area, a solid of zero volume asked for its centroid, or
-    /// a one-edge loop that is not a full circle, or an edge where two cylinders whose axes are not
-    /// parallel meet.
+    /// a one-edge loop that is not a full circle or ellipse.
     UnsupportedBoundary,
 }
 
@@ -208,7 +207,8 @@ pub fn centroid(model: &Model, solid: Handle<Solid>) -> Result<Point3, PropsErro
 ///
 /// **An arc counts as its whole circle** (or ellipse), so a solid with arcs can get
 /// a box wider than itself, never a narrower one: the unit half disk `y ≥ 0` swept
-/// along `z` gets `y ∈ [−1, 1]`. Where the side matters, ask
+/// along `z` gets `y ∈ [−1, 1]`. A stretch of the curve two cylinders share is boxed
+/// a little wide too. Where the side matters, ask
 /// [`centroid`] or the faces ([`face_props`]).
 pub fn bounds(model: &Model, solid: Handle<Solid>) -> Result<(Point3, Point3), PropsError> {
     let solid = model.solid(solid);
@@ -233,7 +233,11 @@ pub fn bounds(model: &Model, solid: Handle<Solid>) -> Result<(Point3, Point3), P
                         // is still a bound.
                         grow(curve.center(), curve.half_extent());
                     }
-                    Curve::PairArc(_) => return Err(PropsError::UnsupportedBoundary),
+                    Curve::PairArc(arc) => {
+                        for p in arc.bounds() {
+                            grow(p, [0.0; 3]);
+                        }
+                    }
                 }
             }
         }
@@ -419,9 +423,6 @@ fn lateral_integrals(
     let (mut mean, mut moment) = ([0.0; 3], [0.0; 3]);
     for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
         for &he in &lp.half_edges {
-            if let Curve::PairArc(_) = edge_curve(model, he) {
-                return Err(PropsError::UnsupportedBoundary);
-            }
             let Some((start, steps)) = edge_steps(model, he) else {
                 continue; // a ruling: nothing across the axis
             };

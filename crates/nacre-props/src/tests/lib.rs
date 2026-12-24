@@ -915,3 +915,97 @@ fn a_rod_with_a_thin_slot_is_measured() {
         measures(&m, s, (volume, area, at), 1.0, 4e-15);
     }
 }
+
+/// **A rod that ends in the side of a large cylinder is measured at its own size**: the piece of a
+/// rod along `x` outside a cylinder whose axis is its radius `R` away, about `z` through
+/// `(−0.8R, −0.6R)`, so the curve the two share is about the origin.
+#[test]
+fn a_rod_cut_off_by_a_large_cylinder_is_measured_at_its_own_size() {
+    let far = 3.0;
+    for big in [5e1, 5e3, 5e6, 5e9] {
+        // Where the large cylinder is at that `y`, and what its side's area is there per area
+        // across `x`; the means over the rod's disk are sums round `y = sin t`, smooth there.
+        let x = |y: f64| -(y * y / big + 1.2 * y) / ((1.0 - (y / big + 0.6).powi(2)).sqrt() + 0.8);
+        let n = 64;
+        let over_disk = |f: &dyn Fn(f64) -> f64| -> f64 {
+            (0..n)
+                .map(|i| ((f64::from(i) + 0.5) * TAU / f64::from(n)).sin_cos())
+                .map(|(s, c)| c * c * f(s) * TAU / f64::from(n))
+                .sum()
+        };
+        let round = |f: &dyn Fn(f64) -> f64| -> f64 {
+            (0..n)
+                .map(|i| ((f64::from(i) + 0.5) * TAU / f64::from(n)).sin())
+                .map(|s| f(s) * TAU / f64::from(n))
+                .sum()
+        };
+        let volume = over_disk(&|y| far - x(y));
+        let slope = |y: f64| 1.0 / (1.0 - (y / big + 0.6).powi(2)).sqrt();
+        let area = PI + round(&|y| far - x(y)) + over_disk(&slope);
+        let center = [
+            over_disk(&|y| (far * far - x(y) * x(y)) / 2.0) / volume,
+            over_disk(&|y| y * (far - x(y))) / volume,
+            0.0,
+        ];
+        let mut m = Model::new();
+        let v = Vector3::from_array;
+        let (along_x, along_z) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let mut cylinder = |p: [f64; 3], axis, seam, r, h| {
+            let p = Point3::from_array(p);
+            nacre_ops::fixtures::cylinder_with_seam(&mut m, p, v(axis), v(seam), r, h).solid
+        };
+        let rod = cylinder([-3.0, 0.0, 0.0], along_x, along_z, 1.0, 3.0 + far);
+        let large = cylinder([-0.8 * big, -0.6 * big, -2.0], along_z, along_x, big, 4.0);
+        let s = nacre_ops::boolean(&mut m, nacre_ops::BoolKind::Cut, rod, large).unwrap()[0];
+        measures(&m, s, (volume, area, center), 1.0, 4e-15);
+    }
+}
+
+/// **A face keeps its own precision where the solid stands at an angle no `f64` holds**: a rod with
+/// one end in the side of a large cylinder, both ways round, and the same solid turned by 30°.
+#[test]
+fn turning_a_solid_turns_the_centroids_of_its_faces() {
+    use nacre_exact::{Angle, Isometry, Rat, Rotation};
+    use nacre_ops::{BoolKind, boolean, fixtures::cylinder};
+    let isometry = Isometry::rotation(Rotation {
+        axis: Axis::Z,
+        pivot: [1, 2, 3].map(Rat::from_int),
+        angle: Angle::from_deg(Rat::from_int(30)).unwrap(),
+    });
+    for big in [5e1, 5e4, 5e9, 5e12] {
+        for large_first in [false, true] {
+            let mut m = Model::new();
+            let v = Vector3::from_array;
+            let mut rod = |p: [f64; 3], axis, r, h| {
+                cylinder(&mut m, Point3::from_array(p), v(axis), r, h).solid
+            };
+            let small = rod([-8.0, 0.0, 0.0], [1.0, 0.0, 0.0], 1.0, 16.0);
+            let large = rod([-big, 0.0, -16.0], [0.0, 0.0, 1.0], big, 32.0);
+            let (a, b) = if large_first {
+                (large, small)
+            } else {
+                (small, large)
+            };
+            let solid = boolean(&mut m, BoolKind::Common, a, b).unwrap()[0];
+            let faces = |m: &Model, s| -> Vec<FaceProps> {
+                let faces = &m.shell(m.solid(s).outer).faces;
+                faces.iter().map(|&f| face_props(m, f).unwrap()).collect()
+            };
+            let before = faces(&m, solid);
+            let turn = Operation::Transform { solid, isometry };
+            let Ok(OpOutput::Transform { solid: turned }) = apply(&mut m, &turn) else {
+                panic!("a turn")
+            };
+            let after = faces(&m, turned);
+            assert_eq!([before.len(), after.len()], [3, 3]);
+            for (was, is) in before.iter().zip(&after) {
+                let at = Point3::from_array(isometry.point_approx(was.centroid.as_array()));
+                assert!(
+                    (is.area / was.area - 1.0).abs() < 4e-15,
+                    "{big}: {was:?} {is:?}"
+                );
+                assert!((is.centroid - at).norm() < 1e-14, "{big}: {was:?} {is:?}");
+            }
+        }
+    }
+}

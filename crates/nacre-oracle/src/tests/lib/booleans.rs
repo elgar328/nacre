@@ -815,9 +815,8 @@ fn two_prisms_on_a_line_of_three_planes_match_occt() {
 
 /// **Two cylinders passing through each other**: a rod through a post, one that bites the post's
 /// side, one wider than the post, one that ends inside it, and one tilted — Fuse, Cut and Common.
-/// nacre has no mass properties for a body with an edge on the two cylinders' curve, so each of its
-/// bodies is measured by OCCT from the STEP it exports, and summed: what is compared is the body
-/// and the curve it is written with.
+/// Each of nacre's bodies is measured twice, by nacre and by OCCT from the STEP it exports, and
+/// both sums are compared with OCCT's own boolean: the second reads the curve as it is written.
 #[test]
 #[ignore = "requires OCCT DRAWEXE (run with --ignored)"]
 fn cylinders_crossing_match_occt() {
@@ -869,10 +868,16 @@ fn cylinders_crossing_match_occt() {
                         let got = occt_props(&step).unwrap();
                         [v + got.volume, a + got.area]
                     });
-                    assert!(
-                        approx(volume, want.volume) && approx(area, want.area),
-                        "{name} {kind:?}: volume {volume}, area {area} vs {want:?}"
-                    );
+                    let own = out.iter().fold([0.0; 2], |[v, a], &s| {
+                        let got = mass_props(&m, s).unwrap();
+                        [v + got.volume, a + got.area]
+                    });
+                    for [volume, area] in [[volume, area], own] {
+                        assert!(
+                            approx(volume, want.volume) && approx(area, want.area),
+                            "{name} {kind:?}: volume {volume}, area {area} vs {want:?}"
+                        );
+                    }
                 });
             }
         }

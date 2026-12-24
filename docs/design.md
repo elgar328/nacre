@@ -431,7 +431,7 @@ pub enum Curve {
 
 판정 술어는 다시 둘로 나뉜다: **명시 좌표점(f64 격자 위)은 direct 술어**(orient3d 등, 좌표를 직접 받음)로, **교차로 정의된 점은 indirect 술어**(implicit point = "어느 원시 요소들의 교차인지"라는 정의를 받아 좌표를 만들지 않고 부호를 정확히 계산 — Attene 2020)로 판정한다. 이유: 교차점을 f64 좌표로 만드는 순간 오차가 끼고, "정확한 direct 술어 × 부정확한 입력 = 부정확한 답"이 되기 때문. indirect 술어는 그 구멍을 닫는다(정의째 받으므로 부정확한 중간 좌표가 없음). 둘은 같은 확장 산술 바닥(`geometry-predicates`)을 공유하며, indirect 층은 `nacre-predicates`가 그 위에 쌓는다 — `indirect_cmp_coord`·`indirect_plane_side` 가 그것이다. indirect predicate가 작동하려면 점이 "정의를 보유"해야 하므로, **점이 정의를 갖는다**는 결정(위상 층 절)이 그 전제다 — 판정이 필요하면 indirect 술어, 좌표가 필요하면 **정의에서 실현한다**(위 `realize_vertex`; 둘은 대체가 아니라 역할 분담).
 
-**STEP 연결.** STEP 의 `intersection_curve`(3D curve + 곡면별 pcurve)에 대응하는 `Curve` 변종은 없다 — `Handle<Surface>` 를 들어야 한다. **«어느 두 곡면의 어느 조각인가»는 간선의 진실**이고, 두 원통의 교선(`Curve::PairArc`)은 두 원통 캐시의 수에서 닫힌 꼴로 평가한다. **근사는 캐시가 아니라 소비자의 것**이다 — STEP 에는 그 곡선의 이름이 없어 내보낼 때 5차 B-스플라인으로 맞추고, 쓴 제어점의 틈을 증명해 불확도에 싣는다(`pair_spline`).
+**STEP 연결.** STEP 의 `intersection_curve`(3D curve + 곡면별 pcurve)에 대응하는 `Curve` 변종은 없다 — `Handle<Surface>` 를 들어야 한다. **«어느 두 곡면의 어느 조각인가»는 간선의 진실**이고, 두 원통의 교선(`Curve::PairArc`)은 두 원통 캐시의 수에서 닫힌 꼴로 평가한다. **근사는 캐시가 아니라 소비자의 것**이다 — STEP 에는 그 곡선의 이름이 없어 내보낼 때 5차 B-스플라인으로 맞추고, 쓴 제어점의 틈을 증명해 불확도에 싣는다(`pair_spline`). 경계를 따라 적분하는 `nacre-props` 는 곡선에 «걸음»(시작점에서의 변위와 작은 변위, `Ellipse::steps`·`PairArc::steps`)만 묻는다 — 큰 반지름이 빠지는 자리는 곡선을 아는 쪽만 고를 수 있다.
 
 ## 위상 층 (`nacre-topo`)
 

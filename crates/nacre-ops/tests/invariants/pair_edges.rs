@@ -521,25 +521,105 @@ fn a_boolean_names_the_edge_it_does_not_trace() {
     }
 }
 
-/// **Measuring such a solid is refused by name**, and not answered from the edge's chord.
+/// **What such a solid measures is what its two cylinders share**: its volume, its area and its
+/// centroid are the integrals', worked out apart from the kernel to thirty digits, whichever
+/// cylinder the curve is counted about and whichever was pushed first.
 #[test]
-fn a_reader_with_no_answer_for_the_curve_says_so() {
+fn a_solid_on_a_pairs_curve_measures_what_the_two_cylinders_share() {
+    // Volume, area, centroid.
+    type Measure = (f64, f64, [f64; 3]);
+    let through: Measure = (
+        120.38028519044843,
+        143.86433294424986,
+        [0.0, 0.9553547140775574, 0.0],
+    );
+    let leaning = (134.58925041832695, 160.84521400050257, through.2);
+    let touching = (
+        1270.6644838213597,
+        672.2534200199484,
+        [0.0, 4.476414773123919, 0.0],
+    );
+    let meeting = (2000.0 / 3.0, 400.0, [0.0; 3]);
+    let halved = (
+        60.190142595224214,
+        109.95262169728166,
+        [0.0, through.2[1], 0.8527582767179898],
+    );
+    let wants = |name: &str| match name {
+        n if n.starts_with("halved") => halved,
+        n if n.contains("leaning") => leaning,
+        n if n.starts_with("through") => through,
+        n if n.starts_with("touching inside") => touching,
+        n if n.starts_with("equal, axes meeting") => meeting,
+        "equal" => (634.827155477119, 391.6148685581301, [0.0, 0.5, 0.0]),
+        "part way" => (
+            63.88372665745928,
+            100.83138544865686,
+            [0.0, 3.4155822041785803, 0.0],
+        ),
+        "part way, halved" => (
+            31.94186332872964,
+            60.52532394147009,
+            [1.7404735867362858, 3.4155822041785803, 0.0],
+        ),
+        other => panic!("no figure for {other}"),
+    };
     for row in rows() {
         let name = row.name;
         let (m, s) = row.built();
+        let got = nacre_props::mass_props(&m, s).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let (volume, area, centroid) = wants(name);
         assert!(
-            matches!(
-                nacre_props::mass_props(&m, s),
-                Err(nacre_props::PropsError::UnsupportedBoundary)
-            ),
-            "{name}"
+            (got.volume - volume).abs() < 4e-15 * volume,
+            "{name}: {got:?}"
         );
+        assert!((got.area - area).abs() < 4e-15 * area, "{name}: {got:?}");
         assert!(
-            matches!(
-                nacre_props::bounds(&m, s),
-                Err(nacre_props::PropsError::UnsupportedBoundary)
-            ),
-            "{name}"
+            (nacre_props::centroid(&m, s).unwrap() - Point3::from_array(centroid)).norm() < 1e-14,
+            "{name}: {got:?}"
         );
+        // Each face on its own, and what they come to.
+        let faces = &m.shell(m.solid(s).outer).faces;
+        let mut sum = 0.0;
+        for &f in faces {
+            sum += nacre_props::face_props(&m, f)
+                .unwrap_or_else(|e| panic!("{name}: {e:?}"))
+                .area;
+        }
+        assert!((sum - area).abs() < 4e-15 * area, "{name}: {sum}");
     }
+}
+
+/// **The box of such a solid holds every edge of it**, and a box of its vertices would not: a whole
+/// branch is farthest out between its ends.
+#[test]
+fn the_box_of_a_solid_on_a_pairs_curve_holds_the_curve() {
+    let mut beyond = 0;
+    for row in rows() {
+        let name = row.name;
+        let (m, s) = row.built();
+        let (lo, hi) = nacre_props::bounds(&m, s).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        let vertices: Vec<_> = m.reachable_from(&[s]).vertices.into_iter().collect();
+        for e in on_a_pair(&m, s) {
+            let Curve::PairArc(arc) = m.edge_curve(e) else {
+                unreachable!()
+            };
+            for k in 0..=64 {
+                let p = arc.point_at(arc.length() * f64::from(k) / 64.0).as_array();
+                for i in 0..3 {
+                    let room = 1e-12;
+                    assert!(
+                        lo.as_array()[i] <= p[i] + room && p[i] <= hi.as_array()[i] + room,
+                        "{name}: {p:?} is out of {lo:?} {hi:?}"
+                    );
+                    beyond += usize::from(
+                        vertices
+                            .iter()
+                            .all(|&v| m.vertex_point(v).as_array()[i] < p[i] - 1e-3),
+                    );
+                }
+            }
+        }
+    }
+    assert!(beyond > 0, "no curve goes past the vertices");
 }

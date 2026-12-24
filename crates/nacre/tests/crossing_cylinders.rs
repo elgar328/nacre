@@ -3,7 +3,6 @@
 
 use nacre::ops::RejectReason;
 use nacre::prelude::*;
-use nacre::props::PropsError;
 
 const PI: f64 = std::f64::consts::PI;
 
@@ -82,8 +81,8 @@ fn mesh_volume(m: &Model, solids: &[Handle<Solid>]) -> f64 {
 }
 
 /// **A branch on a pipe and a drill across a bore, in all three operations.** Each result is valid,
-/// meshes to the volume the closed integral gives, moves and exports. What it does not have yet is
-/// said by name: mass properties, a bounding box, and another boolean on the result.
+/// measures and meshes to the volume the closed integral gives, moves and exports. What it does not
+/// take yet is said by name: another boolean.
 #[test]
 fn a_solid_two_cylinders_cross_on_meshes_moves_and_exports() {
     let r = 0.5;
@@ -137,15 +136,26 @@ fn a_solid_two_cylinders_cross_on_meshes_moves_and_exports() {
                 "{row}: the curve is written"
             );
 
+            let volume: f64 = out.iter().map(|&s| mass_props(&m, s).unwrap().volume).sum();
+            assert!(
+                (volume - want).abs() < 1e-14 * (1.0 + a + b),
+                "{row}: {volume}, want {want}"
+            );
+            let mesh = tessellate(&m, &TessConfig::default()).expect("the mesh");
             for &s in &out {
-                assert!(
-                    matches!(mass_props(&m, s), Err(PropsError::UnsupportedBoundary)),
-                    "{row}"
-                );
-                assert!(
-                    matches!(bounds(&m, s), Err(PropsError::UnsupportedBoundary)),
-                    "{row}"
-                );
+                let (lo, hi) = bounds(&m, s).unwrap_or_else(|e| panic!("{row}: {e:?}"));
+                for f in m.reachable_from(&[s]).faces {
+                    for v in mesh.by_face[&f]
+                        .iter()
+                        .flat_map(|&t| mesh.triangles.get(t).vertices)
+                    {
+                        let p = mesh.vertices.get(v).pos;
+                        assert!(
+                            (0..3).all(|i| lo[i] - 1e-12 <= p[i] && p[i] <= hi[i] + 1e-12),
+                            "{row}: {p:?} is out of {lo:?} {hi:?}"
+                        );
+                    }
+                }
             }
             let other = rod(&mut m, Axis::Z, 1.0, 1.0, [40, 0, 0]);
             assert!(
