@@ -53,13 +53,20 @@ fn check(from: [&CylinderRat; 2], to: [&CylinderRat; 2]) -> Restated {
             let ends = here.arcs[branch.arc].ends(&here.points);
             let read_from = pair.frame.ruling_between(ends);
             let end = ends.map_or(&read_from, |[_, to]| to);
-            let ruling = pair.frame.ruling_between(Some([&read_from, end]));
-            let heights = pair.heights(&ruling).expect("the axes cross");
-            assert_eq!(heights.len(), 2);
-            let p = pair
-                .frame
-                .point(&ruling, &heights[usize::from(branch.upper)]);
-            let (at, z) = pair_to.frame.ruling_of(&p);
+            // Off the other reading's turns, which are on no branch's inside: a curve has few.
+            let mut ruling = pair.frame.ruling_between(Some([&read_from, end]));
+            let (p, at, z) = loop {
+                let heights = pair.heights(&ruling).expect("the axes cross");
+                assert_eq!(heights.len(), 2);
+                let p = pair
+                    .frame
+                    .point(&ruling, &heights[usize::from(branch.upper)]);
+                let (at, z) = pair_to.frame.ruling_of(&p);
+                if pair_to.steepness(&at, &z).sign() != Orient::Zero {
+                    break (p, at, z);
+                }
+                ruling = pair.frame.ruling_between(Some([&ruling, end]));
+            };
             let on = |&&(b, _): &&(Branch, bool)| {
                 let inside = match there.arcs[b.arc].ends(&there.points) {
                     None => true,
@@ -168,6 +175,16 @@ fn a_curve_is_found_in_every_statement_of_it() {
         );
     }
     assert!(turned > 0 && unlike > 0, "{turned} {unlike}");
+}
+
+/// **A point of the curve that is a turn of the other reading**: the ruling halfway along this
+/// piece meets it where the other cylinder's rulings touch it.
+#[test]
+fn a_curve_is_found_past_a_turn_of_the_other_statement() {
+    let c0 = cyl([0, 0, 0], [1, -1, -1], [1, -2, -2], 2);
+    let c1 = cyl([1, 2, 0], [2, -2, 0], [0, 0, -1], 1);
+    let (a, b) = (restated(&c0, 0), restated(&c1, 0));
+    assert_eq!(check([&c0, &c1], [&b, &a]).pieces.len(), 1);
 }
 
 /// The model's corpus, each row in five statements: the other order, and either or both of the
