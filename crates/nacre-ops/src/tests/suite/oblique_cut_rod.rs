@@ -1034,3 +1034,56 @@ fn a_rod_cut_obliquely_at_seventeen_digits_builds_every_kind() {
         }
     });
 }
+
+/// **A box beside a slanted cap is a body of its own**: a component asked whether it lies in another
+/// answers from a point of its face, and on a slanted face that point is on the slant.
+///
+/// The sliver: the rod of radius 1 where `x < −0.7 + 0.15·|z − 1|`, `z ∈ [0, 2]`, its square ends each
+/// cut by a wall that leans over them, with a box `0.06` under its bottom. Its volume is
+/// `2·∫₀¹ S(0.7 − 0.15 s) ds` with `S(d) = acos d − d√(1 − d²)` the segment past `d`. The tube:
+/// radii `1` and `½` between the slants `z = 1 − x/2` and `z = 3 − x/2`, with a box over its upper cap.
+#[test]
+fn a_box_beside_a_slanted_cap_is_a_body_of_its_own() {
+    let apart = [[2, 1, 0]; 2];
+    let area = |d: f64| {
+        let c = (1.0 - d * d).sqrt();
+        d * d.acos() - c + c.powi(3) / 3.0
+    };
+    every_kind_by_identity(
+        |m: &mut Model| {
+            let rod = rod_on(m, [0.0, 3.0], 1.0, [0.0, 2.0]);
+            let wedge = zx_prism(
+                m,
+                &[
+                    (1.0, -0.7),
+                    (9.0, 0.5),
+                    (9.0, 3.0),
+                    (-7.0, 3.0),
+                    (-7.0, 0.5),
+                ],
+            );
+            let sliver = crate::boolean(m, BoolKind::Cut, rod, wedge).expect("the sliver")[0];
+            let below = crate::fixtures::cuboid(m, [-1.5, 2.8, -0.5], [-0.7, 3.2, -0.06]);
+            (sliver, below)
+        },
+        [2.0 / 0.15 * (area(0.7) - area(0.55)), 0.8 * 0.4 * 0.44],
+        apart,
+    );
+    every_kind_by_identity(
+        |m: &mut Model| {
+            let mut tube = rod_on(m, [0.0, 3.0], 1.0, [0.0, 4.0]);
+            let over = [(13.0, -20.0), (60.0, 0.0), (-7.0, 20.0)];
+            let under = [(11.0, -20.0), (-9.0, 20.0), (-60.0, 0.0)];
+            for cut in [over, under] {
+                let tool = zx_prism(m, &cut);
+                tube = crate::boolean(m, BoolKind::Cut, tube, tool).expect("a slant")[0];
+            }
+            let bore = rod_on(m, [0.0, 3.0], 0.5, [-1.0, 5.0]);
+            let tube = crate::boolean(m, BoolKind::Cut, tube, bore).expect("the bore")[0];
+            let above = crate::fixtures::cuboid(m, [0.6, 2.9, 2.85], [0.9, 3.1, 3.2]);
+            (tube, above)
+        },
+        [1.5 * PI, 0.3 * 0.2 * 0.35],
+        apart,
+    );
+}

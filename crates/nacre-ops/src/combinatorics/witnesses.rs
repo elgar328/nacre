@@ -61,8 +61,10 @@ fn face_circle<'a>(
 /// **And two points per chord**: a cap the wall cuts *off* the diameter can be a
 /// segment thinner than any step from the centre reaches (an offset boss's Common, 0.2 deep
 /// against `r/2 = 0.25`), and its corners are pierce names the vertex probe drops — the first
-/// face with no witness at all. On the line through the centre along a chord's normal `n`,
-/// `o − t·n`, the chord is at `t = q = (n·o + d)/|n|²` and the circle at `t² = T = r²/|n|²`
+/// face with no witness at all. The chord's normal `c` in the face's plane is the wall's `n` less
+/// what of it leaves that plane — `n` itself where the wall is upright on the face, and
+/// `|k|²n − (n·k)k` where it leans, `k` the face's normal. On the line through the centre along
+/// it, `o − t·c`, the chord is at `t = q = (n·o + d)/(n·c)` and the circle at `t² = T = r²/|c|²`
 /// (both rational); the far side's point `t = 2qT/(q² + T)` lies beyond the chord (`|t| > |q|`
 /// iff `T > q²`, the chord inside the circle) and inside the circle (`t² < T` iff
 /// `(q² − T)² > 0`), the near side's `t = q/2` between the chord and the centre. A chord through
@@ -145,11 +147,20 @@ fn ring_interior_candidates(
             continue;
         };
         let wn = [w[0], w[1], w[2]];
-        let Some(chord) = (|| {
-            let nn = nacre_exact::dot_rat(&wn, &wn)?;
+        let Some((across, steps, crosses)) = (|| {
+            let leaves = nacre_exact::dot_rat(&wn, &n)?;
+            let across = if leaves == zero {
+                wn
+            } else {
+                nacre_exact::vec_sub_rat(
+                    &nacre_exact::vec_scale_rat(&wn, nacre_exact::dot_rat(&n, &n)?)?,
+                    &nacre_exact::vec_scale_rat(&n, leaves)?,
+                )?
+            };
+            let nn = nacre_exact::dot_rat(&across, &across)?;
             let q = nacre_exact::dot_rat(&wn, centre)?
                 .checked_add(w[3])?
-                .checked_mul(recip(nn)?)?;
+                .checked_mul(recip(nacre_exact::dot_rat(&wn, &across)?)?)?;
             if q == zero {
                 return None; // through the centre: the axis steps' case
             }
@@ -160,16 +171,17 @@ fn ring_interior_candidates(
                 .checked_mul(t_cap)?
                 .checked_mul(recip(q2.checked_add(t_cap)?)?)?;
             let t_near = q.checked_mul(Rat::new(1, 2)?)?;
-            Some([t_far, t_near])
+            Some((across, [t_far, t_near], q2 < t_cap))
         })() else {
             continue;
         };
-        for t in chord {
-            let p = nacre_exact::vec_sub_rat(centre, &nacre_exact::vec_scale_rat(&wn, t)?)?;
-            debug_assert_eq!(
-                nacre_exact::quad::cylinder_radial_side(&p, &def.origin(), &def.dir(), r2),
-                nacre_exact::Orient::Negative,
-                "a chord's near and far points stay strictly inside the circle"
+        for t in steps {
+            let p = nacre_exact::vec_sub_rat(centre, &nacre_exact::vec_scale_rat(&across, t)?)?;
+            debug_assert!(
+                !crosses
+                    || nacre_exact::quad::cylinder_radial_side(&p, &def.origin(), &def.dir(), r2)
+                        == nacre_exact::Orient::Negative,
+                "the near and far points of a chord inside the circle stay strictly inside it"
             );
             out.push(p);
         }
@@ -195,8 +207,10 @@ fn ring_interior_candidates(
 ///
 /// **Which candidate is on the face is one question for every cap**, the one coordinate reading
 /// of a face ([`rational_point_in_face`]): the first it says [`Said::In`] of is the witness, and
-/// every other answer moves to the next candidate. `Err` is that reading's, a producer defect, or
-/// a cap disk on a class its cylinder's axis runs along — two stages disagreeing
+/// every other answer moves to the next candidate. The reading is of the point brought onto the
+/// face's plane, so it is asked only of a point on it: another would be called on the face and cast
+/// its rays from somewhere else. `Err` is that reading's, a producer defect, a candidate off the
+/// plane, or a cap disk on a class its cylinder's axis runs along — two stages disagreeing
 /// ([`CentreFail::Along`]); a centre the class's width or geometry could not form passes the face
 /// over.
 ///
@@ -234,7 +248,8 @@ pub(crate) fn coord_probes(
             },
         };
         let cand = if !f.inner.is_empty() {
-            holed_cap_candidates(def, &centre, f)
+            jd.world_rat(*q)
+                .and_then(|w| holed_cap_candidates(&w, def, &centre, f))
         } else {
             match &f.outer {
                 // A whole circle: the centre alone, strictly inside for any positive radius.
@@ -265,6 +280,12 @@ pub(crate) fn coord_probes(
         };
         let mut on_face = None;
         for c in cand {
+            if jd
+                .world_rat(*q)
+                .is_none_or(|w| nacre_exact::plane_side_rat(&w, &c) != nacre_exact::Orient::Zero)
+            {
+                return Err(reject(RejectReason::CylinderStagesDisagree));
+            }
             if matches!(rational_point_in_face(jd, cyls, *q, &c, f)?, Said::In) {
                 on_face = Some(c);
                 break;
@@ -352,14 +373,16 @@ pub(crate) fn corner_probes(
 /// both norms are, which every prism on a world frame has; a rotated frame has none and the face is
 /// passed over) and `ρ` the half-radius and, per circle hole, the **mid-radius** `(R + r_hole)/2` —
 /// the ring between two concentric rims, in that order: radius by radius, each in the four
-/// directions. Which candidate is *on the face* is [`coord_probes`]' question, the one it asks of
-/// every cap's candidates.
+/// directions. On a cap that leans the step is slid along the axis back into the cap's plane, which
+/// keeps its distance `ρ` from the axis. Which candidate is *on the face* is [`coord_probes`]'
+/// question, the one it asks of every cap's candidates.
 ///
 /// `None`: no rational frame ([`nacre_exact::cyl_unit_frame`] — a `ref_dir` parallel or not
 /// perpendicular to the axis, or a norm that is not rational) or no rational radius — the caller
 /// passes the face over. A candidate whose arithmetic overflows ends the list there: those before
 /// it are still asked.
 fn holed_cap_candidates(
+    plane: &[nacre_exact::Rat; 4],
     def: &nacre_topo::CylinderRat,
     centre: &[nacre_exact::Rat; 3],
     f: &CompFace,
@@ -379,11 +402,17 @@ fn holed_cap_candidates(
             radii.push(big_r.checked_add(h.radius_rat()?)?.checked_mul(half)?);
         }
     }
+    let (n, m) = ([plane[0], plane[1], plane[2]], def.dir());
+    let along = nacre_exact::dot_rat(&n, &m)?;
     let mut out = Vec::new();
     for rho in &radii {
         for u in &dirs {
             let at = || -> Option<[Rat; 3]> {
-                nacre_exact::vec_add_rat(centre, &nacre_exact::vec_scale_rat(u, *rho)?)
+                let step = nacre_exact::vec_scale_rat(u, *rho)?;
+                let rise = nacre_exact::dot_rat(&n, &step)?
+                    .checked_mul(Rat::new(along.denom(), along.numer())?)?;
+                let step = nacre_exact::vec_sub_rat(&step, &nacre_exact::vec_scale_rat(&m, rise)?)?;
+                nacre_exact::vec_add_rat(centre, &step)
             };
             let Some(p) = at() else {
                 return Some(out);
