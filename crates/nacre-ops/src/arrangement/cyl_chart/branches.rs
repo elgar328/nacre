@@ -22,11 +22,11 @@ struct Drawn<'c> {
     span: Option<[usize; 2]>,
 }
 
-/// Whether going round from `from` to `to` — a crossing's arc turns at two rulings, never at one
-/// twice: that would be a singular point — passes `e` — the ends included; `slab` asks of the slab
-/// after event `e`, which `to` ends before.
+/// Whether going round from `from` to `to` passes `e`, the ends included; from an event to itself is
+/// once round. `slab` asks of the slab after event `e`, which `to` ends before.
 fn passes([from, to]: [usize; 2], e: usize, n: usize, slab: bool) -> bool {
-    let (d, len) = ((e + n - from) % n, (to + n - from) % n);
+    let d = (e + n - from) % n;
+    let len = if from == to { n } else { (to + n - from) % n };
     if slab { d < len } else { d <= len }
 }
 
@@ -198,3 +198,7 @@ fn turn(chart: &mut Chart, at: &mut Vec<Ruling>, r: &Ruling) {
         *e += usize::from(*e >= p);
     }
 }
+
+#[cfg(test)]
+#[path = "../../tests/branches.rs"]
+mod tests;

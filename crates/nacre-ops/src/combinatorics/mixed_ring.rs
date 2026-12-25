@@ -25,6 +25,14 @@ pub(crate) enum ArcSpan {
     AtBothEnds,
 }
 
+impl ArcSpan {
+    /// Whether a ray up the axis from below crosses the arc there: half-open `[lo, hi)`, so that
+    /// where arcs follow one another a ruling at a shared end crosses once.
+    pub(crate) fn counts(self) -> bool {
+        matches!(self, ArcSpan::Inside | ArcSpan::AtLo | ArcSpan::AtBothEnds)
+    }
+}
+
 /// The ends of an arc as [`arc_span`] reads them — by **topology**, which the caller knows: an
 /// arc whose two ends are one node is the circle that node cuts, its whole turn, while two ends
 /// that merely stand at one place under two names are a zero-span arc. Coordinates alone cannot

@@ -862,7 +862,8 @@ impl<'a> ChartPoint<'a> {
 /// it is above `x` and `θ_x` is in its span — with a span end exactly at `θ_x` counted by the end
 /// the arc *leaves upward* (`+θ`): `lo` counts, `hi` does not
 /// ([`nacre_geom::intersect::ray_step_crossing`]`(Zero, ±, ±)`), and the ruling at that corner
-/// runs along the ray and never counts. A **ruling** piece is crossed by nothing; `x` on it is
+/// runs along the ray and never counts. A **branch** of a piece of two cylinders' curve is an arc of its
+/// own height, counted the same way. A **ruling** piece is crossed by nothing; `x` on it is
 /// the boundary — asked first whether `x` is on the ruling's line at all, so its ends' heights are
 /// read only for a point on it. Every comparison is one the arrangement already owns: a height by
 /// the one order of two sections ([`ChartPoint::order`] — a rim's or an arc's plane, a ruling end's
@@ -907,9 +908,9 @@ pub(crate) fn loop_parity(
             LateralLoop::Piece(piece) => {
                 for branch in &piece.branches {
                     match x.about_branch(def, &piece.pair, branch)? {
-                        None | Some(Greater) => {}
-                        Some(Less) => crossings += 1,
-                        Some(Equal) => return Ok(RingSide::OnBoundary),
+                        None | Some((_, Greater)) => {}
+                        Some((span, Less)) => crossings += usize::from(span.counts()),
+                        Some((_, Equal)) => return Ok(RingSide::OnBoundary),
                     }
                 }
             }
@@ -935,8 +936,7 @@ pub(crate) fn loop_parity(
                                 return Ok(RingSide::OnBoundary);
                             }
                             // Half-open `[lo, hi)`: a closed arc's node is its `lo`, counted once.
-                            if matches!(span, ArcSpan::Inside | ArcSpan::AtLo | ArcSpan::AtBothEnds)
-                            {
+                            if span.counts() {
                                 crossings += 1;
                             }
                         }
@@ -1013,7 +1013,7 @@ pub(crate) trait OnLateral {
         def: &nacre_topo::CylinderRat,
         pair: &nacre_exact::cylinder_pair::Pair,
         branch: &PieceBranch,
-    ) -> Result<Option<core::cmp::Ordering>, RejectReason>;
+    ) -> Result<Option<(ArcSpan, core::cmp::Ordering)>, RejectReason>;
 }
 
 /// The point the pierce name `n` stands for, exactly or as its box.
@@ -1113,13 +1113,14 @@ impl OnLateral for ChartPoint<'_> {
         def: &nacre_topo::CylinderRat,
         pair: &nacre_exact::cylinder_pair::Pair,
         branch: &PieceBranch,
-    ) -> Result<Option<core::cmp::Ordering>, RejectReason> {
+    ) -> Result<Option<(ArcSpan, core::cmp::Ordering)>, RejectReason> {
         let (line, s) = self
             .generator()
             .ok_or_else(|| self.missing().unwrap_or(RejectReason::WitnessNotRational))?;
         let frame = nacre_exact::cylinder_pair::Frame::new(def);
         let (at, _) = frame.ruling_of(&line.stated_at(s));
-        if !branch.over(&at)? {
+        let span = branch.over(&at)?;
+        if span == ArcSpan::Outside {
             return Ok(None);
         }
         // The section is not along the axis and the branch is over the ruling, so both have a height.
@@ -1129,7 +1130,7 @@ impl OnLateral for ChartPoint<'_> {
             &at,
             nacre_exact::quad::Toward::At,
         )
-        .map(Some)
+        .map(|o| Some((span, o)))
         .ok_or(RejectReason::CylinderStagesDisagree)
     }
 }
@@ -1310,7 +1311,8 @@ pub(crate) fn ruling_meets_lateral(
                     .ruling_of(&at.map(stated))
                     .0;
                 for branch in &piece.branches {
-                    if !branch.over(&on)? {
+                    // Met, not counted: an end of the branch is on it too.
+                    if branch.over(&on)? == ArcSpan::Outside {
                         continue;
                     }
                     let z = piece

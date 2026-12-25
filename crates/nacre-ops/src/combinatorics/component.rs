@@ -56,8 +56,8 @@ pub(crate) struct PieceLoop {
 }
 
 /// One branch of a [`PieceLoop`]: over the rulings of `ends`, both included, the upper crossing with
-/// the other cylinder or the lower; over every ruling where `ends` is `None`. Two branches of one
-/// piece end together at a turn, so a ruling there meets the piece twice at one height.
+/// the other cylinder or the lower; over every ruling where `ends` is `None`, and once round from the
+/// ruling to itself where its two ends are one — no branch is over nothing.
 #[derive(Clone, Debug)]
 pub(crate) struct PieceBranch {
     pub(crate) upper: bool,
@@ -85,17 +85,19 @@ impl PieceLoop {
 }
 
 impl PieceBranch {
-    /// Whether the branch is over the ruling `at`.
+    /// Where the ruling `at` is about the branch: at most once over it, so what counts crossings counts
+    /// an end the way an arc's is counted ([`ArcSpan::counts`]).
     pub(crate) fn over(
         &self,
         at: &nacre_exact::cylinder_pair::Ruling,
-    ) -> Result<bool, RejectReason> {
-        let Some([lo, hi]) = &self.ends else {
-            return Ok(true);
+    ) -> Result<ArcSpan, RejectReason> {
+        let ends = match &self.ends {
+            None => return Ok(ArcSpan::Inside),
+            Some([lo, hi]) if lo.about_seam(hi).is_eq() => ArcEnds::Closed(lo),
+            Some([lo, hi]) => ArcEnds::Open(lo, hi),
         };
         // The order always answers, so a missing span is an arc of none, which no branch is over.
-        span_about_seam(ArcEnds::Open(lo, hi), at, |p, q| Some(p.about_seam(q)))
-            .map(|span| span != ArcSpan::Outside)
+        span_about_seam(ends, at, |p, q| Some(p.about_seam(q)))
             .ok_or(RejectReason::CylinderStagesDisagree)
     }
 }

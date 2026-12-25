@@ -87,7 +87,7 @@ impl OnLateral for StatedPoint<'_> {
         _def: &CylinderRat,
         _pair: &nacre_exact::cylinder_pair::Pair,
         _branch: &PieceBranch,
-    ) -> Result<Option<core::cmp::Ordering>, RejectReason> {
+    ) -> Result<Option<(ArcSpan, core::cmp::Ordering)>, RejectReason> {
         Err(RejectReason::CylinderStagesDisagree)
     }
 }

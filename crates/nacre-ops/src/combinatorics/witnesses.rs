@@ -433,7 +433,8 @@ pub(crate) fn lateral_probes(jd: &Judge<'_, WorkingPlane>, faces: &[CompFace]) -
                     }
                     LateralLoop::Piece(piece) => {
                         for branch in &piece.branches {
-                            if branch.over(at).ok()? {
+                            // Where the branch stands, not how often it is crossed: ends too.
+                            if branch.over(at).ok()? != ArcSpan::Outside {
                                 heights.push(piece.pair.height_on(branch.upper, at)?);
                             }
                         }

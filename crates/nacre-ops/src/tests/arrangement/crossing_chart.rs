@@ -1454,3 +1454,107 @@ fn a_plane_with_no_world_statement_beside_one_cylinder_leaves_the_crossing() {
         }
     }
 }
+
+/// **A point a curve crosses itself at is crossed once on its ruling**: whatever loops its pieces close
+/// into, a place above or below it is on the side the places on the rulings beside are on, and the
+/// point itself is on them. Seen from both cylinders of an eight — on the thin one a branch goes once
+/// round, from the point's ruling to it — and from four seams.
+#[test]
+fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
+    use combinatorics::{ChartPoint, LateralLoop, PieceLoop};
+    use nacre_exact::quad::{CylinderMeet, line_meet_exact};
+    use nacre_geom::intersect::RingSide::{Inside, OnBoundary};
+    let ri = Rat::from_int;
+    let mut seen = [0; 2];
+    // The radii, how far off the post's axis the bar's is, and the loops the pieces close into.
+    for (name, r, s, off, closed) in [
+        ("two ellipses", 5.0, 5.0, 0.0, 7),
+        ("the fat side of an eight", 10.0, 5.0, 5.0, 3),
+        ("the thin side of an eight", 5.0, 10.0, -5.0, 3),
+    ] {
+        for seam in [X, Y, [0.0, -1.0, 0.0], [0.6, 0.8, 0.0]] {
+            let mut m = Model::new();
+            let post = Prim::Rod([0.0, 0.0, -20.0], Z, seam, r, 40.0);
+            let bar = Prim::Rod([-20.0, off, 0.0], X, Z, s, 40.0);
+            let apart = Prim::Box([50.0; 3], [51.0; 3]);
+            let setups = [post, bar].map(|p| {
+                let (a, b) = (p.build(&mut m), apart.build(&mut m));
+                plane_index_setup(&m, a, b).expect("apart")
+            });
+            let [def, other] = [0, 1].map(|i| &setups[i].cyls[0].def);
+            let jd = Judge::new(&setups[0].geom, setups[0].standard, &setups[0].notes);
+            let pair = Pair::new(def, other);
+            let curve = pair.curve();
+            let PairCurve::Curve { pieces, .. } = &curve else {
+                panic!("a curve")
+            };
+            let n = pieces.len();
+            let x = LateralCrossing {
+                other: 1,
+                by: SolidSide::B,
+                pair: pair.clone(),
+                curve: curve.clone(),
+                pieces: Vec::new(),
+            };
+            let mut loops_seen = 0;
+            for set in 1u32..1 << n {
+                let loops: Vec<LateralLoop> = (0..n)
+                    .filter(|i| set >> i & 1 == 1)
+                    .map(|local| {
+                        let piece = crate::planes::CrossingPiece {
+                            local,
+                            place: local,
+                            same: true,
+                        };
+                        LateralLoop::Piece(Box::new(PieceLoop::of(&x, piece)))
+                    })
+                    .collect();
+                // On the ruling over `(a, b)` of the post's section, at the height `z`.
+                let said = |[a, b]: [i128; 2], z: i128| {
+                    let wall = [ri(b), ri(-a), ri(0), ri(0)];
+                    let across = [ri(0), ri(0), ri(1), ri(-z)];
+                    let Ok(CylinderMeet::Pair { line, s }) = line_meet_exact(&wall, &across, def)
+                    else {
+                        panic!("a wall through the axis")
+                    };
+                    let right = |s: &nacre_exact::quad::QuadVal| {
+                        let p = line
+                            .stated_at(s)
+                            .map(|c| c.nearest_f64().expect("a coordinate"));
+                        p[0] * a as f64 + p[1] * b as f64 > 0.0
+                    };
+                    let s = s.into_iter().find(right).expect("one of the two");
+                    combinatorics::loop_parity(
+                        &jd,
+                        def,
+                        &loops,
+                        &ChartPoint::realized(across, line, s),
+                    )
+                };
+                let singular: &[i128] = if name == "two ellipses" {
+                    &[1, -1]
+                } else {
+                    &[1]
+                };
+                let zs = [-12, -2, 2, 12];
+                let beside = |b: i128, d: i128| zs.map(|z| said([d, 100 * b], z).expect("read"));
+                if singular.iter().any(|&b| beside(b, -1) != beside(b, 1)) {
+                    // Pieces that close into no loop part nothing.
+                    continue;
+                }
+                loops_seen += 1;
+                for &b in singular {
+                    assert_eq!(said([0, b], 0), Ok(OnBoundary), "{name}, {seam:?}, {set:b}");
+                    let on = zs.map(|z| said([0, b], z).expect("read"));
+                    assert_eq!(on, beside(b, 1), "{name}, {seam:?}, {set:b}, {b}");
+                    for a in on {
+                        seen[usize::from(a == Inside)] += 1;
+                        assert_ne!(a, OnBoundary);
+                    }
+                }
+            }
+            assert_eq!(loops_seen, closed, "{name}, {seam:?}, pieces {n}");
+        }
+    }
+    assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
+}
