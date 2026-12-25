@@ -38,10 +38,27 @@ pub(crate) enum Def {
         cyl: usize,
         root: crate::combinatorics::QuadRoot,
     },
+    /// A named point of two cylinders' curve, by the plane class through it that the vertex is
+    /// stated on; `None` where none is asked for ([`Def::vertex`]).
     PairPoint {
         cyls: [usize; 2],
         rank: usize,
+        plane: Option<usize>,
     },
+}
+
+/// The named point `rank` of the curve of `on`.
+pub(crate) fn named_point(
+    cyls: &[crate::planes::WorkingCyl],
+    [lo, hi]: [usize; 2],
+    rank: usize,
+) -> Option<&crate::planes::NamedPoint> {
+    cyls[lo]
+        .crossings
+        .iter()
+        .find(|x| x.other == hi)?
+        .named
+        .get(rank)
 }
 
 impl Def {
@@ -58,7 +75,11 @@ impl Def {
         match node.kind() {
             NodeKind::ThreePlane(t) => Def::Three(combinatorics::Canon3::three(t)),
             NodeKind::Pierce { planes, cyl, root } => Def::Pierce { planes, cyl, root },
-            NodeKind::PairPoint { cyls, rank } => Def::PairPoint { cyls, rank },
+            NodeKind::PairPoint { cyls, rank } => Def::PairPoint {
+                cyls,
+                rank,
+                plane: None,
+            },
         }
     }
 
@@ -87,11 +108,50 @@ impl Def {
                 let t = t.planes();
                 Vertex::ThreePlane([planes[t[0]].surf, planes[t[1]].surf, planes[t[2]].surf])
             }
-            Def::PairPoint { cyls: on, rank } => Vertex::PairCurve {
-                cylinders: on.map(|k| cyls[k].surf),
-                rank: u8::try_from(rank)
-                    .map_err(|_| reject(RejectReason::CylinderStagesDisagree))?,
-            },
+            Def::PairPoint {
+                cyls: on,
+                rank,
+                plane,
+            } => {
+                let stages = || reject(RejectReason::CylinderStagesDisagree);
+                let point = named_point(cyls, on, rank).ok_or_else(stages)?;
+                let small = |r: usize| u8::try_from(r).map_err(|_| stages());
+                let cylinders = on.map(|k| cyls[k].surf);
+                // A vertex of the curve needs no plane; any other point of it is on one.
+                let plane = plane.or_else(|| {
+                    let ends = combinatorics::is_curve_end(cyls, on, rank);
+                    (!ends).then(|| point.planes.first().copied()).flatten()
+                });
+                match plane {
+                    None => Vertex::PairCurve {
+                        cylinders,
+                        rank: small(rank)?,
+                    },
+                    Some(c) => {
+                        let w = jd
+                            .world_rat(c)
+                            .ok_or_else(|| reject(planes[c].world_absent()))?;
+                        let nacre_exact::cylinder_pair::PairMeet::Points(at) =
+                            nacre_exact::cylinder_pair::plane_cylinder_pair(
+                                &w,
+                                &cyls[on[0]].def,
+                                &cyls[on[1]].def,
+                            )
+                        else {
+                            return Err(stages());
+                        };
+                        let rank = at
+                            .iter()
+                            .position(|p| combinatorics::same_place(p, &point.at))
+                            .ok_or_else(stages)?;
+                        Vertex::CylinderPair {
+                            plane: planes[c].surf,
+                            cylinders,
+                            rank: small(rank)?,
+                        }
+                    }
+                }
+            }
             Def::Pierce {
                 planes: p2,
                 cyl,
@@ -304,7 +364,7 @@ impl Bound {
                 plane: *plane,
                 ccw: *ccw,
             }),
-            (&Bound::Piece { name, forward }, ClassIx::Cyl(cyl)) if name.cyls.contains(&cyl) => {
+            (&Bound::Piece { name, forward }, ClassIx::Cyl(cyl)) if name.cyls().contains(&cyl) => {
                 Ok(FaceBound::Piece { name, forward })
             }
             (Bound::Circle { .. }, ClassIx::Cyl(_))

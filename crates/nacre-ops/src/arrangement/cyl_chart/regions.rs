@@ -4,11 +4,11 @@
 //! → emitted cells → **connected components** → the boundary of each component → the boundary's
 //! runs cut into the **neighbouring class's own pieces** (a rim's arcs between its cut nodes, a
 //! wall's ruling pieces) → cycles → a `Bound`. A cycle along another cylinder's curve is whole
-//! pieces of it and is cut at the points the curve crosses itself at alone ([`along_pieces`]). A band, a panel, a chain rim, a hole and a
-//! notched panel are one thing here: a component and its boundary cycles. There is no band /
-//! panel dispatch, no both-rims-cut rule and no run ladder — a per-interval vocabulary
-//! cannot spell a region that crosses a line transversally in one slab and ends on it in another:
-//! the corner it asks for is a node no class has.
+//! stretches of it, each from one named point to the next ([`along_stretch`]). A band, a panel, a
+//! chain rim, a hole and a notched panel are one thing here: a component and its boundary cycles.
+//! There is no band / panel dispatch, no both-rims-cut rule and no run ladder — a per-interval
+//! vocabulary cannot spell a region that crosses a line transversally in one slab and ends on it in
+//! another: the corner it asks for is a node no class has.
 //!
 //! **Two cells are neighbours across an event where they share more than a point of its
 //! generator** ([`across`]). A branch is over some slabs only, so a gap has no number that holds
@@ -38,7 +38,6 @@ use crate::draft::{Bound, LocalFace, Ring};
 use crate::planes::{ClassIx, LateralCrossing, PieceName, WorkingPlane};
 use crate::tolerant::Judge;
 use crate::{BoolError, OrReject, RejectReason, reject};
-use nacre_exact::cylinder_pair::PieceEnds;
 
 /// A corner of the chart: `(event, height)` — a line's height on the event's generator
 /// ([`super::Event::height`]), so lines that meet there share it.
@@ -428,105 +427,55 @@ fn ends(chart: &Chart, e: Edge) -> (Corner, Corner) {
     if forward { (a, b) } else { (b, a) }
 }
 
-/// **A cycle along another cylinder's curve, as a bound** — whole pieces of the curve, each walked
-/// once and one way, on class `k`'s chart: one closed piece, or a ring of pieces whose corners are
-/// the points the curve crosses itself at. `None` for a cycle along no such curve. A crossing meets
-/// no section, no ruling and no other crossing ([`super::branches`]), so a cycle that is on a piece
-/// and leaves it short of its end is the stages disagreeing.
-fn along_pieces(
+/// **The stretch of another cylinder's curve an edge is on** — its crossing and place among that
+/// crossing's stretches, and whether it is walked the way the stretch runs.
+fn stretch_of(
+    chart: &Chart,
+    crossings: &[LateralCrossing],
+    e: Edge,
+) -> Option<(usize, usize, bool)> {
+    let Edge::Line { line, ccw, .. } = e else {
+        return None;
+    };
+    let super::Line::Branch {
+        crossing,
+        piece,
+        leg,
+    } = chart.lines[line]
+    else {
+        return None;
+    };
+    let along = crossings[crossing].pieces[piece].legs[leg].along;
+    Some((crossing, piece, ccw == along))
+}
+
+/// **A run along a stretch of another cylinder's curve, as a wall** of class `k`'s face — the whole
+/// stretch, walked once: a named point ends it, and nothing else leaves it.
+fn along_stretch(
     k: usize,
     chart: &Chart,
     crossings: &[LateralCrossing],
-    cyc: &[Edge],
-) -> Result<Option<Bound>, BoolError> {
-    // The crossing and the piece an edge is on, and whether it is walked the way the piece runs.
-    let on = |e: Edge| {
-        let Edge::Line { line, ccw, .. } = e else {
-            return None;
-        };
-        let super::Line::Branch { crossing, branch } = chart.lines[line] else {
-            return None;
-        };
-        let x = &crossings[crossing];
-        x.pieces.iter().enumerate().find_map(|(p, piece)| {
-            let run = &x.piece(piece.local).branches;
-            let &(_, along) = run.iter().find(|&&(b, _)| b == branch)?;
-            Some((crossing, p, ccw == along))
+    run: &[Edge],
+) -> Result<(PieceName, bool), BoolError> {
+    let (x, p, way) = stretch_of(chart, crossings, run[0]).ok_or_else(split_disagrees)?;
+    let piece = &crossings[x].pieces[p];
+    // A walk takes an edge once, so as many edges as the stretch has slabs are the stretch.
+    let whole = chart
+        .slabs
+        .iter()
+        .flatten()
+        .filter(|&&l| {
+            matches!(chart.lines[l], super::Line::Branch { crossing, piece, .. }
+                if (crossing, piece) == (x, p))
         })
-    };
-    let walked: Vec<Option<_>> = cyc.iter().map(|&e| on(e)).collect();
-    if walked.iter().all(Option::is_none) {
-        return Ok(None);
-    }
-    let walked: Vec<(usize, usize, bool)> = walked
-        .into_iter()
-        .collect::<Option<_>>()
-        .ok_or_else(split_disagrees)?;
-    let n = walked.len();
-    // From where one piece goes on into another; anywhere on a cycle of one.
-    let start = (0..n)
-        .find(|&i| walked[i] != walked[(i + n - 1) % n])
-        .unwrap_or(0);
-    let mut runs: Vec<((usize, usize, bool), usize)> = Vec::new();
-    for i in 0..n {
-        let w = walked[(start + i) % n];
-        match runs.last_mut() {
-            Some((r, len)) if *r == w => *len += 1,
-            _ => runs.push((w, 1)),
-        }
-    }
-    let mut nodes = Vec::with_capacity(runs.len());
-    let mut walls = Vec::with_capacity(runs.len());
-    let mut ends = Vec::with_capacity(runs.len());
-    for &((x, p, way), len) in &runs {
-        let crossing = &crossings[x];
-        let piece = crossing.pieces[p];
-        let of = crossing.piece(piece.local);
-        // A walk takes an edge once, so as many edges as the piece has slabs are the piece.
-        let whole = chart
-            .slabs
-            .iter()
-            .flatten()
-            .filter(|&&l| match chart.lines[l] {
-                super::Line::Branch { crossing, branch } => {
-                    crossing == x && of.branches.iter().any(|&(b, _)| b == branch)
-                }
-                super::Line::Section(_) => false,
-            })
-            .count();
-        if len != whole {
-            return Err(split_disagrees());
-        }
-        let mut cyls = [k, crossing.other];
-        cyls.sort_unstable();
-        let name = PieceName {
-            cyls,
-            place: piece.place,
-        };
-        let forward = way == piece.same;
-        let [from, to] = match of.ends {
-            PieceEnds::Closed { .. } if runs.len() == 1 => {
-                return Ok(Some(Bound::Piece { name, forward }));
-            }
-            PieceEnds::Closed { .. } => return Err(split_disagrees()),
-            PieceEnds::Open { from, to } if way => [from, to],
-            PieceEnds::Open { from, to } => [to, from],
-            PieceEnds::Returns(at) => [at, at],
-        };
-        let node = |i: usize| {
-            Ok(NodeId::pair_point(
-                cyls,
-                crossing.names[i].ok_or_else(split_disagrees)?,
-            ))
-        };
-        nodes.push(node(from)?);
-        ends.push(node(to)?);
-        walls.push(Wall::Piece { name, forward });
-    }
-    if (0..runs.len()).any(|i| ends[i] != nodes[(i + 1) % runs.len()]) {
+        .count();
+    if run.len() != whole {
         return Err(split_disagrees());
     }
-    Ok(Some(Bound::Ring(Ring::new(nodes, walls))))
+    let mut cyls = [k, crossings[x].other];
+    cyls.sort_unstable();
+    let name = PieceName::new(cyls, piece.place, piece.ends);
+    Ok((name, way == piece.same))
 }
 
 /// **Each region as a face**: its cycles cut into the neighbouring classes' own pieces.
@@ -546,6 +495,10 @@ pub(crate) fn faces(
     let units = ns.max(1);
     let inside_kept: Vec<Option<bool>> = reads.iter().map(|r| r.inside_kept).collect();
     let same_run = |a: Edge, b: Edge| -> bool {
+        let of = |e| stretch_of(chart, crossings, e);
+        if of(a).is_some() || of(b).is_some() {
+            return of(a) == of(b);
+        }
         match (a, b) {
             (
                 Edge::Line {
@@ -622,10 +575,6 @@ pub(crate) fn faces(
             if cyc.contains(&bottom) && lowest_bottom.is_none() {
                 lowest_bottom = Some(bounds.len());
             }
-            if let Some(piece) = along_pieces(k, chart, crossings, cyc)? {
-                bounds.push((piece, w));
-                continue;
-            }
             let mut runs: Vec<Vec<Edge>> = Vec::new();
             for &e in cyc {
                 match runs.last_mut() {
@@ -639,8 +588,19 @@ pub(crate) fn faces(
                 runs[0] = last.into_iter().chain(first).collect();
             }
             let mut pieces: Vec<Piece> = Vec::new();
-            let mut whole_rim: Option<(usize, bool)> = None;
+            let mut whole: Option<Bound> = None;
             for run in &runs {
+                if stretch_of(chart, crossings, run[0]).is_some() {
+                    let (name, forward) = along_stretch(k, chart, crossings, run)?;
+                    match crate::combinatorics::piece_nodes(name, forward) {
+                        Some([a, b]) => pieces.push(Piece {
+                            wall: Wall::Piece { name, forward },
+                            ends: (a, b),
+                        }),
+                        None => whole = Some(Bound::Piece { name, forward }),
+                    }
+                    continue;
+                }
                 let (ca, _) = ends(chart, run[0]);
                 let (_, cb) = ends(chart, *run.last().expect("a run has an edge"));
                 match run[0] {
@@ -652,7 +612,7 @@ pub(crate) fn faces(
                             if !full {
                                 return Err(split_disagrees());
                             }
-                            whole_rim = Some((c, ccw));
+                            whole = Some(Bound::Rim { plane: c, ccw });
                             continue;
                         };
                         // A cut rim's pieces are the arcs between its consecutive nodes — the
@@ -748,14 +708,14 @@ pub(crate) fn faces(
                     }
                 }
             }
-            // An uncut rim is a cycle by itself: anything else on its cycle meets the rim, and
-            // a rim something meets is cut — the stages disagree, and the other runs would be
-            // dropped with the rim kept whole.
-            if whole_rim.is_some() && runs.len() > 1 {
+            // An uncut rim is a cycle by itself, and so is a closed piece nothing cuts: anything
+            // else on its cycle meets it, and what something meets is cut — the stages disagree, and
+            // the other runs would be dropped with the rim or the piece kept whole.
+            if whole.is_some() && runs.len() > 1 {
                 return Err(split_disagrees());
             }
-            if let Some((c, ccw)) = whole_rim {
-                bounds.push((Bound::Rim { plane: c, ccw }, w));
+            if let Some(whole) = whole {
+                bounds.push((whole, w));
                 continue;
             }
             // Two pieces close a cycle here, straight or not — a slit's two sides are a digon of
@@ -764,7 +724,7 @@ pub(crate) fn faces(
             // straight ring is the plane's fact, and would call the slit's digon a broken split.)
             let n = pieces.len();
             let self_loop = n == 1
-                && matches!(pieces[0].wall, Wall::Arc { .. })
+                && matches!(pieces[0].wall, Wall::Arc { .. } | Wall::Piece { .. })
                 && pieces[0].ends.0 == pieces[0].ends.1;
             if n < 2 && !self_loop {
                 return Err(split_disagrees());

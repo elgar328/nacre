@@ -115,15 +115,11 @@ fn a_walk_short_of_a_whole_piece_is_refused() {
         panic!("a curve")
     };
     assert_eq!(pieces.len(), 2);
-    let of_piece = |local| crate::planes::CrossingPiece {
-        local,
-        place: local,
-        same: true,
-    };
+    let of_piece = |local| crate::arrangement::pair_contact::whole_piece(&pair, &curve, local);
     let x = LateralCrossing {
         other: 1,
         by: crate::planes::SolidSide::B,
-        names: Vec::new(),
+        named: Default::default(),
         pieces: vec![of_piece(0), of_piece(1)],
         pair,
         curve,
@@ -131,12 +127,13 @@ fn a_walk_short_of_a_whole_piece_is_refused() {
     for local in [0, 1] {
         // Its branches as the chart's lines, over the two slabs of its arc.
         let run = &x.piece(local).branches;
-        let line = |&(branch, _): &_| super::super::Line::Branch {
+        let line = |leg| super::super::Line::Branch {
             crossing: 0,
-            branch,
+            piece: local,
+            leg,
         };
         let chart = Chart {
-            lines: run.iter().map(line).collect(),
+            lines: (0..run.len()).map(line).collect(),
             slabs: vec![(0..run.len()).collect(); 2],
             ..Chart::default()
         };
@@ -144,10 +141,10 @@ fn a_walk_short_of_a_whole_piece_is_refused() {
             .flat_map(|l| [0, 1].map(|unit| arc(l, unit, run[l].1)))
             .collect();
         let crossings = std::slice::from_ref(&x);
-        let read = |cyc: &[Edge]| along_pieces(0, &chart, crossings, cyc);
+        let read = |cyc: &[Edge]| along_stretch(0, &chart, crossings, cyc);
         assert!(matches!(
             read(&walk),
-            Ok(Some(Bound::Piece { name, forward: true })) if name.place == local
+            Ok((name, true)) if name.place() == local
         ));
         for skip in 0..walk.len() {
             let mut short = walk.clone();

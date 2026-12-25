@@ -518,8 +518,9 @@ fn the_line_reader_names_what_stopped_it() {
 #[test]
 fn pieces_are_covered_only_where_every_end_is_placed() {
     use nacre_exact::quad::QuadVal;
-    let v = |n: i128, d: i128| QuadVal::from_rat(Rat::new(n, d).expect("a rational"));
-    let piece = [v(0, 1), v(2, 1)];
+    let q = |n: i128, d: i128| QuadVal::from_rat(Rat::new(n, d).expect("a rational"));
+    let v = |n: i128, d: i128| crate::planes::AxisParam::Quad(q(n, d));
+    let piece = [q(0, 1), q(2, 1)];
     assert!(pieces_cover(
         vec![[v(1, 1), v(2, 1)], [v(0, 1), v(1, 1)]],
         &[piece]
@@ -529,15 +530,15 @@ fn pieces_are_covered_only_where_every_end_is_placed() {
         &[piece]
     ));
     assert!(!pieces_cover(Vec::new(), &[piece]));
-    let (p, q) = ((1i128 << 100) + 1, (1i128 << 100) + 3);
+    let (p, r) = ((1i128 << 100) + 1, (1i128 << 100) + 3);
     assert_eq!(
-        v(1, p).cmp_value(&v(1, q)),
+        q(1, p).cmp_value(&q(1, r)),
         None,
         "the two ends cannot be compared"
     );
     assert!(!pieces_cover(
         vec![[v(1, p), v(1, 1)]],
-        &[[v(1, q), v(1, 1)]]
+        &[[q(1, r), q(1, 1)]]
     ));
 }
 

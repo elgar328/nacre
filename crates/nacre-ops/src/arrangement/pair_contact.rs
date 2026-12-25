@@ -15,7 +15,7 @@
 
 use super::*;
 use crate::combinatorics::{Carrier, LateralLoop, NamedRing, StatedPoint};
-use crate::planes::{CrossingPiece, LateralCrossing};
+use crate::planes::{CrossingPiece, LateralCrossing, Leg, NamedPoint};
 use nacre_exact::cylinder_pair::{
     Frame, Pair, PairCurve, PairMeet, PieceEnds, PointKind, exchanged, pair_curve,
     plane_cylinder_pair,
@@ -173,123 +173,290 @@ pub(super) fn record_crossings(
     Ok(())
 }
 
+/// Put the points of the crossings of `cyls` on the plane classes through them
+/// ([`WorkingPlane::pair_points`]). Two curves through one point there — three side faces and a
+/// plane at one point — would name it twice, and are refused (`CylinderPairContact`).
+pub(super) fn state_pair_points(
+    cyls: &[WorkingCyl],
+    planes: &mut [WorkingPlane],
+) -> Result<(), BoolError> {
+    for (k, cyl) in cyls.iter().enumerate() {
+        for x in cyl.crossings.iter().filter(|x| k < x.other) {
+            let cyls = [k, x.other];
+            for (rank, n) in x.named.iter().enumerate() {
+                for &c in &n.planes {
+                    let on = &mut planes[c].pair_points;
+                    if !on.iter().any(|p| p.cyls == cyls && p.rank == rank) {
+                        on.push(crate::planes::PairPointAt {
+                            cyls,
+                            rank,
+                            at: n.at.clone(),
+                        });
+                    }
+                }
+            }
+        }
+    }
+    for on in planes.iter().map(|p| &p.pair_points) {
+        for (i, a) in on.iter().enumerate() {
+            if on[..i]
+                .iter()
+                .any(|b| a.cyls != b.cyls && combinatorics::same_place(&a.at, &b.at))
+            {
+                return Err(reject(RejectReason::CylinderPairContact));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// **The planes a point on both cylinders' side faces can be on**: every plane class but one the gate
 /// proved a cylinder beside. `None` where one of them has no world statement to ask by.
-fn planes_near(jd: &Judge<'_, WorkingPlane>, pair: [&WorkingCyl; 2]) -> Option<Vec<[Rat; 4]>> {
+fn planes_near(
+    jd: &Judge<'_, WorkingPlane>,
+    pair: [&WorkingCyl; 2],
+) -> Option<Vec<(usize, [Rat; 4])>> {
     (0..jd.planes.len())
         .filter(|&c| pair.iter().all(|cyl| cyl.beside(c).is_none()))
-        .map(|c| jd.world_rat(c))
+        .map(|c| Some((c, jd.world_rat(c)?)))
         .collect()
 }
 
-/// The crossing of two faces that share a point, as `a`'s class states it: its own cylinder first,
-/// so that a branch is a graph over its own rulings. `a`'s is the class with the lower index, whose
-/// reading names the pieces.
-///
-/// `None` unless what they share is whole pieces of the curve and nothing else. It is, where none of
-/// `planes` puts a point of the curve on both faces and no isolated point is on both: a part of the
-/// curve that ends inside a piece ends on a boundary, and so on a plane of one. Each piece is then
-/// decided by its ends, or its anchor where it is closed. Both ends are asked, though they answer
-/// alike by that argument: a face that has one and not the other, or an end that cannot be read, is
-/// not a whole piece. What cannot be read is refused: that the faces meet is known.
-fn crossing(
-    jd: &Judge<'_, WorkingPlane>,
-    a: &LateralFace<'_>,
-    b: &LateralFace<'_>,
-    other: usize,
-    by: SolidSide,
-    planes: &[[Rat; 4]],
-) -> Option<LateralCrossing> {
-    let both = Both::new(jd, a, b);
-    let off = |p: &[NumDef; 3]| both.hold(p) == Ok(false);
-    for w in planes {
-        match plane_cylinder_pair(w, a.def, b.def) {
-            PairMeet::Points(points) if points.iter().all(off) => {}
-            _ => return None,
-        }
+/// One curve, read with one cylinder first.
+struct Reading {
+    pair: Pair,
+    curve: PairCurve,
+}
+
+impl Reading {
+    fn of(a: &CylinderRat, b: &CylinderRat) -> Reading {
+        let pair = Pair::new(a, b);
+        let curve = pair.curve();
+        Reading { pair, curve }
     }
-    let pair = Pair::new(a.def, b.def);
-    let curve = pair.curve();
-    let PairCurve::Curve { points, pieces, .. } = &curve else {
+
+    /// The legs of piece `i` from the point `ends[0]` to `ends[1]`, the way this reading runs it; the
+    /// whole of it with no ends.
+    fn legs(&self, i: usize, ends: Option<[&[NumDef; 3]; 2]>) -> Option<Vec<Leg>> {
+        let PairCurve::Curve {
+            points,
+            arcs,
+            pieces,
+        } = &self.curve
+        else {
+            return None;
+        };
+        let run = &pieces[i].branches;
+        let over = |b: usize| arcs[run[b].0.arc].ends(points).map(|e| e.map(Clone::clone));
+        let Some([from, to]) = ends else {
+            return Some(
+                (0..run.len())
+                    .map(|b| Leg {
+                        branch: run[b].0,
+                        ends: over(b),
+                        along: run[b].1,
+                    })
+                    .collect(),
+            );
+        };
+        let places = [
+            self.curve.place(&self.pair, i, from)?,
+            self.curve.place(&self.pair, i, to)?,
+        ];
+        let through = self.curve.stretch(&places[0], &places[1])?.branches;
+        let last = through.len() - 1;
+        through
+            .iter()
+            .enumerate()
+            .map(|(k, &b)| {
+                let (branch, along) = run[b];
+                let mut ends = over(b);
+                // The ends of the first and the last leg are the stretch's.
+                if k == 0 || k == last {
+                    let frame = self.pair.frame();
+                    let [f, t] = [from, to].map(|p| frame.ruling_of(p).0);
+                    let [mut lo, mut hi] = match ends {
+                        Some(e) => e,
+                        None => [f.clone(), t.clone()],
+                    };
+                    if k == 0 {
+                        *(if along { &mut lo } else { &mut hi }) = f;
+                    }
+                    if k == last {
+                        *(if along { &mut hi } else { &mut lo }) = t;
+                    }
+                    ends = Some([lo, hi]);
+                }
+                Some(Leg {
+                    branch,
+                    ends,
+                    along,
+                })
+            })
+            .collect()
+    }
+}
+
+/// Piece `local` of a curve whole, read by the class that names it.
+#[cfg(test)]
+pub(crate) fn whole_piece(pair: &Pair, curve: &PairCurve, local: usize) -> CrossingPiece {
+    let PairCurve::Curve { pieces, .. } = curve else {
+        panic!("a curve")
+    };
+    let reading = Reading {
+        pair: pair.clone(),
+        curve: curve.clone(),
+    };
+    CrossingPiece {
+        local,
+        place: local,
+        same: true,
+        ends: match pieces[local].ends {
+            PieceEnds::Closed { .. } => None,
+            PieceEnds::Open { from, to } => Some([from, to]),
+            PieceEnds::Returns(at) => Some([at, at]),
+        },
+        legs: reading.legs(local, None).expect("a whole piece"),
+    }
+}
+
+/// **The named points of the curve of a pair of classes**: its own vertices, then every point a plane
+/// class shares with it on both faces of one of `faces`.
+fn named_points(
+    faces: &[Both<'_>],
+    curve: &PairCurve,
+    planes: &[(usize, [Rat; 4])],
+    [a, b]: [&CylinderRat; 2],
+) -> Option<Vec<NamedPoint>> {
+    let PairCurve::Curve { points, .. } = curve else {
         return None;
     };
-    if !points
+    let mut named: Vec<NamedPoint> = points
         .iter()
-        .all(|p| p.kind != PointKind::Isolated || off(&p.at))
+        .map(|p| NamedPoint {
+            at: p.at.clone(),
+            planes: Vec::new(),
+        })
+        .collect();
+    for (c, w) in planes {
+        let PairMeet::Points(at) = plane_cylinder_pair(w, a, b) else {
+            return None;
+        };
+        for p in at {
+            let mut on = false;
+            for both in faces {
+                on |= both.hold(&p).ok()?;
+            }
+            if !on {
+                continue;
+            }
+            match named
+                .iter_mut()
+                .find(|n| combinatorics::same_place(&n.at, &p))
+            {
+                Some(n) => n.planes.push(*c),
+                None => named.push(NamedPoint {
+                    at: p,
+                    planes: vec![*c],
+                }),
+            }
+        }
+    }
+    Some(named)
+}
+
+/// The stretches of the curve on both faces, cut at the named points on it: `low` is the lower
+/// class's reading, which names them. `None` for a point the two faces only touch at, or what cannot
+/// be read.
+fn stretches(both: &Both<'_>, low: &Reading, named: &[NamedPoint]) -> Option<Vec<CrossingPiece>> {
+    let PairCurve::Curve { points, pieces, .. } = &low.curve else {
+        return None;
+    };
+    if points
+        .iter()
+        .any(|p| p.kind == PointKind::Isolated && both.hold(&p.at) != Ok(false))
     {
         return None;
     }
-    let mut on_both = Vec::new();
+    let mut out = Vec::new();
     for (i, piece) in pieces.iter().enumerate() {
-        let (one, two) = match piece.ends {
-            PieceEnds::Closed { anchor, .. } => (anchor, anchor),
-            PieceEnds::Open { from, to } => (from, to),
-            PieceEnds::Returns(at) => (at, at),
-        };
-        let on = both.hold(&points[one].at).ok()?;
-        if two != one && both.hold(&points[two].at).ok()? != on {
-            return None;
+        let mut cuts = Vec::new();
+        for (r, n) in named.iter().enumerate() {
+            let ends = match piece.ends {
+                PieceEnds::Open { from, to } => r == from || r == to,
+                PieceEnds::Returns(at) => r == at,
+                PieceEnds::Closed { .. } => false,
+            };
+            if (ends || !n.planes.is_empty())
+                && let Some(place) = low.curve.place(&low.pair, i, &n.at)
+            {
+                cuts.push((place, r));
+            }
         }
-        if on {
-            on_both.push(CrossingPiece {
-                local: i,
-                place: i,
-                same: true,
-            });
+        cuts.sort_by(|x, y| x.0.order(&y.0).expect("one piece"));
+        let runs: Vec<Option<[usize; 2]>> = match (&cuts[..], piece.ends) {
+            ([], PieceEnds::Closed { .. }) => vec![None],
+            ([], _) => return None,
+            (_, PieceEnds::Open { .. }) => {
+                cuts.windows(2).map(|w| Some([w[0].1, w[1].1])).collect()
+            }
+            _ => (0..cuts.len())
+                .map(|k| Some([cuts[k].1, cuts[(k + 1) % cuts.len()].1]))
+                .collect(),
+        };
+        for ends in runs {
+            let legs = low.legs(i, ends.map(|e| e.map(|r| &named[r].at)))?;
+            // Where no plane holds the first point it is on both faces exactly where the stretch is.
+            let on = match (ends, piece.ends) {
+                (None, PieceEnds::Closed { anchor, .. }) => both.hold(&named[anchor].at).ok()?,
+                (Some([r, _]), _) if named[r].planes.is_empty() => both.hold(&named[r].at).ok()?,
+                _ => {
+                    let leg = &legs[0];
+                    let at = low
+                        .pair
+                        .frame()
+                        .ruling_between(leg.ends.as_ref().map(|[a, b]| [a, b]));
+                    both.hold(&low.pair.point_on(leg.branch.upper, &at)?).ok()?
+                }
+            };
+            if on {
+                out.push(CrossingPiece {
+                    local: i,
+                    place: i,
+                    same: true,
+                    ends,
+                    legs,
+                });
+            }
         }
     }
-    let names = points
-        .iter()
-        .enumerate()
-        .map(|(i, p)| (p.kind == PointKind::Singular).then_some(i))
-        .collect();
-    Some(LateralCrossing {
-        other,
-        by,
-        pair,
-        curve,
-        names,
-        pieces: on_both,
-    })
+    Some(out)
 }
 
-/// The crossing `x` of the class `at` as the other class reads it, the pieces carried over rather
-/// than decided again. `None` where the two readings are not of one curve.
+/// `pieces` of the reading `low` as the reading `high` has them. `None` where the two readings are not
+/// of one curve.
 fn mirrored(
-    x: &LateralCrossing,
-    at: usize,
-    by: SolidSide,
-    a: &CylinderRat,
-    b: &CylinderRat,
-) -> Option<LateralCrossing> {
-    let pair = Pair::new(b, a);
-    let curve = pair.curve();
-    let there = exchanged((&x.pair, &x.curve), (&pair, &curve))?;
-    let pieces = x
-        .pieces
+    low: &Reading,
+    high: &Reading,
+    named: &[NamedPoint],
+    pieces: &[CrossingPiece],
+) -> Option<Vec<CrossingPiece>> {
+    let there = exchanged((&low.pair, &low.curve), (&high.pair, &high.curve))?;
+    pieces
         .iter()
         .map(|p| {
             let &(local, same) = there.pieces.get(p.local)?;
-            Some(CrossingPiece { local, same, ..*p })
+            let ends = p
+                .ends
+                .map(|[a, b]| (if same { [a, b] } else { [b, a] }).map(|r| &named[r].at));
+            Some(CrossingPiece {
+                local,
+                same,
+                legs: high.legs(local, ends)?,
+                ..*p
+            })
         })
-        .collect::<Option<_>>()?;
-    let PairCurve::Curve { points, .. } = &curve else {
-        return None;
-    };
-    let mut names = vec![None; points.len()];
-    for (i, to) in there.points.iter().enumerate() {
-        if let &Some(j) = to {
-            names[j] = x.names[i];
-        }
-    }
-    Some(LateralCrossing {
-        other: at,
-        by,
-        pair,
-        curve,
-        pieces,
-        names,
-    })
+        .collect()
 }
 
 /// The crossings of `pairs`, each by the class it is recorded on: a crossing is read once, on the
@@ -301,36 +468,57 @@ fn crossings(
     pairs: &[(usize, usize)],
 ) -> Result<Vec<(usize, LateralCrossing)>, BoolError> {
     let contact = || reject(RejectReason::CylinderPairContact);
+    let stages = || reject(RejectReason::CylinderStagesDisagree);
     let mut out = Vec::new();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
     let mut faces: HashMap<usize, Vec<(SolidSide, LateralFace<'_>)>> = HashMap::new();
     for &(i, j) in pairs {
         debug_assert!(i < j, "the lower class first");
-        let mut planes = None;
         for k in [i, j] {
             if let Entry::Vacant(row) = faces.entry(k) {
                 row.insert(lateral_faces_of(model, setup, &jd, cyls, k)?);
             }
         }
+        let mut meeting = Vec::new();
+        let mut asked = Vec::new();
         for (side_a, a) in &faces[&i] {
             for (side_b, b) in &faces[&j] {
                 if side_a == side_b || !faces_share_a_point(&jd, a, b).or_reject()? {
                     continue;
                 }
-                let planes = match &planes {
-                    Some(near) => near,
-                    None => {
-                        planes.insert(planes_near(&jd, [&cyls[i], &cyls[j]]).ok_or_else(contact)?)
-                    }
-                };
-                let x = crossing(&jd, a, b, j, *side_b, planes).ok_or_else(contact)?;
-                let stages = || reject(RejectReason::CylinderStagesDisagree);
-                if x.pieces.is_empty() {
-                    return Err(stages());
-                }
-                let y = mirrored(&x, i, *side_a, a.def, b.def).ok_or_else(stages)?;
-                out.extend([(i, x), (j, y)]);
+                meeting.push([*side_a, *side_b]);
+                asked.push(Both::new(&jd, a, b));
             }
+        }
+        if asked.is_empty() {
+            continue;
+        }
+        let near = planes_near(&jd, [&cyls[i], &cyls[j]]).ok_or_else(contact)?;
+        let defs = [&cyls[i].def, &cyls[j].def];
+        let (low, high) = (Reading::of(defs[0], defs[1]), Reading::of(defs[1], defs[0]));
+        let named =
+            std::sync::Arc::new(named_points(&asked, &low.curve, &near, defs).ok_or_else(contact)?);
+        // No class cuts what it holds at a point of the curve.
+        if named.iter().any(|n| !n.planes.is_empty()) {
+            return Err(contact());
+        }
+        for (both, [side_a, side_b]) in asked.iter().zip(meeting) {
+            let pieces = stretches(both, &low, &named).ok_or_else(contact)?;
+            if pieces.is_empty() {
+                // The faces share only points of planes: they touch there.
+                return Err(contact());
+            }
+            let back = mirrored(&low, &high, &named, &pieces).ok_or_else(stages)?;
+            let of = |r: &Reading, other, by, pieces| LateralCrossing {
+                other,
+                by,
+                pair: r.pair.clone(),
+                curve: r.curve.clone(),
+                pieces,
+                named: named.clone(),
+            };
+            out.push((i, of(&low, j, side_b, pieces)));
+            out.push((j, of(&high, i, side_a, back)));
         }
     }
     Ok(out)
@@ -376,3 +564,7 @@ pub(super) fn lateral_faces_of<'c>(
     }
     Ok(out)
 }
+
+#[cfg(test)]
+#[path = "../tests/pair_stretches.rs"]
+mod tests;

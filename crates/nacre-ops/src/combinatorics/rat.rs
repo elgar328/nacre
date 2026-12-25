@@ -253,6 +253,56 @@ pub(crate) fn node_coords_rat(
     }
 }
 
+/// Where a point of two cylinders' curve is, read off a plane class through it
+/// ([`WorkingPlane::pair_points`]) — `None` for a name of another kind, or a point on no plane class.
+pub(crate) fn pair_point_at<'a>(
+    jd: &Judge<'a, WorkingPlane>,
+    n: NodeId,
+) -> Option<&'a [nacre_exact::NumDef; 3]> {
+    let NodeKind::PairPoint { cyls, rank } = n.kind() else {
+        return None;
+    };
+    jd.planes
+        .iter()
+        .flat_map(|p| &p.pair_points)
+        .find(|p| p.cyls == cyls && p.rank == rank)
+        .map(|p| &p.at)
+}
+
+/// Whether two stated points are one point.
+pub(crate) fn same_place(p: &[nacre_exact::NumDef; 3], q: &[nacre_exact::NumDef; 3]) -> bool {
+    p.iter().zip(q).all(|(a, b)| a.cmp_value(b).is_eq())
+}
+
+/// The ruling of the cylinder `def`, class `cyl`, that `n` is on ([`stated_coords`]).
+pub(crate) fn node_ruling(
+    jd: &Judge<'_, WorkingPlane>,
+    cyl: usize,
+    def: &nacre_topo::CylinderRat,
+    n: NodeId,
+) -> Option<nacre_exact::cylinder_pair::Ruling> {
+    let at = stated_coords(jd, cyl, def, n)?;
+    Some(nacre_exact::cylinder_pair::Frame::new(def).ruling_of(&at).0)
+}
+
+/// **The point a name states, whatever kind it is** — a pierce point's cylinder is `cyl`, stated as
+/// `def`. `None` where a plane of the name has no narrow world statement or the arithmetic overflows.
+pub(crate) fn stated_coords(
+    jd: &Judge<'_, WorkingPlane>,
+    cyl: usize,
+    def: &nacre_topo::CylinderRat,
+    n: NodeId,
+) -> Option<[nacre_exact::NumDef; 3]> {
+    match n.kind() {
+        NodeKind::ThreePlane(_) => Some(node_coords_rat(jd, n)?.map(nacre_exact::NumDef::from)),
+        NodeKind::Pierce { .. } => {
+            let (meet, s) = pierce_meet(jd, cyl, def, n)?.into_exact()?;
+            Some(meet.stated_at(&s))
+        }
+        NodeKind::PairPoint { .. } => pair_point_at(jd, n).cloned(),
+    }
+}
+
 /// Whether a ring's corners name a class the gate proved silent about some cylinder — the rings
 /// whose corners have no rational coordinates for the gate's own reason
 /// ([`crate::planes::WorkingCyl::is_silent`]).

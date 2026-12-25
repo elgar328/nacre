@@ -300,9 +300,9 @@ pub(crate) fn node_figure(
         Def::PairPoint {
             cyls: [lo, hi],
             rank,
+            ..
         } => {
-            let crossing = cyls[lo].crossings.iter().find(|x| x.other == hi)?;
-            let at = &crossing.point(rank).at;
+            let at = &crate::draft::named_point(cyls, [lo, hi], rank)?.at;
             let [x, y, z] = [&at[0], &at[1], &at[2]].map(|c| c.nearest_f64());
             Some(nacre_math::Point3::from_array([x?, y?, z?]))
         }

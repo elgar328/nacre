@@ -234,8 +234,16 @@ pub(crate) fn name_result_vertices(
     for key in keys {
         let mut at = planes_at.remove(&key).unwrap_or_default();
         at.sort_unstable();
-        if let own @ Def::PairPoint { .. } = Def::of_name(key.1) {
-            def_triple.insert(key, own);
+        if let Def::PairPoint { cyls: on, rank, .. } = Def::of_name(key.1) {
+            let named = crate::draft::named_point(cyls, on, rank)
+                .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+            let plane = at.iter().copied().find(|c| named.planes.contains(c));
+            let def = Def::PairPoint {
+                cyls: on,
+                rank,
+                plane,
+            };
+            def_triple.insert(key, def);
             continue;
         }
         let Some((own, cyl, root)) = combinatorics::pierce_name(key.1) else {

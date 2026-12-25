@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::AxisParam;
 use nacre_geom::intersect::RingSide;
 /// **Is the point `p` inside this component**, asked along the ray `p + t·dir` — the coordinate
 /// twin of [`point_in_component`].
@@ -641,16 +642,20 @@ fn ruling_point_at(
 
 /// **Where along the axis the point named `n` stands, `n` a point of the cylinder `def`** — its
 /// axis parameter `(x − o)·m / (m·m)` ([`crate::planes::axis_param_of_plane`]'s scale), off the
-/// point as [`point_on_cylinder`] states it. `None` where that statement is missing or the
-/// arithmetic runs out.
+/// point as [`point_on_cylinder`] states it, or a point of two cylinders' curve as it is stated.
+/// `None` where that statement is missing or the arithmetic runs out.
 pub(crate) fn axis_param_on_cylinder(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     n: NodeId,
     def: &nacre_topo::CylinderRat,
-) -> Option<nacre_exact::quad::QuadVal> {
+) -> Option<AxisParam> {
     use nacre_exact::quad::QuadVal;
     use nacre_exact::{Rat, dot_rat};
+    if let Some(at) = pair_point_at(jd, n) {
+        let height = nacre_exact::cylinder_pair::Frame::new(def).ruling_of(at).1;
+        return Some(AxisParam::Stated(Box::new(height)));
+    }
     let point = point_on_cylinder(jd, cyls, n, def).ok()?;
     let (meet, s) = point.generator()?;
     let (o, m) = (def.origin(), def.dir());
@@ -660,6 +665,7 @@ pub(crate) fn axis_param_on_cylinder(
     let inv = Rat::new(mm.denom(), mm.numer())?;
     QuadVal::from_rat(dot_rat(&rel, &m)?.checked_mul(inv)?)
         .checked_add(&s.checked_mul_rat(dot_rat(&meet.dir(), &m)?.checked_mul(inv)?)?)
+        .map(AxisParam::Quad)
 }
 
 /// [`lateral_face_crossings`] for a probe ray named by three plane classes: it states the ray's

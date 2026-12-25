@@ -714,6 +714,9 @@ pub(crate) fn dissolve_straight_angles(
                 nbrs.entry(a).or_default().insert(b);
                 nbrs.entry(b).or_default().insert(a);
                 for nd in [a, b] {
+                    if matches!(ring.walls[i], Wall::Piece { .. }) && shared.keeps(nd) {
+                        bent.insert(nd);
+                    }
                     match first_wall.entry((nd, lf.surf)) {
                         std::collections::hash_map::Entry::Occupied(e) => {
                             let w = ring.walls[i];
@@ -767,6 +770,15 @@ pub(crate) fn dissolve_straight_angles(
     // producer wrote it, the assembly mints that arc as an edge of its own ([`NodeEdge`]'s
     // plane), and the closed-shell guard names the open shell it leaves (`OpenResultShell`).
     let closed = |ring: &Ring, surf: ClassIx| -> Option<Bound> {
+        // No node of the ring is one the curve ends at ([`SharedLines::keeps`]), so stretches of one
+        // piece make the whole of a closed one.
+        if let Wall::Piece { name, forward } = *ring.walls.first()? {
+            let same = |&w: &Wall| shared.one_line(surf, ring.walls[0], w);
+            return ring.walls.iter().all(same).then_some(Bound::Piece {
+                name: name.closed(),
+                forward,
+            });
+        }
         let Wall::Arc { cyl, ccw, plane } = *ring.walls.first()? else {
             return None;
         };
@@ -834,8 +846,13 @@ pub(crate) fn dissolve_straight_angles(
                 let mut wall = ring.walls[i];
                 let mut j = (i + 1) % k;
                 while j != next {
-                    if matches!(ring.walls[j], Wall::Plane(_)) {
-                        wall = ring.walls[j];
+                    match (&mut wall, ring.walls[j]) {
+                        (_, plane @ Wall::Plane(_)) => wall = plane,
+                        (Wall::Piece { name, forward }, Wall::Piece { name: next, .. }) => {
+                            // The lower class's reading runs it from the first to the second.
+                            *name = name.joined(next, *forward);
+                        }
+                        _ => {}
                     }
                     j = (j + 1) % k;
                 }

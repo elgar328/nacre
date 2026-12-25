@@ -28,8 +28,8 @@ enum Prim {
     /// Base, unit axis, unit seam, radius, height.
     Rod(V, V, V, f64, f64),
     Box(V, V),
-    /// Above `z = c + x/2`, below `z = 6`, over `|x| < 2`, `|y| < 3`.
-    Roof(f64),
+    /// Above `z = c + kx`, below `z = 6`, over `|x| < 2`, `|y| < 3`.
+    Roof(f64, f64),
 }
 
 impl Prim {
@@ -47,11 +47,16 @@ impl Prim {
                 .solid
             }
             Prim::Box(a, b) => cuboid(m, a, b),
-            Prim::Roof(c) => super::pair_contact::zx_prism(
+            Prim::Roof(c, k) => super::pair_contact::zx_prism(
                 m,
                 -3.0,
                 6.0,
-                [[c - 1.0, -2.0], [c + 1.0, 2.0], [6.0, 2.0], [6.0, -2.0]],
+                [
+                    [c - 2.0 * k, -2.0],
+                    [c + 2.0 * k, 2.0],
+                    [6.0, 2.0],
+                    [6.0, -2.0],
+                ],
             ),
         }
     }
@@ -63,8 +68,8 @@ impl Prim {
                 z > 0.0 && z < h && dot(w, w) - z * z < r * r
             }
             Prim::Box(a, b) => (0..3).all(|i| a[i] < p[i] && p[i] < b[i]),
-            Prim::Roof(c) => {
-                p[0].abs() < 2.0 && p[1].abs() < 3.0 && p[2] < 6.0 && p[2] > c + p[0] / 2.0
+            Prim::Roof(c, k) => {
+                p[0].abs() < 2.0 && p[1].abs() < 3.0 && p[2] < 6.0 && p[2] > c + k * p[0]
             }
         }
     }
@@ -228,7 +233,7 @@ fn against_the_solids(
     let at: Vec<_> = chart
         .events
         .iter()
-        .map(|e| branches::ruling_at(&frame, e))
+        .map(|e| branches::ruling_at(&frame, &e.at))
         .collect();
     let rr = Rat::from_decimal(r).expect("a decimal radius");
     let big = |x: Rat| NumDef::rat(BigRat::from(x));
@@ -276,7 +281,12 @@ fn against_the_solids(
                     let w = jd.world_rat(pc).expect("stated").map(|x| x.to_f64());
                     -(dot([w[0], w[1], w[2]], foot) + w[3]) / dot([w[0], w[1], w[2]], dir)
                 }
-                Line::Branch { crossing, branch } => {
+                Line::Branch {
+                    crossing,
+                    piece,
+                    leg,
+                } => {
+                    let branch = cyls[k].crossings[crossing].pieces[piece].legs[leg].branch;
                     let d2 = other_def(cyls, k, crossing);
                     let (o2, m2) = (f(d2.origin()), f(d2.dir()));
                     let r2 = d2.radius_f64().unwrap();
@@ -499,7 +509,7 @@ fn rows() -> Vec<(&'static str, Body, Body, Vec<[&'static str; 4]>)> {
             "a turn where two sections cross",
             Body(
                 Prim::Rod([0.0; 3], Z, X, 1.0, 4.0),
-                vec![(BoolKind::Cut, Prim::Roof(3.7))],
+                vec![(BoolKind::Cut, Prim::Roof(3.7, 0.5))],
             ),
             pin([-2.0, 0.1, 1.5], X, Y, 0.7, 4.0),
             vec![
@@ -596,7 +606,7 @@ fn rows() -> Vec<(&'static str, Body, Body, Vec<[&'static str; 4]>)> {
             "a roof across the rim",
             Body(
                 Prim::Rod([0.0; 3], Z, X, 1.0, 4.0),
-                vec![(BoolKind::Cut, Prim::Roof(3.7))],
+                vec![(BoolKind::Cut, Prim::Roof(3.7, 0.5))],
             ),
             pin([-2.0, 0.1, 1.5], X, Y, 0.3, 4.0),
             vec![
@@ -608,7 +618,7 @@ fn rows() -> Vec<(&'static str, Body, Body, Vec<[&'static str; 4]>)> {
             "the pin crosses the roofed side",
             Body(
                 Prim::Rod([0.0; 3], Z, X, 1.0, 4.0),
-                vec![(BoolKind::Cut, Prim::Roof(3.25))],
+                vec![(BoolKind::Cut, Prim::Roof(3.25, 0.5))],
             ),
             pin([-0.2, 0.1, 2.5], X, Z, 0.5, 3.0),
             vec![["+-o", "+-o", "o", "o"], ["+-", "+-", "+-", "+-"]],
@@ -688,7 +698,7 @@ impl Prim {
             Prim::Rod(..) => None,
             Prim::Box(a, b) => Some([(X, a[0], b[0]), (Y, a[1], b[1]), (Z, a[2], b[2])]),
             // Its slant and its top are no pair, so each side's far end is where the other ends it.
-            Prim::Roof(c) => Some([(X, -2.0, 2.0), (Y, -3.0, 3.0), (Z, c - 1.0, 6.0)]),
+            Prim::Roof(c, k) => Some([(X, -2.0, 2.0), (Y, -3.0, 3.0), (Z, c - 2.0 * k, 6.0)]),
         }
     }
 
@@ -716,7 +726,7 @@ impl Prim {
                 let root = (b * b - a * c).max(0.0).sqrt();
                 parts.push([(-b - root) / a, (-b + root) / a]);
             }
-            Prim::Roof(c) => parts.push(between(([-0.5, 0.0, 1.0], c, f64::INFINITY))),
+            Prim::Roof(c, k) => parts.push(between(([-k, 0.0, 1.0], c, f64::INFINITY))),
             Prim::Box(..) => {}
         }
         let lo = parts.iter().map(|s| s[0]).fold(f64::NEG_INFINITY, f64::max);
@@ -733,7 +743,7 @@ impl Prim {
                 let wide = r * (1.0 - dot(d, e).powi(2)).max(0.0).sqrt();
                 out = [from.min(to) - wide, from.max(to) + wide];
             }
-            Prim::Box(..) | Prim::Roof(_) => {
+            Prim::Box(..) | Prim::Roof(..) => {
                 for (n, lo, hi) in self.slabs().into_iter().flatten() {
                     let ends = [lo * dot(n, e), hi * dot(n, e)];
                     out[0] += ends[0].min(ends[1]);
@@ -804,7 +814,11 @@ fn uses_of_pieces(
             let e = m.edge(he.edge);
             if e.surfaces.iter().all(|&s| cylinder(s)) {
                 let own = |&v: &_| matches!(m.vertex(v), nacre_topo::Vertex::PairCurve { .. });
-                assert!(e.vertices.iter().all(own), "a whole piece is one edge");
+                let cut = |&v: &_| matches!(m.vertex(v), nacre_topo::Vertex::CylinderPair { .. });
+                assert!(
+                    e.vertices.iter().all(|v| own(v) || cut(v)),
+                    "an end on the curve"
+                );
                 uses.entry(he.edge.index()).or_default().push(he.forward);
             }
         }
@@ -1194,8 +1208,9 @@ fn answers(name: &str, a: &Body, b: &Body) -> Vec<(String, Result<Vec<Part>, Boo
         let at = format!("{name}, {kind:?}, swapped {swap}");
         let mut m = Model::new();
         let (sa, sb) = (x.build(&mut m), y.build(&mut m));
-        let pieces: usize = plane_index_setup(&m, sa, sb)
-            .unwrap_or_else(|e| panic!("{at}: {e:?}"))
+        let setup = plane_index_setup(&m, sa, sb).unwrap_or_else(|e| panic!("{at}: {e:?}"));
+        let whole = setup.geom.iter().all(|p| p.pair_points.is_empty());
+        let pieces: usize = setup
             .cyls
             .iter()
             .flat_map(|c| &c.crossings)
@@ -1218,7 +1233,12 @@ fn answers(name: &str, a: &Body, b: &Body) -> Vec<(String, Result<Vec<Part>, Boo
         );
         let uses = uses_of_pieces(&m, &out);
         // Each is recorded on both its classes.
-        assert_eq!(2 * uses.len(), pieces, "{at}: a piece is one edge");
+        if whole {
+            assert_eq!(2 * uses.len(), pieces, "{at}: a piece is one edge");
+        } else {
+            // A merge that takes the plane away joins the pieces it parted.
+            assert!(2 * uses.len() <= pieces, "{at}: an edge of no piece");
+        }
         for (e, mut ways) in uses {
             ways.sort_unstable();
             assert_eq!(ways, [false, true], "{at}: edge {e}");
@@ -1615,6 +1635,13 @@ fn faces_that_disagree_on_a_piece_are_refused() {
                 };
                 *n = NodeId::pair_point(cyls, 1 - rank);
             }
+            let ring = faces.iter_mut().filter_map(ring_of_pieces).nth(which);
+            for w in &mut ring.expect("a ring of pieces").walls {
+                if let combinatorics::Wall::Piece { name, .. } = w {
+                    let [a, b] = name.ends().expect("two points");
+                    *name = crate::planes::PieceName::new(name.cyls(), name.place(), Some([b, a]));
+                }
+            }
         };
         of_a_broken_cross(BoolKind::Fuse, break_it, |m, setup, jd, faces, rims| {
             let mut memo = crate::realize::PlaneMemo::default();
@@ -1647,7 +1674,7 @@ fn faces_that_disagree_on_a_piece_are_refused() {
         let read = |f| crate::assembly::comp_face(jd, &setup.cyls, f).err();
         faces.iter().find_map(read)
     });
-    assert_eq!(said, stages);
+    assert_eq!(said, Some(reject(RejectReason::RingNaming)));
 }
 
 /// **A walk whose pieces do not chain is the stages disagreeing**: a piece of the curve said to run
@@ -1660,13 +1687,8 @@ fn pieces_that_do_not_chain_are_refused() {
             let post = Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0).build(&mut m);
             let bar = Prim::Rod([-3.0, 0.0, 0.0], X, Z, 1.0, 6.0).build(&mut m);
             let mut setup = plane_index_setup(&m, post, bar).expect("the crossing is recorded");
-            let PairCurve::Curve { pieces, .. } = &mut setup.cyls[k].crossings[0].curve else {
-                panic!("a curve")
-            };
-            let PieceEnds::Open { from, to } = pieces[0].ends else {
-                panic!("a piece between the two points")
-            };
-            pieces[0].ends = PieceEnds::Open { from: to, to: from };
+            let ends = &mut setup.cyls[k].crossings[0].pieces[0].ends;
+            ends.as_mut().expect("a piece between two points").reverse();
             let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
             let (faces, curved) = traced(&m, kind, [post, bar], &setup, &jd).expect("traces");
             let (planes, ix) = (&setup.planes, &setup.plane_ix);
@@ -1733,7 +1755,7 @@ fn an_edge_a_piece_crosses_inside_is_refused() {
     let [crossing] = &post.crossings[..] else {
         panic!("one other cylinder")
     };
-    let [piece] = crossing.pieces[..] else {
+    let [ref piece] = crossing.pieces[..] else {
         panic!("one piece")
     };
 
@@ -1831,13 +1853,17 @@ fn both_readings_of_a_crossing_name_its_pieces_alike() {
                         panic!("{name}: a curve")
                     };
                     for (i, point) in points.iter().enumerate() {
-                        let singular = point.kind == PointKind::Singular;
-                        assert_eq!(y.names[i].is_some(), singular, "{name}: point {i}");
-                        let Some(rank) = y.names[i] else { continue };
-                        assert_eq!(x.names[rank], Some(rank), "{name}: the lower class's own");
-                        let there = &low_points[rank].at;
-                        let same = |k: usize| point.at[k].cmp_value(&there[k]).is_eq();
-                        assert!((0..3).all(same), "{name}: point {i} is another there");
+                        if point.kind != PointKind::Singular {
+                            continue;
+                        }
+                        let same = |at: &[NumDef; 3]| {
+                            (0..3).all(|k| point.at[k].cmp_value(&at[k]).is_eq())
+                        };
+                        let rank = y.named.iter().position(|n| same(&n.at)).expect("named");
+                        assert!(
+                            same(&low_points[rank].at),
+                            "{name}: point {i} is another there"
+                        );
                         points_renamed += usize::from(rank != i);
                     }
                     for p in &y.pieces {
@@ -2039,19 +2065,16 @@ fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
                 pair: pair.clone(),
                 curve: curve.clone(),
                 pieces: Vec::new(),
-                names: Vec::new(),
+                named: Default::default(),
             };
             let mut loops_seen = 0;
             for set in 1u32..1 << n {
                 let loops: Vec<LateralLoop> = (0..n)
                     .filter(|i| set >> i & 1 == 1)
                     .map(|local| {
-                        let piece = crate::planes::CrossingPiece {
-                            local,
-                            place: local,
-                            same: true,
-                        };
-                        LateralLoop::Piece(Box::new(PieceLoop::of(&x, piece)))
+                        let piece =
+                            crate::arrangement::pair_contact::whole_piece(&x.pair, &x.curve, local);
+                        LateralLoop::Piece(Box::new(PieceLoop::of(&x, &piece)))
                     })
                     .collect();
                 // On the ruling over `(a, b)` of the post's section, at the height `z`.

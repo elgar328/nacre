@@ -54,15 +54,19 @@ pub(crate) fn comp_face(
             for b in core::iter::once(&lf.outer).chain(lf.inner.iter()) {
                 match b {
                     Bound::Ring(r) if r.walls.iter().any(|w| matches!(w, Wall::Piece { .. })) => {
+                        let rest = r.edges(jd, cyls, None)?;
+                        if !rest.is_empty() {
+                            loops.push(combinatorics::LateralLoop::Ring(rest));
+                        }
                         for w in &r.walls {
                             let Wall::Piece { name, .. } = *w else {
-                                return Err(reject(RejectReason::CylinderStagesDisagree));
+                                continue;
                             };
                             let (crossing, piece) = cyls[k]
                                 .piece_named(name)
                                 .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
                             loops.push(combinatorics::LateralLoop::Piece(Box::new(
-                                combinatorics::PieceLoop::of(crossing, piece),
+                                combinatorics::PieceLoop::of(crossing, &piece),
                             )));
                         }
                     }
@@ -73,7 +77,7 @@ pub(crate) fn comp_face(
                             .piece_named(*name)
                             .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
                         loops.push(combinatorics::LateralLoop::Piece(Box::new(
-                            combinatorics::PieceLoop::of(crossing, piece),
+                            combinatorics::PieceLoop::of(crossing, &piece),
                         )));
                     }
                     // A circle bound on a cylinder face has no producer; the ray abstains on

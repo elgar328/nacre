@@ -239,11 +239,13 @@ pub(crate) enum ChordSays {
 pub(crate) enum Line {
     /// The section of a plane class, over every ruling.
     Section(usize),
-    /// One branch of the curve this cylinder shares with another, over its arc — by the class's
-    /// crossing ([`WorkingCyl::crossings`]).
+    /// One leg of a stretch of the curve this cylinder shares with another
+    /// ([`crate::planes::CrossingPiece::legs`]) — by the class's crossing ([`WorkingCyl::crossings`])
+    /// and the stretch's place in it.
     Branch {
         crossing: usize,
-        branch: nacre_exact::cylinder_pair::Branch,
+        piece: usize,
+        leg: usize,
     },
 }
 
@@ -282,7 +284,8 @@ pub(crate) enum EventAt {
 /// ([`Chart::events`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Event {
-    /// Which generator — where the lines are compared.
+    /// Which generator — what the tests re-ask a slab's order between.
+    #[cfg(test)]
     pub(crate) at: EventAt,
     /// The rulings standing on it — indices into [`Chart::theta`], one name among them
     /// ([`Chart::ruling_name`]), between several pairs of lines.
@@ -323,8 +326,11 @@ fn ruling_side_of(
     // cylinder (a cylinder pair, which no piece carries), or a class with none, is the split and
     // the chart disagreeing. What is left is `pierce_meet`'s and the side's `None`: an overflow.
     let stages = RejectReason::CylinderStagesDisagree;
-    let (_, cyl, _) = combinatorics::pierce_name(n).ok_or(stages)?;
-    if cyl != k {
+    let on = match n.kind() {
+        combinatorics::NodeKind::PairPoint { cyls, .. } => cyls.contains(&k),
+        _ => combinatorics::pierce_name(n).ok_or(stages)?.1 == k,
+    };
+    if !on {
         return Err(stages);
     }
     jd.world_rat(wall).ok_or(stages)?;
@@ -468,7 +474,7 @@ impl Chart {
 }
 
 /// **Every section the arrangement traced on this cylinder, every ruling on it and every crossing
-/// recorded on it** ([`branches::draw`]) — per cylinder *class*.
+/// recorded on it** ([`WorkingCyl::crossings`]) — per cylinder *class*.
 ///
 /// **No clip to a face.** Clipping the lines to a face's ends would answer about a face; a class
 /// has no such ends — one lateral surface can carry several faces with gaps between them, which is
@@ -524,21 +530,35 @@ pub(crate) fn chart_of(
             return Err(reject(RejectReason::CylinderStagesDisagree));
         }
     }
-    let line_of = |c: usize| lines.iter().position(|&x| x == c);
-    let height = |a: usize, b: usize, at: &combinatorics::ExactPoint| {
-        combinatorics::line_order(jd, def, lines[a], lines[b], Some(at), Toward::At).or_reject()
+    let sections = lines;
+    let mut lines: Vec<Line> = sections.iter().copied().map(Line::Section).collect();
+    for (crossing, x) in cyls[k].crossings.iter().enumerate() {
+        for (piece, p) in x.pieces.iter().enumerate() {
+            lines.extend((0..p.legs.len()).map(|leg| Line::Branch {
+                crossing,
+                piece,
+                leg,
+            }));
+        }
+    }
+    let heights = branches::Heights {
+        jd,
+        cyl: &cyls[k],
+        lines: &lines,
+        frame: nacre_exact::cylinder_pair::Frame::new(def),
     };
+    let height = |a: usize, b: usize, at: &branches::Generator| {
+        heights.order(a, b, at, Toward::At).or_reject()
+    };
+    let line_of = |n: combinatorics::NodeId| line_at(jd, &cyls[k], &lines, n);
 
     // **A ruling's ends are on lines, read off their names**: the plane of an end's name that is a
     // line is where the ruling stops. A ruling piece states its ends in ascending axis order, so
     // ends that are not — or are level — are the stages disagreeing.
     let mut theta: Vec<ThetaSeg> = Vec::new();
     for r in curved.rulings.get(&k).map_or(&[][..], Vec::as_slice) {
-        let on = [
-            line_at(jd, &line_of, r.end[0])?,
-            line_at(jd, &line_of, r.end[1])?,
-        ];
-        let at = combinatorics::exact_point(jd, k, def, r.end[0]).or_reject()?;
+        let on = [line_of(r.end[0])?, line_of(r.end[1])?];
+        let at = generator(jd, &cyls[k], k, r.end)?;
         if height(on[0], on[1], &at)? != Ordering::Less {
             return Err(reject(RejectReason::CylinderStagesDisagree));
         }
@@ -556,40 +576,31 @@ pub(crate) fn chart_of(
         });
     }
     let theta = stations_of_lines(jd, cyls, k, theta, &height)?;
-    let (events, rim_events) = events_of(jd, k, def, &theta, curved, &lines, &height)?;
-    // Each slab's order, asked just after its event — or, with no event, of the whole circle.
-    let order = |at: Option<&combinatorics::ExactPoint>| -> Result<Vec<usize>, BoolError> {
-        let mut v: Vec<usize> = (0..lines.len()).collect();
-        combinatorics::try_sort_by(&mut v, |&a, &b| {
-            match combinatorics::line_order(jd, def, lines[a], lines[b], at, Toward::After)? {
-                // Two lines level all along a slab are one plane, which the classes are not.
-                Ordering::Equal if a != b => Err(RejectReason::CylinderStagesDisagree),
-                o => Ok(o),
-            }
-        })
-        .or_reject()?;
-        Ok(v)
+    events_of(jd, k, theta, curved, &sections, &heights)
+}
+
+/// The generator a ruling between two nodes stands on.
+fn generator(
+    jd: &Judge<'_, WorkingPlane>,
+    cyl: &WorkingCyl,
+    k: usize,
+    ends: [combinatorics::NodeId; 2],
+) -> Result<branches::Generator, BoolError> {
+    let at = match ends
+        .iter()
+        .find(|&&n| combinatorics::pierce_name(n).is_some())
+    {
+        Some(&n) => EventAt::Node(Box::new(
+            combinatorics::exact_point(jd, k, &cyl.def, n).or_reject()?,
+        )),
+        None => {
+            let at = combinatorics::pair_point_at(jd, ends[0])
+                .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+            let frame = nacre_exact::cylinder_pair::Frame::new(&cyl.def);
+            EventAt::Turn(frame.ruling_of(at).0)
+        }
     };
-    let slabs = if events.is_empty() {
-        vec![order(None)?]
-    } else {
-        events
-            .iter()
-            .map(|e| match &e.at {
-                EventAt::Node(at) => order(Some(at)),
-                EventAt::Turn(_) => Err(reject(RejectReason::CylinderStagesDisagree)),
-            })
-            .collect::<Result<_, _>>()?
-    };
-    let mut chart = Chart {
-        lines: lines.into_iter().map(Line::Section).collect(),
-        theta,
-        events,
-        rim_events,
-        slabs,
-    };
-    branches::draw(jd, &cyls[k], &mut chart)?;
-    Ok(chart)
+    Ok(branches::Generator::new(Some(at)))
 }
 
 /// **The line a ruling's end stops on** — the plane of its name that is a line of the chart. The
@@ -599,11 +610,42 @@ pub(crate) fn chart_of(
 /// disagreeing otherwise.
 fn line_at(
     jd: &Judge<'_, WorkingPlane>,
-    line_of: &impl Fn(usize) -> Option<usize>,
+    cyl: &WorkingCyl,
+    lines: &[Line],
     n: combinatorics::NodeId,
 ) -> Result<usize, BoolError> {
-    let (planes, _, _) = combinatorics::pierce_name(n)
-        .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+    let stages = || reject(RejectReason::CylinderStagesDisagree);
+    if let combinatorics::NodeKind::PairPoint { cyls, rank } = n.kind() {
+        // Every leg that ends at the point stands at one height there.
+        return lines
+            .iter()
+            .position(|&l| {
+                let Line::Branch {
+                    crossing,
+                    piece,
+                    leg,
+                } = l
+                else {
+                    return false;
+                };
+                let (x, last) = (
+                    &cyl.crossings[crossing],
+                    &cyl.crossings[crossing].pieces[piece],
+                );
+                let Some(mut ends) = last.ends else {
+                    return false;
+                };
+                if !last.same {
+                    ends.reverse();
+                }
+                cyls.contains(&x.other)
+                    && (leg == 0 && ends[0] == rank
+                        || leg + 1 == last.legs.len() && ends[1] == rank)
+            })
+            .ok_or_else(|| reject(RejectReason::CylinderPairContact));
+    }
+    let (planes, _, _) = combinatorics::pierce_name(n).ok_or_else(stages)?;
+    let line_of = |c: usize| lines.iter().position(|&x| x == Line::Section(c));
     if let Some(l) = planes.iter().find_map(|&c| line_of(c)) {
         return Ok(l);
     }
@@ -622,18 +664,20 @@ fn line_at(
 /// ruling name: two would be two stations on one line, refused as the one point under two names it
 /// is (`CoincidentNodes`). A rim's nodes stand at distinct events in the rim's own order — two at
 /// one event are that point again.
-#[allow(clippy::type_complexity)]
+#[allow(clippy::too_many_lines)]
 fn events_of(
     jd: &Judge<'_, WorkingPlane>,
     k: usize,
-    def: &nacre_topo::CylinderRat,
-    theta: &[ThetaSeg],
+    theta: Vec<ThetaSeg>,
     curved: &Curved,
-    lines: &[usize],
-    height: &impl Fn(usize, usize, &combinatorics::ExactPoint) -> Result<Ordering, BoolError>,
-) -> Result<(Vec<Event>, std::collections::HashMap<usize, Vec<usize>>), BoolError> {
-    // The points asked, each once: a ruling's lower end (a ruling is vertical, so one end states
-    // its θ), and every cut rim's nodes.
+    sections: &[usize],
+    heights: &branches::Heights<'_, '_>,
+) -> Result<Chart, BoolError> {
+    let stages = || reject(RejectReason::CylinderStagesDisagree);
+    let (cyl, lines, frame) = (heights.cyl, heights.lines, &heights.frame);
+    let def = &cyl.def;
+    // The points asked, each once: a ruling's end (a ruling is vertical, so one end states its θ),
+    // and every cut rim's nodes.
     let mut nodes: Vec<combinatorics::NodeId> = Vec::new();
     let mut index = |n: combinatorics::NodeId| match nodes.iter().position(|&x| x == n) {
         Some(p) => p,
@@ -642,7 +686,11 @@ fn events_of(
             nodes.len() - 1
         }
     };
-    let ruling_at: Vec<usize> = theta.iter().map(|t| index(t.end[0])).collect();
+    let pierced = |n: &&combinatorics::NodeId| combinatorics::pierce_name(**n).is_some();
+    let ruling_at: Vec<usize> = theta
+        .iter()
+        .map(|t| index(*t.end.iter().find(pierced).unwrap_or(&t.end[0])))
+        .collect();
     let mut rims: Vec<(usize, Vec<usize>)> = curved
         .split_rims
         .iter()
@@ -654,55 +702,95 @@ fn events_of(
     // twice or once ([`combinatorics::section_meets`]). Every line has a world statement, two
     // classes are two planes, and a line runs not along the axis, so its `None` is a stage that
     // disagrees.
-    for a in 0..lines.len() {
-        for b in a + 1..lines.len() {
-            let meets = combinatorics::section_meets(jd, def, k, lines[a], lines[b])
-                .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+    for a in 0..sections.len() {
+        for b in a + 1..sections.len() {
+            let meets = combinatorics::section_meets(jd, def, k, sections[a], sections[b])
+                .ok_or_else(stages)?;
             for m in meets {
                 index(m);
             }
         }
     }
-    let groups = combinatorics::theta_groups(jd, k, def, &nodes).map_err(|e| reject(e.reason()))?;
+    let (of_planes, of_pairs): (Vec<usize>, Vec<usize>) =
+        (0..nodes.len()).partition(|&i| pierced(&&nodes[i]));
+    let named: Vec<combinatorics::NodeId> = of_planes.iter().map(|&i| nodes[i]).collect();
+    let groups = combinatorics::theta_groups(jd, k, def, &named).map_err(|e| reject(e.reason()))?;
+    let mut at: Vec<(branches::Generator, Vec<usize>)> = groups
+        .iter()
+        .map(|g| {
+            let exact = combinatorics::exact_point(jd, k, def, named[g[0]]).or_reject()?;
+            Ok((
+                branches::Generator::new(Some(EventAt::Node(Box::new(exact)))),
+                g.iter().map(|&i| of_planes[i]).collect(),
+            ))
+        })
+        .collect::<Result<_, BoolError>>()?;
+    for r in branches::rulings_of(cyl, frame) {
+        let place = at.binary_search_by(|(g, _)| g.ruling(frame).about_seam(&r));
+        if let Err(p) = place {
+            let turn = branches::Generator::new(Some(EventAt::Turn(r)));
+            at.insert(p, (turn, Vec::new()));
+        }
+    }
+    // The event of a generator the crossings put there.
+    let event_at = |r: &nacre_exact::cylinder_pair::Ruling| {
+        at.binary_search_by(|(g, _)| g.ruling(frame).about_seam(r))
+            .map_err(|_| stages())
+    };
     let mut event_of = vec![0usize; nodes.len()];
-    for (e, g) in groups.iter().enumerate() {
+    for (e, (_, g)) in at.iter().enumerate() {
         for &i in g {
             event_of[i] = e;
         }
     }
-    let mut events: Vec<Event> = groups
-        .iter()
-        .map(|g| {
-            Ok(Event {
-                at: EventAt::Node(Box::new(
-                    combinatorics::exact_point(jd, k, def, nodes[g[0]]).or_reject()?,
-                )),
-                rulings: Vec::new(),
-                height: Vec::new(),
-            })
-        })
-        .collect::<Result<_, BoolError>>()?;
-    for (j, &n) in ruling_at.iter().enumerate() {
-        events[event_of[n]].rulings.push(j);
+    for i in of_pairs {
+        let p = combinatorics::pair_point_at(jd, nodes[i]).ok_or_else(stages)?;
+        event_of[i] = event_at(&frame.ruling_of(p).0)?;
     }
-    for ev in &mut events {
-        // The heights on this generator: the lines sorted by the comparator asked at it, lines
-        // that meet here sharing a rank.
-        let mut by_height: Vec<usize> = (0..lines.len()).collect();
-        let EventAt::Node(at) = &ev.at else {
-            unreachable!("a node's event")
-        };
-        combinatorics::try_sort_by(&mut by_height, |&a, &b| height(a, b, at))?;
-        let mut h = vec![0; lines.len()];
-        for w in 1..by_height.len() {
-            let (a, b) = (by_height[w - 1], by_height[w]);
-            h[b] = h[a] + usize::from(height(a, b, at)? == Ordering::Less);
+    // The first and last events of each leg — `None` over every ruling.
+    let n = at.len();
+    let mut span: Vec<Option<[usize; 2]>> = vec![None; lines.len()];
+    for (l, span) in span.iter_mut().enumerate() {
+        if let Some((_, leg)) = heights.leg(l)
+            && let Some([from, to]) = &leg.ends
+        {
+            *span = Some([event_at(from)?, event_at(to)?]);
+        }
+    }
+    let over = |e: usize, slab: bool| -> Vec<usize> {
+        (0..lines.len())
+            .filter(|&l| span[l].is_none_or(|s| branches::passes(s, e, n, slab)))
+            .collect()
+    };
+    let mut events: Vec<Event> = Vec::with_capacity(n);
+    let mut slabs = Vec::with_capacity(n.max(1));
+    for (e, (g, _)) in at.iter().enumerate() {
+        let rulings: Vec<usize> = (0..theta.len())
+            .filter(|&j| event_of[ruling_at[j]] == e)
+            .collect();
+        // The heights on this generator: the lines over it sorted by the comparator asked at it,
+        // lines that meet here sharing a rank.
+        let mut here = over(e, false);
+        combinatorics::try_sort_by(&mut here, |&a, &b| heights.order(a, b, g, Toward::At))
+            .or_reject()?;
+        let mut h = vec![None; lines.len()];
+        let mut rank = 0;
+        for (i, &l) in here.iter().enumerate() {
+            if i > 0
+                && heights
+                    .order(here[i - 1], l, g, Toward::At)
+                    .or_reject()?
+                    .is_ne()
+            {
+                rank += 1;
+            }
+            h[l] = Some(rank);
         }
         // **One stretch of a generator, one name.** Rulings of several walls may stand on one
         // generator between different lines; two over one stretch are one line under two names
         // (`CoincidentNodes`) — or, one wall's, a piece the split cut twice.
-        for (x, &i) in ev.rulings.iter().enumerate() {
-            for &j in &ev.rulings[x + 1..] {
+        for (x, &i) in rulings.iter().enumerate() {
+            for &j in &rulings[x + 1..] {
                 let ([a0, a1], [b0, b1]) = (theta[i].on, theta[j].on);
                 if h[a0] < h[b1] && h[b0] < h[a1] {
                     let name = |j: usize| -> Result<RulingName, BoolError> {
@@ -720,7 +808,38 @@ fn events_of(
                 }
             }
         }
-        ev.height = h.into_iter().map(Some).collect();
+        // Each slab's order, asked just after its event.
+        let mut after = over(e, true);
+        after.sort_by_key(|&l| h[l]);
+        combinatorics::try_sort_by(&mut after, |&a, &b| match h[a].cmp(&h[b]) {
+            Ordering::Equal if a != b => match heights.order(a, b, g, Toward::After)? {
+                // Two lines level all along a slab are one curve.
+                Ordering::Equal => Err(RejectReason::CylinderStagesDisagree),
+                o => Ok(o),
+            },
+            o => Ok(o),
+        })
+        .or_reject()?;
+        slabs.push(after);
+        events.push(Event {
+            #[cfg(test)]
+            at: g.at.clone().expect("an event stands somewhere"),
+            rulings,
+            height: h,
+        });
+    }
+    if events.is_empty() {
+        // No event: one order over the whole circle.
+        let anywhere = branches::Generator::new(None);
+        let mut order: Vec<usize> = (0..lines.len()).collect();
+        combinatorics::try_sort_by(&mut order, |&a, &b| {
+            match heights.order(a, b, &anywhere, Toward::At)? {
+                Ordering::Equal if a != b => Err(RejectReason::CylinderStagesDisagree),
+                o => Ok(o),
+            }
+        })
+        .or_reject()?;
+        slabs.push(order);
     }
     let mut rim_events = std::collections::HashMap::new();
     for (c, idx) in rims {
@@ -734,7 +853,13 @@ fn events_of(
         }
         rim_events.insert(c, evs);
     }
-    Ok((events, rim_events))
+    Ok(Chart {
+        lines: lines.to_vec(),
+        theta,
+        events,
+        rim_events,
+        slabs,
+    })
 }
 
 /// **One line, one station** — read off the gate's records ([`crate::planes::SharedRuling`] with
@@ -760,7 +885,7 @@ fn stations_of_lines(
     cyls: &[WorkingCyl],
     k: usize,
     theta: Vec<ThetaSeg>,
-    height: &impl Fn(usize, usize, &combinatorics::ExactPoint) -> Result<Ordering, BoolError>,
+    height: &impl Fn(usize, usize, &branches::Generator) -> Result<Ordering, BoolError>,
 ) -> Result<Vec<ThetaSeg>, BoolError> {
     let undecided = || reject(RejectReason::WitnessNotRational);
     let cyl = &cyls[k];
@@ -838,7 +963,7 @@ fn stations_of_lines(
         // Two pieces on one line overlap where each starts below the other's top, on that generator
         // — asked only where no piece matches end for end.
         let overlapping = |on_line: &dyn Fn(usize) -> bool| -> Result<bool, BoolError> {
-            let at = combinatorics::exact_point(jd, k, &cyl.def, theta[i].end[0]).or_reject()?;
+            let at = generator(jd, cyl, k, theta[i].end)?;
             let below = |a: usize, b: usize| -> Result<bool, BoolError> {
                 Ok(height(a, b, &at)? == Ordering::Less)
             };
@@ -1019,8 +1144,8 @@ fn tangent_records<'c>(
 /// disagreeing (`CylinderStagesDisagree`); `WitnessNotRational` where an end could not be compared.
 fn spokes(
     halves: &[[Vec<[nacre_exact::QuadVal; 2]>; 2]],
-    lo: &nacre_exact::QuadVal,
-    hi: &nacre_exact::QuadVal,
+    lo: &crate::planes::AxisParam,
+    hi: &crate::planes::AxisParam,
 ) -> Result<[bool; 2], BoolError> {
     let undecided = || reject(RejectReason::WitnessNotRational);
     let mut out = [false; 2];
@@ -1028,6 +1153,7 @@ fn spokes(
         let mut covered = [false; 2];
         for (on, pieces) in covered.iter_mut().zip(solid) {
             for p in pieces {
+                let p = p.map(crate::planes::AxisParam::from);
                 let starts_by = p[0].cmp_value(lo).ok_or_else(undecided)? != Ordering::Greater;
                 let ends_after = p[1].cmp_value(hi).ok_or_else(undecided)? != Ordering::Less;
                 let apart = p[1].cmp_value(lo).ok_or_else(undecided)? != Ordering::Greater

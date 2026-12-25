@@ -629,6 +629,28 @@ pub(crate) fn line_along(
 #[derive(Clone, Debug, Default)]
 pub(crate) struct SharedLines {
     by_class: HashMap<usize, Vec<SharedLine>>,
+    /// The points a piece of two cylinders' curve ends at whatever planes cut it.
+    curve_ends: std::collections::HashSet<NodeId>,
+}
+
+/// Whether the named point `rank` of the curve of `on` is where one of its pieces ends whatever
+/// planes cut it: a point the curve crosses itself at.
+pub(crate) fn is_curve_end(
+    cyls: &[crate::planes::WorkingCyl],
+    on: [usize; 2],
+    rank: usize,
+) -> bool {
+    use nacre_exact::cylinder_pair::{PairCurve, PieceEnds};
+    cyls[on[0]].crossings.iter().any(|x| {
+        x.other == on[1]
+            && matches!(&x.curve, PairCurve::Curve { pieces, .. } if pieces.iter().any(|p| {
+                match p.ends {
+                    PieceEnds::Closed { .. } => false,
+                    PieceEnds::Open { from, to } => rank == from || rank == to,
+                    PieceEnds::Returns(at) => rank == at,
+                }
+            }))
+    })
 }
 
 impl SharedLines {
@@ -640,7 +662,28 @@ impl SharedLines {
                 by_class.entry(own).or_default().push(l);
             }
         }
-        Self { by_class }
+        let curve_ends = cyls
+            .iter()
+            .enumerate()
+            .flat_map(|(k, c)| c.crossings.iter().map(move |x| (k, x)))
+            .filter(|(k, x)| *k < x.other)
+            .flat_map(|(k, x)| {
+                let on = [k, x.other];
+                (0..x.named.len())
+                    .filter(move |&r| is_curve_end(cyls, on, r))
+                    .map(move |r| NodeId::pair_point(on, r))
+            })
+            .collect();
+        Self {
+            by_class,
+            curve_ends,
+        }
+    }
+
+    /// Whether a ring turns at `n` whatever its two walls are: two pieces of two cylinders' curve end
+    /// at a point it crosses itself at.
+    pub(crate) fn keeps(&self, n: NodeId) -> bool {
+        self.curve_ends.contains(&n)
     }
 
     /// **Do walls `a` and `b` of one face on `own` run along one line?** Equal walls do. A plane
@@ -655,6 +698,20 @@ impl SharedLines {
     pub(crate) fn one_line(&self, own: ClassIx, a: Wall, b: Wall) -> bool {
         if a == b {
             return true;
+        }
+        // Two stretches of one piece of two cylinders' curve, run the same way.
+        if let (
+            Wall::Piece {
+                name: x,
+                forward: fx,
+            },
+            Wall::Piece {
+                name: y,
+                forward: fy,
+            },
+        ) = (a, b)
+        {
+            return x.cyls() == y.cyls() && x.place() == y.place() && fx == fy;
         }
         let ClassIx::Plane(own) = own else {
             let (
@@ -713,6 +770,7 @@ impl SharedLines {
     pub(crate) fn of_class(own: usize, lines: Vec<SharedLine>) -> Self {
         Self {
             by_class: HashMap::from([(own, lines)]),
+            curve_ends: Default::default(),
         }
     }
 }
@@ -865,7 +923,11 @@ pub(crate) fn ring_edges(
                 }
                 _ => Ok(EndPin::Cylinder),
             },
-            NodeKind::PairPoint { .. } => Err(reject(RejectReason::RingNaming)),
+            // On its two cylinders and on one plane of the ring: no plane pins it on a line.
+            NodeKind::PairPoint { .. } => match wall {
+                Wall::Plane(_) => Err(reject(RejectReason::RingNaming)),
+                _ => Ok(EndPin::Cylinder),
+            },
             NodeKind::ThreePlane(t) => {
                 let (Wall::Plane(c), Some(p)) = (wall, p) else {
                     // A three-plane point on a curved carrier, or on a lateral ring, has no
@@ -887,6 +949,8 @@ pub(crate) fn ring_edges(
             .clone())
     };
     (0..nodes.len())
+        // A lateral ring's pieces are its [`LateralLoop::Piece`]s, read with their crossing.
+        .filter(|&i| p.is_some() || !matches!(walls[i], Wall::Piece { .. }))
         .map(|i| {
             let jn = (i + 1) % nodes.len();
             let wall = &walls[i];
@@ -1100,4 +1164,12 @@ pub(crate) fn pin_for(
         }
         NodeKind::PairPoint { .. } => None,
     }
+}
+
+/// The nodes an edge on the piece `name` runs between, `forward` the way the lower reading runs it;
+/// `None` for a closed piece nothing cuts.
+pub(crate) fn piece_nodes(name: crate::planes::PieceName, forward: bool) -> Option<[NodeId; 2]> {
+    let [a, b] = name.ends()?;
+    let [a, b] = if forward { [a, b] } else { [b, a] };
+    Some([a, b].map(|r| NodeId::pair_point(name.cyls(), r)))
 }

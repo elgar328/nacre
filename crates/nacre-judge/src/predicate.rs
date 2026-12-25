@@ -523,14 +523,12 @@ impl<W: PlaneWitness> Judge<'_, W> {
         allow_shared: bool,
     ) -> Option<[&NameInts; N]> {
         let planes = self.planes;
-        let rows = idx.map(|k| planes[k].name_ints());
-        if rows.iter().any(|r| r.is_none()) {
-            return None;
+        let mut rows = [planes[*idx.first()?].name_ints()?; N];
+        for (row, &k) in rows.iter_mut().zip(&idx).skip(1) {
+            *row = planes[k].name_ints()?;
         }
-        if !any_rotated(planes, &idx) || (allow_shared && shared_motion(planes, &idx)) {
-            return Some(rows.map(|r| r.expect("checked above")));
-        }
-        None
+        (!any_rotated(planes, &idx) || (allow_shared && shared_motion(planes, &idx)))
+            .then_some(rows)
     }
 
     /// **The one body of the certified `orient3d`**, given the implicit point's Cramer parts.

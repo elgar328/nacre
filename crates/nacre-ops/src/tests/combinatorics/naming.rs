@@ -267,10 +267,7 @@ fn three_planes_sharing_a_line_name_no_point() {
 /// the run of a piece of two cylinders' curve. Which carrier it is stays.
 #[test]
 fn a_wall_reversed_runs_its_carrier_the_other_way() {
-    let name = crate::planes::PieceName {
-        cyls: [1, 4],
-        place: 2,
-    };
+    let name = crate::planes::PieceName::new([1, 4], 2, None);
     let piece = |forward| Wall::Piece { name, forward };
     let arc = |ccw| Wall::Arc {
         cyl: 1,

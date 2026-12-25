@@ -68,17 +68,16 @@ pub(crate) struct PieceBranch {
 impl PieceLoop {
     pub(crate) fn of(
         crossing: &crate::planes::LateralCrossing,
-        piece: crate::planes::CrossingPiece,
+        piece: &crate::planes::CrossingPiece,
     ) -> Self {
         PieceLoop {
             pair: crossing.pair.clone(),
-            branches: crossing
-                .piece(piece.local)
-                .branches
+            branches: piece
+                .legs
                 .iter()
-                .map(|&(b, _)| PieceBranch {
-                    upper: b.upper,
-                    ends: crossing.ends(b).map(|ends| ends.map(Clone::clone)),
+                .map(|leg| PieceBranch {
+                    upper: leg.branch.upper,
+                    ends: leg.ends.clone(),
                 })
                 .collect(),
         }

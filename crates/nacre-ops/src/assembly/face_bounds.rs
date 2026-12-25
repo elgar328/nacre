@@ -547,10 +547,10 @@ fn leaves_as_the_chart_walks(
     use core::cmp::Ordering;
     use nacre_exact::quad::Toward;
     #[derive(Clone, Copy)]
-    enum Line {
+    enum Line<'a> {
         Section(usize),
-        /// The pair, and whether it is the upper branch.
-        Branch([usize; 2], bool),
+        /// The crossing, and whether it is the upper branch.
+        Branch(&'a crate::planes::LateralCrossing, bool),
     }
     let at = std::cell::OnceCell::new();
     let way = |w: Wall, leaving: bool| match w {
@@ -562,16 +562,15 @@ fn leaves_as_the_chart_walks(
         Wall::Ruling { .. } => Some(ChartWay::Down),
         Wall::Piece { name, forward } => {
             let (crossing, piece) = cyls.get(k)?.piece_named(name)?;
-            let run = &crossing.piece(piece.local).branches;
-            // The branch at the end the edge leaves by, or arrives by.
+            // The leg at the end the edge leaves by, or arrives by.
             let along = forward == piece.same;
-            let &(b, with_arc) = if along == leaving {
-                run.first()
+            let leg = if along == leaving {
+                piece.legs.first()
             } else {
-                run.last()
+                piece.legs.last()
             }?;
-            let line = Line::Branch(name.cyls, b.upper);
-            Some(if (with_arc == along) == leaving {
+            let line = Line::Branch(crossing, leg.branch.upper);
+            Some(if (leg.along == along) == leaving {
                 ChartWay::East(line)
             } else {
                 ChartWay::West(line)
@@ -580,18 +579,29 @@ fn leaves_as_the_chart_walks(
         Wall::Plane(_) => None,
     };
     let height = |east: bool, p: Line, w: Line| -> Option<Ordering> {
+        let toward = if east { Toward::After } else { Toward::Before };
+        let def = &cyls.get(k)?.def;
+        let against = |c: usize, x: &crate::planes::LateralCrossing, upper: bool| {
+            let at = combinatorics::node_ruling(jd, k, def, u)?;
+            x.pair
+                .section_beside_branch(&jd.world_rat(c)?, upper, &at, toward)
+        };
         let (p, w) = match (p, w) {
             (Line::Section(p), Line::Section(w)) => (p, w),
             // A branch is one height a ruling, so one side of a ruling holds one lower branch of a
             // pair and one upper: two ways out alike are one line, as two of one section are.
-            (Line::Branch(p, a), Line::Branch(w, b)) if p == w => return Some(a.cmp(&b)),
+            (Line::Branch(p, a), Line::Branch(w, b)) if p.other == w.other => {
+                return Some(a.cmp(&b));
+            }
+            (Line::Section(c), Line::Branch(x, upper)) => return against(c, x, upper),
+            (Line::Branch(x, upper), Line::Section(c)) => {
+                return against(c, x, upper).map(Ordering::reverse);
+            }
             _ => return None,
         };
         if p == w {
             return Some(Ordering::Equal);
         }
-        let toward = if east { Toward::After } else { Toward::Before };
-        let def = &cyls.get(k)?.def;
         let at = at
             .get_or_init(|| combinatorics::exact_point(jd, k, def, u).ok())
             .as_ref()?;

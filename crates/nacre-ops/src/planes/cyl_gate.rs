@@ -1796,24 +1796,31 @@ fn meet_unions(
 /// **Closed pieces of the line, sorted by the lower end with overlapping and touching pieces
 /// joined** — `None` where two ends could not be compared.
 fn joined(met: Vec<[nacre_exact::QuadVal; 2]>) -> Option<Vec<[nacre_exact::QuadVal; 2]>> {
+    joined_by(met, nacre_exact::QuadVal::cmp_value)
+}
+
+fn joined_by<T: Clone>(
+    met: Vec<[T; 2]>,
+    cmp: impl Fn(&T, &T) -> Option<core::cmp::Ordering>,
+) -> Option<Vec<[T; 2]>> {
     use core::cmp::Ordering;
-    let mut sorted: Vec<[nacre_exact::QuadVal; 2]> = Vec::with_capacity(met.len());
+    let mut sorted: Vec<[T; 2]> = Vec::with_capacity(met.len());
     for p in met {
         let mut at = sorted.len();
         for (i, q) in sorted.iter().enumerate() {
-            if p[0].cmp_value(&q[0])? == Ordering::Less {
+            if cmp(&p[0], &q[0])? == Ordering::Less {
                 at = i;
                 break;
             }
         }
         sorted.insert(at, p);
     }
-    let mut out: Vec<[nacre_exact::QuadVal; 2]> = Vec::with_capacity(sorted.len());
+    let mut out: Vec<[T; 2]> = Vec::with_capacity(sorted.len());
     for p in sorted {
         match out.last_mut() {
-            Some(last) if p[0].cmp_value(&last[1])? != Ordering::Greater => {
-                if last[1].cmp_value(&p[1])? == Ordering::Less {
-                    last[1] = p[1];
+            Some(last) if cmp(&p[0], &last[1])? != Ordering::Greater => {
+                if cmp(&last[1], &p[1])? == Ordering::Less {
+                    last[1] = p[1].clone();
                 }
             }
             _ => out.push(p),
@@ -1826,19 +1833,23 @@ fn joined(met: Vec<[nacre_exact::QuadVal; 2]>) -> Option<Vec<[nacre_exact::QuadV
 /// union [`joined`] and each piece inside one of its pieces. `false` where two ends cannot be
 /// compared: an end that cannot be placed covers nothing.
 pub(crate) fn pieces_cover(
-    union: Vec<[nacre_exact::QuadVal; 2]>,
+    union: Vec<[crate::planes::AxisParam; 2]>,
     pieces: &[[nacre_exact::QuadVal; 2]],
 ) -> bool {
+    use crate::planes::AxisParam;
     use core::cmp::Ordering;
-    let Some(union) = joined(union) else {
+    let Some(union) = joined_by(union, AxisParam::cmp_value) else {
         return false;
     };
-    let at_most = |a: &nacre_exact::QuadVal, b: &nacre_exact::QuadVal| {
+    let at_most = |a: &AxisParam, b: &AxisParam| {
         matches!(a.cmp_value(b), Some(Ordering::Less | Ordering::Equal))
     };
-    pieces
-        .iter()
-        .all(|[lo, hi]| union.iter().any(|[a, b]| at_most(a, lo) && at_most(hi, b)))
+    pieces.iter().all(|&[lo, hi]| {
+        let (lo, hi) = (lo.into(), hi.into());
+        union
+            .iter()
+            .any(|[a, b]| at_most(a, &lo) && at_most(&hi, b))
+    })
 }
 
 /// How one loop of the wall face meets the tangent line.

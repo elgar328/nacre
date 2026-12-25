@@ -720,16 +720,64 @@ pub(crate) struct LateralCrossing {
     /// The two cylinders, this one first.
     pub(crate) pair: nacre_exact::cylinder_pair::Pair,
     pub(crate) curve: PairCurve,
-    /// The pieces on both faces.
+    /// The stretches of the curve on both faces.
     pub(crate) pieces: Vec<CrossingPiece>,
-    /// For each point of [`Self::curve`] the curve crosses itself at, its index in the lower class's
-    /// reading — what [`crate::combinatorics::NodeKind::PairPoint`] calls it. `None` for the others.
-    pub(crate) names: Vec<Option<usize>>,
+    /// **The named points of the curve**, by their rank: the vertices of the lower class's reading
+    /// as it counts them, then the points the plane classes cut it at. One table for the two classes.
+    pub(crate) named: std::sync::Arc<Vec<NamedPoint>>,
 }
 
-/// **One piece of the curve two classes share, as one of them reads it and by the name both use** —
+/// **A place along an axis** — one radical, or the stated number of a point of two cylinders' curve.
+#[derive(Clone, Debug)]
+pub(crate) enum AxisParam {
+    Quad(nacre_exact::quad::QuadVal),
+    Stated(Box<nacre_exact::NumDef>),
+}
+
+impl AxisParam {
+    fn stated(&self) -> nacre_exact::NumDef {
+        match self {
+            AxisParam::Quad(v) => v.into(),
+            AxisParam::Stated(v) => (**v).clone(),
+        }
+    }
+
+    /// `None` where two radicals run out of width.
+    pub(crate) fn cmp_value(&self, o: &AxisParam) -> Option<core::cmp::Ordering> {
+        match (self, o) {
+            (AxisParam::Quad(a), AxisParam::Quad(b)) => a.cmp_value(b),
+            _ => Some(self.stated().cmp_value(&o.stated())),
+        }
+    }
+}
+
+impl From<nacre_exact::quad::QuadVal> for AxisParam {
+    fn from(v: nacre_exact::quad::QuadVal) -> Self {
+        AxisParam::Quad(v)
+    }
+}
+
+/// **A named point of the curve two cylinders share** — a vertex of the curve, or a point a plane
+/// class holds.
+#[derive(Clone, Debug)]
+pub(crate) struct NamedPoint {
+    pub(crate) at: [nacre_exact::NumDef; 3],
+    /// The plane classes through it, ascending.
+    pub(crate) planes: Vec<usize>,
+}
+
+/// **One leg of a stretch**: a branch over the rulings of `ends`, going about the axis from the first
+/// to the second — every ruling where there are none — run that way or back.
+#[derive(Clone, Debug)]
+pub(crate) struct Leg {
+    pub(crate) branch: nacre_exact::cylinder_pair::Branch,
+    pub(crate) ends: Option<[nacre_exact::cylinder_pair::Ruling; 2]>,
+    pub(crate) along: bool,
+}
+
+/// **One stretch of the curve two classes share, as one of them reads it and by the name both use** —
 /// the reading of the class with the lower index first is the name's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug)]
 pub(crate) struct CrossingPiece {
     /// Its index in this reading's [`LateralCrossing::curve`].
     pub(crate) local: usize,
@@ -737,26 +785,112 @@ pub(crate) struct CrossingPiece {
     pub(crate) place: usize,
     /// Whether the two readings run it the same way.
     pub(crate) same: bool,
+    /// The points it starts and ends at, the way the lower reading runs it, by their rank —
+    /// [`PieceName::ends`].
+    pub(crate) ends: Option<[usize; 2]>,
+    /// The legs, the way this reading runs the piece.
+    pub(crate) legs: Vec<Leg>,
 }
 
-/// **The name of a whole piece of the curve two cylinder classes share** — closed, or between two
-/// points the curve crosses itself at — one for both their side faces, so that the two say the same
+/// **The name of a stretch of the curve two cylinder classes share** — a closed piece of it, or a
+/// part between two of its named points — one for both their side faces, so that the two say the same
 /// edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct PieceName {
+    cyls: [u32; 2],
+    place: u32,
+    ends: Option<[u32; 2]>,
+}
+
+/// An index into a table, half as wide: a name is a wall's payload, held once an edge.
+fn narrow(i: usize) -> u32 {
+    u32::try_from(i).expect("a table in memory is shorter")
+}
+
+impl PieceName {
+    pub(crate) fn new(cyls: [usize; 2], place: usize, ends: Option<[usize; 2]>) -> Self {
+        PieceName {
+            cyls: cyls.map(narrow),
+            place: narrow(place),
+            ends: ends.map(|e| e.map(narrow)),
+        }
+    }
+
     /// The two classes, the lower first.
-    pub(crate) cyls: [usize; 2],
+    pub(crate) fn cyls(self) -> [usize; 2] {
+        self.cyls.map(|k| k as usize)
+    }
+
     /// Its index in the lower class's reading.
-    pub(crate) place: usize,
+    pub(crate) fn place(self) -> usize {
+        self.place as usize
+    }
+
+    /// The named points it runs between, the way the lower reading runs the piece; `None` for a
+    /// closed piece nothing cuts.
+    pub(crate) fn ends(self) -> Option<[usize; 2]> {
+        self.ends.map(|e| e.map(|r| r as usize))
+    }
+
+    /// The piece run on from `self`'s end to `next`'s, or — `!forward` — back to `next`'s start.
+    pub(crate) fn joined(self, next: PieceName, forward: bool) -> Self {
+        let ends = match (self.ends, next.ends) {
+            (Some([a, _]), Some([_, b])) if forward => Some([a, b]),
+            (Some([_, b]), Some([a, _])) => Some([a, b]),
+            _ => self.ends,
+        };
+        PieceName { ends, ..self }
+    }
+
+    /// The piece whole, with no end.
+    pub(crate) fn closed(self) -> Self {
+        PieceName { ends: None, ..self }
+    }
 }
 
 impl WorkingCyl {
     /// The piece `name` as this class — one of its two — reads it, with the crossing it is of.
     pub(crate) fn piece_named(&self, name: PieceName) -> Option<(&LateralCrossing, CrossingPiece)> {
-        self.crossings
+        let on = |x: &&LateralCrossing| name.cyls().contains(&x.other);
+        let stretches: Vec<(&LateralCrossing, &CrossingPiece)> = self
+            .crossings
             .iter()
-            .filter(|x| name.cyls.contains(&x.other))
-            .find_map(|x| Some((x, *x.pieces.iter().find(|p| p.place == name.place)?)))
+            .filter(on)
+            .flat_map(|x| x.pieces.iter().map(move |p| (x, p)))
+            .filter(|(_, p)| p.place == name.place())
+            .collect();
+        if let Some(&(x, p)) = stretches.iter().find(|(_, p)| p.ends == name.ends()) {
+            return Some((x, p.clone()));
+        }
+        // Stretches the cleaning joined, one after another the way the lower reading runs them.
+        let from = match name.ends() {
+            Some([a, _]) => a,
+            None => stretches.first()?.1.ends?[0],
+        };
+        let to = name.ends().map_or(from, |[_, b]| b);
+        let mut run = Vec::new();
+        let mut at = from;
+        while run.is_empty() || at != to {
+            let next = stretches
+                .iter()
+                .find(|(_, p)| p.ends.is_some_and(|[a, _]| a == at))?;
+            if run.len() == stretches.len() {
+                return None;
+            }
+            run.push(*next);
+            at = next.1.ends?[1];
+        }
+        let (x, first) = run[0];
+        let mut legs: Vec<&[Leg]> = run.iter().map(|(_, p)| &p.legs[..]).collect();
+        if !first.same {
+            legs.reverse();
+        }
+        let whole = CrossingPiece {
+            ends: name.ends(),
+            legs: legs.concat(),
+            ..*first
+        };
+        Some((x, whole))
     }
 }
 
@@ -766,25 +900,6 @@ impl LateralCrossing {
             unreachable!("a crossing has pieces")
         };
         &pieces[i]
-    }
-
-    /// The vertex `i` of the curve, as this reading counts them.
-    pub(crate) fn point(&self, i: usize) -> &nacre_exact::cylinder_pair::CurvePoint {
-        let PairCurve::Curve { points, .. } = &self.curve else {
-            unreachable!("a crossing has points")
-        };
-        &points[i]
-    }
-
-    /// The rulings a branch starts and ends at; `None` over every ruling.
-    pub(crate) fn ends(
-        &self,
-        b: nacre_exact::cylinder_pair::Branch,
-    ) -> Option<[&nacre_exact::cylinder_pair::Ruling; 2]> {
-        let PairCurve::Curve { points, arcs, .. } = &self.curve else {
-            unreachable!("a crossing has arcs")
-        };
-        arcs[b.arc].ends(points)
     }
 }
 

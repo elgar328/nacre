@@ -102,7 +102,19 @@ pub(crate) fn census(
         // name's reading and the geometry's, two spellings that would part silently otherwise.
         for t in &chart.theta {
             for e in 0..2 {
-                let on_plane = jd.world_rat(section(&chart, t.on[e])).is_some_and(|w| {
+                let Some(line) = chart.section(t.on[e]) else {
+                    // On a curve two cylinders share: the end is a point of that curve.
+                    assert!(
+                        matches!(
+                            t.end[e].kind(),
+                            crate::combinatorics::NodeKind::PairPoint { .. }
+                        ),
+                        "a ruling ends on a curve at a point that is not the curve's: cyl {k}, wall {}",
+                        t.wall
+                    );
+                    continue;
+                };
+                let on_plane = jd.world_rat(line).is_some_and(|w| {
                     crate::combinatorics::pierce_meet(jd, k, &cyls[k].def, t.end[e])
                         .and_then(crate::combinatorics::PiercePoint::into_exact)
                         .is_some_and(|(l, s)| {

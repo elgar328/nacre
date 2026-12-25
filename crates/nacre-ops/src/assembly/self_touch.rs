@@ -215,10 +215,9 @@ fn line_is_an_edge(
     faces: &[LocalFace],
     t: &crate::planes::Tangency,
 ) -> bool {
-    use nacre_exact::quad::QuadVal;
     let def = &cyls[t.cyl].def;
     let height = |n| combinatorics::axis_param_on_cylinder(jd, cyls, n, def);
-    let mut spans: Vec<[QuadVal; 2]> = Vec::new();
+    let mut spans: Vec<[crate::planes::AxisParam; 2]> = Vec::new();
     for [a, b] in edges_on_line(faces, t.wall, t.cyl) {
         let (Some(a), Some(b)) = (height(a), height(b)) else {
             return false;
@@ -883,7 +882,7 @@ fn tangent_hand(
                 continue;
             }
         }
-        let Some(v) = *height.get_or_insert_with(|| {
+        let Some(v) = &*height.get_or_insert_with(|| {
             combinatorics::axis_param_on_cylinder(jd, cyls, n, &cyls[k].def)
         }) else {
             held = Some(unread_at(&[]));
@@ -891,7 +890,10 @@ fn tangent_hand(
         };
         let mut within = Some(false);
         for [lo, hi] in &t.reading.through {
-            match (lo.cmp_value(&v), v.cmp_value(hi)) {
+            match (
+                crate::planes::AxisParam::from(*lo).cmp_value(v),
+                v.cmp_value(&(*hi).into()),
+            ) {
                 (Some(a), Some(b)) if a != Ordering::Greater && b != Ordering::Greater => {
                     within = Some(true);
                     break;

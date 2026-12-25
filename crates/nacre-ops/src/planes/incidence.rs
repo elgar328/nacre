@@ -63,6 +63,7 @@ pub(crate) fn dense_planes(
                 tri_pt3: pi.tri_pt3.clone(),
                 rotated: pi.rotated,
                 frame_sign: pi.orient_sign,
+                pair_points: Vec::new(),
             }
         })
         .collect();

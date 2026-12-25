@@ -119,6 +119,16 @@ pub struct Pair {
 }
 
 impl Pair {
+    /// The frame of the first cylinder.
+    pub fn frame(&self) -> &Frame {
+        &self.frame
+    }
+
+    /// The point of the upper crossing or the lower on the ruling ([`Pair::height_on`]).
+    pub fn point_on(&self, upper: bool, at: &Ruling) -> Option<[NumDef; 3]> {
+        Some(self.frame.point(at, &self.height_on(upper, at)?))
+    }
+
     pub fn new(c0: &CylinderRat, c1: &CylinderRat) -> Pair {
         let frame = Frame::new(c0);
         let w0 = comb(&Q::one(), &frame.o, &Q::one(), &c1.origin().map(q));

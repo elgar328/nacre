@@ -36,6 +36,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "rulings about an axis, then heights on one: exact signs of stated numbers",
     ),
     (
+        "nacre-ops/src/arrangement/pair_contact.rs",
+        1,
+        "places on one piece of a curve, which its one reading always orders",
+    ),
+    (
         "nacre-ops/src/assembly/grouping.rs",
         1,
         "f64 coordinates under the finite-vertex invariant, which the `expect` states",

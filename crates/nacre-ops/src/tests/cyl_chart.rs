@@ -478,7 +478,10 @@ fn face_spans_reads_the_trace_not_the_label() {
 fn a_tangent_wall_ends_on_the_line_per_solid() {
     let q = |n: i128| nacre_exact::QuadVal::from_rat(Rat::from_int(n));
     let whole = || vec![[q(0), q(2)]];
-    let (lo, hi) = (q(0), q(2));
+    let (lo, hi) = (
+        crate::planes::AxisParam::Quad(q(0)),
+        crate::planes::AxisParam::Quad(q(2)),
+    );
     let read = |halves: &[[Vec<[nacre_exact::QuadVal; 2]>; 2]]| {
         super::spokes(halves, &lo, &hi).expect("decided")
     };

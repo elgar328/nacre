@@ -604,13 +604,13 @@ fn whole_piece_edge(
     memo: &mut crate::realize::PlaneMemo,
 ) -> Result<Handle<Edge>, BoolError> {
     let stages = || reject(RejectReason::CylinderStagesDisagree);
-    let [lo, hi] = name.cyls;
+    let [lo, hi] = name.cyls();
     let (crossing, piece) = cyls[lo].piece_named(name).ok_or_else(stages)?;
     let PieceEnds::Closed { anchor, .. } = crossing.piece(piece.local).ends else {
         return Err(stages());
     };
     // The nearest `f64`s of the exact point, which stand where the realization declines.
-    let at = &crossing.point(anchor).at;
+    let at = &crossing.named[anchor].at;
     let [Some(x), Some(y), Some(z)] = [&at[0], &at[1], &at[2]].map(|c| c.nearest_f64()) else {
         return Err(reject(RejectReason::EdgeCurveUnderived));
     };
@@ -647,10 +647,10 @@ fn piece_edge(
     ends: [Handle<Vertex>; 2],
     memo: &mut crate::realize::PlaneMemo,
 ) -> Result<Handle<Edge>, BoolError> {
-    let on = name.cyls.map(|k| cyls[k].surf);
+    let on = name.cyls().map(|k| cyls[k].surf);
     let edge = nacre_topo::EdgePiece::Of {
         about_second: false,
-        place: u8::try_from(name.place)
+        place: u8::try_from(name.place())
             .map_err(|_| reject(RejectReason::CylinderStagesDisagree))?,
     };
     crate::realize::push_edge_realized(model, on, ends, edge, memo).map_err(|d| match d {
