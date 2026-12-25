@@ -1,6 +1,6 @@
 //! **Solids with edges on the curve two cylinders share** — test-only (`test-util`), and pushed
-//! cell by cell: a boolean makes such an edge of a whole closed piece alone, and these have the
-//! others too. Read as [`super::fixtures`].
+//! cell by cell: a boolean makes such an edge of a whole piece alone, and these have the
+//! others too, cut by a plane. Read as [`super::fixtures`].
 //!
 //! Each is the material inside some surfaces and outside others, so which way a loop goes is read off
 //! the outward normals of an edge's two carriers, and off nothing the kernel says of the curve.

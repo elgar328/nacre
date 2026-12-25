@@ -52,7 +52,9 @@ pub struct Restated {
 /// **The curve of `from` in the reading of `to`** — [`super::pair_curve`]'s answer for the two cylinders
 /// in one order and stated one way, against its answer for the same two surfaces in either order
 /// and stated any way. `None` where the two are not the same two surfaces, or their axes are
-/// parallel; both lists are empty where the two do not meet. Exact and total.
+/// parallel; both lists are empty where the two do not meet. Exact and total. A point several
+/// pieces end at is named once: were two of them to name it differently, the answer would be `None`
+/// rather than either.
 ///
 /// **A piece is found by one point of it.** Over `to`'s first cylinder the curve has two crossings
 /// a ruling, told apart by the sign of `∂F/∂z`, and an arc or two. Two arcs are there only where
@@ -135,10 +137,10 @@ fn restated(
         match (piece.ends, pieces_to[index].ends) {
             (PieceEnds::Open { from, to }, PieceEnds::Open { from: f, to: t }) => {
                 let (f, t) = if same_way { (f, t) } else { (t, f) };
-                points_out[from] = Some(f);
-                points_out[to] = Some(t);
+                same_point(&mut points_out[from], f)?;
+                same_point(&mut points_out[to], t)?;
             }
-            (PieceEnds::Returns(p), PieceEnds::Returns(q)) => points_out[p] = Some(q),
+            (PieceEnds::Returns(p), PieceEnds::Returns(q)) => same_point(&mut points_out[p], q)?,
             (PieceEnds::Closed { .. }, PieceEnds::Closed { .. }) => {}
             _ => unreachable!("one piece, ending in two ways"),
         }
@@ -148,6 +150,11 @@ fn restated(
         pieces: pieces_out,
         points: points_out,
     })
+}
+
+/// Record that a point is `to` in the other reading; `None` where another of its pieces said otherwise.
+fn same_point(slot: &mut Option<usize>, to: usize) -> Option<()> {
+    (*slot.get_or_insert(to) == to).then_some(())
 }
 
 /// The branches of one reading, to be found by a point.

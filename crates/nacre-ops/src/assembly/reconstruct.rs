@@ -108,8 +108,9 @@ pub(crate) fn reconstruct(
     // The group is in the key for the reason it is in `vh`'s: two result solids must not share a
     // handle.
     //
-    // **A whole piece of two cylinders' curve is minted beside it**, by its name: its one vertex is
-    // the piece's anchor.
+    // **A closed piece of two cylinders' curve is minted beside it**, by its name: its one vertex is
+    // the piece's anchor. A piece between two points the curve crosses itself at has those as nodes
+    // and is minted with the rings.
     let mut rim: RimTable = HashMap::new();
     let mut whole: HashMap<(usize, PieceName), Handle<Edge>> = HashMap::new();
     let rims_built = (|| -> Result<(), BoolError> {
@@ -240,7 +241,7 @@ pub(crate) fn reconstruct(
                     // vertices, and pushing this face's surface here would pollute the chord's
                     // line-key entry into the fallback arm — the arc states its carriers directly
                     // instead (`edge_for`'s arc arm).
-                    Wall::Arc { .. } => continue,
+                    Wall::Arc { .. } | Wall::Piece { .. } => continue,
                 }
             }
         }
@@ -261,6 +262,21 @@ pub(crate) fn reconstruct(
                         vb: Handle<Vertex>,
                         wall: Wall|
      -> Result<Handle<Edge>, BoolError> {
+        if let Wall::Piece { name, forward } = wall {
+            let ends = if forward { [va, vb] } else { [vb, va] };
+            if let Some(&e) = edge_of.get(&key) {
+                // The ends a face's ring names are the edge's: the two classes name one point alike.
+                // The edge checks its own ends when it is pushed, and nothing else checks the
+                // second face's.
+                if model.edge(e).vertices != ends {
+                    return Err(reject(RejectReason::CylinderStagesDisagree));
+                }
+                return Ok(e);
+            }
+            let e = piece_edge(model, cyls, name, ends, memo)?;
+            edge_of.insert(key, e);
+            return Ok(e);
+        }
         if let Wall::Arc { cyl, ccw, plane } = wall {
             // **An arc edge is minted in CCW order** — `[A, B]` is the piece from A to
             // B counter-clockwise about the axis, so the two complementary arcs between one
@@ -355,6 +371,7 @@ pub(crate) fn reconstruct(
                 // the arc from the node back to itself, the ends are one vertex and say neither.
                 let forward = match r.walls[t] {
                     Wall::Arc { ccw, .. } => ccw,
+                    Wall::Piece { forward, .. } => forward,
                     Wall::Plane(_) | Wall::Ruling { .. } => model.edge(e).vertices[0] == va,
                 };
                 half_edges.push(HalfEdge { edge: e, forward });
@@ -579,8 +596,7 @@ pub(crate) fn reconstruct(
     out
 }
 
-/// **The closed edge of a whole piece of two cylinders' curve**, from its anchor back to it the way
-/// the piece runs — stated, as the piece is named, about the lower class.
+/// **The edge of a closed piece of two cylinders' curve**, from its anchor back to it.
 fn whole_piece_edge(
     model: &mut Model,
     cyls: &[crate::planes::WorkingCyl],
@@ -605,10 +621,6 @@ fn whole_piece_edge(
         cylinders: on,
         rank: small(anchor)?,
     };
-    let edge = nacre_topo::EdgePiece::Of {
-        about_second: false,
-        place: small(name.place)?,
-    };
     let value = Point3::from_array([x, y, z]);
     let v = crate::realize::push_vertex_realized(
         model,
@@ -623,7 +635,25 @@ fn whole_piece_edge(
             if (0..3).any(|k| at[k] != value[k] && at[k] != 0.0)),
         "a crossing's anchor is not where its vertex realizes",
     );
-    crate::realize::push_edge_realized(model, on, [v, v], edge, memo).map_err(|d| match d {
+    piece_edge(model, cyls, name, [v, v], memo)
+}
+
+/// **The edge of a whole piece of two cylinders' curve**, from `ends[0]` to `ends[1]` the way the
+/// piece runs — stated, as the piece is named, about the lower class.
+fn piece_edge(
+    model: &mut Model,
+    cyls: &[crate::planes::WorkingCyl],
+    name: PieceName,
+    ends: [Handle<Vertex>; 2],
+    memo: &mut crate::realize::PlaneMemo,
+) -> Result<Handle<Edge>, BoolError> {
+    let on = name.cyls.map(|k| cyls[k].surf);
+    let edge = nacre_topo::EdgePiece::Of {
+        about_second: false,
+        place: u8::try_from(name.place)
+            .map_err(|_| reject(RejectReason::CylinderStagesDisagree))?,
+    };
+    crate::realize::push_edge_realized(model, on, ends, edge, memo).map_err(|d| match d {
         // The curve crosses, and the two cylinders' `f64` numbers cannot be told from a touch's.
         nacre_topo::EdgeDecline::Degenerate => reject(RejectReason::CylinderPairContact),
         d => edge_refused(d),
@@ -676,7 +706,7 @@ pub(crate) fn norm_edge(a: NodeId, b: NodeId) -> (NodeId, NodeId) {
 /// [`nacre_topo::EdgeDecline`] cause. Every edge the assembly pushes joins two distinct nodes on
 /// classes the gate admitted, or is a whole circle or a whole piece of two cylinders' curve, so
 /// every cause is a broken promise, named for the promise — but a curve too near a touch, which
-/// [`whole_piece_edge`] names itself.
+/// [`piece_edge`] names itself.
 fn edge_refused(d: nacre_topo::EdgeDecline) -> crate::BoolError {
     use nacre_topo::EdgeDecline::*;
     reject(match d {

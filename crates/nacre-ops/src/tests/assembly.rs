@@ -713,3 +713,41 @@ fn an_arch_on_a_cylinders_rim_fuses_to_two_solids() {
         assert!((got - want).abs() < 1e-9 * want, "{got} vs {want}");
     }
 }
+
+/// **A piece of two cylinders' curve is one weld where its two faces hold it alike** — both as a
+/// closed bound, or both as the one wall of a ring back to the point it starts from. One each way is
+/// two edges used once.
+#[test]
+fn a_piece_held_whole_by_one_face_and_in_a_ring_by_the_other_is_an_open_shell() {
+    use crate::combinatorics::{NodeId, Wall};
+    use crate::draft::{Bound, LocalFace, Ring};
+    use crate::planes::{ClassIx, PieceName};
+    let name = PieceName {
+        cyls: [0, 1],
+        place: 0,
+    };
+    let ringed = |forward| {
+        let start = NodeId::pair_point([0, 1], 0);
+        Bound::Ring(Ring::new(vec![start], vec![Wall::Piece { name, forward }]))
+    };
+    let whole = |forward| Bound::Piece { name, forward };
+    let said = |a, b| {
+        let face = |k, outer| LocalFace {
+            surf: ClassIx::Cyl(k),
+            outer,
+            inner: Vec::new(),
+            flip: false,
+        };
+        let faces = [face(0, a), face(1, b)];
+        super::closed_shell::closed_shell_reject(
+            &faces,
+            &[0, 0],
+            &Default::default(),
+            &super::NodeReach::default(),
+        )
+    };
+    let open = Err(crate::reject(crate::RejectReason::OpenResultShell));
+    assert_eq!(said(ringed(true), ringed(false)), Ok(()));
+    assert_eq!(said(whole(true), whole(false)), Ok(()));
+    assert_eq!(said(whole(true), ringed(false)), open);
+}

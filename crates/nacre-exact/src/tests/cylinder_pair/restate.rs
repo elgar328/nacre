@@ -297,3 +297,21 @@ proptest::proptest! {
         check([&c0, &c1], if exchanged { [&b, &a] } else { [&a, &b] });
     }
 }
+
+/// **A point two pieces name differently has no answer**: one piece of the other reading said to run
+/// between the two singular points the other way.
+#[test]
+fn a_point_two_pieces_name_differently_is_not_restated() {
+    let (c0, c1) = (upright(1, [1, 0, 0]), cyl([0; 3], [0, 1, 0], [1, 0, 0], 1));
+    let (here, there) = (Pair::new(&c0, &c1), Pair::new(&c1, &c0));
+    let (curve, mut other) = (here.curve(), there.curve());
+    assert!(exchanged((&here, &curve), (&there, &other)).is_some());
+    let PairCurve::Curve { pieces, .. } = &mut other else {
+        panic!("a curve")
+    };
+    let PieceEnds::Open { from, to } = pieces[0].ends else {
+        panic!("a piece between the two points")
+    };
+    pieces[0].ends = PieceEnds::Open { from: to, to: from };
+    assert_eq!(exchanged((&here, &curve), (&there, &other)), None);
+}

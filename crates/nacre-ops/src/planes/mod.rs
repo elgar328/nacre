@@ -722,6 +722,9 @@ pub(crate) struct LateralCrossing {
     pub(crate) curve: PairCurve,
     /// The pieces on both faces.
     pub(crate) pieces: Vec<CrossingPiece>,
+    /// For each point of [`Self::curve`] the curve crosses itself at, its index in the lower class's
+    /// reading — what [`crate::combinatorics::NodeKind::PairPoint`] calls it. `None` for the others.
+    pub(crate) names: Vec<Option<usize>>,
 }
 
 /// **One piece of the curve two classes share, as one of them reads it and by the name both use** —
@@ -736,8 +739,9 @@ pub(crate) struct CrossingPiece {
     pub(crate) same: bool,
 }
 
-/// **The name of a whole closed piece of the curve two cylinder classes share** — one for both
-/// their side faces, so that the two say the same edge.
+/// **The name of a whole piece of the curve two cylinder classes share** — closed, or between two
+/// points the curve crosses itself at — one for both their side faces, so that the two say the same
+/// edge.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct PieceName {
     /// The two classes, the lower first.

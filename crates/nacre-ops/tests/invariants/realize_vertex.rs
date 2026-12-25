@@ -397,8 +397,8 @@ fn every_vertex_variant_answers() {
             }
         }
     }
-    // `PairCurve` has no producer yet, so its population is stated here too: two cylinders of
-    // radius 2 about the world `z` and `x` axes cross at `(0, ±2, 0)`, and a rank past those two
+    // None of the solids above has a `PairCurve`, so its population is stated here: two cylinders
+    // of radius 2 about the world `z` and `x` axes cross at `(0, ±2, 0)`, and a rank past those two
     // names no point.
     let mut m = Model::new();
     let lateral = |m: &mut Model, axis: [f64; 3]| {

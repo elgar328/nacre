@@ -20,6 +20,7 @@ fn coord_key(
         // this `else` unnamed.
         return match node.kind() {
             NodeKind::ThreePlane(t) => Ok(NodePoint::Three(t)),
+            NodeKind::PairPoint { .. } => Err(reject(RejectReason::RingNaming)),
             NodeKind::Pierce { .. } => unreachable!("the let-else above took every pierce node"),
         };
     };

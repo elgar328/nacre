@@ -1,8 +1,9 @@
 //! **What do two lateral faces share?** — asked of the pairs of cylinder classes the gate's
 //! footprints could not part ([`cylinder_gate`]), over the faces of different solids, and answered
-//! on the curve the two cylinders share. Nothing, and the pair is clear; whole closed pieces of the
-//! curve that no plane class meets on both faces, and each class records them as a line of its chart
-//! ([`WorkingCyl::crossings`]); anything else is refused ([`RejectReason::CylinderPairContact`]).
+//! on the curve the two cylinders share. Nothing, and the pair is clear; whole pieces of the curve —
+//! closed, or from one point it crosses itself at to the next — that no plane class meets on both
+//! faces, and each class records them as lines of its chart ([`WorkingCyl::crossings`]); anything
+//! else is refused ([`RejectReason::CylinderPairContact`]).
 //! Where it cannot be read whether they share a point, the refusal is the reading's own cause
 //! ([`faces_share_a_point`]).
 //!
@@ -185,11 +186,12 @@ fn planes_near(jd: &Judge<'_, WorkingPlane>, pair: [&WorkingCyl; 2]) -> Option<V
 /// so that a branch is a graph over its own rulings. `a`'s is the class with the lower index, whose
 /// reading names the pieces.
 ///
-/// `None` unless what they share is whole closed pieces of the curve and nothing else — each then
-/// decided by its anchor. It is, where none of `planes` puts a point of the curve on both faces
-/// and no vertex but an anchor is on both: a part of the curve that ends, ends on a boundary, and so
-/// on a plane of one; the vertices are where a piece ends or stands alone. What cannot be read is
-/// not whole: that the faces meet is known.
+/// `None` unless what they share is whole pieces of the curve and nothing else. It is, where none of
+/// `planes` puts a point of the curve on both faces and no isolated point is on both: a part of the
+/// curve that ends inside a piece ends on a boundary, and so on a plane of one. Each piece is then
+/// decided by its ends, or its anchor where it is closed. Both ends are asked, though they answer
+/// alike by that argument: a face that has one and not the other, or an end that cannot be read, is
+/// not a whole piece. What cannot be read is refused: that the faces meet is known.
 fn crossing(
     jd: &Judge<'_, WorkingPlane>,
     a: &LateralFace<'_>,
@@ -213,15 +215,22 @@ fn crossing(
     };
     if !points
         .iter()
-        .all(|p| p.kind == PointKind::Anchor || off(&p.at))
+        .all(|p| p.kind != PointKind::Isolated || off(&p.at))
     {
         return None;
     }
     let mut on_both = Vec::new();
     for (i, piece) in pieces.iter().enumerate() {
-        if let PieceEnds::Closed { anchor, .. } = piece.ends
-            && both.hold(&points[anchor].at).ok()?
-        {
+        let (one, two) = match piece.ends {
+            PieceEnds::Closed { anchor, .. } => (anchor, anchor),
+            PieceEnds::Open { from, to } => (from, to),
+            PieceEnds::Returns(at) => (at, at),
+        };
+        let on = both.hold(&points[one].at).ok()?;
+        if two != one && both.hold(&points[two].at).ok()? != on {
+            return None;
+        }
+        if on {
             on_both.push(CrossingPiece {
                 local: i,
                 place: i,
@@ -229,11 +238,17 @@ fn crossing(
             });
         }
     }
+    let names = points
+        .iter()
+        .enumerate()
+        .map(|(i, p)| (p.kind == PointKind::Singular).then_some(i))
+        .collect();
     Some(LateralCrossing {
         other,
         by,
         pair,
         curve,
+        names,
         pieces: on_both,
     })
 }
@@ -258,12 +273,22 @@ fn mirrored(
             Some(CrossingPiece { local, same, ..*p })
         })
         .collect::<Option<_>>()?;
+    let PairCurve::Curve { points, .. } = &curve else {
+        return None;
+    };
+    let mut names = vec![None; points.len()];
+    for (i, to) in there.points.iter().enumerate() {
+        if let &Some(j) = to {
+            names[j] = x.names[i];
+        }
+    }
     Some(LateralCrossing {
         other: at,
         by,
         pair,
         curve,
         pieces,
+        names,
     })
 }
 

@@ -474,7 +474,7 @@ fn cycle_on_wall(
             Wall::Arc { cyl: c, ccw, plane } => {
                 combinatorics::arc_departure(jd, cyls, ring[i], plane, wc, c, ccw)
             }
-            Wall::Plane(_) => None,
+            Wall::Plane(_) | Wall::Piece { .. } => None,
         },
         |i, _| u8::try_from(meets[i].inside.len()).ok(),
     ) {

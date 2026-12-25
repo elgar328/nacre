@@ -911,7 +911,7 @@ fn cycle_on_class(
                 let def = &cyls.get(c)?.def;
                 combinatorics::arc_crossings(jd, def, wc, plane, c, ccw, arc_ends(i), on_end)
             }
-            Wall::Ruling { .. } | Wall::Plane(_) => None,
+            Wall::Ruling { .. } | Wall::Plane(_) | Wall::Piece { .. } => None,
         })
     };
     let features = match combinatorics::ring_against_plane(
@@ -924,13 +924,14 @@ fn cycle_on_class(
             Wall::Arc { cyl: c, ccw, plane } => {
                 combinatorics::arc_departure(jd, cyls, ring[i], plane, wc, c, ccw)
             }
-            Wall::Ruling { .. } | Wall::Plane(_) => None,
+            Wall::Ruling { .. } | Wall::Plane(_) | Wall::Piece { .. } => None,
         },
         |i, on_end| match nr.walls[i] {
             Wall::Arc { plane, .. } if plane == wc => Some(0),
             Wall::Arc { .. } => arc_roots(i, on_end.map(|k| ring[k]))
                 .and_then(|roots| u8::try_from(roots.len()).ok()),
             Wall::Ruling { .. } | Wall::Plane(_) => Some(0),
+            Wall::Piece { .. } => None,
         },
     ) {
         combinatorics::RingWalk::Met(f) => f,

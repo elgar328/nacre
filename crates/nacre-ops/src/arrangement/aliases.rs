@@ -509,6 +509,13 @@ impl Aliases {
             }
             NodeKind::Pierce { .. } => 0,
             NodeKind::ThreePlane(_) => 2,
+            // A rank would let it stand for a pierce name, and `join_points` tells two
+            // cylinders by the representatives' pierce names.
+            NodeKind::PairPoint { .. } => {
+                unreachable!(
+                    "a point of two cylinders' curve is on no plane the table reads: {n:?}"
+                )
+            }
         };
         (rank, n)
     }

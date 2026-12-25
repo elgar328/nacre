@@ -10,19 +10,19 @@ use super::*;
 /// topology store call the thing by one name.
 ///
 /// **A newtype with a private field.** The field is `pub(super)`, so outside `combinatorics` a name
-/// can be **read** ([`NodeId::kind`]) but cannot be **made** — the two constructors below are the
-/// only way one comes into being, and "two spellings of one vertex are one name" holds because
+/// can be **read** ([`NodeId::kind`]) but cannot be **made** — the constructors below are the only
+/// way one comes into being, and "two spellings of one vertex are one name" holds because
 /// nothing can go around them. A plain `enum` guarded by an `rg` command written in a comment is
 /// only as good as someone running it — and run, it found fifteen bypasses the green suite had
 /// not, and eight more on its last run.
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub(crate) struct NodeId(pub(super) NodeKind);
 
-/// **Which of the two things a [`NodeId`] names**, and what it carries.
+/// **Which kind of point a [`NodeId`] names**, and what it carries.
 ///
-/// **Read it with `match`, never a `_` arm and never `let`-`else`**: a third variant lights up
-/// an exhaustive `match` and falls silently into either of the others. A third is not
-/// hypothetical: [`nacre_topo::Vertex`] has `OnSeam` besides `ThreePlane` and `Pierce`. Where the
+/// **Read it with `match`, never a `_` arm and never `let`-`else`**: a new variant lights up
+/// an exhaustive `match` and falls silently into the others. One is not hypothetical:
+/// [`nacre_topo::Vertex`] has kinds no name here states yet. Where the
 /// happy path really wants `let`-`else`, the `else` carries a full `match` so the new variant still
 /// stops the build (`winding`'s `coord_key`).
 ///
@@ -48,6 +48,15 @@ pub(crate) enum NodeKind {
         /// Which crossing, along the meet line of `planes` in stored order.
         root: QuadRoot,
     },
+    /// A point where the curve two cylinders share crosses itself — on both their side faces and on
+    /// no plane class, so it is a corner of side faces alone, and what is asked of a name in the
+    /// terms of its planes has no answer here.
+    PairPoint {
+        /// The two cylinder classes, the lower first.
+        cyls: [usize; 2],
+        /// Its index among the curve's points in the lower class's reading.
+        rank: usize,
+    },
 }
 
 /// Delegated so the newtype is invisible in output — `{n:?}` still reads `ThreePlane([0, 1, 2])`,
@@ -70,7 +79,14 @@ impl NodeId {
         match self.0 {
             NodeKind::ThreePlane(t) => t.contains(&w),
             NodeKind::Pierce { planes, .. } => planes.contains(&w),
+            NodeKind::PairPoint { .. } => false,
         }
+    }
+
+    /// The name of point `rank` of the curve of `cyls`, as the lower class counts them.
+    pub(crate) fn pair_point(cyls: [usize; 2], rank: usize) -> NodeId {
+        debug_assert!(cyls[0] < cyls[1], "the lower class first");
+        NodeId(NodeKind::PairPoint { cyls, rank })
     }
 
     /// The canonical name of the point where three plane classes meet.
@@ -106,6 +122,7 @@ pub(crate) fn name_planes(n: NodeId) -> Vec<usize> {
     match n.kind() {
         NodeKind::ThreePlane(t) => t.to_vec(),
         NodeKind::Pierce { planes, .. } => planes.to_vec(),
+        NodeKind::PairPoint { .. } => Vec::new(),
     }
 }
 
@@ -115,13 +132,13 @@ pub(crate) fn name_planes(n: NodeId) -> Vec<usize> {
 /// `point_in_component`'s `{a, b, q}` is three planes without being any vertex of the arrangement,
 /// so a name is the wrong type for their parameter.
 ///
-/// **`None` is a pierce point**, and the answer for every caller behind this door is the same one:
-/// it has no three-plane name and none of those paths has another to give. What differs is what
+/// **`None` is a pierce point or a point of two cylinders' curve**, and the answer for every caller
+/// behind this door is the same one: it has no three-plane name and none of those paths has another to give. What differs is what
 /// each does about it, and that splits in two — see [`three_plane_probes`] for the split.
 ///
 /// Sites that *dispatch* instead of declining stay out of it deliberately — [`node_coords_rat`],
 /// [`pierce_point`] and [`loop_winding`]'s lexicographic scan among them, each with its own answer
-/// for the other variant. And one is **not** in the
+/// for the other variants. And one is **not** in the
 /// ring-and-segment world at all: `reuse::canonical` builds a comparison key, and its answer is
 /// that the key's vessel widens (`CanonNode`), not that the question is refused.
 ///
@@ -132,25 +149,25 @@ pub(crate) fn name_planes(n: NodeId) -> Vec<usize> {
 /// **[`pierce_name`] is this door's twin.** This door answers only the three-plane half and the
 /// twin only the `Pierce` half; a site that reads one half goes through its door. A site that
 /// answers both halves reads [`NodeKind`] with `match` instead of asking the two doors in turn:
-/// the chain leaves a branch where neither answers, which no name reaches and a third variant
+/// the chain leaves a branch where neither answers, which a new variant
 /// would fall into unseen.
 pub(crate) fn three_plane_name(n: NodeId) -> Option<[usize; 3]> {
     match n.kind() {
         NodeKind::ThreePlane(t) => Some(t),
-        NodeKind::Pierce { .. } => None,
+        NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
     }
 }
 
-/// [`three_plane_name`]'s twin — the payload of a **pierce** name, `None` for a three-plane one.
+/// [`three_plane_name`]'s twin — the payload of a **pierce** name, `None` for any other.
 ///
 /// The three questions its consumers ask are all payload reads: does this root *separate* (a
 /// tangency's `Double` does not), which cylinder is the point on, where does it sort along the
 /// meet line. Spelling the variant at those sites instead is what the gate above forbids — the
-/// door is total over the enum, so a third variant becomes a compile error here rather than a
+/// door is total over the enum, so a new variant becomes a compile error here rather than a
 /// silent fall-through at each call site.
 pub(crate) fn pierce_name(n: NodeId) -> Option<([usize; 2], usize, QuadRoot)> {
     match n.kind() {
-        NodeKind::ThreePlane(_) => None,
+        NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => None,
         NodeKind::Pierce { planes, cyl, root } => Some((planes, cyl, root)),
     }
 }
@@ -279,7 +296,7 @@ pub(crate) fn pierce_of_pair(
                 nacre_judge::cylinder::CylPoint::Pierce(&p),
             )
         }
-        NodeKind::Pierce { .. } => None,
+        NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
         NodeKind::ThreePlane(t) => root_through(
             jd,
             cyl,
@@ -484,6 +501,13 @@ pub(crate) enum Wall {
         side: i8,
         up: bool,
         plane: usize,
+    },
+    /// A piece of the curve two cylinders share, whole from one of the points it crosses itself at
+    /// to the next — a side face's alone, as [`crate::draft::Bound::Piece`] is, which is a closed
+    /// piece. `forward` when the edge runs the way the piece does in the lower class's reading.
+    Piece {
+        name: crate::planes::PieceName,
+        forward: bool,
     },
 }
 
@@ -717,6 +741,10 @@ impl Wall {
                 up: !up,
                 plane,
             },
+            Wall::Piece { name, forward } => Wall::Piece {
+                name,
+                forward: !forward,
+            },
         }
     }
 }
@@ -837,6 +865,7 @@ pub(crate) fn ring_edges(
                 }
                 _ => Ok(EndPin::Cylinder),
             },
+            NodeKind::PairPoint { .. } => Err(reject(RejectReason::RingNaming)),
             NodeKind::ThreePlane(t) => {
                 let (Wall::Plane(c), Some(p)) = (wall, p) else {
                     // A three-plane point on a curved carrier, or on a lateral ring, has no
@@ -881,6 +910,7 @@ pub(crate) fn ring_edges(
                     up: *up,
                     plane: *plane,
                 })),
+                Wall::Piece { .. } => return Err(reject(RejectReason::RingNaming)),
             };
             Ok(RingEdge {
                 node: nodes[i],
@@ -1051,7 +1081,7 @@ pub(crate) fn canonical_triple(jd: &Judge<'_, WorkingPlane>, s: &[usize]) -> Opt
 /// root along the line) where neither does: then both hold the line, the pair *is* the line's or
 /// another pair of the classes holding it (a pencil), and the name's own pair solves the point on
 /// it. A pierce name always has a pin; `None` is a three-plane name none of whose planes cuts the
-/// line, which is no point on it.
+/// line, which is no point on it, or a point of two cylinders' curve, which no plane class is on.
 ///
 /// Why it exists: a segment's endpoint travels as a (name, pin) pair, and the alias table can
 /// fold the name onto a representative of another **variant** — a tangent corner's `Pierce` onto
@@ -1068,5 +1098,6 @@ pub(crate) fn pin_for(
         NodeKind::Pierce { planes, .. } => {
             Some(pin_on_line(jd, a, b, &planes).map_or(EndPin::Cylinder, EndPin::Class))
         }
+        NodeKind::PairPoint { .. } => None,
     }
 }

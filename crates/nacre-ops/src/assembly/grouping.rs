@@ -9,9 +9,10 @@ use crate::combinatorics::Said;
 ///
 /// A **lateral** face's bounds become one list of loops on its cylinder's chart
 /// ([`combinatorics::LateralLoop`]): a band's rims (a whole circle by its class, a chain by its
-/// edges), a panel's ring, a whole piece of the curve it shares with another cylinder, and the
+/// edges), a panel's ring, the whole pieces of the curves it shares with other cylinders, and the
 /// holes — outer and holes together, because on the chart's annulus a wrapping loop has no inside
-/// and the face is a parity over all of them.
+/// and the face is a parity over all of them. A ring along such a curve is its pieces, one loop
+/// apiece: the parity counts crossings and never asks which pieces are one ring.
 /// A lateral ring's corners are pierce names (the region walk's stations and rim nodes), so its
 /// edges need no plane class to pin a three-plane end and refuse one by name (`RingNaming`).
 pub(crate) fn comp_face(
@@ -52,6 +53,19 @@ pub(crate) fn comp_face(
             let mut loops = Vec::new();
             for b in core::iter::once(&lf.outer).chain(lf.inner.iter()) {
                 match b {
+                    Bound::Ring(r) if r.walls.iter().any(|w| matches!(w, Wall::Piece { .. })) => {
+                        for w in &r.walls {
+                            let Wall::Piece { name, .. } = *w else {
+                                return Err(reject(RejectReason::CylinderStagesDisagree));
+                            };
+                            let (crossing, piece) = cyls[k]
+                                .piece_named(name)
+                                .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+                            loops.push(combinatorics::LateralLoop::Piece(Box::new(
+                                combinatorics::PieceLoop::of(crossing, piece),
+                            )));
+                        }
+                    }
                     Bound::Ring(r) => loops.push(ring_loop(r)?),
                     Bound::Rim { plane, .. } => loops.push(combinatorics::LateralLoop::Rim(*plane)),
                     Bound::Piece { name, .. } => {

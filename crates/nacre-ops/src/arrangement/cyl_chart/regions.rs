@@ -3,8 +3,8 @@
 //! The plane side's stages, on the chart: cells → labels (read off the neighbouring classes)
 //! → emitted cells → **connected components** → the boundary of each component → the boundary's
 //! runs cut into the **neighbouring class's own pieces** (a rim's arcs between its cut nodes, a
-//! wall's ruling pieces) → cycles → a `Bound`. A cycle along another cylinder's curve is a whole
-//! closed piece of it and is cut into nothing ([`whole_piece`]). A band, a panel, a chain rim, a hole and a
+//! wall's ruling pieces) → cycles → a `Bound`. A cycle along another cylinder's curve is whole
+//! pieces of it and is cut at the points the curve crosses itself at alone ([`along_pieces`]). A band, a panel, a chain rim, a hole and a
 //! notched panel are one thing here: a component and its boundary cycles. There is no band /
 //! panel dispatch, no both-rims-cut rule and no run ladder — a per-interval vocabulary
 //! cannot spell a region that crosses a line transversally in one slab and ends on it in another:
@@ -38,6 +38,7 @@ use crate::draft::{Bound, LocalFace, Ring};
 use crate::planes::{ClassIx, LateralCrossing, PieceName, WorkingPlane};
 use crate::tolerant::Judge;
 use crate::{BoolError, OrReject, RejectReason, reject};
+use nacre_exact::cylinder_pair::PieceEnds;
 
 /// A corner of the chart: `(event, height)` — a line's height on the event's generator
 /// ([`super::Event::height`]), so lines that meet there share it.
@@ -427,71 +428,105 @@ fn ends(chart: &Chart, e: Edge) -> (Corner, Corner) {
     if forward { (a, b) } else { (b, a) }
 }
 
-/// **A cycle along another cylinder's curve, as a bound** — one closed piece of the curve, walked
-/// once the whole way round and one way, on class `k`'s chart. `None` for a cycle along no such
-/// curve. A crossing meets no section, no ruling and no other crossing ([`super::branches`]), so a
-/// cycle that is on a piece and is not the whole of it is the stages disagreeing.
-fn whole_piece(
+/// **A cycle along another cylinder's curve, as a bound** — whole pieces of the curve, each walked
+/// once and one way, on class `k`'s chart: one closed piece, or a ring of pieces whose corners are
+/// the points the curve crosses itself at. `None` for a cycle along no such curve. A crossing meets
+/// no section, no ruling and no other crossing ([`super::branches`]), so a cycle that is on a piece
+/// and leaves it short of its end is the stages disagreeing.
+fn along_pieces(
     k: usize,
     chart: &Chart,
     crossings: &[LateralCrossing],
     cyc: &[Edge],
 ) -> Result<Option<Bound>, BoolError> {
-    // The crossing and the branch an edge is on, and whether it is walked counter-clockwise.
-    let on = |e: Edge| match e {
-        Edge::Line { line, ccw, .. } => match chart.lines[line] {
-            super::Line::Branch { crossing, branch } => Some((crossing, branch, ccw)),
-            super::Line::Section(_) => None,
-        },
-        Edge::Ruling { .. } => None,
+    // The crossing and the piece an edge is on, and whether it is walked the way the piece runs.
+    let on = |e: Edge| {
+        let Edge::Line { line, ccw, .. } = e else {
+            return None;
+        };
+        let super::Line::Branch { crossing, branch } = chart.lines[line] else {
+            return None;
+        };
+        let x = &crossings[crossing];
+        x.pieces.iter().enumerate().find_map(|(p, piece)| {
+            let run = &x.piece(piece.local).branches;
+            let &(_, along) = run.iter().find(|&&(b, _)| b == branch)?;
+            Some((crossing, p, ccw == along))
+        })
     };
-    let Some((x, first, _)) = cyc.iter().find_map(|&e| on(e)) else {
+    let walked: Vec<Option<_>> = cyc.iter().map(|&e| on(e)).collect();
+    if walked.iter().all(Option::is_none) {
         return Ok(None);
-    };
-    let crossing = &crossings[x];
-    let runs = |p: usize| &crossing.piece(p).branches;
-    let piece = crossing
-        .pieces
-        .iter()
-        .find(|p| runs(p.local).iter().any(|&(b, _)| b == first))
+    }
+    let walked: Vec<(usize, usize, bool)> = walked
+        .into_iter()
+        .collect::<Option<_>>()
         .ok_or_else(split_disagrees)?;
-    let run = runs(piece.local);
-    // Whether the walk goes the way the piece runs here, the same at every edge of it.
-    let mut forward = None;
-    for &e in cyc {
-        let (y, branch, ccw) = on(e).ok_or_else(split_disagrees)?;
-        let &(_, along) = run
-            .iter()
-            .find(|&&(b, _)| y == x && b == branch)
-            .ok_or_else(split_disagrees)?;
-        if *forward.get_or_insert(ccw == along) != (ccw == along) {
-            return Err(split_disagrees());
+    let n = walked.len();
+    // From where one piece goes on into another; anywhere on a cycle of one.
+    let start = (0..n)
+        .find(|&i| walked[i] != walked[(i + n - 1) % n])
+        .unwrap_or(0);
+    let mut runs: Vec<((usize, usize, bool), usize)> = Vec::new();
+    for i in 0..n {
+        let w = walked[(start + i) % n];
+        match runs.last_mut() {
+            Some((r, len)) if *r == w => *len += 1,
+            _ => runs.push((w, 1)),
         }
     }
-    // A walk takes an edge once, so as many edges as the piece has slabs are the piece.
-    let whole = chart
-        .slabs
-        .iter()
-        .flatten()
-        .filter(|&&l| match chart.lines[l] {
-            super::Line::Branch { crossing, branch } => {
-                crossing == x && run.iter().any(|&(b, _)| b == branch)
-            }
-            super::Line::Section(_) => false,
-        })
-        .count();
-    if cyc.len() != whole {
-        return Err(split_disagrees());
-    }
-    let mut cyls = [k, crossing.other];
-    cyls.sort_unstable();
-    Ok(forward.map(|way| Bound::Piece {
-        name: PieceName {
+    let mut nodes = Vec::with_capacity(runs.len());
+    let mut walls = Vec::with_capacity(runs.len());
+    let mut ends = Vec::with_capacity(runs.len());
+    for &((x, p, way), len) in &runs {
+        let crossing = &crossings[x];
+        let piece = crossing.pieces[p];
+        let of = crossing.piece(piece.local);
+        // A walk takes an edge once, so as many edges as the piece has slabs are the piece.
+        let whole = chart
+            .slabs
+            .iter()
+            .flatten()
+            .filter(|&&l| match chart.lines[l] {
+                super::Line::Branch { crossing, branch } => {
+                    crossing == x && of.branches.iter().any(|&(b, _)| b == branch)
+                }
+                super::Line::Section(_) => false,
+            })
+            .count();
+        if len != whole {
+            return Err(split_disagrees());
+        }
+        let mut cyls = [k, crossing.other];
+        cyls.sort_unstable();
+        let name = PieceName {
             cyls,
             place: piece.place,
-        },
-        forward: way == piece.same,
-    }))
+        };
+        let forward = way == piece.same;
+        let [from, to] = match of.ends {
+            PieceEnds::Closed { .. } if runs.len() == 1 => {
+                return Ok(Some(Bound::Piece { name, forward }));
+            }
+            PieceEnds::Closed { .. } => return Err(split_disagrees()),
+            PieceEnds::Open { from, to } if way => [from, to],
+            PieceEnds::Open { from, to } => [to, from],
+            PieceEnds::Returns(at) => [at, at],
+        };
+        let node = |i: usize| {
+            Ok(NodeId::pair_point(
+                cyls,
+                crossing.names[i].ok_or_else(split_disagrees)?,
+            ))
+        };
+        nodes.push(node(from)?);
+        ends.push(node(to)?);
+        walls.push(Wall::Piece { name, forward });
+    }
+    if (0..runs.len()).any(|i| ends[i] != nodes[(i + 1) % runs.len()]) {
+        return Err(split_disagrees());
+    }
+    Ok(Some(Bound::Ring(Ring::new(nodes, walls))))
 }
 
 /// **Each region as a face**: its cycles cut into the neighbouring classes' own pieces.
@@ -587,7 +622,7 @@ pub(crate) fn faces(
             if cyc.contains(&bottom) && lowest_bottom.is_none() {
                 lowest_bottom = Some(bounds.len());
             }
-            if let Some(piece) = whole_piece(k, chart, crossings, cyc)? {
+            if let Some(piece) = along_pieces(k, chart, crossings, cyc)? {
                 bounds.push((piece, w));
                 continue;
             }

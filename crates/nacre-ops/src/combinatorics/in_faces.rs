@@ -508,6 +508,7 @@ pub(crate) fn named_point_in_disk(
     use nacre_judge::cylinder::CylPoint;
     let side = match n.kind() {
         NodeKind::ThreePlane(t) => jd.radial_side(CylPoint::Three(t), def),
+        NodeKind::PairPoint { .. } => None,
         NodeKind::Pierce { cyl, .. } => {
             let at = pierce_meet(jd, cyl, &cyls.get(cyl)?.def, n)?;
             jd.radial_side(CylPoint::Pierce(&at), def)

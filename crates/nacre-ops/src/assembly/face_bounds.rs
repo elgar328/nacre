@@ -155,9 +155,10 @@ enum Meet {
 ///    neither does a node of one cylinder with a curve of another. A plane face's curve of a
 ///    cylinder is an edge it shares with that cylinder's lateral, and a result's lateral is part of
 ///    an operand's. Two cylinders of two operands: what their laterals share is proved to be nothing,
-///    or whole closed pieces of the cylinders' curve that no plane class meets on both faces, or no
-///    result is built (`CylinderPairContact`) — and a point of another bound on such a piece is on a
-///    plane class, or on two laterals of one operand. Two of one operand: two faces of a solid
+///    or whole pieces of the cylinders' curve that no plane class meets on both faces, or no
+///    result is built (`CylinderPairContact`) — a point of another bound on such a piece is on a
+///    plane class, or on two laterals of one operand, and two pieces meet only at their own ends,
+///    where the curve crosses itself. Two of one operand: two faces of a solid
 ///    meet only at its edges and vertices — here an edge on both cylinders, which the boolean's
 ///    door refuses (`CylinderPairEdge`), or a vertex on both, which a vertex names by both surfaces
 ///    (`Vertex::CylinderPair`) and the kernel builds only at such an edge. The day an operand with
@@ -234,7 +235,12 @@ pub(crate) fn face_bounds_meet(
                                 side,
                                 plane,
                             },
-                            Wall::Plane(_) | Wall::Arc { .. } | Wall::Ruling { .. } => {
+                            // A piece of two cylinders' curve, as a closed one above.
+                            Wall::Piece { .. } if matches!(surf, ClassIx::Cyl(_)) => continue,
+                            Wall::Plane(_)
+                            | Wall::Arc { .. }
+                            | Wall::Ruling { .. }
+                            | Wall::Piece { .. } => {
                                 hold(Meet::Along(ends));
                                 continue;
                             }
@@ -540,15 +546,47 @@ fn leaves_as_the_chart_walks(
     use combinatorics::ChartWay;
     use core::cmp::Ordering;
     use nacre_exact::quad::Toward;
+    #[derive(Clone, Copy)]
+    enum Line {
+        Section(usize),
+        /// The pair, and whether it is the upper branch.
+        Branch([usize; 2], bool),
+    }
     let at = std::cell::OnceCell::new();
     let way = |w: Wall, leaving: bool| match w {
-        Wall::Arc { ccw, plane, .. } if ccw == leaving => Some(ChartWay::East(plane)),
-        Wall::Arc { plane, .. } => Some(ChartWay::West(plane)),
+        Wall::Arc { ccw, plane, .. } if ccw == leaving => {
+            Some(ChartWay::East(Line::Section(plane)))
+        }
+        Wall::Arc { plane, .. } => Some(ChartWay::West(Line::Section(plane))),
         Wall::Ruling { up, .. } if up == leaving => Some(ChartWay::Up),
         Wall::Ruling { .. } => Some(ChartWay::Down),
+        Wall::Piece { name, forward } => {
+            let (crossing, piece) = cyls.get(k)?.piece_named(name)?;
+            let run = &crossing.piece(piece.local).branches;
+            // The branch at the end the edge leaves by, or arrives by.
+            let along = forward == piece.same;
+            let &(b, with_arc) = if along == leaving {
+                run.first()
+            } else {
+                run.last()
+            }?;
+            let line = Line::Branch(name.cyls, b.upper);
+            Some(if (with_arc == along) == leaving {
+                ChartWay::East(line)
+            } else {
+                ChartWay::West(line)
+            })
+        }
         Wall::Plane(_) => None,
     };
-    let height = |east: bool, p: usize, w: usize| -> Option<Ordering> {
+    let height = |east: bool, p: Line, w: Line| -> Option<Ordering> {
+        let (p, w) = match (p, w) {
+            (Line::Section(p), Line::Section(w)) => (p, w),
+            // A branch is one height a ruling, so one side of a ruling holds one lower branch of a
+            // pair and one upper: two ways out alike are one line, as two of one section are.
+            (Line::Branch(p, a), Line::Branch(w, b)) if p == w => return Some(a.cmp(&b)),
+            _ => return None,
+        };
         if p == w {
             return Some(Ordering::Equal);
         }

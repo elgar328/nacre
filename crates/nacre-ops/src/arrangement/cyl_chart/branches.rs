@@ -7,8 +7,9 @@
 //! does) and no other crossing: at such a point two faces of one solid stand on two cylinders, so it
 //! is on an edge or a vertex they share — an edge the boolean's door refuses
 //! ([`RejectReason::CylinderPairEdge`]), and a vertex is on a plane class, which no crossing meets. So a branch adds no point
-//! to a line that was there: what it adds is the event at each turn, where its two branches meet,
-//! and its place in the order of the slabs between.
+//! to a line that was there: what it adds is the event at each of its ends — a turn, where two
+//! branches of one piece meet, or a point the curve crosses itself at, where four meet — and its
+//! place in the order of the slabs between.
 
 use super::*;
 use nacre_exact::cylinder_pair::{Branch, Frame, Ruling};
@@ -119,7 +120,8 @@ pub(super) fn draw(
                     .crossing
                     .pair
                     .branch_beside_branch(x.branch.upper, &y.crossing.pair, y.branch.upper, r)
-                    // Two branches at one height are one curve's, turning.
+                    // Two branches at one height are one curve's, at a turn or where it crosses
+                    // itself.
                     .filter(|o| o.is_ne() || std::ptr::eq(x.crossing, y.crossing)),
             }
             .ok_or(RejectReason::CylinderStagesDisagree)

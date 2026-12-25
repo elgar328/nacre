@@ -78,13 +78,13 @@ fn a_pierce_is_one_name_however_the_pair_is_handed_in() {
     assert_ne!(NodeId::pierce(2, 9, 7, Lo), NodeId::pierce(2, 9, 8, Lo));
 }
 
-/// **The door tells the two variants apart, and `Ord` places them deterministically.**
+/// **The door tells a three-plane name from a pierce, and `Ord` places them deterministically.**
 ///
 /// The order itself is a *choice* — derived `Ord` puts every `ThreePlane` before every `Pierce`, so
 /// "the smallest name wins" gains a systematic lean toward three-plane names at the six rules that
 /// read it. It is written down here rather than left to be discovered.
 #[test]
-fn the_two_variants_are_told_apart_and_ordered() {
+fn a_three_plane_name_and_a_pierce_are_told_apart_and_ordered() {
     let three = NodeId::three_planes(Canon3::three([9, 2, 5]));
     let pierce = NodeId::pierce(2, 9, 7, crate::combinatorics::QuadRoot::Lo);
     assert_eq!(three_plane_name(three), Some([2, 5, 9]));
@@ -261,4 +261,32 @@ fn three_planes_sharing_a_line_name_no_point() {
         canonical_triple(&jd, &corner).map(Canon3::planes),
         Some(corner)
     );
+}
+
+/// **A wall walked the other way is the other way on its carrier**: an arc's turn, a ruling's rise and
+/// the run of a piece of two cylinders' curve. Which carrier it is stays.
+#[test]
+fn a_wall_reversed_runs_its_carrier_the_other_way() {
+    let name = crate::planes::PieceName {
+        cyls: [1, 4],
+        place: 2,
+    };
+    let piece = |forward| Wall::Piece { name, forward };
+    let arc = |ccw| Wall::Arc {
+        cyl: 1,
+        ccw,
+        plane: 3,
+    };
+    let ruling = |up| Wall::Ruling {
+        cyl: 1,
+        side: 0,
+        up,
+        plane: 3,
+    };
+    for way in [false, true] {
+        assert_eq!(piece(way).reversed(), piece(!way));
+        assert_eq!(arc(way).reversed(), arc(!way));
+        assert_eq!(ruling(way).reversed(), ruling(!way));
+    }
+    assert_eq!(Wall::Plane(3).reversed(), Wall::Plane(3));
 }

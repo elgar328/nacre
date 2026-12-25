@@ -14,8 +14,9 @@ use super::*;
 /// so **a producer that turns raw `side_of` into an above/below *label* silently flips its bit on
 /// such a class**; multiply by `orient_sign(q)` if that is what you are computing. Reading a sign
 /// *difference* (does this edge cross `W`?) is frame-free and needs no correction.
-/// **Both kinds of node answer.** A three-plane node reads `orient3d`; a [`NodeKind::Pierce`]
-/// reads one `a + b√c` sign (its arm below). `None` is a missing description, which callers turn
+/// **A three-plane node reads `orient3d`; a [`NodeKind::Pierce`] reads one `a + b√c` sign** (its arm
+/// below). `None` is a point of two cylinders' curve, which no ring of a plane face has, or a
+/// missing description, which callers turn
 /// into their own vocabulary (the tracer a [`crate::DeclineKind`], the ray caster a reject) —
 /// which is why it is not a reject here.
 ///
@@ -32,6 +33,7 @@ pub(crate) fn side_of(
 ) -> Option<i8> {
     match n.kind() {
         NodeKind::ThreePlane(t) => Some(jd.orient3d(t[0], t[1], t[2], q)),
+        NodeKind::PairPoint { .. } => None,
         // **A pierce point's side of a plane is one `a + b√c` sign.** The point is
         // `line.base() + s·line.dir()`, the plane's coefficients are rational, and
         // `quad::plane_side` is that sign — the same predicate `ruling_side` reads. A class the

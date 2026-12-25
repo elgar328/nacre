@@ -415,32 +415,46 @@ fn the_users_cross_studs_build_in_either_order() {
     }
 }
 
-/// **The same two studs without the cube really cross**, and the gate still says so: their
-/// faces meet along a quartic curve. This is the negative control of the face-level
-/// clearance — letting perpendicular pairs through blindly makes this fixture come back as
-/// two separate, individually valid solids, which is wrong.
+/// **The same two studs without the cube really cross** — their faces share a curve, so the
+/// face-level clearance must not part them: letting perpendicular pairs through blindly makes this
+/// fixture come back as two separate, individually valid solids, which is wrong. Crossing, they are
+/// one solid, less what the two share (`16r³/3`); beside each other and touching at one point they
+/// are refused.
 #[test]
-fn crossing_studs_are_still_a_cylinder_pair_that_meets() {
+fn crossing_studs_are_one_solid_and_touching_ones_are_refused() {
+    let studs = |m: &mut Model, x: f64| {
+        let z = crate::fixtures::cylinder_with_seam(
+            m,
+            Point3::from_array([0.0, 0.0, -1.0]),
+            Vector3::from_array([0.0, 0.0, 1.0]),
+            Vector3::from_array([0.0, -1.0, 0.0]),
+            0.2,
+            2.0,
+        )
+        .solid;
+        let y = crate::fixtures::cylinder_with_seam(
+            m,
+            Point3::from_array([x, -1.0, 0.0]),
+            Vector3::from_array([0.0, 1.0, 0.0]),
+            Vector3::from_array([0.0, 0.0, 1.0]),
+            0.2,
+            2.0,
+        )
+        .solid;
+        (z, y)
+    };
     let mut m = Model::new();
-    let z = crate::fixtures::cylinder_with_seam(
-        &mut m,
-        Point3::from_array([0.0, 0.0, -1.0]),
-        Vector3::from_array([0.0, 0.0, 1.0]),
-        Vector3::from_array([0.0, -1.0, 0.0]),
-        0.2,
-        2.0,
-    )
-    .solid;
-    let y = crate::fixtures::cylinder_with_seam(
-        &mut m,
-        Point3::from_array([0.0, -1.0, 0.0]),
-        Vector3::from_array([0.0, 1.0, 0.0]),
-        Vector3::from_array([0.0, 0.0, 1.0]),
-        0.2,
-        2.0,
-    )
-    .solid;
-    let err = crate::boolean(&mut m, BoolKind::Fuse, z, y).expect_err("the studs cross");
+    let (z, y) = studs(&mut m, 0.0);
+    let out = crate::boolean(&mut m, BoolKind::Fuse, z, y).expect("the studs cross");
+    assert_eq!(out.len(), 1);
+    assert_eq!(nacre_validate::validate(&m), []);
+    let v = nacre_props::mass_props(&m, out[0]).unwrap().volume;
+    let want = 2.0 * 0.08 * core::f64::consts::PI - 16.0 * 0.008 / 3.0;
+    assert!((v - want).abs() < 1e-12, "{v} vs {want}");
+
+    let mut m = Model::new();
+    let (z, y) = studs(&mut m, 0.4);
+    let err = crate::boolean(&mut m, BoolKind::Fuse, z, y).expect_err("the studs touch");
     assert!(
         matches!(
             err,

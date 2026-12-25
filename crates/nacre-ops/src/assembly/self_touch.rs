@@ -560,11 +560,18 @@ pub(super) fn self_touch_reject(
         // edge does not — would read here as a self-touch, `Impossible` where `SuspectedDefect` is
         // the truth; the suite holds no such vertex, three-plane or pierce-named (measured).
         //
-        // Every vertex is asked, whatever kind its name is: a point the alias table knows on a
-        // cylinder's surface — a three-plane corner there included — is represented by its pierce
-        // name (`Aliases::rep_rank`), and filtering on the name's kind let such a corner pressing a
-        // face of its own body through. The reading is `named_point_in_face`'s; what it cannot read
-        // is held.
+        // Every vertex of a plane face is asked, whatever kind its name is: a point the alias table
+        // knows on a cylinder's surface — a three-plane corner there included — is represented by its
+        // pierce name (`Aliases::rep_rank`), and filtering on the name's kind let such a corner
+        // pressing a face of its own body through. The reading is `named_point_in_face`'s; what it
+        // cannot read is held.
+        //
+        // A point two cylinders' curve crosses itself at is on side faces alone, so it is not among
+        // them, here or in the lateral arms, and there is nothing to ask. A result face it does not
+        // bound is another face of one operand: a flat one there is on a plane class that holds a
+        // point of both side faces, which the pair rule refuses (`CylinderPairContact`), and a side
+        // face there meets that operand's own side face away from an edge, which no solid's does.
+        // It holds while the pair rule refuses a plane across the curve.
         visits.sort_unstable();
         for at in visits.chunk_by(|x, y| x.0 == y.0) {
             let n = at[0].0;
@@ -644,9 +651,9 @@ pub(super) fn self_touch_reject(
             };
             let mut own: std::collections::HashSet<NodeId> = Default::default();
             let mut own_edges: std::collections::HashSet<NodeEdge> = Default::default();
-            // The box is read off rims and rings. A piece of two cylinders' curve has none here, and
-            // a circle bound is a cap's, which no lateral carries — read as a box that holds
-            // everything rather than one that drops a candidate.
+            // The box is read off rims and rings. A piece of two cylinders' curve, closed or a
+            // ring's, has none here, and a circle bound is a cap's, which no lateral carries — read
+            // as a box that holds everything rather than one that drops a candidate.
             let mut unbounded = false;
             for b in std::iter::once(&lf.outer).chain(&lf.inner) {
                 match b {
@@ -655,8 +662,10 @@ pub(super) fn self_touch_reject(
                         own.extend(r.nodes.iter().copied());
                         own_edges.extend((0..r.nodes.len()).map(|i| NodeEdge::of(r, i)));
                         for w in &r.walls {
-                            if let Wall::Arc { cyl, plane, .. } = *w {
-                                grow(plane, cyl);
+                            match *w {
+                                Wall::Arc { cyl, plane, .. } => grow(plane, cyl),
+                                Wall::Piece { .. } => unbounded = true,
+                                Wall::Plane(_) | Wall::Ruling { .. } => {}
                             }
                         }
                     }

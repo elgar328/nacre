@@ -2478,6 +2478,18 @@ fn measure_census() {
             }
             prism(m, Axis::Z, edges, 12.0)
         }
+        // A cylinder up `z` from the origin, and its equal turned to run along `x` from there.
+        fn crossed(m: &mut Model) -> (Handle<Solid>, Handle<Solid>) {
+            let up = prism(m, Axis::Z, vec![circle(p2(0.0, 0.0), 5.0)], 20.0);
+            let across = prism(m, Axis::Z, vec![circle(p2(0.0, 0.0), 5.0)], 20.0);
+            let r = |x: i128| Rat::from_int(x);
+            let turn = Isometry::rotation(nacre_exact::Rotation {
+                axis: Axis::Y,
+                pivot: [r(0), r(0), r(0)],
+                angle: nacre_exact::Angle::from_deg(r(90)).expect("a right angle"),
+            });
+            (up, xf(m, across, turn))
+        }
         // The user's rib: a stepped profile standing on the plate's top face, extruded ±20 in y.
         fn rib(m: &mut Model, x: f64) -> Handle<Solid> {
             let s = prism(
@@ -2607,29 +2619,25 @@ fn measure_census() {
                     (plate(m, 4, 0), shift(m, turned, [-45.0, -15.0, 6.0]))
                 }),
             ),
-            // **Why a crossing never reaches the class-edge net, held as a row.** Two cylinders on
-            // crossing axes, one per operand, of one radius: their faces share two ellipses, which
-            // cross. A class could otherwise carry one's circle and the other's rulings *touching*,
-            // which no split cuts; the pair rule refuses the pair (`CylinderPairContact`) before any
-            // class is traced, and this row is what would notice that stopping.
+            // Two cylinders on crossing axes, one per operand, of one radius: their faces share two
+            // ellipses, which cross at two points.
             (
                 "crossing cylinders",
                 Box::new(|m| {
-                    let circle = |r: f64| vec![circle(p2(0.0, 0.0), r)];
-                    let up = prism(m, Axis::Z, circle(5.0), 20.0);
-                    let across = prism(m, Axis::Z, circle(5.0), 20.0);
-                    let r = |x: f64| Rat::from_decimal(x).expect("a short decimal");
-                    let turned = xf(
-                        m,
-                        across,
-                        Isometry::rotation(nacre_exact::Rotation {
-                            axis: Axis::Y,
-                            pivot: [r(0.0), r(0.0), r(0.0)],
-                            angle: nacre_exact::Angle::from_deg(Rat::from_int(90))
-                                .expect("a right angle"),
-                        }),
-                    );
-                    (up, shift(m, turned, [-10.0, 0.0, 10.0]))
+                    let (up, across) = crossed(m);
+                    (up, shift(m, across, [-10.0, 0.0, 10.0]))
+                }),
+            ),
+            // **Why a crossing never reaches the class-edge net, held as a row.** The second starts on
+            // the first's axis, so its cap's plane carries its own circle and the first's rulings,
+            // *touching*, which no split cuts; the pair rule refuses the pair
+            // (`CylinderPairContact`) before any class is traced, and this row is what would notice
+            // that stopping.
+            (
+                "branch from the axis",
+                Box::new(|m| {
+                    let (up, across) = crossed(m);
+                    (up, shift(m, across, [0.0, 0.0, 10.0]))
                 }),
             ),
         ];

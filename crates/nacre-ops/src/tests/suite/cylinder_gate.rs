@@ -241,12 +241,13 @@ fn a_disk_clears_a_strip_or_spans_it() {
 ///
 /// A circle and a ruling of one class meet only if two lateral faces share a point of the class's
 /// plane, and the pair rule (`arrangement::pair_contact`) refuses that before any class is traced.
-/// This is that rule seen from outside: two cylinders on crossing axes, one per operand, whose curve
-/// crosses itself on both faces. The refusal
-/// is `CylinderPairContact` — *not* the arrangement's name — so a guard for this case inside the
-/// arrangement would stand where nothing can arrive.
+/// This is that rule seen from outside: two equal cylinders on crossing axes, one per operand, the
+/// second starting on the first's axis — its cap's plane holds the first's rulings, and the cap's
+/// circle touches them where the curve crosses itself. The refusal is `CylinderPairContact` — *not*
+/// the arrangement's name — so a guard for this case inside the arrangement would stand where nothing
+/// can arrive.
 #[test]
-fn two_crossing_cylinders_are_refused_by_the_pair_rule() {
+fn a_cap_through_the_curve_is_refused_by_the_pair_rule() {
     let mut m = Model::new();
     let upright = {
         let profile = circle_profile([0.0, 0.0], 5.0);
@@ -264,8 +265,8 @@ fn two_crossing_cylinders_are_refused_by_the_pair_rule() {
         };
         solid
     };
-    let across = turned_cylinder(&mut m, 5.0, 20.0, [-10.0, 0.0, 10.0]);
-    for kind in [BoolKind::Fuse, BoolKind::Cut] {
+    let across = turned_cylinder(&mut m, 5.0, 20.0, [0.0, 0.0, 10.0]);
+    for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
         let out = boolean(&mut m, kind, upright, across);
         assert!(
             matches!(

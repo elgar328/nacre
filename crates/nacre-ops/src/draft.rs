@@ -28,7 +28,8 @@ use std::collections::HashMap;
 /// two ways. `Three` is a triple the naming derives from the faces through the node (or, in the
 /// seam table, the node's own triple — the same point); `Pierce` is a **declaration, not a
 /// derivation**: `NodeId::Pierce` already names two result plane classes and the cylinder, so its
-/// def is the name's own payload ([`Def::of_pierce_name`]).
+/// def is the name's own payload ([`Def::of_pierce_name`]); so is `PairPoint`'s, a point two
+/// cylinders' curve crosses itself at, which no plane class is on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Def {
     Three(combinatorics::Canon3),
@@ -37,22 +38,27 @@ pub(crate) enum Def {
         cyl: usize,
         root: crate::combinatorics::QuadRoot,
     },
+    PairPoint {
+        cyls: [usize; 2],
+        rank: usize,
+    },
 }
 
 impl Def {
-    /// A pierce node's definition — its name's payload, or `None` for a three-plane node.
+    /// A pierce node's definition — its name's payload, or `None` for any other node.
     pub(crate) fn of_pierce_name(node: NodeId) -> Option<Def> {
         let (planes, cyl, root) = combinatorics::pierce_name(node)?;
         Some(Def::Pierce { planes, cyl, root })
     }
 
-    /// The definition a node's own name states — its triple, or its pierce payload. The seam table
+    /// The definition a node's own name states — its triple, or its pierce or pair payload. The seam table
     /// realizes this one; the naming may define the vertex by another triple through the same
     /// point where four planes concur.
     pub(crate) fn of_name(node: NodeId) -> Def {
         match node.kind() {
             NodeKind::ThreePlane(t) => Def::Three(combinatorics::Canon3::three(t)),
             NodeKind::Pierce { planes, cyl, root } => Def::Pierce { planes, cyl, root },
+            NodeKind::PairPoint { cyls, rank } => Def::PairPoint { cyls, rank },
         }
     }
 
@@ -81,6 +87,11 @@ impl Def {
                 let t = t.planes();
                 Vertex::ThreePlane([planes[t[0]].surf, planes[t[1]].surf, planes[t[2]].surf])
             }
+            Def::PairPoint { cyls: on, rank } => Vertex::PairCurve {
+                cylinders: on.map(|k| cyls[k].surf),
+                rank: u8::try_from(rank)
+                    .map_err(|_| reject(RejectReason::CylinderStagesDisagree))?,
+            },
             Def::Pierce {
                 planes: p2,
                 cyl,
@@ -127,7 +138,7 @@ impl Def {
     }
 }
 
-/// A seam vertex — a point on both `∂A` and `∂B` (a three-plane corner or a pierce point), shared
+/// A seam vertex — a point on both `∂A` and `∂B` (a corner or a point of their curve), shared
 /// (one `Handle`) by every incident result piece.
 ///
 /// **It carries the cache its vertex receives, and nothing measured beside it.** `Realized`
@@ -218,7 +229,8 @@ impl Ring {
 /// seam-vertex table. A lateral that wraps the axis is bounded by two of its own rims — each a
 /// `Rim`, or a ring of arcs and rulings where the rim is cut (a chain) — or by another cylinder's
 /// curve in a rim's place, and no seam edge. Such a curve bounds two laterals and no plane face: a
-/// whole closed `Piece` of it, one vertex and one edge as a whole circle is.
+/// closed piece of it is a `Piece`, one vertex and one edge as a whole circle is, and pieces that
+/// end where the curve crosses itself are the walls of a ring ([`Wall::Piece`]).
 #[derive(Clone, Debug)]
 pub(crate) enum Bound {
     Ring(Ring),
@@ -241,7 +253,7 @@ pub(crate) enum Bound {
 }
 
 /// A [`Bound`] read on its face ([`Bound::on`]): the ring, the whole circle `(cyl, plane)`
-/// it is, or the whole piece of two cylinders' curve.
+/// it is, or the closed piece of two cylinders' curve.
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum FaceBound<'a> {
     Ring(&'a Ring),
@@ -265,7 +277,7 @@ pub(crate) enum FaceBound<'a> {
 }
 
 impl Bound {
-    /// The polygon ring, `None` for a whole circle or piece — the consumers that want a *polygon
+    /// The polygon ring, `None` for a whole circle or closed piece — the consumers that want a *polygon
     /// boundary* filter on this, and the node-level ones (the seam table, vertex minting, the
     /// node join, the naming tables) read every bound's through it.
     pub(crate) fn ring(&self) -> Option<&Ring> {

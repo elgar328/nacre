@@ -603,7 +603,7 @@ fn lateral_crossings(
         NodeKind::ThreePlane(t) => Some(nacre_judge::cylinder::AxisLine::Through(
             nacre_judge::cylinder::CylPoint::Three(t),
         )),
-        NodeKind::Pierce { .. } => None,
+        NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
     });
     match jd.line_meet(wc, sg.wall, def, along_axis) {
         LineMeet::Pair(roots) => {
@@ -659,7 +659,7 @@ fn lateral_crossings(
 /// side and extent tests read it without re-solving).
 type LateralCrossing = (combinatorics::NodeId, combinatorics::PiercePoint);
 
-/// **A point's coordinate along a cylinder's axis** (`m · x`), for either kind of name — the one
+/// **A point's coordinate along a cylinder's axis** (`m · x`), for a name with a plane — the one
 /// reader the ruling split and the fold both order by. Exact where the point states it: three
 /// planes with exact coordinates, a plane of the name across the axis, a pierce point's exact meet
 /// (`a + b√c`); else the point itself, whose interval box the judge reads ([`Judge::axis_order`]).
@@ -691,6 +691,7 @@ impl AxisCoord {
                 }
                 Some(Self::across_axis(jd, def, &t)?.unwrap_or(Self::Three(t)))
             }
+            NodeKind::PairPoint { .. } => None,
             NodeKind::Pierce { cyl: own, .. } => Self::of_meet(
                 jd,
                 def,

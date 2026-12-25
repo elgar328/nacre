@@ -244,7 +244,7 @@ pub(crate) fn node_coords_rat(
     n: NodeId,
 ) -> Option<[nacre_exact::Rat; 3]> {
     match n.kind() {
-        NodeKind::Pierce { .. } => None,
+        NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
         NodeKind::ThreePlane(t) => nacre_exact::three_planes_rat([
             jd.world_rat(t[0])?,
             jd.world_rat(t[1])?,
@@ -441,11 +441,11 @@ pub(crate) fn silent_name_by_box(
     }
 }
 
-/// **A node as an interval, whichever kind of name it is** — [`Judge::three_hp`] for three planes,
+/// **A node of a plane face as an interval** — [`Judge::three_hp`] for three planes,
 /// [`PiercePoint::point_hp`] for a pierce point — exact or, with a plane of no world statement
 /// among its two, an interval box ([`PiercePoint::Bounded`]). `None` for a meet the precision could
 /// not separate, a pierce point no box states (a tangency on the interval road, a named meet that
-/// fails its exact solve), or a cylinder missing from the table.
+/// fails its exact solve), a cylinder missing from the table, or a point of two cylinders' curve.
 pub(crate) fn node_point_hp(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -453,6 +453,7 @@ pub(crate) fn node_point_hp(
 ) -> Option<[nacre_exact::HpBounded; 3]> {
     match n.kind() {
         NodeKind::ThreePlane(t) => jd.three_hp(t, jd.standard.prec),
+        NodeKind::PairPoint { .. } => None,
         NodeKind::Pierce { cyl, .. } => pierce_meet(jd, cyl, &cyls.get(cyl)?.def, n)?.point_hp(jd),
     }
 }
@@ -480,8 +481,9 @@ pub(crate) fn plane_sign_hp(
         .sign()
 }
 
-/// **A node's realized coordinate, whichever kind of name it is** — the `f64` sibling of
-/// [`node_coords_rat`] and [`pierce_point`], which each answer for one variant only.
+/// **A realized coordinate for a node of a plane face** — the `f64` sibling of
+/// [`node_coords_rat`] and [`pierce_point`], which each answer for one variant only. `None` for a
+/// point of two cylinders' curve.
 ///
 /// **It lives here because the `match` does.** It dispatches on a [`NodeId`]'s variant exactly as
 /// [`node_point_hp`] beside it does, and the two roads it dispatches between are already both here,
@@ -503,6 +505,7 @@ pub(crate) fn node_point_approx(
         )
         .map(|p| p.as_array()),
         NodeKind::Pierce { cyl, .. } => pierce_point(jd, cyl, &cyls[cyl].def, n),
+        NodeKind::PairPoint { .. } => None,
     }
 }
 
@@ -816,9 +819,10 @@ fn rational_ends_midpoint(
 /// the only hits are the first cause, from `a_circle_meeting_a_ruling_is_refused_by_name`'s
 /// hand-built ruling.
 ///
-/// A new node kind — a point two curved surfaces meet at — falls into the first arm and reaches
-/// those callers as `WitnessNotRational`, a width sentence for a naming fact. Give it its own cause
-/// here before it ships.
+/// A point of two cylinders' curve ([`NodeKind::PairPoint`]) is `None` as well, and no caller hands
+/// one in: it is made after the arrangements, on side faces alone. Where a plane through the curve
+/// brings one here it needs its own cause — `WitnessNotRational` is a width sentence, and this is a
+/// naming fact.
 pub(crate) fn pierce_meet(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
@@ -837,7 +841,7 @@ pub(crate) fn pierce_meet(
             );
             (planes, root)
         }
-        NodeKind::ThreePlane(_) => return None,
+        NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => return None,
     };
     jd.pierce(planes, cyl, def, root)
 }
@@ -876,7 +880,7 @@ impl NodePoint {
             NodeKind::Pierce { cyl: c, .. } if c == cyl => {
                 pierce_meet(jd, cyl, def, n).map(|p| NodePoint::Pierce(Box::new(p)))
             }
-            NodeKind::Pierce { .. } => None,
+            NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
         }
     }
 

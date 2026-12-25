@@ -143,7 +143,9 @@ fn arc_at(
     // rejected under a name that is not its own (`winding`'s `coord_key` states the rule).
     match node.kind() {
         NodeKind::Pierce { .. } => {}
-        NodeKind::ThreePlane(_) => return Err(reject(RejectReason::RingNaming)),
+        NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => {
+            return Err(reject(RejectReason::RingNaming));
+        }
     }
     // The circle's centre: where the axis pierces this plane. The canonical sign the coefficients
     // carry cancels in the parameter (numerator and denominator both flip), so this one does not

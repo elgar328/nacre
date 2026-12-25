@@ -287,9 +287,9 @@ impl PointOn {
             EndPin::Class(r) => PointOn::Class(r),
             EndPin::Cylinder => match pt.0.kind() {
                 NodeKind::Pierce { .. } => PointOn::Pierce(pt.0),
-                NodeKind::ThreePlane(_) => {
+                NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => {
                     unreachable!(
-                        "a cylinder pin was written beside a three-plane name: {:?}",
+                        "a cylinder pin was written beside a name that is no pierce point: {:?}",
                         pt.0
                     )
                 }
@@ -519,7 +519,7 @@ pub(crate) fn on_line(
             // fall in with the three-plane one (`winding`'s `coord_key` states the rule).
             let cyl = match name.kind() {
                 NodeKind::Pierce { cyl, .. } => cyl,
-                NodeKind::ThreePlane(_) => return None,
+                NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => return None,
             };
             debug_assert!(
                 names_the_line(jd, name, p, q),
@@ -570,7 +570,7 @@ pub(crate) fn locate<'j>(
             // fall in with the three-plane one (`winding`'s `coord_key` states the rule).
             let cyl = match name.kind() {
                 NodeKind::Pierce { cyl, .. } => cyl,
-                NodeKind::ThreePlane(_) => return None,
+                NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => return None,
             };
             debug_assert!(
                 names_the_line(jd, name, p, q),

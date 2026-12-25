@@ -814,19 +814,22 @@ fn two_prisms_on_a_line_of_three_planes_match_occt() {
 }
 
 /// **Two cylinders passing through each other**: a rod through a post, one that bites the post's
-/// side, one wider than the post, one that ends inside it, and one tilted — Fuse, Cut and Common.
+/// side, one wider than the post, one that ends inside it, one tilted, one the post's equal, whose
+/// curve with it crosses itself at two points — Fuse, Cut and Common; and what the post shares with
+/// one that touches its side from inside, where the curve crosses itself once.
 /// Each of nacre's bodies is measured twice, by nacre and by OCCT from the STEP it exports, and
 /// both sums are compared with OCCT's own boolean: the second reads the curve as it is written.
 #[test]
 #[ignore = "requires OCCT DRAWEXE (run with --ignored)"]
 fn cylinders_crossing_match_occt() {
     // The rod's base point, axis, seam direction, radius and length; the post is the unit cylinder
-    // about `z` over `[0, 4]`. Then the bodies of the three results.
+    // about `z` over `[0, 4]`. Then the bodies of the three results; none where nothing is asked:
+    // the last post less its rod touches itself, and OCCT refuses the file of their union.
     type Rod = ([f64; 3], [f64; 3], [f64; 3], f64, f64);
     let x = [1.0, 0.0, 0.0];
     let z = [0.0, 0.0, 1.0];
     let slant = ([0.96, 0.0, 0.28], [-0.28, 0.0, 0.96]);
-    let rows: [(&str, Rod, [usize; 3]); 5] = [
+    let rows: [(&str, Rod, [usize; 3]); 7] = [
         ("through", ([-2.0, 0.0, 2.0], x, z, 0.5, 4.0), [1, 1, 1]),
         ("bite", ([-2.0, 0.8, 2.0], x, z, 0.5, 4.0), [1, 1, 1]),
         ("wider", ([-2.0, 0.0, 2.0], x, z, 1.25, 4.0), [1, 2, 1]),
@@ -836,6 +839,8 @@ fn cylinders_crossing_match_occt() {
             ([-1.92, 0.1, 1.44], slant.0, slant.1, 0.4, 4.0),
             [1, 1, 1],
         ),
+        ("equal", ([-2.0, 0.0, 2.0], x, z, 1.0, 4.0), [1, 2, 1]),
+        ("eight", ([-2.0, 0.5, 2.0], x, z, 0.5, 4.0), [0, 0, 1]),
     ];
     let kinds = [
         (BoolKind::Fuse, OcctBool::Fuse),
@@ -855,7 +860,8 @@ fn cylinders_crossing_match_occt() {
     };
     std::thread::scope(|scope| {
         for (name, rod, bodies) in rows {
-            for ((kind, occt_kind), bodies) in kinds.into_iter().zip(bodies) {
+            let asked = kinds.into_iter().zip(bodies).filter(|&(_, n)| n > 0);
+            for ((kind, occt_kind), bodies) in asked {
                 scope.spawn(move || {
                     let mut m = Model::new();
                     let post = cylinder(&mut m, ([0.0; 3], z, x, 1.0, 4.0));

@@ -677,6 +677,9 @@ fn named_in_class_space(at: [f64; 3]) -> (Vec<bool>, Vec<i8>) {
             // wall must be an arc or a ruling of the cylinder its far face is on, never a plane.
             let straight = matches!(&m.edge_curve(hes[i].edge), nacre_geom::Curve::Line(_));
             match nr.walls[i] {
+                crate::combinatorics::Wall::Piece { .. } => {
+                    unreachable!("no two cylinders cross here")
+                }
                 crate::combinatorics::Wall::Plane(_) => {}
                 crate::combinatorics::Wall::Arc { plane, .. } => {
                     assert!(
@@ -815,6 +818,9 @@ fn named_in_class_space(at: [f64; 3]) -> (Vec<bool>, Vec<i8>) {
             for (i, he) in hes.iter().enumerate() {
                 let straight = matches!(&m.edge_curve(he.edge), nacre_geom::Curve::Line(_));
                 let (cyl, plane) = match nr.walls[i] {
+                    crate::combinatorics::Wall::Piece { .. } => {
+                        unreachable!("no two cylinders cross here")
+                    }
                     crate::combinatorics::Wall::Plane(_) => {
                         panic!(
                             "lateral {:?} edge {i}: a lateral's ring has no plane wall",

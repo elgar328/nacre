@@ -23,6 +23,7 @@ impl From<Wall> for LineCarrier {
             Wall::Ruling {
                 cyl, side, plane, ..
             } => LineCarrier::Ruling { cyl, side, plane },
+            Wall::Piece { .. } => unreachable!("a plane face's ring has no edge on two cylinders"),
         }
     }
 }

@@ -5,8 +5,10 @@ use super::*;
 
 /// **One weld of the result, as the minting will make it** — within a group, a ring edge by its
 /// node-space identity ([`NodeEdge`], the key the edge welding reads), a whole circle by its
-/// cylinder and plane (the rim table's key), or a whole piece of two cylinders' curve by its name.
-/// One weld is one minted edge.
+/// cylinder and plane (the rim table's key), or a closed piece of two cylinders' curve by its name.
+/// One weld is one minted edge. A piece a ring walks between two nodes is the ring's edge
+/// ([`NodeEdge::Piece`]): a face that holds a piece as a closed bound and one that walks it in a
+/// ring mint two edges, each used once here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum Weld {
     Rim { cyl: usize, plane: usize },
@@ -29,9 +31,9 @@ enum Weld {
 /// one edge here (`cyl_chart::regions` spells it so).
 ///
 /// The witness is the offending weld the minting would make first, not a hash map's first hit:
-/// the rims and the whole pieces (in face order), then each face's holes and then its outer bound,
-/// edge by edge — the edge as its first face runs it, an arc from its `from` end. A rim and a piece
-/// have no node to name them by.
+/// the rims and the closed pieces (in face order), then each face's holes and then its outer bound,
+/// edge by edge — the edge as its first face runs it, an arc from its `from` end. A rim and a
+/// closed piece have no node to name them by.
 ///
 /// Before any count, each whole circle is asked whether it can be one weld at all: a circle its
 /// solid still cuts (`cut`, [`crate::draft::HeldRims::cut_per_group`]) — one of that solid's faces
@@ -79,7 +81,9 @@ pub(super) fn closed_shell_reject(
                         let edge = NodeEdge::of(r, t);
                         let ends = match edge {
                             NodeEdge::Arc { from, to, .. } => [from, to],
-                            NodeEdge::Line(_) => [r.nodes[t], r.nodes[(t + 1) % k]],
+                            NodeEdge::Line(_) | NodeEdge::Piece(_) => {
+                                [r.nodes[t], r.nodes[(t + 1) % k]]
+                            }
                         };
                         let key = (g, Weld::Edge(edge));
                         seen(key, Some(ends));

@@ -215,6 +215,7 @@ fn trace_transversal_face(
             // named by the pair its definition chose, which need not be this line's.
             let (n, t) = match n.kind() {
                 NodeKind::ThreePlane(t) => (n, t),
+                NodeKind::PairPoint { .. } => return Err(DeclineKind::NoPinOnLine),
                 NodeKind::Pierce { planes, .. } => {
                     // **The corner's planes and `wc` all pass through it**, and the set names the
                     // point as any set does ([`combinatorics::canonical_triple`]). A wall through a
@@ -804,8 +805,8 @@ pub(super) fn trace_one(
             crate::combinatorics::Wall::Arc { cyl, .. } => {
                 out.circles.iter().any(|c| c.cyl == cyl && c.solid == which)
             }
-            crate::combinatorics::Wall::Plane(_) => {
-                unreachable!("only curved carriers are collected")
+            crate::combinatorics::Wall::Plane(_) | crate::combinatorics::Wall::Piece { .. } => {
+                unreachable!("only arcs and rulings are collected")
             }
         };
         if !backed {

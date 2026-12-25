@@ -342,8 +342,9 @@ pub enum RejectReason {
     // pinches.
     /// One result solid has a **non-manifold vertex** — a "pinch" where two or more of its
     /// face-fans meet at one point (a cutter's convex corner exactly on the target's concave
-    /// corner), even though every edge of it is manifold. No valid 2-manifold solid has one, so the
-    /// boolean refuses with this reason.
+    /// corner; a shaft less a drill whose side touches the shaft's from inside at a point), even
+    /// though every edge of it is manifold. No valid 2-manifold solid has one, so the boolean
+    /// refuses with this reason.
     ///
     /// **Two solids touching only at a corner are not this.** They are two solids, and each gets
     /// its own copy of the point; what remains is a body whose material runs around the contact, so
@@ -506,18 +507,19 @@ pub enum RejectReason {
     /// backstop.
     EdgeCurveUnderived,
     // A point's names are its surfaces', so two names on two cylinders put the point on both.
-    /// **Two cylinders' side faces, one of each operand, share a point that is on no closed piece of
-    /// the two cylinders' curve that the kernel builds.** A cylinder that passes through another's
-    /// side face — a drill through a shaft, a branch on a pipe — leaves whole closed pieces of that
-    /// curve, and each is an edge of the result. What is refused:
+    /// **Two cylinders' side faces, one of each operand, share a point that is on no piece of the two
+    /// cylinders' curve that the kernel builds.** A cylinder that passes through another's side face
+    /// — a drill through a shaft, a branch on a pipe — leaves whole pieces of that curve, and each is
+    /// an edge of the result: a closed one, or, where the curve crosses itself — two equal cylinders on
+    /// crossing axes, or one that touches the other's side from inside at a point and passes through
+    /// it beside — one from such a point to the next, the points vertices. What is refused:
     ///
-    /// - a curve that crosses itself, as two equal cylinders on crossing axes have;
     /// - a curve with a point, on both side faces, that the plane of a flat face of either solid
     ///   holds, wherever on its plane the flat face lies: a drill across a fillet, a branch cut
     ///   short by a wall;
     /// - parallel axes, where the two cylinders share lines;
-    /// - a touch, at a point or along a line, and a curve so near one that the cylinders' `f64`
-    ///   numbers cannot tell the two apart.
+    /// - side faces that only touch, at a point or along a line, and a curve so near a touch that
+    ///   the cylinders' `f64` numbers cannot tell the two apart.
     ///
     /// Side faces on one cylinder surface are no pair, whichever operands have them and however each
     /// states the surface — another origin on the axis line, another axis sign or seam direction, a
@@ -915,7 +917,10 @@ pub enum RejectReason {
     // cannot place, a ruling the wall's pieces do not tile, a cycle whose pieces do not chain or
     // whose arc units are not whole turns), the chart and the assembly (a cut circle spelled
     // whole), the cleaning pass and the assembly (a whole circle spelled for the other face kind —
-    // a cap's circle on a lateral, a lateral's rim on a plane face), the split and the chart's
+    // a cap's circle on a lateral, a lateral's rim on a plane face), the two side faces of a piece of
+    // two cylinders' curve (a third face on it, ends the second names unlike the first), a side
+    // face's walk along such pieces (one left short, two that do not chain, a wall of another kind
+    // between two), the split and the chart's
     // cell reader (a present cell with no circle at an end, a station the split placed that is no
     // crossing of its wall, two chart lines on one rim node), a stored pierce definition and its
     // own re-solved meet, the face reading and the self-touch check's lateral readers (a
@@ -1014,7 +1019,7 @@ pub enum DeclineKind {
     CoincidentFeatures,
     /// **A point the trace found stands on two cylinders** — two names it tied at one place, or a
     /// corner it learnt a fourth plane through, belong to two cylinders — a corner of the result
-    /// where two cylinders meet, which the kernel does not build. Raised as [`RejectReason::CylinderPairContact`], its
+    /// where a flat face meets two cylinders, which the kernel does not build. Raised as [`RejectReason::CylinderPairContact`], its
     /// cause.
     CylinderPair,
     /// A run of the boundary along the swept line is not one interval: a run ends with none open,

@@ -395,10 +395,11 @@ fn holed_cap_candidates(
 }
 
 /// **Points inside a component's side faces**, for a component with no vertex and no cap that names
-/// one — two rods' common part is bounded by whole pieces of their curves alone.
+/// one — two rods' common part is bounded by whole pieces of their curves alone, and a point one of
+/// those crosses itself at names no plane to ask along.
 ///
-/// On a ruling the face's boundary is read as heights: every loop with no vertex on it — a rim, the
-/// branches of a piece ([`crate::draft::Bound::Piece`]) — crosses the ruling at one height apiece,
+/// On a ruling the face's boundary is read as heights: every loop with no plane's vertex on it — a
+/// rim, the branches of a piece ([`LateralLoop::Piece`]) — crosses the ruling at one height apiece,
 /// and strictly between two neighbours there is a rational height. The point there is where a line
 /// across the axis meets the cylinder, and it is offered where [`loop_parity`] says it is
 /// `RingSide::Inside`. A loop with vertices is left out of the heights: a point it would have

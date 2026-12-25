@@ -306,6 +306,8 @@ pub(crate) enum CanonNode {
         cyl: usize,
         root: crate::combinatorics::QuadRoot,
     },
+    /// A point where the curve two cylinders share crosses itself.
+    PairPoint { cyls: [usize; 2], rank: usize },
     /// A whole circle, by its cylinder class.
     Circle(usize),
     /// A lateral's whole rim, by its plane class and the way it is walked.
@@ -324,6 +326,7 @@ impl CanonNode {
         match n.kind() {
             NodeKind::ThreePlane(t) => CanonNode::Three(t),
             NodeKind::Pierce { planes, cyl, root } => CanonNode::Pierce { planes, cyl, root },
+            NodeKind::PairPoint { cyls, rank } => CanonNode::PairPoint { cyls, rank },
         }
     }
 }
@@ -355,7 +358,7 @@ pub(crate) fn canonical(faces: &[LocalFace]) -> Vec<CanonFace> {
             // A **curved** bound canonicalizes by its classes rather than by nodes, because it
             // has none. The key still has to *separate* faces the two routes could disagree
             // about, so a circle contributes its cylinder class, a rim its plane class and sense,
-            // and a piece its name and sense — spelled as one-element lists so they share the vessel
+            // and a closed piece its name and sense — spelled as one-element lists so they share the vessel
             // with the node lists.
             let ring_b = |b: &crate::draft::Bound| match b {
                 crate::draft::Bound::Ring(r) => ring(r),

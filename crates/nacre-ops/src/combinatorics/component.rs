@@ -46,8 +46,9 @@ pub(crate) enum BoundEdges {
     Lateral(Vec<LateralLoop>),
 }
 
-/// A whole closed piece of the curve the face's cylinder shares with another, as the face's cylinder
-/// reads it.
+/// A whole piece of the curve the face's cylinder shares with another, as the face's cylinder reads
+/// it: a closed one, which is a loop, or one between two points the curve crosses itself at, which is a
+/// part of one — the parity counts crossings, and does not ask which parts are one loop.
 #[derive(Clone, Debug)]
 pub(crate) struct PieceLoop {
     /// The two cylinders, the face's own first.
@@ -110,7 +111,8 @@ pub(crate) enum LateralLoop {
     Rim(usize),
     /// A ring of arcs (on ⊥ classes) and rulings (on ∥ classes), its corners pierce names.
     Ring(Vec<RingEdge>),
-    /// A whole piece of the curve shared with another cylinder ([`crate::draft::Bound::Piece`]).
+    /// A whole piece of the curve shared with another cylinder ([`crate::draft::Bound::Piece`], or a
+    /// ring's [`Wall::Piece`]).
     Piece(Box<PieceLoop>),
 }
 

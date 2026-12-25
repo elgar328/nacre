@@ -245,23 +245,8 @@ pub(crate) fn seam_table(
                     continue;
                 }
                 let def = Def::of_name(node);
-                // The construction figure, asked only where the realization has no road. A
-                // pierce node's is re-solved from its name — the coordinate is `a + b√c` and
-                // `pierce_point` reads it off the name's `(line, s)`; a rational road cannot hold
-                // it (`node_coords_rat`'s doc calls that a type fact, not a width decline).
-                let figure = || {
-                    match def {
-                        Def::Pierce { cyl, .. } => {
-                            combinatorics::pierce_point(jd, cyl, &cyls[cyl].def, node)
-                                .map(nacre_math::Point3::from_array)
-                        }
-                        Def::Three(t) => {
-                            let t = t.planes();
-                            three_planes(&geom[t[0]].plane, &geom[t[1]].plane, &geom[t[2]].plane)
-                        }
-                    }
-                    .ok_or_else(|| reject(RejectReason::ThreePlanes))
-                };
+                let figure =
+                    || node_figure(jd, cyls, node).ok_or_else(|| reject(RejectReason::ThreePlanes));
                 let cache = crate::realize::point_cache(
                     model,
                     &def.vertex(jd, geom, cyls)?,
@@ -296,6 +281,36 @@ pub(crate) fn seam_table(
         }
     }
     Ok(seam)
+}
+
+/// **A node's construction figure** — asked only where the realization has no road. A pierce node's
+/// is re-solved from its name — the coordinate is `a + b√c` and `pierce_point` reads it off the
+/// name's `(line, s)`; a rational road cannot hold it (`node_coords_rat`'s doc calls that a type
+/// fact, not a width decline). A point two cylinders' curve crosses itself at is read off the
+/// crossing the lower class records.
+pub(crate) fn node_figure(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    node: NodeId,
+) -> Option<nacre_math::Point3> {
+    let geom = jd.planes;
+    match Def::of_name(node) {
+        Def::Pierce { cyl, .. } => combinatorics::pierce_point(jd, cyl, &cyls[cyl].def, node)
+            .map(nacre_math::Point3::from_array),
+        Def::PairPoint {
+            cyls: [lo, hi],
+            rank,
+        } => {
+            let crossing = cyls[lo].crossings.iter().find(|x| x.other == hi)?;
+            let at = &crossing.point(rank).at;
+            let [x, y, z] = [&at[0], &at[1], &at[2]].map(|c| c.nearest_f64());
+            Some(nacre_math::Point3::from_array([x?, y?, z?]))
+        }
+        Def::Three(t) => {
+            let t = t.planes();
+            three_planes(&geom[t[0]].plane, &geom[t[1]].plane, &geom[t[2]].plane)
+        }
+    }
 }
 
 /// **The whole result's faces, cleaned once** — every cylinder class's lateral faces

@@ -662,6 +662,10 @@ fn merge_component(
 /// dissolve here, from the cap's ring and the lateral's at once — which is why the assembly reads
 /// the result's rims off these faces afterwards (`draft::held_rims`), not off the split.
 ///
+/// **A ring of one piece of two cylinders' curve keeps its node** — a loop of an eight, back to the
+/// point the curve crosses itself at. Its one wall reads as no turn there, and a ring left with no
+/// node is kept where its face has no whole spelling of it, as a rim has.
+///
 /// **The whole result is one call, its laterals in it** (`arrangement::whole_result_faces`),
 /// because the rule is about every ring through a node. Over the plane faces alone it would still
 /// hold at a rim — a lateral turns at a rim node only where a ruling ends there, and the cap's arc

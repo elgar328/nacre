@@ -234,6 +234,10 @@ pub(crate) fn name_result_vertices(
     for key in keys {
         let mut at = planes_at.remove(&key).unwrap_or_default();
         at.sort_unstable();
+        if let own @ Def::PairPoint { .. } = Def::of_name(key.1) {
+            def_triple.insert(key, own);
+            continue;
+        }
         let Some((own, cyl, root)) = combinatorics::pierce_name(key.1) else {
             if let Some(t) = combinatorics::canonical_triple(jd, &at) {
                 def_triple.insert(key, Def::Three(t));

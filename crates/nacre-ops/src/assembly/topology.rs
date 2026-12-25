@@ -200,8 +200,9 @@ pub(crate) fn face_components(
     // read off the kind of bound ([`Bound::on`] — the first reader of a whole circle's key, so a
     // circle spelled on the wrong face kind is named here, before anything is grouped).
     let mut rims: BTreeMap<(usize, usize), Vec<(usize, RimSpoke)>> = BTreeMap::new();
-    // **A whole piece of two cylinders' curve** has no star to ask: two laterals of two solids cross
-    // along it, and an operation keeps one side of each.
+    // **A closed piece of two cylinders' curve** is keyed by its name. No piece, closed or a ring's,
+    // has a star to ask: two laterals of two solids cross along it, and an operation keeps one side
+    // of each.
     let mut whole: BTreeMap<PieceName, Vec<usize>> = BTreeMap::new();
     for (i, lf) in faces.iter().enumerate() {
         let bounds = std::iter::once((&lf.outer, true)).chain(lf.inner.iter().map(|b| (b, false)));
@@ -245,6 +246,8 @@ pub(crate) fn face_components(
                     join(a, b);
                 }
             }
+            // As a closed piece below: no star of a piece has more than two faces.
+            (_, NodeEdge::Piece(_)) => return Err(reject(RejectReason::CylinderStagesDisagree)),
             (_, NodeEdge::Line(_)) => {
                 for (a, b) in line_star(jd, cyls, faces, us)? {
                     join(a, b);
@@ -443,7 +446,7 @@ fn line_star(
             let travel: i8 = if up { 1 } else { -1 };
             Some((cyl, travel * e.along(&us[0])))
         }
-        Wall::Plane(_) | Wall::Arc { .. } => None,
+        Wall::Plane(_) | Wall::Arc { .. } | Wall::Piece { .. } => None,
     });
     let star = match ruling {
         Some((k, up)) => ruling_spokes(jd, cyls, faces, us, k, up)?,

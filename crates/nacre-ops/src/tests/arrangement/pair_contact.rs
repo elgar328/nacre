@@ -56,7 +56,12 @@ fn boss_less(m: &mut Model, seam: [f64; 3], boxes: &[[[f64; 3]; 2]]) -> Handle<S
 }
 
 /// The polygon `(z, x)` extruded along `y` from `y0` over `dist`.
-pub(super) fn zx_prism(m: &mut Model, y0: f64, dist: f64, pts: [[f64; 2]; 4]) -> Handle<Solid> {
+pub(super) fn zx_prism<const N: usize>(
+    m: &mut Model,
+    y0: f64,
+    dist: f64,
+    pts: [[f64; 2]; N],
+) -> Handle<Solid> {
     let plane = crate::SketchPlane::from_axes(
         Point3::from_array([0.0, y0, 0.0]),
         Vector3::from_array(Z),

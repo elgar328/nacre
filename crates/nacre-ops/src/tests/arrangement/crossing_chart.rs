@@ -6,7 +6,7 @@ use crate::combinatorics::Said;
 use crate::fixtures::{cuboid, cylinder_with_seam};
 use crate::planes::LateralCrossing;
 use nacre_exact::cylinder_pair::{
-    Frame, Pair, PairCurve, PairMeet, PieceEnds, plane_cylinder_pair,
+    Frame, Pair, PairCurve, PairMeet, PieceEnds, PlaceKind, PointKind, plane_cylinder_pair,
 };
 use nacre_exact::{BigRat, NumDef, Rat};
 
@@ -629,6 +629,43 @@ fn rows() -> Vec<(&'static str, Body, Body, Vec<[&'static str; 4]>)> {
     ]
 }
 
+/// [`rows`] whose curve crosses itself: at two points, and at one, each from two seams.
+fn singular_rows() -> Vec<(&'static str, Body, Body, Vec<[&'static str; 4]>)> {
+    let rod = |o, d, s, r, h| Body(Prim::Rod(o, d, s, r, h), vec![]);
+    let cross = vec![
+        ["+- +-", "+- +-", "o o", "o o"],
+        ["+- +-", "o o", "+- +-", "o o"],
+    ];
+    // Through the thin side the two loops are one walk: up to the point and back.
+    let eight = vec![["+-o", "+-o", "o o", "o o"], ["+- +-", "o", "+- +-", "o"]];
+    vec![
+        (
+            "cross",
+            rod([0.0; 3], Z, X, 1.0, 6.0),
+            rod([-3.0, 0.0, 3.0], X, Z, 1.0, 6.0),
+            cross.clone(),
+        ),
+        (
+            "cross, seams at the points",
+            rod([0.0; 3], Z, Y, 1.0, 6.0),
+            rod([-3.0, 0.0, 3.0], X, Y, 1.0, 6.0),
+            cross,
+        ),
+        (
+            "eight",
+            rod([0.0; 3], Z, X, 2.0, 8.0),
+            rod([-4.0, 1.0, 4.0], X, Z, 1.0, 8.0),
+            eight.clone(),
+        ),
+        (
+            "eight, seams at the point",
+            rod([0.0; 3], Z, Y, 2.0, 8.0),
+            rod([-4.0, 1.0, 4.0], X, Y, 1.0, 8.0),
+            eight,
+        ),
+    ]
+}
+
 /// Each operation with its operands both ways round, and the column of [`rows`] it reads.
 const WAYS: [(BoolKind, bool, usize); 6] = [
     (BoolKind::Fuse, false, 0),
@@ -766,7 +803,8 @@ fn uses_of_pieces(
         {
             let e = m.edge(he.edge);
             if e.surfaces.iter().all(|&s| cylinder(s)) {
-                assert_eq!(e.vertices[0], e.vertices[1], "a whole piece is one edge");
+                let own = |&v: &_| matches!(m.vertex(v), nacre_topo::Vertex::PairCurve { .. });
+                assert!(e.vertices.iter().all(own), "a whole piece is one edge");
                 uses.entry(he.edge.index()).or_default().push(he.forward);
             }
         }
@@ -962,7 +1000,7 @@ fn a_touch_of_a_side_face_or_a_ray_in_a_faces_plane_is_no_answer() {
 #[test]
 fn a_point_a_side_face_names_is_on_the_boundary() {
     let mut gaps = [0; 2];
-    for (name, a, b, _) in &rows() {
+    for (name, a, b, _) in rows().iter().chain(&singular_rows()) {
         for (kind, swap, _) in WAYS {
             let (x, y) = if swap { (b, a) } else { (a, b) };
             let mut m = Model::new();
@@ -1125,11 +1163,21 @@ fn a_point_of_a_side_face_says_what_a_caps_centre_does() {
     }
 }
 
-/// The three operations on `a` and `b`, both ways round. The mesh's volume is the one the two
-/// solids' own statements give — signed, so a shell whose curves all run the wrong way is not its
-/// own answer — the model is valid, and every piece the two share is one edge that two side faces
-/// run opposite ways.
+/// The three operations on `a` and `b`, both ways round, all built ([`answers`]).
 fn built_as_the_solids_say(name: &str, a: &Body, b: &Body) {
+    for (at, answer) in answers(name, a, b) {
+        answer.unwrap_or_else(|e| panic!("{at}: {e:?}"));
+    }
+}
+
+/// A solid of a result: its vertices, edges and faces, and its volume.
+type Part = ([usize; 3], f64);
+
+/// What each of [`WAYS`] says of `a` and `b`, by its name. Where one builds, the mesh's volume is the
+/// one the two solids' own statements give — signed, so a shell whose curves all run the wrong way is
+/// not its own answer — the model is valid, and every piece the two share is one edge that two side
+/// faces run opposite ways.
+fn answers(name: &str, a: &Body, b: &Body) -> Vec<(String, Result<Vec<Part>, BoolError>)> {
     let [va, vb, both] = volumes(a, b);
     // The sum, on two solids whose volumes a road that builds no crossing has.
     let mut m = Model::new();
@@ -1141,7 +1189,7 @@ fn built_as_the_solids_say(name: &str, a: &Body, b: &Body) {
             "{name}: the lines sum to {sum}, the operand holds {exact}"
         );
     }
-    for (kind, swap, _) in WAYS {
+    let answer = |(kind, swap, _)| {
         let (x, y) = if swap { (b, a) } else { (a, b) };
         let at = format!("{name}, {kind:?}, swapped {swap}");
         let mut m = Model::new();
@@ -1153,8 +1201,10 @@ fn built_as_the_solids_say(name: &str, a: &Body, b: &Body) {
             .flat_map(|c| &c.crossings)
             .map(|x| x.pieces.len())
             .sum();
-        let out = crate::boolean(&mut m, kind, sa, sb);
-        let out = out.unwrap_or_else(|e| panic!("{at}: {e:?}"));
+        let out = match crate::boolean(&mut m, kind, sa, sb) {
+            Ok(out) => out,
+            Err(e) => return (at, Err(e)),
+        };
         assert_eq!(nacre_validate::validate(&m), [], "{at}");
         let want = match kind {
             BoolKind::Fuse => va + vb - both,
@@ -1173,12 +1223,482 @@ fn built_as_the_solids_say(name: &str, a: &Body, b: &Body) {
             ways.sort_unstable();
             assert_eq!(ways, [false, true], "{at}: edge {e}");
         }
+        let part = |&s: &Handle<Solid>| {
+            let r = m.reachable_from(&[s]);
+            let count = [r.vertices.len(), r.edges.len(), r.faces.len()];
+            let volume = nacre_props::mass_props(&m, s).expect("props").volume;
+            (count, volume)
+        };
+        let mut parts: Vec<Part> = out.iter().map(part).collect();
+        parts.sort_by(|x, y| x.0.cmp(&y.0).then(x.1.total_cmp(&y.1)));
+        (at, Ok(parts))
+    };
+    WAYS.into_iter().map(answer).collect()
+}
+
+/// What an operation makes: each solid's vertices, edges and faces in order, or why it makes none.
+type Made = Result<Vec<[usize; 3]>, RejectReason>;
+
+/// **Two solids whose side faces cross on a curve that crosses itself are built as they say they
+/// are** — the points the curve crosses itself at are vertices and what is between them edges. The
+/// counts of every solid are written down, and its volume is the exact one: of the two common parts
+/// that have a closed form, that; of the rest, what the other operations leave. One solid that would
+/// touch itself at such a point is refused as that (`NonManifoldVertex`); two that touch each other
+/// there are two solids, each with a vertex of its own.
+#[test]
+fn a_curve_that_crosses_itself_is_built() {
+    let rod = |o, d, s, r, h| Prim::Rod(o, d, s, r, h);
+    let one = |p| Body(p, Vec::new());
+    let cut = |p, ps: &[Prim]| Body(p, ps.iter().map(|&q| (BoolKind::Cut, q)).collect());
+    let fused = |p, ps: &[Prim]| Body(p, ps.iter().map(|&q| (BoolKind::Fuse, q)).collect());
+    let pinched: Made = Err(RejectReason::NonManifoldVertex);
+    let off = [0.6, 0.8, 0.0];
+    let off_x = [0.0, 0.6, 0.8];
+    // Two equal cylinders share `16r³/3`, and more by the slant; the eight's part is
+    // `∫ 2√(4 − y²)·2√(1 − (y − 1)²) dy` over `0 < y < 2`.
+    let steinmetz = 16.0 / 3.0;
+    let thin = 44.0 * 2f64.sqrt() / 3.0 - 6.0 * (3.0 + 2.0 * 2f64.sqrt()).ln();
+    let cross: [Made; 4] = [
+        Ok(vec![[6, 8, 8]]),
+        Ok(vec![[3, 3, 3]; 2]),
+        Ok(vec![[3, 3, 3]; 2]),
+        Ok(vec![[2, 4, 4]]),
+    ];
+    // The thick one less the thin one is left with two wedges on the point.
+    let eight: [Made; 4] = [
+        Ok(vec![[5, 6, 7]]),
+        pinched.clone(),
+        Ok(vec![[2, 2, 3]; 2]),
+        Ok(vec![[1, 2, 3]]),
+    ];
+    let post = |s| rod([0.0; 3], Z, s, 1.0, 6.0);
+    let bar = |s| rod([-3.0, 0.0, 3.0], X, s, 1.0, 6.0);
+    let fat = |s| rod([0.0; 3], Z, s, 2.0, 8.0);
+    let slim = |s| rod([-4.0, 1.0, 4.0], X, s, 1.0, 8.0);
+    let slant = [0.8, 0.0, 0.6];
+    let pipe = |o, d, s| cut(rod(o, d, s, 2.0, 12.0), &[rod(o, d, s, 1.0, 12.0)]);
+    let cube = Prim::Box([-4.0, -4.0, 0.0], [4.0, 4.0, 6.0]);
+    let long = rod([-5.0, 0.0, 3.0], X, Z, 1.0, 10.0);
+    let plug = [3, 3, 3];
+    let stub = [2, 2, 3];
+    // What two such cylinders share where each solid has the whole of its own.
+    type Row = (&'static str, Body, Body, [Made; 4], Option<f64>);
+    let rows: Vec<Row> = vec![
+        (
+            "cross",
+            one(post(X)),
+            one(bar(Z)),
+            cross.clone(),
+            Some(steinmetz),
+        ),
+        (
+            "cross, seams at the points",
+            one(post(Y)),
+            one(bar(Y)),
+            cross.clone(),
+            Some(steinmetz),
+        ),
+        (
+            "cross, seams off",
+            one(post(off)),
+            one(bar(off_x)),
+            cross.clone(),
+            Some(steinmetz),
+        ),
+        (
+            "slanted cross",
+            one(post(X)),
+            one(rod([-2.24, 0.0, 1.32], slant, Y, 1.0, 5.6)),
+            cross.clone(),
+            Some(steinmetz / 0.8),
+        ),
+        (
+            "eight",
+            one(fat(X)),
+            one(slim(Z)),
+            eight.clone(),
+            Some(thin),
+        ),
+        (
+            "eight, seams at the point",
+            one(fat(Y)),
+            one(slim(Y)),
+            eight.clone(),
+            Some(thin),
+        ),
+        (
+            "eight, seams off",
+            one(fat(off)),
+            one(slim(off_x)),
+            eight.clone(),
+            Some(thin),
+        ),
+        (
+            "slanted eight",
+            one(rod([0.0; 3], Z, X, 2.0, 6.0)),
+            one(rod([-2.8, 1.0, 0.9], slant, Y, 1.0, 7.0)),
+            eight,
+            Some(thin / 0.8),
+        ),
+        // The bore is the rod's equal, and the pipe's outside is crossed by it in two whole loops.
+        (
+            "a rod across a pipe",
+            pipe([0.0; 3], Z, X),
+            one(rod([-6.0, 0.0, 6.0], X, Z, 1.0, 12.0)),
+            [
+                pinched.clone(),
+                Ok(vec![[8, 10, 7]]),
+                Ok(vec![stub, stub, [2, 4, 4]]),
+                Ok(vec![plug; 2]),
+            ],
+            None,
+        ),
+        (
+            "two pipes",
+            pipe([0.0; 3], Z, X),
+            pipe([-6.0, 0.0, 6.0], X, Z),
+            [
+                Ok(vec![[16, 20, 20]]),
+                Ok(vec![plug, plug, [5, 5, 4], [5, 5, 4]]),
+                Ok(vec![plug, plug, [5, 5, 4], [5, 5, 4]]),
+                Ok(vec![[8, 12, 8]]),
+            ],
+            None,
+        ),
+        (
+            "a rod across a bore",
+            cut(cube, &[rod([0.0, 0.0, -1.0], Z, X, 1.0, 8.0)]),
+            one(long),
+            [
+                pinched.clone(),
+                Ok(vec![[14, 20, 10]]),
+                Ok(vec![stub, stub, [2, 4, 4]]),
+                Ok(vec![plug; 2]),
+            ],
+            None,
+        ),
+        // The union leaves the room as two, which touch at the points.
+        (
+            "a rod across a closed room",
+            cut(cube, &[rod([0.0, 0.0, 1.0], Z, X, 1.0, 4.0)]),
+            one(long),
+            [
+                pinched.clone(),
+                Ok(vec![[14, 20, 12]]),
+                Ok(vec![stub, stub, [2, 4, 4]]),
+                Ok(vec![plug; 2]),
+            ],
+            None,
+        ),
+        // One rod, and on one body a post it equals, one it touches the inside of, and a thinner one.
+        (
+            "three posts",
+            fused(
+                Prim::Box([-2.0, -4.0, 0.0], [12.0, 3.0, 1.0]),
+                &[
+                    rod([0.0, 0.0, 0.5], Z, X, 1.0, 6.5),
+                    rod([5.0, -1.0, 0.5], Z, Y, 2.0, 6.5),
+                    rod([10.0, 0.0, 0.5], Z, X, 0.6, 6.5),
+                ],
+            ),
+            one(rod([-3.0, 0.0, 4.0], X, Z, 1.0, 16.0)),
+            [
+                Ok(vec![[21, 28, 19]]),
+                pinched,
+                Ok(vec![plug, plug, [4, 4, 4]]),
+                Ok(vec![[1, 2, 3], [2, 2, 3], [2, 4, 4]]),
+            ],
+            None,
+        ),
+        // The second body has the rod, and above it a stud on the first one's cylinder.
+        (
+            "one cylinder in both",
+            one(post(X)),
+            fused(
+                Prim::Box([3.5, -1.5, 1.5], [4.5, 1.5, 8.5]),
+                &[
+                    rod([-3.0, 0.0, 3.0], X, Z, 1.0, 7.0),
+                    Prim::Box([-1.5, -1.5, 7.5], [4.5, 1.5, 8.5]),
+                    rod([0.0, 0.0, 8.0], Z, Y, 1.0, 2.0),
+                ],
+            ),
+            [
+                Ok(vec![[20, 28, 17]]),
+                Ok(vec![plug; 2]),
+                Ok(vec![plug, [17, 23, 12]]),
+                Ok(vec![[2, 4, 4]]),
+            ],
+            Some(steinmetz),
+        ),
+    ];
+    for (name, a, b, made, common) in &rows {
+        let got = answers(name, a, b);
+        let mut m = Model::new();
+        let [va, vb] = [a, b].map(|x| {
+            let solid = x.build(&mut m);
+            nacre_props::mass_props(&m, solid).expect("props").volume
+        });
+        let sum = |parts: &[Part]| parts.iter().map(|p| p.1).sum::<f64>();
+        let Ok(shared) = &got[4].1 else {
+            panic!("{name}: every row has a common part")
+        };
+        let shared = common.unwrap_or(sum(shared));
+        for ((kind, swap, col), (at, answer)) in WAYS.into_iter().zip(&got) {
+            let counts = answer
+                .as_ref()
+                .map(|parts| parts.iter().map(|p| p.0).collect());
+            let counts = counts.map_err(|e| match e {
+                BoolError::Rejected { reason, .. } => *reason,
+                e => panic!("{at}: {e:?}"),
+            });
+            assert_eq!(counts, made[col], "{at}");
+            let Ok(parts) = answer else { continue };
+            let want = match kind {
+                BoolKind::Fuse => va + vb - shared,
+                BoolKind::Cut => (if swap { vb } else { va }) - shared,
+                BoolKind::Common => shared,
+            };
+            let near = |x: f64, y: f64| (x - y).abs() < 1e-9 * (va + vb);
+            assert!(near(sum(parts), want), "{at}: {parts:?}, and {want}");
+            // Solids alike are each other's image here, and none is inside out.
+            for w in parts.windows(2).filter(|w| w[0].0 == w[1].0) {
+                let alike = *name != "three posts" && *name != "two pipes";
+                assert!(!alike || near(w[0].1, w[1].1), "{at}: {parts:?}");
+            }
+            assert!(parts.iter().all(|p| p.1 > 0.0), "{at}: {parts:?}");
+        }
     }
+}
+
+/// **What two cylinders share is the solid built of their curve by hand** — the counts and the
+/// volume, where the curve crosses itself at two points and at one.
+#[test]
+fn a_common_part_is_the_one_its_curve_bounds() {
+    use crate::fixtures::{CylinderPairOf, cylinder_common};
+    for (radii, offset) in [([5, 5], 0), ([10, 5], 5)] {
+        let mut m = Model::new();
+        let by_hand = cylinder_common(&mut m, CylinderPairOf::square(radii, offset));
+        let [r, s] = radii.map(|r| r as f64);
+        let post = Prim::Rod([0.0, 0.0, -20.0], Z, X, r, 40.0).build(&mut m);
+        let bar = Prim::Rod([-20.0, offset as f64, 0.0], X, Y, s, 40.0).build(&mut m);
+        let out = boolean(&mut m, BoolKind::Common, post, bar).expect("they cross");
+        let [built] = out[..] else {
+            panic!("one common part")
+        };
+        let [want, got] = [by_hand, built].map(|s| {
+            let r = m.reachable_from(&[s]);
+            let count = [r.vertices.len(), r.edges.len(), r.faces.len()];
+            let volume = nacre_props::mass_props(&m, s).expect("props").volume;
+            (count, volume)
+        });
+        assert_eq!(got.0, want.0, "{radii:?}");
+        assert!(
+            (got.1 - want.1).abs() < 1e-9 * want.1,
+            "{radii:?}: {got:?}, {want:?}"
+        );
+    }
+}
+
+/// **A result that touches a side face bounded by a cylinders' curve is refused as that** — a wedge
+/// on the rod's body, its edge on the post past the rod: a point of the edge is inside the post's
+/// face, which the curve bounds as whole pieces of a ring where the two are equal and as closed ones
+/// where the rod is thicker, and one rim. Read off the rim alone, the face's box is flat at the rim
+/// and the edge is nowhere near it. The post less that body, and what they share, keep no such face,
+/// and a thousandth off the post every operation builds.
+#[test]
+fn an_edge_touching_a_face_the_curve_bounds_is_refused() {
+    let touching = Err(RejectReason::SelfTouchingResult);
+    for (name, r) in [("cross", 1.0), ("plain", 1.2)] {
+        for (tip, fused) in [(1.0, touching), (1.001, Ok(1))] {
+            for (kind, swap, _) in WAYS {
+                let mut m = Model::new();
+                let post = Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0).build(&mut m);
+                let body = Body(
+                    Prim::Rod([0.0, -3.5, 0.0], Y, Z, r, 7.0),
+                    vec![
+                        (
+                            BoolKind::Fuse,
+                            Prim::Box([-1.5, 2.5, -1.5], [3.5, 3.5, 2.5]),
+                        ),
+                        (BoolKind::Fuse, Prim::Box([2.5, -1.5, 1.5], [3.5, 3.5, 2.5])),
+                    ],
+                );
+                let body = body.build(&mut m);
+                // The edge is along `y` at `x = tip`, `z = 2`.
+                let wedge = super::pair_contact::zx_prism(
+                    &mut m,
+                    -1.5,
+                    3.0,
+                    [[2.0, tip], [1.6, tip + 2.0], [2.4, tip + 2.0]],
+                );
+                let body = boolean(&mut m, BoolKind::Fuse, body, wedge).expect("on the arm")[0];
+                let [volume, own] =
+                    [post, body].map(|s| nacre_props::mass_props(&m, s).expect("props").volume);
+                let (a, b) = if swap { (body, post) } else { (post, body) };
+                let at = format!("{name}, {tip}, {kind:?}, swapped {swap}");
+                let out = boolean(&mut m, kind, a, b);
+                let said = match &out {
+                    Ok(out) => Ok(out.len()),
+                    Err(BoolError::Rejected { reason, .. }) => Err(*reason),
+                    Err(e) => panic!("{at}: {e:?}"),
+                };
+                if kind == BoolKind::Fuse {
+                    assert_eq!(said, fused, "{at}");
+                }
+                let Ok(out) = out else {
+                    assert_eq!(kind, BoolKind::Fuse, "{at}: {said:?}");
+                    continue;
+                };
+                assert_eq!(nacre_validate::validate(&m), [], "{at}");
+                let got: f64 = out
+                    .iter()
+                    .map(|&s| nacre_props::mass_props(&m, s).expect("props").volume)
+                    .sum();
+                let bounds = match kind {
+                    BoolKind::Fuse => volume.max(own)..volume + own,
+                    BoolKind::Cut => 0.0..if swap { own } else { volume },
+                    BoolKind::Common => 0.0..volume.min(own),
+                };
+                assert!(bounds.contains(&got), "{at}: {got}");
+            }
+        }
+    }
+}
+
+/// The cross's result faces as a later stage is handed them, broken by `break_it`, and what
+/// that stage says of them.
+fn of_a_broken_cross<T>(
+    kind: BoolKind,
+    break_it: impl FnOnce(&mut Vec<LocalFace>),
+    ask: impl FnOnce(&mut Model, &PlaneSetup, &Judge<'_, WorkingPlane>, &[LocalFace], &HeldRims) -> T,
+) -> T {
+    let mut m = Model::new();
+    let post = Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0).build(&mut m);
+    let bar = Prim::Rod([-3.0, 0.0, 0.0], X, Z, 1.0, 6.0).build(&mut m);
+    let setup = plane_index_setup(&m, post, bar).expect("the crossing is recorded");
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let (faces, curved) = traced(&m, kind, [post, bar], &setup, &jd).expect("traces");
+    let (planes, ix) = (&setup.planes, &setup.plane_ix);
+    let (mut faces, rims) = whole_result_faces(kind, &jd, &setup.cyls, faces, &curved, planes, ix)
+        .expect("the result's faces");
+    break_it(&mut faces);
+    ask(&mut m, &setup, &jd, &faces, &rims)
+}
+
+/// The ring of pieces of a face of [`of_a_broken_cross`], if it has one.
+fn ring_of_pieces(f: &mut LocalFace) -> Option<&mut crate::draft::Ring> {
+    let of_pieces = |r: &crate::draft::Ring| {
+        let piece = |w: &_| matches!(w, combinatorics::Wall::Piece { .. });
+        r.walls.iter().any(piece)
+    };
+    std::iter::once(&mut f.outer)
+        .chain(&mut f.inner)
+        .find_map(|b| match b {
+            crate::draft::Bound::Ring(r) if of_pieces(r) => Some(r),
+            _ => None,
+        })
+}
+
+/// **Two side faces that say one piece unlike are the stages disagreeing.** Each half of the cross
+/// says the pieces its own way, so no boolean hands these over: the vertices of a face's edges under
+/// each other's names, a third face on a piece, and a wall of another kind in a ring of them.
+#[test]
+fn faces_that_disagree_on_a_piece_are_refused() {
+    let stages = Some(reject(RejectReason::CylinderStagesDisagree));
+    let built = |which: Option<usize>| {
+        let break_it = |faces: &mut Vec<LocalFace>| {
+            let Some(which) = which else { return };
+            let mut rings = faces.iter_mut().filter_map(ring_of_pieces);
+            for n in &mut rings.nth(which).expect("a ring of pieces").nodes {
+                let combinatorics::NodeKind::PairPoint { cyls, rank } = n.kind() else {
+                    panic!("a point of the curve")
+                };
+                *n = NodeId::pair_point(cyls, 1 - rank);
+            }
+        };
+        of_a_broken_cross(BoolKind::Fuse, break_it, |m, setup, jd, faces, rims| {
+            let mut memo = crate::realize::PlaneMemo::default();
+            let cyls = &setup.cyls;
+            let seam = seam_table(m, faces, cyls, jd, &mut memo).expect("the corners");
+            let none = crate::assembly::Tangencies::none();
+            crate::assembly::reconstruct(m, jd, &seam, faces, cyls, rims, none, &mut memo)
+        })
+    };
+    assert_eq!(built(None).expect("the union").len(), 1);
+    // The faces before the last two are the first to use their pieces, and mint them so.
+    assert_eq!(built(Some(3)).err(), stages);
+
+    let third = |faces: &mut Vec<LocalFace>| {
+        let mut with = faces.clone();
+        let ringed = with.iter_mut().position(|f| ring_of_pieces(f).is_some());
+        faces.push(faces[ringed.expect("a ring of pieces")].clone());
+    };
+    let said = of_a_broken_cross(BoolKind::Common, third, |_, setup, jd, faces, _| {
+        crate::assembly::face_components(jd, &setup.cyls, faces).err()
+    });
+    assert_eq!(said, stages);
+
+    let mixed = |faces: &mut Vec<LocalFace>| {
+        let ring = faces.iter_mut().find_map(ring_of_pieces);
+        let last = ring.and_then(|r| r.walls.last_mut());
+        *last.expect("a wall") = combinatorics::Wall::Plane(0);
+    };
+    let said = of_a_broken_cross(BoolKind::Common, mixed, |_, setup, jd, faces, _| {
+        let read = |f| crate::assembly::comp_face(jd, &setup.cyls, f).err();
+        faces.iter().find_map(read)
+    });
+    assert_eq!(said, stages);
+}
+
+/// **A walk whose pieces do not chain is the stages disagreeing**: a piece of the curve said to run
+/// between its two points the other way.
+#[test]
+fn pieces_that_do_not_chain_are_refused() {
+    for k in [0, 1] {
+        for kind in [BoolKind::Fuse, BoolKind::Common] {
+            let mut m = Model::new();
+            let post = Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0).build(&mut m);
+            let bar = Prim::Rod([-3.0, 0.0, 0.0], X, Z, 1.0, 6.0).build(&mut m);
+            let mut setup = plane_index_setup(&m, post, bar).expect("the crossing is recorded");
+            let PairCurve::Curve { pieces, .. } = &mut setup.cyls[k].crossings[0].curve else {
+                panic!("a curve")
+            };
+            let PieceEnds::Open { from, to } = pieces[0].ends else {
+                panic!("a piece between the two points")
+            };
+            pieces[0].ends = PieceEnds::Open { from: to, to: from };
+            let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+            let (faces, curved) = traced(&m, kind, [post, bar], &setup, &jd).expect("traces");
+            let (planes, ix) = (&setup.planes, &setup.plane_ix);
+            let said = whole_result_faces(kind, &jd, &setup.cyls, faces, &curved, planes, ix);
+            let stages = reject(RejectReason::CylinderStagesDisagree);
+            assert_eq!(said.err(), Some(stages), "class {k}, {kind:?}");
+        }
+    }
+}
+
+/// **The figure of a point a curve crosses itself at is the point**: what stands for the vertex where
+/// the realization declines, which nothing else reads.
+#[test]
+fn a_point_the_curve_crosses_itself_at_has_its_own_figure() {
+    let mut figures = of_a_broken_cross(
+        BoolKind::Common,
+        |_| {},
+        |_, setup, jd, _, _| {
+            [0, 1].map(|rank| {
+                let node = NodeId::pair_point([0, 1], rank);
+                let at = node_figure(jd, &setup.cyls, node).expect("a figure");
+                at.as_array()
+            })
+        },
+    );
+    figures.sort_by(|a, b| a.partial_cmp(b).expect("numbers"));
+    assert_eq!(figures, [[0.0, -1.0, 0.0], [0.0, 1.0, 0.0]]);
 }
 
 #[test]
 fn every_cell_beside_a_crossing_is_what_the_solids_say() {
-    for (name, a, b, faces) in &rows() {
+    for (name, a, b, faces) in rows().iter().chain(&singular_rows()) {
         for (kind, swap, col) in WAYS {
             let (x, y) = if swap { (b, a) } else { (a, b) };
             let got = check(name, kind, x, y);
@@ -1272,13 +1792,14 @@ fn an_edge_a_piece_crosses_inside_is_refused() {
 }
 
 /// **The two classes of a crossing name each piece alike, and say how each runs it** — held against
-/// the points of the pieces themselves: the anchor of the piece, and where planes just beside the
-/// anchor cut it, are on the piece the name says in the lower class's reading and on no other, and
-/// come there in the order, or against the order, the record says.
+/// the points of the pieces themselves: where the piece starts, and where planes just beside that
+/// cut it, are on the piece the name says in the lower class's reading and on no other, and come
+/// there in the order, or against the order, the record says. A point the curve crosses itself at has
+/// one name, and is there the point of that number.
 #[test]
 fn both_readings_of_a_crossing_name_its_pieces_alike() {
-    let (mut renamed, mut ways) = (0, [0; 2]);
-    for (name, a, b, _) in &rows() {
+    let (mut renamed, mut ways, mut points_renamed) = (0, [0; 2], 0);
+    for (name, a, b, _) in rows().iter().chain(&singular_rows()) {
         for (a, b) in [(a, b), (b, a)] {
             let mut m = Model::new();
             let (sa, sb) = (a.build(&mut m), b.build(&mut m));
@@ -1303,11 +1824,29 @@ fn both_readings_of_a_crossing_name_its_pieces_alike() {
                     let PairCurve::Curve { points, pieces, .. } = &curve else {
                         panic!("{name}: a curve")
                     };
+                    let PairCurve::Curve {
+                        points: low_points, ..
+                    } = &x.curve
+                    else {
+                        panic!("{name}: a curve")
+                    };
+                    for (i, point) in points.iter().enumerate() {
+                        let singular = point.kind == PointKind::Singular;
+                        assert_eq!(y.names[i].is_some(), singular, "{name}: point {i}");
+                        let Some(rank) = y.names[i] else { continue };
+                        assert_eq!(x.names[rank], Some(rank), "{name}: the lower class's own");
+                        let there = &low_points[rank].at;
+                        let same = |k: usize| point.at[k].cmp_value(&there[k]).is_eq();
+                        assert!((0..3).all(same), "{name}: point {i} is another there");
+                        points_renamed += usize::from(rank != i);
+                    }
                     for p in &y.pieces {
-                        let PieceEnds::Closed { anchor, .. } = pieces[p.local].ends else {
-                            panic!("{name}: a closed piece")
+                        let start = match pieces[p.local].ends {
+                            PieceEnds::Closed { anchor, .. } => anchor,
+                            PieceEnds::Open { from, .. } => from,
+                            PieceEnds::Returns(at) => at,
                         };
-                        let start = &points[anchor].at;
+                        let start = &points[start].at;
                         let mut on = vec![start.clone()];
                         for axis in 0..3 {
                             let c = start[axis].nearest_f64().expect("a coordinate");
@@ -1339,12 +1878,17 @@ fn both_readings_of_a_crossing_name_its_pieces_alike() {
                                 let PairCurve::Curve { pieces, .. } = &x.curve else {
                                     panic!("{name}: a curve")
                                 };
-                                let mut on =
-                                    (0..pieces.len()).filter_map(|i| x.curve.place(&x.pair, i, q));
-                                let at = on.next().expect("on the curve");
-                                assert_eq!(at.piece, p.place, "{name}: which piece");
-                                assert!(on.next().is_none(), "{name}: on one piece");
-                                at
+                                let on: Vec<_> = (0..pieces.len())
+                                    .filter_map(|i| x.curve.place(&x.pair, i, q))
+                                    .collect();
+                                // Where the curve crosses itself every piece there has it.
+                                assert!(
+                                    on.len() == 1 || on[0].kind == PlaceKind::Singular,
+                                    "{name}: on one piece"
+                                );
+                                on.into_iter()
+                                    .find(|at| at.piece == p.place)
+                                    .unwrap_or_else(|| panic!("{name}: which piece"))
                             })
                             .collect();
                         // Round the piece once, the other reading turns back once: at its own start.
@@ -1365,8 +1909,8 @@ fn both_readings_of_a_crossing_name_its_pieces_alike() {
         }
     }
     assert!(
-        renamed > 0 && ways.iter().all(|&w| w > 0),
-        "pieces under two numbers {renamed}, run the two ways {ways:?}"
+        renamed > 0 && ways.iter().all(|&w| w > 0) && points_renamed > 0,
+        "pieces under two numbers {renamed}, run the two ways {ways:?}, points {points_renamed}"
     );
 }
 
@@ -1495,6 +2039,7 @@ fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
                 pair: pair.clone(),
                 curve: curve.clone(),
                 pieces: Vec::new(),
+                names: Vec::new(),
             };
             let mut loops_seen = 0;
             for set in 1u32..1 << n {

@@ -95,3 +95,70 @@ fn a_wedge_closing_at_a_crossing_turns_back_along_the_other_line() {
         "before going on along line 1"
     );
 }
+
+/// **A walk along another cylinder's curve is whole pieces of it.** A thin bar through a post: each
+/// of its two pieces is a branch over an arc of the post, up one end and down the other. The walk
+/// round one is that piece; short of any one of its edges, or with one more that is not on the
+/// curve, it is nothing the curve has, and the stages disagree.
+#[test]
+fn a_walk_short_of_a_whole_piece_is_refused() {
+    use nacre_exact::cylinder_pair::{Pair, PairCurve};
+    use nacre_exact::{CylinderRat, Rat};
+    let rod = |axis: [i128; 3], seam: [i128; 3], r2: i128| {
+        let of = |v: [i128; 3]| v.map(Rat::from_int);
+        CylinderRat::new(of([0; 3]), of(axis), of(seam), Rat::from_int(r2).into())
+            .expect("a cylinder")
+    };
+    let pair = Pair::new(&rod([0, 0, 1], [0, 1, 0], 4), &rod([1, 0, 0], [0, 0, 1], 1));
+    let curve = pair.curve();
+    let PairCurve::Curve { pieces, .. } = &curve else {
+        panic!("a curve")
+    };
+    assert_eq!(pieces.len(), 2);
+    let of_piece = |local| crate::planes::CrossingPiece {
+        local,
+        place: local,
+        same: true,
+    };
+    let x = LateralCrossing {
+        other: 1,
+        by: crate::planes::SolidSide::B,
+        names: Vec::new(),
+        pieces: vec![of_piece(0), of_piece(1)],
+        pair,
+        curve,
+    };
+    for local in [0, 1] {
+        // Its branches as the chart's lines, over the two slabs of its arc.
+        let run = &x.piece(local).branches;
+        let line = |&(branch, _): &_| super::super::Line::Branch {
+            crossing: 0,
+            branch,
+        };
+        let chart = Chart {
+            lines: run.iter().map(line).collect(),
+            slabs: vec![(0..run.len()).collect(); 2],
+            ..Chart::default()
+        };
+        let walk: Vec<Edge> = (0..run.len())
+            .flat_map(|l| [0, 1].map(|unit| arc(l, unit, run[l].1)))
+            .collect();
+        let crossings = std::slice::from_ref(&x);
+        let read = |cyc: &[Edge]| along_pieces(0, &chart, crossings, cyc);
+        assert!(matches!(
+            read(&walk),
+            Ok(Some(Bound::Piece { name, forward: true })) if name.place == local
+        ));
+        for skip in 0..walk.len() {
+            let mut short = walk.clone();
+            short.remove(skip);
+            assert_eq!(
+                read(&short).err(),
+                Some(split_disagrees()),
+                "{local} {skip}"
+            );
+        }
+        let joined = [&walk[..], &[ruling(true)]].concat();
+        assert_eq!(read(&joined).err(), Some(split_disagrees()), "{local}");
+    }
+}

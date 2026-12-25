@@ -113,6 +113,8 @@ pub(super) enum NodeEdge {
         from: NodeId,
         to: NodeId,
     },
+    /// A piece of two cylinders' curve, by its name: four of them can run between one pair of nodes.
+    Piece(PieceName),
 }
 
 impl NodeEdge {
@@ -131,6 +133,7 @@ impl NodeEdge {
                     to,
                 }
             }
+            Wall::Piece { name, .. } => NodeEdge::Piece(name),
         }
     }
 }
