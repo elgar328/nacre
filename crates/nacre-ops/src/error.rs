@@ -719,10 +719,10 @@ pub enum RejectReason {
     // an offset boss's Common is a 0.2-deep segment prism whose halves have pierce-named corners
     // only and no cap candidate from the centre inside — so the cut cap offers two points per
     // **chord** (`ring_interior_candidates`). What would still reach it is a segment cut again
-    // along its chord's normal line, in a multi-body result — its side face has vertices on every
-    // loop, which `combinatorics::lateral_probes` reads no height of. The remedy for every such shape at
-    // once is to widen the probe's **type** so a pierce corner is itself a witness, as the plane
-    // classes' nesting already does.
+    // along its chord's normal line, in a multi-body result, where its side face's arcs end at
+    // points with no statement, which `combinatorics::lateral_probes` offers no ruling over. The
+    // remedy for every such shape at once is to widen the probe's **type** so a pierce corner is
+    // itself a witness, as the plane classes' nesting already does.
     //
     // **A disk answers the converse through its rim.** `crate::nesting`'s reverse pass skips an
     // interior witness without setting a flag, so a `Cell::Disk` whose whole supply is its centre

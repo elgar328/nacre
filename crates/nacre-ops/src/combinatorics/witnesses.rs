@@ -425,14 +425,14 @@ fn holed_cap_candidates(
 /// one — two rods' common part is bounded by pieces of their curve alone, and a point the curve
 /// crosses itself at names no plane to ask along.
 ///
-/// On a ruling the face's boundary is read as heights: every loop with no plane's vertex on it — a
-/// rim, the branches of a piece ([`LateralLoop::Piece`]) — crosses the ruling at one height apiece,
-/// and strictly between two neighbours there is a rational height. The point there is where a line
-/// across the axis meets the cylinder, and it is offered where [`loop_parity`] says it is
-/// `RingSide::Inside`. A loop with vertices is left out of the heights: a point it would have
-/// parted is turned away by the parity, and a component that has one has a vertex to offer first.
+/// On a ruling the face's boundary is read as heights: a rim, the branches of a piece
+/// ([`LateralLoop::Piece`]) over it, and the planes of a ring's arcs — of those over it and of those
+/// that are not, whose height is one too many and parts no more than a gap in two. Strictly between
+/// two neighbours there is a rational height. The point there is where a line across the axis meets
+/// the cylinder, and it is offered where [`loop_parity`] says it is `RingSide::Inside`.
 ///
-/// The rulings are taken over each loop's own arcs, where at least that loop has a height. **Two
+/// The rulings are taken over each loop's own arcs, where at least that loop has a height; an arc
+/// with an end that is not stated offers none. **Two
 /// rulings an arc and two heights a gap**: a ray lies in the plane along the axis its ruling names
 /// and in the one across the axis its height names, and one edge of another component in either is
 /// in the way of every ray of that ruling, or of that height.
@@ -467,7 +467,13 @@ pub(crate) fn lateral_probes(jd: &Judge<'_, WorkingPlane>, faces: &[CompFace]) -
                             }
                         }
                     }
-                    LateralLoop::Ring(_) => {}
+                    LateralLoop::Ring(edges) => {
+                        for e in edges {
+                            if let Carrier::Arc(arc) = &e.carrier {
+                                heights.push(frame.height_of(&jd.world_rat(arc.plane)?, at)?);
+                            }
+                        }
+                    }
                 }
             }
             heights.sort_by(|a, b| a.cmp_value(b));
@@ -477,7 +483,8 @@ pub(crate) fn lateral_probes(jd: &Judge<'_, WorkingPlane>, faces: &[CompFace]) -
             let wall = frame.wall_of(at)?;
             for gap in heights_on(at)?.windows(2) {
                 let [lo, hi] = gap else { continue };
-                // Two branches of a piece meet over the ends of their arcs, and two rims are apart.
+                // Two bounds may meet over this ruling: branches of a piece where their arcs end, planes
+                // of a ring's arcs anywhere.
                 if lo.cmp_value(hi) != core::cmp::Ordering::Less {
                     continue;
                 }
@@ -493,14 +500,30 @@ pub(crate) fn lateral_probes(jd: &Judge<'_, WorkingPlane>, faces: &[CompFace]) -
             Some(())
         };
         for lp in loops {
-            let arcs: Vec<_> = match lp {
+            let arcs: Vec<Option<[Ruling; 2]>> = match lp {
                 LateralLoop::Rim(_) => vec![None],
                 LateralLoop::Piece(piece) => {
-                    piece.branches.iter().map(|b| b.ends.as_ref()).collect()
+                    piece.branches.iter().map(|b| b.ends.clone()).collect()
                 }
-                LateralLoop::Ring(_) => continue,
+                LateralLoop::Ring(edges) => edges
+                    .iter()
+                    .filter_map(|e| {
+                        let Carrier::Arc(arc) = &e.carrier else {
+                            return None;
+                        };
+                        let (lo, hi) = if arc.ccw {
+                            (e.node, e.to)
+                        } else {
+                            (e.to, e.node)
+                        };
+                        let [lo, hi] = [lo, hi].map(|n| {
+                            Some(frame.ruling_of(&stated_coords(jd, arc.cyl, &arc.def, n)?).0)
+                        });
+                        Some(Some([lo?, hi?]))
+                    })
+                    .collect(),
             };
-            for at in arcs.into_iter().flat_map(two_over) {
+            for at in arcs.iter().flat_map(|a| two_over(a.as_ref())) {
                 // A ruling with a height that cannot be read offers nothing.
                 let _ = offer(&at);
             }

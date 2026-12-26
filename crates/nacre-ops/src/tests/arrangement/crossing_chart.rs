@@ -1472,7 +1472,8 @@ fn cut_rows() -> Vec<(&'static str, Body, Body)> {
                 &[rod([0.0, 0.45, -0.1], Z, X, 0.075, 0.4)],
             ),
         ),
-        // Of the post less the drill, one piece has corners on the curve alone.
+        // Of the post less the drill, one piece has corners on the curve alone, and is placed by a
+        // point inside its side face.
         (
             "a slanted end, a wide leaning drill",
             cut(post(), &[Prim::Roof(0.5, 0.75)]),
@@ -1500,14 +1501,9 @@ fn cut_rows() -> Vec<(&'static str, Body, Body)> {
 /// **A plane through the curve cuts it there**: what a boolean builds is what the solids say.
 #[test]
 fn a_curve_a_plane_cuts_is_built() {
-    use RejectReason::{NonManifoldVertex, RingHasNoWitness, SelfTouchingResult};
-    // What is left meets itself at a point, or along the line the drill touches the cap on; or a piece
-    // of it offers no point to ask whether it lies in the other.
+    use RejectReason::{NonManifoldVertex, SelfTouchingResult};
+    // What is left meets itself at a point, or along the line the drill touches the cap on.
     let refusals = &[
-        (
-            "a slanted end, a wide leaning drill, Cut, swapped false",
-            RingHasNoWitness,
-        ),
         ("a flat on an eight, Cut, swapped false", NonManifoldVertex),
         (
             "a half post, an equal drill along, Cut, swapped true",
