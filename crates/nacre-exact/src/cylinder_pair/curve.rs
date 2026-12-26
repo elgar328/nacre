@@ -169,6 +169,31 @@ pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
 }
 
 impl Pair {
+    /// **Whether piece `local` of `curve`, this pair's, runs along the cross product of the two
+    /// outward normals** — this cylinder's first — or against it. A ruling of a parallel pair runs up
+    /// the first axis. `Zero` on the one ruling two parallel cylinders touch along, where the two
+    /// normals are on one line. `None` for one surface, or a piece the curve does not have.
+    ///
+    /// Up the axis `m` the product is `(n₀ × n₁)·m`, and about it `−|n₀|²·(n₁·m)`: it goes about the
+    /// axis where the second normal looks down it, which is on the lower crossing.
+    pub fn runs(&self, curve: &PairCurve, local: usize) -> Option<Orient> {
+        match curve {
+            PairCurve::OneSurface => None,
+            PairCurve::Curve { pieces, .. } => {
+                let (branch, along) = pieces.get(local)?.branches[0];
+                Some(Orient::from_positive(along != branch.upper))
+            }
+            // `((p − o) × (p − o′))·m = (p − o)·((o − o′) × m)`.
+            PairCurve::Lines(feet) => {
+                let n = super::cross(&self.w0, &self.frame.m);
+                let from_origin = rat_leaf(&-super::dot(&n, &self.frame.o));
+                let product = (n.iter().zip(feet.get(local)?))
+                    .fold(from_origin, |sum, (n, p)| sum.add(&rat_leaf(n).mul(p)));
+                Some(product.sign())
+            }
+        }
+    }
+
     /// [`pair_curve`] of the two.
     pub fn curve(&self) -> PairCurve {
         curve_of(self)

@@ -1,5 +1,6 @@
 //! **The order of heights on one ruling**: a plane's section against a crossing of the second
-//! cylinder ([`Pair::section_beside_branch`]), and two crossings of two second cylinders
+//! cylinder ([`Pair::section_beside_branch`]), a stated height against one
+//! ([`Pair::height_beside_branch`]), and two crossings of two second cylinders
 //! ([`Pair::branch_beside_branch`]).
 //!
 //! **A section against a branch.** Over the ruling `(a, b)` the second cylinder is
@@ -108,6 +109,18 @@ impl Conic {
     }
 }
 
+/// A height against the upper crossing or the lower, by its side of the middle of the two and the
+/// sign of the form there: a height on the other side of the middle is on that side of the branch;
+/// on the branch's own side, or on the middle — which is not outside — it is beyond the branch where
+/// it is outside the second cylinder, and short of it inside.
+fn beside(upper: bool, from_middle: Orient, form: impl FnOnce() -> Orient) -> Ordering {
+    if from_middle == -Orient::from_positive(upper) {
+        return from_middle.into();
+    }
+    let side = form();
+    if upper { side } else { -side }.into()
+}
+
 impl Pair {
     /// `q₀`: the form at height zero.
     pub(super) fn at_zero(&self) -> Conic {
@@ -159,14 +172,23 @@ impl Pair {
         }
         let steep = q2 / &p[3];
         let from_middle = sign(&Conic::linear(|i| &self.form[3][i] - &steep * &p[i]));
-        let branch = Orient::from_positive(upper);
-        if from_middle == -branch {
-            return Some(from_middle.into());
+        Some(beside(upper, from_middle, || sign(&self.on_plane(&p))))
+    }
+
+    /// **Is the height `z` on the ruling `at` above the upper crossing there, or the lower** —
+    /// [`Pair::section_beside_branch`] for a height that is stated. `None` where the axes are
+    /// parallel or the ruling does not reach the second cylinder. Exact, and no root is taken.
+    pub fn height_beside_branch(&self, z: &NumDef, upper: bool, at: &Ruling) -> Option<Ordering> {
+        let q2 = &self.form[3][3];
+        if q2.is_zero() || self.discriminant().sign(&self.frame, at, Toward::At) == Orient::Negative
+        {
+            return None;
         }
-        // On the branch's own side, or on the middle — and that is not outside: beyond the branch
-        // where the section is outside the second cylinder, short of it inside.
-        let side = sign(&self.on_plane(&p));
-        Some(if upper { side } else { -side }.into())
+        Some(beside(upper, self.steepness(at, z).sign(), || {
+            let half = self.row(3, at);
+            let over = half.add(&half).add(&rat_leaf(q2).mul(z));
+            self.at_zero().at(at).add(&over.mul(z)).sign()
+        }))
     }
 
     /// The height of the upper crossing or the lower on the ruling, along the first axis from its

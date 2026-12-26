@@ -51,8 +51,8 @@ fn events(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat) -> Vec<Ruling> {
     all
 }
 
-/// **A section is above or below a crossing as the two heights are** — on the ruling, and beside
-/// it as on a ruling between it and the next event. At the events of each row of the corpus and
+/// **A section is above or below a crossing as the two heights are** — on the ruling, stated as its
+/// height too, and beside it as on a ruling between it and the next event. At the events of each row of the corpus and
 /// between them, for the row's plane, that plane with its normal the other way, and a ruling that
 /// was never read. Both roads are taken: some signs the reading leaves to the exact one.
 #[test]
@@ -96,10 +96,16 @@ fn a_section_is_beside_a_branch_as_its_heights_are() {
                     let got = ask(&case.plane, at);
                     if along || case.kind == "parallel" {
                         assert_eq!(got, None);
+                        if case.kind == "parallel" {
+                            assert_eq!(pair.height_beside_branch(&int(0), upper, at), None);
+                        }
                         none += 1;
                         continue;
                     }
                     let want = by_the_heights(&pair, &case.plane, upper, sample);
+                    let height = section_height(&case.plane, sample, frame);
+                    let stated = pair.height_beside_branch(&height, upper, sample);
+                    assert_eq!(stated, want, "row {n}, upper {upper}, the height stated");
                     assert_eq!(got, want, "row {n}, upper {upper}, {toward:?}");
                     assert_eq!(ask(&turned, at), want, "row {n}, the normal turned");
                     asked += 1;

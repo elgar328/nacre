@@ -7,6 +7,7 @@ mod height;
 mod place;
 mod plane;
 mod restate;
+mod triple;
 
 use super::*;
 use crate::cylinder_radial_side_stated;

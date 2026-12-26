@@ -104,10 +104,10 @@ impl OnLateral for StatedPoint<'_> {
         if span == ArcSpan::Outside {
             return Ok(None);
         }
-        let z = pair
-            .height_on(branch.upper, &self.ruling)
+        let side = pair
+            .height_beside_branch(&self.height, branch.upper, &self.ruling)
             .ok_or(RejectReason::CylinderStagesDisagree)?;
-        Ok(Some((span, self.height.cmp_value(&z))))
+        Ok(Some((span, side)))
     }
 
     fn on_upright(

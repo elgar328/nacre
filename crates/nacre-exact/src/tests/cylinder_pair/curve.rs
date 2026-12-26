@@ -657,3 +657,91 @@ proptest::proptest! {
         proptest::prop_assert_eq!(there.pieces.len(), back.pieces.len());
     }
 }
+
+/// **A piece runs along the cross product of the two outward normals, or against it** — against the
+/// product in `f64` at the middle of each branch a piece runs through, and at each ruling of a
+/// parallel pair, for each axis stated along either direction.
+#[test]
+fn a_piece_runs_one_way_against_the_two_normals() {
+    let turned = |c: &CylinderRat| {
+        let less = c
+            .dir()
+            .map(|d| ri(0).checked_sub(d).expect("small numbers"));
+        CylinderRat::new(c.origin(), less, c.ref_dir(), c.r2().clone()).expect("a cylinder")
+    };
+    let mut seen = [0usize; 4];
+    let x = [1, 0, 0];
+    let touching = [2, -2].map(|at| (upright(1, x), cyl([at, 0, 0], [0, 0, 1], x, 1)));
+    let pairs = corpus().into_iter().map(|case| (case.c0, case.c1));
+    for (a, b) in pairs.chain(touching) {
+        for (c0, c1) in [
+            (a.clone(), b.clone()),
+            (b.clone(), a.clone()),
+            (turned(&a), b.clone()),
+            (a.clone(), turned(&b)),
+        ] {
+            let pair = Pair::new(&c0, &c1);
+            let curve = pair.curve();
+            let (o, m, e1, e2) = frame_f64(&c0);
+            let (o1, m1, ..) = frame_f64(&c1);
+            let r = c0.r2().narrow().expect("a small radius").to_f64().sqrt();
+            // The product at a point of both, against the first axis and against the way about it.
+            let product = |p: [f64; 3]| {
+                let normal = |o: [f64; 3], m: [f64; 3]| {
+                    let w: [f64; 3] = core::array::from_fn(|k| p[k] - o[k]);
+                    let along = fdot(w, m) / fdot(m, m);
+                    core::array::from_fn(|k| w[k] - along * m[k])
+                };
+                let (n0, n1) = (normal(o, m), normal(o1, m1));
+                let t = fcross(n0, n1);
+                (fdot(t, m), fdot(t, fcross(m, n0)))
+            };
+            let n = match &curve {
+                PairCurve::OneSurface => {
+                    assert_eq!(pair.runs(&curve, 0), None);
+                    continue;
+                }
+                PairCurve::Lines(feet) => {
+                    for (i, foot) in feet.iter().enumerate() {
+                        let got = pair.runs(&curve, i).expect("a ruling");
+                        if feet.len() == 1 {
+                            assert_eq!(got, Orient::Zero, "the two normals are on one line");
+                            seen[2] += 1;
+                            continue;
+                        }
+                        assert_eq!(got, Orient::from_positive(product(f3(foot)).0 > 0.0));
+                        seen[3] += 1;
+                    }
+                    feet.len()
+                }
+                PairCurve::Curve {
+                    points,
+                    arcs,
+                    pieces,
+                } => {
+                    let spans = spans(arcs, points, &c0);
+                    for (i, piece) in pieces.iter().enumerate() {
+                        let got = pair.runs(&curve, i).expect("a piece");
+                        for &(b, along) in &piece.branches {
+                            let theta = spans[b.arc].map_or(1.0, |(from, to)| {
+                                let past = (to - from).rem_euclid(core::f64::consts::TAU);
+                                let whole = past < 1e-9;
+                                from + 0.5 * if whole { core::f64::consts::TAU } else { past }
+                            });
+                            let h = heights_f64(&c0, &c1, theta)[usize::from(b.upper)];
+                            let p = core::array::from_fn(|k| {
+                                o[k] + r * (theta.cos() * e1[k] + theta.sin() * e2[k]) + h * m[k]
+                            });
+                            let about = product(p).1 > 0.0;
+                            assert_eq!(got, Orient::from_positive(about == along));
+                            seen[usize::from(got == Orient::Positive)] += 1;
+                        }
+                    }
+                    pieces.len()
+                }
+            };
+            assert_eq!(pair.runs(&curve, n), None, "no such piece");
+        }
+    }
+    assert!(seen.iter().all(|&n| n > 5), "{seen:?}");
+}
