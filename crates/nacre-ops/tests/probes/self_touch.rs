@@ -20,6 +20,7 @@
 use crate::common::{datum_frame, rot30, xf};
 use nacre_exact::{Angle, Axis, Isometry, Rat};
 use nacre_math::{Point2, Point3, Vector3};
+use nacre_ops::fixtures::cuboid;
 use nacre_ops::{
     BoolError, BoolKind, Operation, Profile2d, RejectClass, RejectReason, SketchFrame, SketchPlane,
     apply, boolean,
@@ -1682,6 +1683,254 @@ fn a_body_touching_its_own_lateral_at_a_point_is_refused() {
                 expect_fuse(&mut m, x, y, want, false, &at);
             }
         }
+    }
+}
+
+/// A cylinder of radius `r` from `o` along `d` for `len`, its seam at `x`.
+fn rod(m: &mut Model, o: [f64; 3], d: [f64; 3], x: [f64; 3], [r, len]: [f64; 2]) -> Handle<Solid> {
+    let (o, d, x) = (
+        Point3::from_array(o),
+        Vector3::from_array(d),
+        Vector3::from_array(x),
+    );
+    nacre_ops::fixtures::cylinder_with_seam(m, o, d, x, r, len).solid
+}
+
+/// The one body of `a` and `b` under `kind`.
+fn one(m: &mut Model, kind: BoolKind, a: Handle<Solid>, b: Handle<Solid>) -> Handle<Solid> {
+    let out = boolean(m, kind, a, b).expect("the operand");
+    assert_eq!(out.len(), 1, "the operand is one body");
+    out[0]
+}
+
+/// The four booleans of two bodies.
+const FOUR: [(&str, BoolKind, bool); 4] = [
+    ("a + b", BoolKind::Fuse, false),
+    ("common", BoolKind::Common, false),
+    ("a - b", BoolKind::Cut, false),
+    ("b - a", BoolKind::Cut, true),
+];
+
+/// What a boolean of two bodies that meet at a named point of two cylinders' curve answers.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Answer {
+    /// Bodies this many, `validate` silent on each.
+    Bodies(usize),
+    /// `SelfTouchingResult` there.
+    TouchAt([f64; 3]),
+    Refused(RejectReason),
+}
+
+fn answer(m: &mut Model, kind: BoolKind, a: Handle<Solid>, b: Handle<Solid>) -> Answer {
+    match boolean(m, kind, a, b) {
+        Ok(out) => {
+            assert_eq!(nacre_validate::validate(m), vec![], "a built body is valid");
+            Answer::Bodies(out.len())
+        }
+        Err(BoolError::Rejected {
+            reason: RejectReason::SelfTouchingResult,
+            at: Some(nacre_ops::RejectWhere::Point(p)),
+        }) => Answer::TouchAt(p.as_array()),
+        Err(BoolError::Rejected { reason, .. }) => Answer::Refused(reason),
+        Err(err) => panic!("no refusal by reason: {err:?}"),
+    }
+}
+
+/// **A cap's rim that touches its own body's side at one point is a touch, though no vertex stands
+/// there.** A rod of radius 2.5 stands under `z = 0`; a thin one leans out of its side and passes
+/// the top rim at `(2.5, 0, 0)`, its own side tangent to the rim there. What is left of the thin rod
+/// when the thick one is taken away is a body whose cut end's rim runs smoothly through that point
+/// and whose side has it inside.
+///
+/// The other three build: the thick rod's faces have the point on their boundaries. With a box
+/// reaching to the same point for the thick rod, the box's corner edge is cut there, so the point is
+/// a vertex and the pinch has its name.
+#[test]
+fn a_rim_touching_its_own_bodys_side_is_refused() {
+    let touch = [2.5, 0.0, 0.0];
+    let want = [
+        Answer::Bodies(1),
+        Answer::Bodies(1),
+        Answer::TouchAt(touch),
+        Answer::Bodies(1),
+    ];
+    for seam in [[0.6, 0.0, 0.8], [-0.6, 0.0, -0.8]] {
+        for thick_seam in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+            for ((name, kind, swapped), want) in FOUR.into_iter().zip(want) {
+                let mut m = Model::new();
+                let thin = rod(
+                    &mut m,
+                    [3.394, -5.76, -1.608],
+                    [-0.224, 0.96, 0.168],
+                    seam,
+                    [0.75, 8.0],
+                );
+                let thick = rod(
+                    &mut m,
+                    [0.0, 0.0, -3.5],
+                    [0.0, 0.0, 1.0],
+                    thick_seam,
+                    [2.5, 3.5],
+                );
+                let (a, b) = if swapped {
+                    (thick, thin)
+                } else {
+                    (thin, thick)
+                };
+                assert_eq!(
+                    answer(&mut m, kind, a, b),
+                    want,
+                    "{name}, seams {seam:?} {thick_seam:?}"
+                );
+            }
+        }
+    }
+    let mut m = Model::new();
+    let thin = rod(
+        &mut m,
+        [3.394, -5.76, -1.608],
+        [-0.224, 0.96, 0.168],
+        [0.6, 0.0, 0.8],
+        [0.75, 8.0],
+    );
+    let boxed = cuboid(&mut m, [-2.5, -0.25, -3.5], [2.5, 0.25, 0.0]);
+    assert_eq!(
+        answer(&mut m, BoolKind::Cut, thin, boxed),
+        Answer::Refused(RejectReason::NonManifoldVertex)
+    );
+}
+
+/// **The touch is asked of the plane faces too**: a bored plate under `z = 0` and a leaning rod's end
+/// that fills the bore's mouth on one side. In the union the bore's rim is gone from the plate's top
+/// but at `(1, 0, 0)`, where the two side faces meet at a corner standing inside the flat face the
+/// two tops joined into.
+#[test]
+fn a_corner_inside_a_joined_flat_face_is_refused() {
+    for swapped in [false, true] {
+        let mut m = Model::new();
+        let plate = cuboid(&mut m, [-4.0, -4.0, -2.0], [4.0, 4.0, 0.0]);
+        let (z, down) = ([0.0, 0.0, 1.0], [0.0, -1.0, 0.0]);
+        let bore = rod(&mut m, [0.0, 0.0, -2.0], z, down, [1.0, 2.0]);
+        let plate = one(&mut m, BoolKind::Cut, plate, bore);
+        let leaning = rod(
+            &mut m,
+            [0.0, -4.8, 3.6],
+            [0.0, 0.8, -0.6],
+            [0.0, -0.6, -0.8],
+            [1.0, 7.0],
+        );
+        let quarter = cuboid(&mut m, [0.0, -1.5, -3.0], [1.5, 2.5, 0.0]);
+        let plug = one(&mut m, BoolKind::Common, leaning, quarter);
+        let (a, b) = if swapped {
+            (plug, plate)
+        } else {
+            (plate, plug)
+        };
+        assert_eq!(
+            answer(&mut m, BoolKind::Fuse, a, b),
+            Answer::TouchAt([1.0, 0.0, 0.0]),
+            "swapped {swapped}"
+        );
+    }
+}
+
+/// **Either cylinder's side may be the one with the touch inside.** A cube with a slanted bore, and
+/// a rod across it cut off by a slanted plane so that its end's rim touches the bore's side at the
+/// origin. The union is refused in either order — the order is what decides which cylinder is asked
+/// first.
+#[test]
+fn a_rim_touching_a_bores_side_is_refused_in_either_order() {
+    for swapped in [false, true] {
+        let mut m = Model::new();
+        let cube = cuboid(&mut m, [-12.0; 3], [12.0; 3]);
+        let bore = rod(
+            &mut m,
+            [-0.32, -0.6, -1.24],
+            [-0.48, 0.6, 0.64],
+            [0.8, 0.0, 0.6],
+            [1.0, 10.5],
+        );
+        let cube = one(&mut m, BoolKind::Cut, cube, bore);
+        let whole = rod(
+            &mut m,
+            [-9.12, -2.66, 0.5],
+            [0.96, 0.28, 0.0],
+            [0.0, 0.0, 1.0],
+            [0.5, 19.0],
+        );
+        let frame = frame_on(&mut m, [0.8, 0.0, -0.6], [0.0, 1.0, 0.0]);
+        let square = [[-14.0, -14.0], [14.0, -14.0], [14.0, 14.0], [-14.0, 14.0]];
+        let beyond = prism_on(&mut m, frame, &square, 14.0);
+        let cut_off = one(&mut m, BoolKind::Cut, whole, beyond);
+        let (a, b) = if swapped {
+            (cut_off, cube)
+        } else {
+            (cube, cut_off)
+        };
+        assert_eq!(
+            answer(&mut m, BoolKind::Fuse, a, b),
+            Answer::TouchAt([0.0; 3]),
+            "swapped {swapped}"
+        );
+    }
+}
+
+/// **A blind bore's end touching a drill's side** — two holes of one block that meet at `(1, 0, 0)`
+/// only — is refused whichever hole is there first. The two side faces share no stretch, so the pair
+/// rule speaks.
+#[test]
+fn a_blind_bore_touching_a_drill_is_refused() {
+    for blind_first in [false, true] {
+        let mut m = Model::new();
+        let whole = cuboid(&mut m, [-4.0, -4.0, -3.0], [6.0, 4.0, 4.0]);
+        let z = [0.0, 0.0, 1.0];
+        let blind = rod(&mut m, [0.0, 0.0, -3.0], z, [1.0, 0.0, 0.0], [1.0, 3.0]);
+        let drill = rod(
+            &mut m,
+            [7.2, 0.0, -6.6],
+            [-0.6, 0.0, 0.8],
+            [0.8, 0.0, 0.6],
+            [1.0, 18.0],
+        );
+        let (first, then) = if blind_first {
+            (blind, drill)
+        } else {
+            (drill, blind)
+        };
+        let bored = one(&mut m, BoolKind::Cut, whole, first);
+        assert_eq!(
+            answer(&mut m, BoolKind::Cut, bored, then),
+            Answer::Refused(RejectReason::CylinderPairContact),
+            "blind first {blind_first}"
+        );
+    }
+}
+
+/// **Two rims that touch across each other, on two planes, are refused by the pair rule** — the
+/// contact the self-touch arms do not see: no face has the point inside, and no surface is shared by
+/// two of the faces there, so nothing would name it past that refusal. An upright rod inside a
+/// hollow box ends at `z = 0`, a level one starts at `x = 0`, and the ends' rims touch at the origin.
+#[test]
+fn two_rims_touching_on_two_planes_are_refused() {
+    for swapped in [false, true] {
+        let mut m = Model::new();
+        let outer = cuboid(&mut m, [-12.0; 3], [12.0; 3]);
+        let hollow = cuboid(&mut m, [-5.0; 3], [5.0; 3]);
+        let shell = one(&mut m, BoolKind::Cut, outer, hollow);
+        let y = [0.0, 1.0, 0.0];
+        let post = rod(&mut m, [-1.0, 0.0, -9.5], [0.0, 0.0, 1.0], y, [1.0, 9.5]);
+        let shell = one(&mut m, BoolKind::Fuse, shell, post);
+        let level = rod(&mut m, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], y, [1.0, 9.5]);
+        let (a, b) = if swapped {
+            (level, shell)
+        } else {
+            (shell, level)
+        };
+        assert_eq!(
+            answer(&mut m, BoolKind::Fuse, a, b),
+            Answer::Refused(RejectReason::CylinderPairContact),
+            "swapped {swapped}"
+        );
     }
 }
 

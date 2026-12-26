@@ -1746,8 +1746,8 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
   `pin_for`), 간선 끝의 고정과 `RingNaming` 은 그 doc. 선 `q ∩ w` 의 `w` 를 간선 자신의 두 면에서 얻는 까닭은 `self_touch_reject` 본문.
 - **호 간선은 묻지 않는다** — 평면 면 안의 호는 병합의 몫이고, 꼭짓점 없는 점에서 평면 면에 닿는 호는 접점·접선 판정의 몫이거나
   먼저 거절되는 모양이다: 비스듬한 면이 옆면 경계의 원에 한 점으로 접하면 `ObliqueCylinderCut`(게이트가 그 원 모두를
-  묻는다 — `oblique_section_meet`), 그 거절에 기댄다. 다른 원통의 호에 닿는 점은 두 원통의 교선의 이름 붙은 점이라 두 호가
-  거기서 끊기고, 꼭짓점으로 묻는다(`self_touch_reject` 본문의 «The arms» 주석).
+  묻는다 — `oblique_section_meet`), 그 거절에 기댄다. 다른 원통의 호에 닿는 점은 두 원통의 교선의 이름 붙은 점이라, 꼭짓점으로
+  남았든 아니든 이름 점 팔이 묻는다(`self_touch_reject` 본문의 주석).
 - **옆면 팔** — 같은 명제를 옆면에 묻는다: 그 옆면의 노드가 아닌 꼭짓점이 원통 곡면 위이고 옆면의 닫힌 영역에 있는가
   (`combinatorics::named_point_in_face` 의 옆면 갈래), 직선 간선이 끝이 아닌 점에서 그 영역에 닿는가
   (`combinatorics::segment_meets_lateral` — 원통 위의 선은 기록 여부와 무관하게 `ruling_meets_lateral`, 그 밖의 선은 원통과의

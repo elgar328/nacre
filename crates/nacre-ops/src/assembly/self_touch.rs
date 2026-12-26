@@ -338,6 +338,11 @@ pub(crate) fn assemble_fuse_cut(
 /// face**: `Ring::edges` spends an exact predicate per node, and building them for every result
 /// face is the same unconditional cost that put 12x on the star when the void label did it.
 ///
+/// **The named-point arm** asks the points the record of two cylinders names, vertices of the result
+/// or not: one inside a face of the solid that another face has too is a touch. It alone sees a
+/// cap's rim that touches the body's own side face at one point: no vertex stands there, and the
+/// counts, `validate`, the volume and the mesh are all right.
+///
 /// **The lateral arms** ask the same proposition of a **lateral** face: a vertex of the solid on
 /// its closed region ([`combinatorics::named_point_in_face`]'s lateral reading) and a straight
 /// edge meeting it away from the edge's ends ([`combinatorics::segment_meets_lateral`]) — along a
@@ -397,8 +402,8 @@ pub(super) fn self_touch_reject(
         // or it is slanted to the axis — its plane touches the arc's
         // circle at that point, which the gate refuses for every circle a lateral's boundary rides
         // (`ObliqueCylinderCut`), which this leans on. Where the face's bound is another cylinder's
-        // arc, the point is a named point of the two cylinders' curve and both arcs are cut at it:
-        // a vertex, asked as one. An edge along two
+        // arc, the point is a named point of the two cylinders' curve, and the named-point arm asks
+        // it whether or not it is still a vertex. An edge along two
         // cylinders' curve is the same: where it meets a face it does not bound, that
         // point is on a plane class, so a named point the edge ends at, or two laterals of
         // one operand meet there, on an edge the door refuses. A vertex resting on
@@ -566,8 +571,9 @@ pub(super) fn self_touch_reject(
         // pressing a face of its own body through. The reading is `named_point_in_face`'s; what it
         // cannot read is held.
         //
-        // A named point of two cylinders' curve on a plane class is a corner of plane faces, and is
-        // among them. One the curve crosses itself at with no plane class through it is on side faces
+        // A named point of two cylinders' curve on a plane class is among them where it is still a
+        // corner of a plane face, and the named-point arm below asks it either way. One the curve
+        // crosses itself at with no plane class through it is on side faces
         // alone, so it is not, here or in the lateral arms, and there is nothing to ask: no flat
         // face is there, and another side face of one operand there would meet that operand's own
         // side face away from an edge, which no solid's does.
@@ -632,6 +638,72 @@ pub(super) fn self_touch_reject(
         // the face; with no exact circle, or a bound that is on none, it holds everything.
         if laterals.is_empty() {
             continue;
+        }
+        // **The named-point arm** — a point inside one face of the solid is on no other face of it. A
+        // point a plane class shares with the curve of two cylinders may be no vertex: a rim that only
+        // touches the other side there runs smoothly through it, and the clean-up joined its two arcs.
+        // The record of the pair names it all the same, so it is asked of the faces on its surfaces —
+        // the two cylinders and the plane classes through it. A point no plane class holds is where the
+        // curve crosses itself, always cut, or the point a closed piece is given, no contact.
+        //
+        // **A surface with a face the point is a corner of is not read**: that face has the point, and
+        // no other face there has it inside, the result's faces on one class being cells of that
+        // class's one arrangement. Reading them all the same takes a plate of 80 holes with a groove
+        // across them from 2.8 s to 4.9.
+        //
+        // What it leans on for a point no face has inside: two edges touching there that bound faces
+        // on one surface keep it as that surface's corner, and `NonManifoldVertex` names it; two that
+        // bound none have it on two plane classes, which `CylinderPairContact` refuses before.
+        //
+        // One pair of cylinders is recorded once for each two faces of it that meet, all of them with
+        // the same points.
+        let mut pairs: Vec<(usize, &crate::planes::LateralCrossing)> = cyls
+            .iter()
+            .enumerate()
+            .flat_map(|(k, c)| c.crossings.iter().map(move |x| (k, x)))
+            .filter(|(k, x)| *k < x.other)
+            .collect();
+        pairs.sort_by_key(|(k, x)| (*k, x.other));
+        pairs.dedup_by_key(|(k, x)| (*k, x.other));
+        let corners: std::collections::HashSet<(NodeId, ClassIx)> = if pairs.is_empty() {
+            std::collections::HashSet::new()
+        } else {
+            let of =
+                |lf| rings_of(lf).flat_map(move |r| r.nodes.iter().map(move |&n| (n, lf.surf)));
+            all.iter().flat_map(|lf| of(lf)).collect()
+        };
+        for (k, x) in pairs {
+            for (rank, p) in x.named.iter().enumerate() {
+                if p.planes.is_empty() {
+                    continue;
+                }
+                let n = NodeId::pair_point([k, x.other], rank);
+                let (mut held_by, mut inside) = (0, false);
+                let sides = [k, x.other].map(ClassIx::Cyl).into_iter();
+                for surf in sides.chain(p.planes.iter().map(|&q| ClassIx::Plane(q))) {
+                    if corners.contains(&(n, surf)) {
+                        held_by += 1;
+                        continue;
+                    }
+                    for lf in all.iter().filter(|lf| lf.surf == surf) {
+                        let at = super::grouping::comp_face(jd, cyls, lf)
+                            .and_then(|cf| combinatorics::named_point_in_face(jd, cyls, n, &cf));
+                        match at {
+                            Ok(RingRead::At(at)) => {
+                                held_by += usize::from(at != RingSide::Outside);
+                                inside |= at == RingSide::Inside;
+                            }
+                            Ok(RingRead::Cannot(why)) => {
+                                hold(Touch::Point(n), reject(why.reason()));
+                            }
+                            Err(err) => hold(Touch::Point(n), err),
+                        }
+                    }
+                }
+                if inside && held_by > 1 {
+                    found_at(Touch::Point(n));
+                }
+            }
         }
         let mut nodes: Vec<NodeId> = visits.iter().map(|&(n, _)| n).collect();
         nodes.sort_unstable();
@@ -817,10 +889,10 @@ pub(super) fn self_touch_reject(
     }
     if let Some(touch) = found {
         // The offending edge itself, as the witness — or the end the seam table realized — or the
-        // offending vertex.
+        // offending vertex, or the named point that is none, which no table holds.
         let at = match touch {
             Touch::Edge(e) => pt.witness_segment(e),
-            Touch::Point(n) => pt.witness_point(n),
+            Touch::Point(n) => pt.witness_point(n).or_else(|| named_witness(cyls, n)),
         };
         return Err(match at {
             Some(at) => crate::reject_at(RejectReason::SelfTouchingResult, at),
@@ -831,6 +903,17 @@ pub(super) fn self_touch_reject(
         return Err(err);
     }
     Ok(())
+}
+
+/// The witness a refusal names at a point of two cylinders' curve no table of the result's nodes
+/// holds: its exact place, each coordinate the nearest `f64`.
+fn named_witness(cyls: &[crate::planes::WorkingCyl], n: NodeId) -> Option<crate::RejectWhere> {
+    let combinatorics::NodeKind::PairPoint { cyls: on, rank } = n.kind() else {
+        return None;
+    };
+    let [x, y, z] = &crate::draft::named_point(cyls, on, rank)?.at;
+    let at = [x.nearest_f64()?, y.nearest_f64()?, z.nearest_f64()?];
+    Some(crate::RejectWhere::Point(Point3::from_array(at)))
 }
 
 /// Whose question a point the lateral arms found on a lateral is — [`tangent_hand`]'s answer.
