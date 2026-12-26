@@ -183,9 +183,8 @@ fn parallel_cylinders_whose_arcs_meet_are_refused_whichever_way_an_axis_is_writt
 /// the d 30 cylinder about `z` (height 30) flatted at `x = ±12`, whose flat `x = 12` ends on the
 /// rulings `y = ±9`, and a d 18 circle on that flat about `(12, 0, 15)` (its frame is `u = ŷ`,
 /// `v = ẑ`, the origin `(12, 0, 0)`). The circle touches both rulings, and there the tool's lateral
-/// meets the cylinder's, each at a point alone: side faces that only touch share no stretch of their
-/// curve to record. The d 17 twin clears the
-/// rulings and builds.
+/// meets the cylinder's, each at a point alone: the rulings end at that point, and no line of the
+/// cylinder's chart holds it. The d 17 twin clears the rulings and builds.
 #[test]
 fn a_boss_touching_its_flats_rulings_is_refused_by_the_pair_rule() {
     let flatted = |m: &mut Model| {
@@ -415,26 +414,18 @@ fn a_rim_touching_the_other_lateral_from_inside_is_refused() {
     }
 }
 
-/// **The shape that makes a disk *span* a tangent line, and why no verdict sees it
-/// yet.**
+/// **A disk that spans a tangent line is one body with what the line touches, and touches itself
+/// there.**
 ///
 /// A boss tangent to the box's wall `x = 0`, and a bar ending exactly on that wall whose cap is a
-/// disk **containing** the tangent line. The gate writes the tangency row (measured: the line runs
+/// disk **containing** the tangent line. The gate writes the tangency row: the line runs
 /// through that wall face — one disk — along the disk's open chord, which only
-/// [`nacre_exact::StripSide::Crosses`] opens), and then the
-/// cylinder-pair rule speaks first and the operation stops.
-///
-/// **The two cannot be separated today.** For the row to be written at all the disk must overlap
-/// the boss's axis span; overlapping it puts the bar's rim on the tangent line — the point
-/// `(0, 10, 12)` is on both laterals — so the two faces really touch, and `lateral_faces_clear`
-/// rightly clears nothing. So the spanning fold is exercised but no *outcome* depends on it. This
-/// freezes the geometry so the work that opens `CylinderPairContact` finds it waiting.
-///
-/// The pair rule can clear by a third separating direction and a reader stands in front of it,
-/// so «cannot be separated today» is a statement about *this* geometry
-/// and not about the rule in general. The freeze is what says so if that changes.
+/// [`nacre_exact::StripSide::Crosses`] opens. The disk overlaps the boss's axis span, which puts the
+/// bar's rim on the tangent line: `(0, 10, 12)` is on both side faces, and is all they share. So the
+/// union, joined through the box's wall, touches itself on the line up to that point, and the box
+/// less the bar is the box.
 #[test]
-fn a_disk_spanning_a_tangent_line_is_seen_before_the_pair_rule_speaks() {
+fn a_disk_spanning_a_tangent_line_touches_the_union_to_itself() {
     let mut m = Model::new();
     let plate = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [40.0, 20.0, 10.0]);
     // Tangent to `x = 0`: axis at x = 3, radius 3.
@@ -459,19 +450,23 @@ fn a_disk_spanning_a_tangent_line_is_seen_before_the_pair_rule_speaks() {
         20.0,
     )
     .solid;
-    for kind in [BoolKind::Fuse, BoolKind::Cut] {
-        let out = crate::boolean(&mut m, kind, a, bar);
-        assert!(
-            matches!(
-                out,
-                Err(BoolError::Rejected {
-                    reason: RejectReason::CylinderPairContact,
-                    ..
-                })
-            ),
-            "{kind:?}: {out:?}"
-        );
-    }
+    let volume = |m: &Model, s| nacre_props::mass_props(m, s).expect("props").volume;
+    let whole = volume(&m, a);
+    let out = crate::boolean(&mut m, BoolKind::Fuse, a, bar);
+    let Err(BoolError::Rejected {
+        reason: RejectReason::SelfTouchingResult,
+        at: Some(crate::RejectWhere::Point(at)),
+    }) = &out
+    else {
+        panic!("{out:?}")
+    };
+    let [x, y, z] = at.as_array();
+    assert_eq!([x, y], [0.0, 10.0]);
+    assert!((10.0..=12.0).contains(&z), "{z}");
+    let out = crate::boolean(&mut m, BoolKind::Cut, a, bar).expect("nothing is cut");
+    assert_eq!(out.len(), 1);
+    assert!((volume(&m, out[0]) - whole).abs() < 1e-9);
+    assert_eq!(nacre_validate::validate(&m), []);
 }
 
 /// **The push funnel realizes; the fallback stands only where the realization declines**. Pushing a

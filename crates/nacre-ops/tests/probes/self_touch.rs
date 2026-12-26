@@ -1876,8 +1876,8 @@ fn a_rim_touching_a_bores_side_is_refused_in_either_order() {
 }
 
 /// **A blind bore's end touching a drill's side** — two holes of one block that meet at `(1, 0, 0)`
-/// only — is refused whichever hole is there first. The two side faces share no stretch, so the pair
-/// rule speaks.
+/// only — is refused whichever hole is there first. The two side faces share no stretch of their
+/// curve, only the point.
 #[test]
 fn a_blind_bore_touching_a_drill_is_refused() {
     for blind_first in [false, true] {
@@ -1900,7 +1900,7 @@ fn a_blind_bore_touching_a_drill_is_refused() {
         let bored = one(&mut m, BoolKind::Cut, whole, first);
         assert_eq!(
             answer(&mut m, BoolKind::Cut, bored, then),
-            Answer::Refused(RejectReason::CylinderPairContact),
+            Answer::TouchAt([1.0, 0.0, 0.0]),
             "blind first {blind_first}"
         );
     }

@@ -159,10 +159,10 @@ enum Meet {
 ///    the charts' lines are cut at it, or no result is built (`CylinderPairContact`) — so a bound
 ///    that meets a piece of the curve on a lateral, which is on a plane class there or on two laterals
 ///    of one operand, ends at the point, and so does the piece. Two of one operand: two faces of a solid
-///    meet only at its edges and vertices — here an edge on both cylinders, which the boolean's
-///    door refuses (`CylinderPairEdge`), or a vertex on both, which a vertex names by both surfaces
-///    (`Vertex::CylinderPair`) and the kernel builds only at such an edge. The day an operand with
-///    one is taken in, this part must ask these pairs.
+///    meet only at its edges and vertices — here an edge on both cylinders, or a vertex on both,
+///    which it names by both surfaces (`Vertex::CylinderPair`, `Vertex::PairCurve`) — and the
+///    boolean's door refuses either (`CylinderPairEdge`). The day an operand with one is taken in,
+///    this part must ask these pairs.
 ///
 /// What cannot be decided is held, as the self-touch arms hold it: a proven meet anywhere is the
 /// answer, as a reading that decides one question is that question's though another of its readings

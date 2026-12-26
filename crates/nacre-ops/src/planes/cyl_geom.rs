@@ -518,7 +518,7 @@ pub(super) fn rim_radial(
                 c: s.c(),
             })
         }
-        // A boolean refuses an operand with a two-cylinder edge before the gate reads its rims
+        // A boolean refuses an operand with a corner of two cylinders before the gate reads its rims
         // (`CylinderPairEdge`); unread, the corner answers as one the rule cannot state.
         Vertex::ThreePlane(_) | Vertex::CylinderPair { .. } | Vertex::PairCurve { .. } => {
             Err(CornerFail::Shape)

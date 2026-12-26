@@ -49,7 +49,10 @@ pub fn boolean_with_report(
     if !model.is_live(a) || !model.is_live(b) {
         return Err(BoolError::InputNotLive);
     }
-    if [a, b].into_iter().any(|s| has_cylinder_pair_edge(model, s)) {
+    if [a, b]
+        .into_iter()
+        .any(|s| meets_itself_on_two_cylinders(model, s))
+    {
         return Err(surfacing(reject(RejectReason::CylinderPairEdge)));
     }
     // The arrangement engine (`arrangement`) is the sole boolean path: one per-plane-class 2D
@@ -87,13 +90,21 @@ pub fn boolean_with_report(
     Ok((result, BoolReport::of(&notes)))
 }
 
-/// Does `solid` have an edge whose two carriers are different cylinders
-/// ([`RejectReason::CylinderPairEdge`])?
-fn has_cylinder_pair_edge(model: &Model, solid: Handle<Solid>) -> bool {
+/// Does `solid` have an edge or a vertex where two of its cylinders meet
+/// ([`RejectReason::CylinderPairEdge`])? A vertex says so by its definition: two side faces may share
+/// a point and no edge there.
+fn meets_itself_on_two_cylinders(model: &Model, solid: Handle<Solid>) -> bool {
     let cylinder = |h| matches!(model.surface(h), nacre_topo::Surface::Cylinder { .. });
+    let of_two = |v| {
+        matches!(
+            model.vertex(v),
+            nacre_topo::Vertex::CylinderPair { .. } | nacre_topo::Vertex::PairCurve { .. }
+        )
+    };
     any_edge(model, solid, |e| {
-        let [p, q] = model.edge(e).surfaces;
-        p != q && cylinder(p) && cylinder(q)
+        let edge = model.edge(e);
+        let [p, q] = edge.surfaces;
+        (p != q && cylinder(p) && cylinder(q)) || edge.vertices.into_iter().any(of_two)
     })
 }
 

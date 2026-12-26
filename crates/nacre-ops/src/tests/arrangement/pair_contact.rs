@@ -505,30 +505,70 @@ fn an_unread_pair_refuses_the_boolean() {
     }
 }
 
-/// **A pin that only touches the lateral is refused**: `r = 1/2` touches the window's arcs from
-/// inside, at one point each.
+/// **A pin that only touches a window's edges is answered as in a flat wall's window.** `r = 1/2`
+/// touches the window's arcs from inside, at one point each, and those are all the two side faces
+/// share. From `x0 = 0.7` the pin stands clear past the window's floor `x = 0.5`, so nothing is joined
+/// and nothing is cut away; from `x0 = 0.2` it is let `0.3` into the floor, and the union is one body
+/// that touches itself where the pin passes the window's edges. The block with the same window has no
+/// second cylinder, and answers the same.
 #[test]
-fn a_pin_that_touches_the_lateral_is_refused() {
+fn a_pin_that_touches_a_windows_edges_is_answered_as_in_a_flat_wall() {
     let r = 0.5;
-    for x0 in [0.7, 0.2] {
-        for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
-            for swap in [false, true] {
-                let mut m = Model::new();
-                let a = windowed_boss(&mut m, 0.6, -1.0);
-                let b = pin(&mut m, [x0, 0.0, 2.0], X, r, 3.0 - x0);
-                assert_eq!(meet(&m, a, b), Ok(true), "r {r}, x0 {x0}");
-                let (a, b) = if swap { (b, a) } else { (a, b) };
-                let got = boolean(&mut m, kind, a, b);
-                assert!(
-                    matches!(
-                        got,
-                        Err(BoolError::Rejected {
-                            reason: RejectReason::CylinderPairContact,
-                            ..
-                        })
-                    ),
-                    "r {r}, x0 {x0}, {kind:?}, swap {swap}: {got:?}"
-                );
+    let volume = |m: &Model, s: Handle<Solid>| nacre_props::mass_props(m, s).expect("props").volume;
+    for round in [true, false] {
+        for x0 in [0.7, 0.2] {
+            for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
+                for swap in [false, true] {
+                    let name = format!("round {round}, x0 {x0}, {kind:?}, swap {swap}");
+                    let mut m = Model::new();
+                    let a = if round {
+                        windowed_boss(&mut m, 0.6, -1.0)
+                    } else {
+                        let block = cuboid(&mut m, [-1.0, -1.0, 0.0], [0.8, 1.0, 4.0]);
+                        let window = cuboid(&mut m, [0.5, -0.6, 1.5], [2.0, 0.6, 2.5]);
+                        one(&mut m, BoolKind::Cut, block, window)
+                    };
+                    let b = pin(&mut m, [x0, 0.0, 2.0], X, r, 3.0 - x0);
+                    if round {
+                        assert_eq!(meet(&m, a, b), Ok(true), "{name}");
+                    }
+                    let (a, b) = if swap { (b, a) } else { (a, b) };
+                    let whole = [a, b].map(|s| volume(&m, s));
+                    let got = boolean(&mut m, kind, a, b);
+                    if x0 == 0.2 && matches!(kind, BoolKind::Fuse) {
+                        assert!(
+                            matches!(
+                                got,
+                                Err(BoolError::Rejected {
+                                    reason: RejectReason::SelfTouchingResult,
+                                    ..
+                                })
+                            ),
+                            "{name}: {got:?}"
+                        );
+                        continue;
+                    }
+                    let shared = if x0 == 0.2 { 0.3 * PI * r * r } else { 0.0 };
+                    let want = match kind {
+                        BoolKind::Fuse => vec![whole[0], whole[1]],
+                        BoolKind::Cut => vec![whole[0] - shared],
+                        BoolKind::Common if shared > 0.0 => vec![shared],
+                        BoolKind::Common => vec![],
+                    };
+                    let mut got: Vec<f64> = got
+                        .unwrap_or_else(|e| panic!("{name}: {e:?}"))
+                        .iter()
+                        .map(|&s| volume(&m, s))
+                        .collect();
+                    let mut want = want;
+                    got.sort_by(f64::total_cmp);
+                    want.sort_by(f64::total_cmp);
+                    assert_eq!(got.len(), want.len(), "{name}: {got:?}");
+                    for (g, w) in got.iter().zip(&want) {
+                        assert!((g - w).abs() < 1e-9, "{name}: {got:?}, {want:?}");
+                    }
+                    assert_eq!(nacre_validate::validate(&m), [], "{name}");
+                }
             }
         }
     }

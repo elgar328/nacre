@@ -513,9 +513,16 @@ pub enum RejectReason {
     ///   its cap;
     /// - a point of a flat face's plane where the curves of two such pairs meet;
     /// - parallel axes, where the two cylinders share lines;
-    /// - side faces that touch, at a point or along a line, whether or not they share a stretch
-    ///   elsewhere — a flat whose edge a drill's side just reaches — and a curve so near a touch that
-    ///   the cylinders' `f64` numbers cannot tell the two apart.
+    /// - side faces that touch where the two cylinders themselves only touch, at a point or along a
+    ///   line, whether or not the faces share a stretch elsewhere, and a curve so near a touch that the
+    ///   cylinders' `f64` numbers cannot tell the two apart;
+    /// - a round flat face, parallel to the other cylinder's axis, whose circle just reaches that
+    ///   one's side from inside — a boss on a shaft's flat, as wide as the flat; a pin inside a bore
+    ///   with its end's rim on the bore's side.
+    ///
+    /// Side faces that meet only where a flat face's plane cuts them — a drill whose end just reaches
+    /// a bore's side — build, unless the result touches itself there ([`Self::SelfTouchingResult`],
+    /// [`Self::NonManifoldVertex`]).
     ///
     /// Side faces on one cylinder surface are no pair, whichever operands have them and however each
     /// states the surface — another origin on the axis line, another axis sign or seam direction, a
@@ -541,10 +548,11 @@ pub enum RejectReason {
     /// surfaces, or a straight edge to run along a line of both: the two surfaces meet there, though
     /// the faces need not reach it.
     CylinderPairContact,
-    /// **An operand has an edge where two of its own cylinders meet** — the ruling between two arc
-    /// walls of a prism whose profile joins two arcs of different circles, or the curve a boolean
-    /// left where one cylinder passed through another. The kernel does not build booleans on such a
-    /// solid; the operand is refused before anything reads it, whatever the other operand is.
+    /// **An operand has an edge or a vertex where two of its own cylinders meet** — the ruling between
+    /// two arc walls of a prism whose profile joins two arcs of different circles, the curve a boolean
+    /// left where one cylinder passed through another, or the point a boolean left where two side faces
+    /// share no more than that. The kernel does not build booleans on such a solid; the operand is
+    /// refused before anything reads it, whatever the other operand is.
     CylinderPairEdge,
     // The gate's own name, and past the gate only where its record reaches: a class with no world
     // name that the gate passed as silent about the cylinders (`WorkingCyl::is_silent`) and that a

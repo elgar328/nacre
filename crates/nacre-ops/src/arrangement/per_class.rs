@@ -586,8 +586,9 @@ pub(super) fn split_class_edges(
     // class is in its table ([`crate::planes::WorkingPlane::pair_points`]) — [`split_circles`] and
     // [`split_rulings`] cut both kinds there, and at no other point of theirs. One solid's own two
     // faces hold no such point: two cylinder faces whose axes are not parallel need two extrude
-    // directions, hence a boolean that had one of each operand. A point they shared there is on an edge
-    // of both in the result, which is then no operand (`CylinderPairEdge`), or was refused — a touch, a
+    // directions, hence a boolean that had one of each operand. A point they shared there is an end
+    // of an edge of both in the result, or a vertex on both, and either makes it no operand
+    // (`CylinderPairEdge`) — or it was refused: the cylinders themselves only touch there, or it is a
     // point of two planes (`CylinderPairContact`).
     //
     // **So the check below is a net over an argument, not a filter over a population**: it asks each

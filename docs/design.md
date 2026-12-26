@@ -2118,7 +2118,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
 - **접선(선)은 재료가 갈라지는 곳에서만 긋는다.** 게이트는 접선 쌍을 거절하지 않고, 배열은 연산이 쐐기 둘만 남기는 행의 선만
   벽 클래스의 칼날로 긋는다(`WorkingCyl::parting` — 차트는 실린 칼날을 정거장으로, 다른 평면이 품은 선이면 그 정거장의 두 반쪽으로).
   칼날은 옆면이 선을 관통하는 곳(`WorkingCyl::through`)의 룰링과 옆면 모서리를 다른 면이 쥔 곳의 선분이다
-  (`crossings::fold_onto_rulings`). 접**점**은 자른다(`split_circles`). 두 원통의 옆면이 점에서만 닿으면 나누는 구간이 없어 쌍 규칙이 거절한다
+  (`crossings::fold_onto_rulings`). 접**점**은 자른다(`split_circles`). 두 옆면이 룰링의 가운데에서만 닿으면 쌍 규칙이 거절한다
   (`a_boss_touching_its_flats_rulings_is_refused_by_the_pair_rule`).
   선에서 **끝나는** 접선 면은 접촉이 아니라 간선이다 — 정거장의 스포크(「룰링」).
 - **«갈라진다»가 곧 결함은 아니다** — 판정은 «두 덩이 ∧ 한 출력 솔리드»(`tangency_reject`, `SelfTouchingResult`).

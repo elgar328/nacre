@@ -2,8 +2,8 @@
 //! footprints could not part ([`cylinder_gate`]), over the faces of different solids, and answered
 //! on the curve the two cylinders share. Nothing, and the pair is clear; stretches of the curve — a
 //! closed piece, or a part from one named point to the next — and each class records them as lines of
-//! its chart ([`WorkingCyl::crossings`]); anything else is refused
-//! ([`RejectReason::CylinderPairContact`]).
+//! its chart ([`WorkingCyl::crossings`]); named points alone, and there is no line to record, only
+//! the points; anything else is refused ([`RejectReason::CylinderPairContact`]).
 //! Where it cannot be read whether they share a point, the refusal is the reading's own cause
 //! ([`faces_share_a_point`]).
 //!
@@ -160,8 +160,8 @@ pub(super) fn faces_share_a_point(
 
 /// **Record on each class where faces of the other solid cross it, or refuse** — every pair of
 /// `pairs` (two cylinder classes whose footprints did not part), over the faces of different solids.
-/// Two faces of one solid meet only along their edges, and an operand holds no edge of two cylinders
-/// ([`RejectReason::CylinderPairEdge`]): asking them too would change no answer, only cost.
+/// Two faces of one solid meet only at their edges and vertices, and an operand holds none of two
+/// cylinders ([`RejectReason::CylinderPairEdge`]): asking them too would change no answer, only cost.
 pub(super) fn record_crossings(
     model: &Model,
     setup: &PlaneSetup,
@@ -367,8 +367,9 @@ fn named_points(
 }
 
 /// The stretches of the curve on both faces, cut at the named points on it: `low` is the lower
-/// class's reading, which names them. `None` for a point the two faces only touch at, or what cannot
-/// be read.
+/// class's reading, which names them. None of them where the faces share named points alone. `None`
+/// for a point where the two cylinders themselves only touch, which no plane names, or what cannot be
+/// read.
 fn stretches(both: &Both<'_>, low: &Reading, named: &[NamedPoint]) -> Option<Vec<CrossingPiece>> {
     let PairCurve::Curve { points, pieces, .. } = &low.curve else {
         return None;
@@ -504,11 +505,9 @@ fn crossings(
             return Err(contact());
         }
         for (both, [side_a, side_b]) in asked.iter().zip(meeting) {
+            // None where the faces share named points alone: the faces' other edges end there, and
+            // whether the result touches itself at one is `assembly::self_touch_reject`'s question.
             let pieces = stretches(both, &low, &named).ok_or_else(contact)?;
-            if pieces.is_empty() {
-                // The faces share only points of planes: they touch there.
-                return Err(contact());
-            }
             let back = mirrored(&low, &high, &named, &pieces).ok_or_else(stages)?;
             let of = |r: &Reading, other, by, pieces| LateralCrossing {
                 other,

@@ -3,9 +3,10 @@
 
 use nacre_exact::{Angle, Axis, Isometry, Rat, Rotation};
 use nacre_geom::Curve;
-use nacre_math::Point3;
+use nacre_math::{Point3, Vector3};
 use nacre_ops::fixtures::{
-    CylinderPairOf, cuboid, cylinder_common, cylinder_pair_points, halved_bite, halved_plug,
+    CylinderPairOf, cuboid, cylinder, cylinder_common, cylinder_pair_points, halved_bite,
+    halved_plug,
 };
 use nacre_ops::{BoolError, BoolKind, OpError, OpOutput, Operation, RejectReason, apply, boolean};
 use nacre_store::Handle;
@@ -516,6 +517,62 @@ fn a_boolean_names_the_edge_it_does_not_trace() {
                 ),
                 "{}: {kind:?}",
                 row.name
+            );
+        }
+    }
+}
+
+fn rod(m: &mut Model, o: [f64; 3], d: [f64; 3], r: f64, len: f64) -> Handle<Solid> {
+    cylinder(m, Point3::from_array(o), Vector3::from_array(d), r, len).solid
+}
+
+fn one(m: &mut Model, kind: BoolKind, a: Handle<Solid>, b: Handle<Solid>) -> Handle<Solid> {
+    let out = boolean(m, kind, a, b).expect("the fixture builds");
+    assert_eq!(out.len(), 1, "the fixture is one body");
+    out[0]
+}
+
+/// **A vertex where two of its cylinders meet makes a solid no operand either**, with no edge on
+/// both. A disk with a block through its rim, and a leaning rod that enters the block's cut in the
+/// disk's side: the two side faces share one point, on the block's face `y = −1/2`, and it is a
+/// vertex of the union and of the disk less the rod. The rod less the disk and what the two share
+/// end elsewhere, and are operands.
+#[test]
+fn a_boolean_names_the_vertex_two_cylinders_share() {
+    for (kind, swap, taken) in [
+        (BoolKind::Fuse, false, false),
+        (BoolKind::Cut, false, false),
+        (BoolKind::Cut, true, true),
+        (BoolKind::Common, false, true),
+    ] {
+        let mut m = Model::new();
+        let disk = rod(&mut m, [0.0, 0.0, -1.5], [0.0, 0.0, 1.0], 2.5, 1.5);
+        let block = cuboid(&mut m, [-1.0, -0.5, -3.0], [1.5, 2.5, -0.5]);
+        let a = one(&mut m, BoolKind::Fuse, disk, block);
+        let b = rod(
+            &mut m,
+            [3.128, -0.6, 0.704],
+            [-0.768, 0.6, -0.224],
+            0.5,
+            3.0,
+        );
+        let (a, b) = if swap { (b, a) } else { (a, b) };
+        let s = one(&mut m, kind, a, b);
+        assert_eq!(on_a_pair(&m, s), [], "{kind:?}, swap {swap}");
+        let away = cuboid(&mut m, [20.0; 3], [21.0; 3]);
+        let got = boolean(&mut m, BoolKind::Fuse, s, away);
+        if taken {
+            assert_eq!(got.expect("no such vertex").len(), 2);
+        } else {
+            assert!(
+                matches!(
+                    got,
+                    Err(BoolError::Rejected {
+                        reason: RejectReason::CylinderPairEdge,
+                        ..
+                    })
+                ),
+                "{kind:?}, swap {swap}: {got:?}"
             );
         }
     }
