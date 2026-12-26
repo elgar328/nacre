@@ -468,6 +468,7 @@ pub(crate) fn boolean(
         class_owner,
         mut cyls,
         tangencies,
+        points,
         standard,
         notes,
         ..
@@ -488,7 +489,7 @@ pub(crate) fn boolean(
     // The operation's judging, made once: the dense plane table, the standard it is held to, and
     // the collector. Everything below reaches predicates through this, so there is exactly one
     // place where "how this boolean judges" is decided.
-    let jd = Judge::new(&geom, standard, &notes);
+    let jd = Judge::new(&geom, standard, &notes).stating(&points);
     // The plane classes are already decided at this point — `plane_index_setup` runs
     // `Judge::planes_coplanar` to build them — so a judgement that could not be made has already
     // shaped everything downstream. Say so before doing the work it would invalidate.
@@ -543,7 +544,7 @@ pub(crate) fn boolean(
         #[cfg(debug_assertions)]
         {
             let plain_notes = Notes::new();
-            let plain_jd = Judge::new(&geom, standard, &plain_notes);
+            let plain_jd = Judge::new(&geom, standard, &plain_notes).stating(&points);
             let plain_in = combinatorics::trace_input(
                 model,
                 [(a, &inc_a), (b, &inc_b)],

@@ -5,9 +5,10 @@
 //! the cylinders are stated by, in `f64`.
 
 use super::*;
-use crate::planes::{PairPointAt, WorkingCyl, WorkingPlane};
+use crate::planes::{PairPointName, WorkingCyl, WorkingPlane};
 use nacre_exact::{BigRat, NumDef, Rat};
 use nacre_geom::intersect::RingSide;
+use nacre_judge::predicate::PairPoints;
 use nacre_topo::CylinderRat;
 
 type V2 = [f64; 2];
@@ -22,6 +23,16 @@ fn cross(a: V2, b: V2) -> f64 {
 
 fn sign(x: f64) -> i8 {
     if x.abs() < 1e-9 { 0 } else { x.signum() as i8 }
+}
+
+/// Name `at` on the class `plane`, by their places in the list, the points of classes 0 and 1: the
+/// table of them.
+fn name_on(plane: &mut WorkingPlane, at: Vec<[NumDef; 3]>) -> PairPoints {
+    let cyls = [0, 1];
+    plane.pair_points = (0..at.len())
+        .map(|rank| PairPointName { cyls, rank })
+        .collect();
+    (0..).zip(at).map(|(rank, at)| ((cyls, rank), at)).collect()
 }
 
 /// The caps of a cube from `z = 0` to `1`: the class, its height, and which way along `z` its face
@@ -125,12 +136,9 @@ fn traces_leave_a_shared_point_by_their_tangents_and_their_bends() {
         for q in &mut planes {
             q.pair_points.clear();
         }
-        planes[p].pair_points = vec![PairPointAt {
-            cyls: [0, 1],
-            rank: 0,
-            at: [0, 0, z].map(|v| NumDef::from(Rat::from_int(v))),
-        }];
-        let jd = crate::planes::test_judge(&planes);
+        let at = [0, 0, z].map(|v| NumDef::from(Rat::from_int(v)));
+        let points = name_on(&mut planes[p], vec![at]);
+        let jd = crate::planes::test_judge(&planes).stating(&points);
         // What a pair decided by bending alone came to, so that neither kind is absent.
         let (mut bent, mut alike) = (0, 0);
         let traces = traces(z);
@@ -413,17 +421,14 @@ fn a_point_is_read_against_a_ring_with_corners_on_two_curves() {
         for (name, sides) in &rings {
             let corner = |i: usize| sides[i % sides.len()].0;
             let place = |i: usize| corner(i).map(|(a, b)| a as f64 * (b as f64).sqrt());
-            planes[p].pair_points = (0..sides.len())
+            let at = (0..sides.len())
                 .map(|i| {
                     let [x, y] = corner(i).map(root);
-                    PairPointAt {
-                        cyls: [0, 1],
-                        rank: i,
-                        at: [x, y, NumDef::from(Rat::from_int(z))],
-                    }
+                    [x, y, NumDef::from(Rat::from_int(z))]
                 })
                 .collect();
-            let jd = crate::planes::test_judge(&planes);
+            let points = name_on(&mut planes[p], at);
+            let jd = crate::planes::test_judge(&planes).stating(&points);
             // A corner that comes twice is one point.
             let node = |i: usize| {
                 let i = i % sides.len();
@@ -527,17 +532,16 @@ fn a_stated_corner_makes_a_mixed_ring_and_every_point_is_read_against_it() {
     let (top, x0, x05, x2) = (class(2, 3.0), class(0, 0.0), class(0, 0.5), class(0, 2.0));
     let (low, high) = (class(1, -2.0), class(1, 2.0));
     let q = |n: i128, d: i128| NumDef::from(Rat::new(n, d).unwrap());
-    let at = |rank: usize, x: NumDef, y: NumDef| PairPointAt {
-        cyls: [0, 1],
-        rank,
-        at: [x, y, q(3, 1)],
-    };
-    planes[top].pair_points = vec![
-        at(0, q(1, 1), q(0, 1)),
-        at(1, q(1, 2), q(1, 1)),
-        at(2, q(1, 3), root((1, 2)).neg()),
-    ];
-    let jd = crate::planes::test_judge(&planes);
+    let at = |x: NumDef, y: NumDef| [x, y, q(3, 1)];
+    let points = name_on(
+        &mut planes[top],
+        vec![
+            at(q(1, 1), q(0, 1)),
+            at(q(1, 2), q(1, 1)),
+            at(q(1, 3), root((1, 2)).neg()),
+        ],
+    );
+    let jd = crate::planes::test_judge(&planes).stating(&points);
     let plane = |a: usize, b: usize| NodeId::three_planes(Canon3::three([top, a, b]));
     let pair = |rank: usize| NodeId::pair_point([0, 1], rank);
     let point = NodeId::pierce(top, x05, 0, QuadRoot::Lo);

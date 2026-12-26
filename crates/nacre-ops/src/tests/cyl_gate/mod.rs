@@ -28,7 +28,7 @@ fn rod_against(
     let (setup, cyl_surfs) =
         crate::arrangement::plane_index_setup_inner(m, rod, slab).expect("setup");
     let c = {
-        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         (0..setup.geom.len())
             .find(|&k| {
                 jd.world_rat(k).is_some_and(|w| {

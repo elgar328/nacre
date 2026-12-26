@@ -419,6 +419,7 @@ fn the_line_reader_names_what_stopped_it() {
     let (rod, slab) = crate::tests::d_rod_on_a_bitten_slab(&mut m);
     let (setup, c, ci, _, def) = rod_against(&m, rod, slab);
     let coeffs = Judge::new(&setup.geom, setup.standard, &setup.notes)
+        .stating(&setup.points)
         .world_rat(c)
         .expect("narrow");
     let foot = tangent_point(&coeffs, &def).expect("rational");

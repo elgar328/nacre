@@ -38,7 +38,7 @@ fn a_straight_ring_of_two_edges_is_refused_and_a_square_is_read() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
     let b = crate::fixtures::cuboid(&mut m, [5.0, 5.0, 5.0], [15.0, 15.0, 15.0]);
     let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let class = |p: [[f64; 3]; 3]| {
         (0..setup.geom.len())
             .find(|&wc| {

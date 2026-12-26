@@ -253,8 +253,8 @@ pub(crate) fn node_coords_rat(
     }
 }
 
-/// Where a point of two cylinders' curve is, read off a plane class through it
-/// ([`WorkingPlane::pair_points`]) — `None` for a name of another kind, or a point on no plane class.
+/// Where a point of two cylinders' curve is, by the operation's table of them
+/// ([`Judge::pair_point`]) — `None` for a name of another kind.
 pub(crate) fn pair_point_at<'a>(
     jd: &Judge<'a, WorkingPlane>,
     n: NodeId,
@@ -262,11 +262,7 @@ pub(crate) fn pair_point_at<'a>(
     let NodeKind::PairPoint { cyls, rank } = n.kind() else {
         return None;
     };
-    jd.planes
-        .iter()
-        .flat_map(|p| &p.pair_points)
-        .find(|p| p.cyls == cyls && p.rank == rank)
-        .map(|p| &p.at)
+    jd.pair_point(cyls, rank)
 }
 
 /// Whether two stated points are one point.

@@ -381,6 +381,10 @@ pub struct Judge<'a, W> {
     /// Two workers racing to fill one cell compute the same value, so the answer does not depend on
     /// who won — the same argument `HpCell` rests on.
     iv: Vec<BoundedCell>,
+    /// **Where the points of two cylinders' curves are** ([`Judge::stating`]). A point of three
+    /// planes is stated by its planes, which are the table; one of a curve is stated by its own
+    /// numbers, and may be on no plane at all, so it is stated beside them.
+    points: Option<&'a PairPoints>,
     /// **Each plane's known exact zeros of its world normal**, filled on first use —
     /// [`Judge::world_normal_zeros`].
     ///
@@ -405,12 +409,38 @@ type ZerosCell = std::sync::OnceLock<[bool; 3]>;
 #[cfg(not(feature = "parallel"))]
 type ZerosCell = std::cell::OnceCell<[bool; 3]>;
 
+/// The points of two cylinders' curves an operation names, by the two cylinder classes — the lower
+/// first — and the point's rank among the curve's.
+pub type PairPoints = std::collections::HashMap<([usize; 2], usize), [nacre_exact::NumDef; 3]>;
+
 impl<'a, W> Judge<'a, W> {
+    /// This judge, stating the points of two cylinders' curves by `points`.
+    pub fn stating(self, points: &'a PairPoints) -> Judge<'a, W> {
+        Judge {
+            points: Some(points),
+            ..self
+        }
+    }
+
+    /// Where the point `rank` of the curve of the classes `cyls` is. `None` for a name the table does
+    /// not state, or a judge that was given none: a name is made off the table, so either is a caller
+    /// that dropped it.
+    pub fn pair_point(
+        &self,
+        cyls: [usize; 2],
+        rank: usize,
+    ) -> Option<&'a [nacre_exact::NumDef; 3]> {
+        let at = self.points?.get(&(cyls, rank));
+        debug_assert!(at.is_some(), "no table states point {rank} of {cyls:?}");
+        at
+    }
+
     pub fn new(planes: &'a [W], standard: ProofStandard, notes: &'a Notes) -> Judge<'a, W> {
         Judge {
             planes,
             standard,
             notes,
+            points: None,
             iv: (0..planes.len()).map(|_| BoundedCell::new()).collect(),
             zeros: (0..planes.len()).map(|_| ZerosCell::new()).collect(),
         }

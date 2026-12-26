@@ -516,7 +516,9 @@ fn circle_crosses_ruling(
         jd.planes[wc].pair_points.iter().any(|p| {
             p.cyls.contains(&circle.cyl)
                 && p.cyls.contains(&ruling.cyl)
-                && combinatorics::same_place(&p.at, at)
+                && jd
+                    .pair_point(p.cyls, p.rank)
+                    .is_some_and(|p| combinatorics::same_place(p, at))
         })
     };
     // The ends are stated last: a meeting off the ruling's line, or off the arc, needs neither.

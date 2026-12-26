@@ -31,7 +31,7 @@ fn the_tangent_wall_states_itself_exactly() {
     let def = m.world_cylinder_rat(surf).expect("a world cylinder");
     let (o, r2) = (def.origin(), def.r2());
     // The tangent class, found the gate's own way: one clearance call per class.
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let c = (0..setup.geom.len())
         .find(|&k| {
             jd.world_rat(k).is_some_and(|w| {
@@ -296,7 +296,7 @@ fn an_unread_wall_face_rides_its_tangency_row() {
         let (a, b) = if rod_first { (rod, slab) } else { (slab, rod) };
         let (setup, cyl_surfs) =
             crate::arrangement::plane_index_setup_inner(&m, a, b).expect("setup");
-        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         // The class `x = 1` by its name: `y = −1` is tangent to the rod's cylinder too.
         let c = (0..setup.geom.len())
             .find(|&k| {
@@ -407,7 +407,7 @@ fn a_wall_face_reads_its_material_side_from_its_facing() {
         ([35.0, -30.0, 0.0], [45.0, -10.0, 12.0], 1, true),
     ] {
         let (m, setup, c, ci, _, def) = fillet_against_block(lo, hi);
-        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let coeffs = jd.world_rat(c).expect("narrow");
         let in_class: Vec<usize> = (0..setup.planes.len())
             .filter(|&i| setup.plane_ix[i] == ClassIx::Plane(c))
@@ -497,7 +497,7 @@ fn fillet_against_block(
     let (setup, cyl_surfs) =
         crate::arrangement::plane_index_setup_inner(&m, plate, block).expect("setup");
     let (c, coeffs) = {
-        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let c = (0..setup.geom.len())
             .find(|&k| {
                 jd.world_rat(k).is_some_and(|w| {
@@ -551,6 +551,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
     let (m, setup, c, ci, surf, def) =
         fillet_against_block([45.0, -30.0, 0.0], [50.0, -10.0, 12.0]);
     let coeffs = Judge::new(&setup.geom, setup.standard, &setup.notes)
+        .stating(&setup.points)
         .world_rat(c)
         .expect("narrow");
     let lateral = (0..setup.planes.len())
@@ -685,6 +686,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
     let (rod, slab) = crate::tests::d_rod_on_a_slab_bitten_aslant(&mut m);
     let (setup, c, ci, _, def) = rod_against(&m, rod, slab);
     let coeffs = Judge::new(&setup.geom, setup.standard, &setup.notes)
+        .stating(&setup.points)
         .world_rat(c)
         .expect("narrow");
     let at = tangent_point(&coeffs, &def).expect("rational");
@@ -735,7 +737,7 @@ fn a_shared_line_gathers_its_rows_halves() {
     let block = crate::fixtures::cuboid(&mut m, [45.0, -20.0, 0.0], [50.0, -10.0, 12.0]);
     let setup =
         crate::arrangement::plane_index_setup(&m, plate, block).expect("the gate passes it");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let t = (0..setup.geom.len())
         .find(|&k| {
             jd.world_rat(k).is_some_and(|w| {
@@ -874,7 +876,7 @@ fn a_tangent_point_leaving_rat_is_refused_by_the_gate() {
         .map(|_| ())
     };
     assert_eq!(gate(&setup.geom), Ok(()), "as built");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let t = (0..setup.geom.len())
         .find(|&k| {
             jd.world_rat(k).is_some_and(|w| {
@@ -947,7 +949,7 @@ fn a_sibling_wall_face_refuses_a_row_by_its_own_refusal() {
     let mut m = Model::new();
     let (rod, slab) = crate::tests::d_rod_on_a_split_slab_bitten_aslant(&mut m);
     let (setup, c, ci, _, def) = rod_against(&m, rod, slab);
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let coeffs = jd.world_rat(c).expect("narrow");
     let spans = lateral_spans(&setup.planes, &setup.plane_ix, ci);
     let reads: Vec<_> = (setup.n_a..setup.planes.len())

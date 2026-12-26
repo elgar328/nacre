@@ -772,7 +772,7 @@ fn on_the_cube_ring(check: impl FnOnce(&Judge<'_, WorkingPlane>, [NodeId; 6], us
     let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [1.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [5.0; 3], [6.0; 3]);
     let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("setup");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // A class by the coordinate all three of its triangle's points share.
     let class = |axis: usize, at: f64| {
         (0..setup.geom.len())

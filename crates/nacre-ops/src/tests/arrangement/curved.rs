@@ -196,7 +196,7 @@ fn armed_boss_at(
 #[test]
 fn a_closed_arc_holds_every_point_of_its_circle_but_its_node() {
     let (_m, _plate, _boss, setup, wc) = armed_through_boss();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let def = &setup.cyls[0].def;
     let top = setup
         .geom
@@ -273,7 +273,7 @@ fn touch_and_crossings(
 #[test]
 fn an_arc_ends_unaliased_second_name_is_recorded_by_the_round() {
     let (m, plate, boss, setup, x40) = armed_boss_at(5.0, -10.0, 50.0);
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let def = setup.cyls[0].def.clone();
     let (top, _, [touch, near, far]) = touch_and_crossings(&jd, &setup, x40);
     let tr = trace_on_class_of(&m, plate, boss, top, &jd, &setup.cyls, &setup);
@@ -348,7 +348,7 @@ fn an_arc_ends_unaliased_second_name_is_recorded_by_the_round() {
 #[test]
 fn an_extent_whose_ends_are_one_point_is_refused_whatever_the_table_knows() {
     let (_, _, _, setup, x40) = armed_boss_at(5.0, -10.0, 50.0);
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (top, _, [touch, near, far]) = touch_and_crossings(&jd, &setup, x40);
     let split = |ends: [combinatorics::NodeId; 2], table: &mut Aliases| {
         let circle = MergedCircle {
@@ -407,7 +407,7 @@ fn a_segment_along_a_recorded_line_is_cut_at_the_ruling_pieces_ends() {
         [class(&setup, 2, 5.0), class(&setup, 2, 15.0)],
     );
     let on_y0 = |setup: &crate::arrangement::PlaneSetup| {
-        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let mut tr = trace_on_class_of(&m, plate, boss, x40, &jd, &setup.cyls, setup);
         tr.segs.retain(|s| !caps.contains(&s.wall));
         let mut table = Aliases::default();
@@ -455,7 +455,7 @@ fn a_segment_along_a_recorded_line_is_cut_at_the_ruling_pieces_ends() {
 #[test]
 fn a_segment_whose_ends_are_one_point_is_refused_whatever_the_table_knows() {
     let (m, plate, boss, setup, x40) = armed_boss_at(5.0, -10.0, 50.0);
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (top, y0, [_, near, far]) = touch_and_crossings(&jd, &setup, x40);
     let corner =
         combinatorics::NodeId::three_planes(crate::combinatorics::Canon3::three([top, y0, x40]));
@@ -503,7 +503,7 @@ fn a_segment_whose_ends_are_one_point_is_refused_whatever_the_table_knows() {
 #[test]
 fn a_ray_through_a_closed_arcs_node_crosses_it_once() {
     let (_m, _plate, _boss, setup, wc) = armed_through_boss();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let def = setup.cyls[0].def.clone();
     let top = setup
         .geom
@@ -559,7 +559,7 @@ fn a_ray_through_a_closed_arcs_node_crosses_it_once() {
 #[test]
 fn the_gates_record_arms_the_ruling_trace() {
     let (m, _plate, boss, mut setup, wc) = armed_through_boss();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let mut tr = Trace::default();
     trace_one_of(
         &m,
@@ -674,7 +674,7 @@ fn the_gates_record_arms_the_ruling_trace() {
 #[test]
 fn the_armed_wall_class_walks_to_closed_cells() {
     let (m, plate, boss, setup, wc) = armed_through_boss();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let tr = trace_on_class_of(&m, plate, boss, wc, &jd, &setup.cyls, &setup);
     assert!(tr.declined.is_empty(), "{:?}", tr.declined);
     let (split, circles, rulings) =
@@ -1185,7 +1185,7 @@ fn lateral_lattice(staircase: bool) {
         [-10.0, 40.0]
     };
     let (m, plate, boss, setup, wc) = armed_through_boss_z(caps[0], caps[1] - caps[0]);
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (curved, _, rows, _) = armed_curved(&m, plate, boss, &setup, &jd, wc, caps);
     let fuse = crate::arrangement::cyl_chart::emit_lateral(
         BoolKind::Fuse,
@@ -1423,7 +1423,7 @@ fn armed_curved(
 #[test]
 fn a_cut_circle_bounds_the_bands() {
     let (m, plate, boss, setup, wc) = armed_through_boss();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (curved, plane_faces, rows, [z0, z20, cap_lo, cap_hi]) =
         armed_curved(&m, plate, boss, &setup, &jd, wc, [-10.0, 40.0]);
     let (disk_labels, arc_labels, cut_rims) =
@@ -1578,7 +1578,7 @@ fn a_cut_circle_bounds_the_bands() {
 /// Returns the model with the one welded solid live, plus the setup and the wall class.
 fn armed_assembled_through_boss() -> (Model, crate::arrangement::PlaneSetup, usize) {
     let (mut m, plate, boss, setup, wc) = armed_through_boss();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let mut faces: Vec<LocalFace> = Vec::new();
     let mut disk_labels: crate::arrangement::DiskLabels = HashMap::new();
     let mut arc_labels: crate::arrangement::ArcLabels = HashMap::new();
@@ -1958,7 +1958,7 @@ fn with_cut_rings(
     )
     .solid;
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // The one class whose circle is cut: find it by running the split everywhere.
     let mut found = None;
     for wc in 0..setup.geom.len() {
@@ -2298,7 +2298,7 @@ fn the_three_readings_agree_on_every_rational_ring() {
     let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [4.0, 4.0, 2.0]);
     let b = crate::fixtures::cuboid(&mut m, [2.0, 2.0, 0.0], [6.0, 6.0, 2.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (mut rings_swept, mut points, mut inside, mut boundary, mut reflex) =
         (0usize, 0usize, 0usize, 0usize, 0usize);
     for wc in 0..setup.geom.len() {
@@ -2581,7 +2581,7 @@ fn a_drill_circle_is_a_hole_of_the_cap_ring() {
     let mut m = Model::new();
     let (a, b) = drilled(&mut m, -1.0, 4.0); // z∈[-1,3]: through both caps of the box
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = class_at_z(&setup.geom, 0.0);
 
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -2762,7 +2762,7 @@ fn no_ghost_circle_outside_the_rim_span() {
     // z∈[-1,1.5]: through the box's bottom cap, short of its top cap at z=2.
     let (a, b) = drilled(&mut m, -1.0, 2.5);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
 
     // The box's top cap at z=2 is past the rim span [−1, 1.5]: no circle, no decline.
     let top = trace_on_class_of(&m, a, b, class_at_z(&setup.geom, 2.0), &jd, &[], &setup);
@@ -2836,7 +2836,7 @@ fn at_a_blind_bores_ceiling_the_graze_and_the_seated_circle_disagree() {
     // A second operand so the arrangement runs on the bored solid as an operand.
     let boss = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 10.0], [2.0, 2.0, 12.0]);
     let setup = plane_index_setup(&m, bored, boss).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let tr = trace_on_class_of(
         &m,
         bored,
@@ -2887,7 +2887,7 @@ fn partial_overlap_is_not_merged() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [2.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [3.0, 1.0, 1.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
     // The y=1 wall class hosts a's chord x∈[0,2] and b's chord x∈[1,3]: same wall, different

@@ -115,6 +115,7 @@ fn the_gate_records_a_wall_the_boss_is_seated_on() {
     assert_eq!(cuts.len(), 1, "one seated pair, not more");
     for &(c, ci) in &cuts {
         let coeffs = Judge::new(&setup.geom, setup.standard, &setup.notes)
+            .stating(&setup.points)
             .world_rat(c)
             .expect("a named wall class");
         assert_eq!(

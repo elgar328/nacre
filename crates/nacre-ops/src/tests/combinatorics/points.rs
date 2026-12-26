@@ -357,7 +357,7 @@ fn nameless_walls_through_a_cylinder() -> (
 #[test]
 fn a_pierce_point_on_a_nameless_plane_is_a_box_the_questions_read() {
     let (setup, def, wall_at, top_at) = nameless_walls_through_a_cylinder();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let def = &def;
     use nacre_exact::Rat;
     let k = 0; // the one cylinder class
@@ -438,7 +438,7 @@ fn a_pierce_point_on_a_nameless_plane_is_a_box_the_questions_read() {
 #[test]
 fn an_arc_crossed_twice_by_a_nameless_plane_counts_two() {
     let (setup, def, wall_at, top_at) = nameless_walls_through_a_cylinder();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (k, top) = (0, top_at(&setup));
     let (near, far) = (wall_at(&setup, 2.5), wall_at(&setup, -2.5));
     let ends = [

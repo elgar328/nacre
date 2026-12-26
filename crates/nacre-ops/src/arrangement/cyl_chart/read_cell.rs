@@ -412,14 +412,14 @@ impl Chart {
                 y.and_then(|y| vertical(y, false)),
             ],
         };
-        // Each branch between the cell and a section is where another solid's lateral crosses: past
-        // it that solid's membership is the other one.
-        let across = |(mut a, mut b): (bool, bool), crossed: &[usize]| {
-            for &x in crossed {
-                match crossings[x].by {
-                    SolidSide::A => a = !a,
-                    SolidSide::B => b = !b,
-                }
+        // The chamber is the cylinder's inside, and past a branch it is on the other side of the
+        // other cylinder: a solid's membership turns there where that cylinder's sheet inside this
+        // one is a face of it.
+        let across = |(mut a, mut b): (bool, bool), crossed: &[(usize, usize)]| {
+            for &(x, p) in crossed {
+                let [of_a, of_b] = crossings[x].sheets[p];
+                a ^= of_a.there[0];
+                b ^= of_b.there[0];
             }
             (a, b)
         };

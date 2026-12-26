@@ -26,7 +26,7 @@ fn an_unnamed_meeting_of_an_ellipse_and_a_ruling_is_found() {
     let a = crate::boolean(&mut m, BoolKind::Cut, plate, across).expect("the blind bore")[0];
     let b = crate::tests::gusset(&mut m, crate::tests::SUNK, 30.0);
     let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let z = |v: i128| Rat::from_int(v);
     let class = |want: [Rat; 4]| {
         (0..setup.geom.len())
@@ -118,7 +118,7 @@ fn the_net_reads_the_two_edges_and_the_table() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
     let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (q, z) = (|n: i128, d: i128| Rat::new(n, d).unwrap(), Rat::from_int);
     let wc = (0..setup.geom.len())
         .find(|&c| {
@@ -210,19 +210,21 @@ fn the_net_reads_the_two_edges_and_the_table() {
     };
     let table = |keep: usize| {
         let mut geom = setup.geom.clone();
-        geom[wc].pair_points = met
+        let mut points = setup.points.clone();
+        for (rank, at) in met
             .iter()
             .filter(|p| nacre_exact::ruling_side_stated(&w, &cyls[1].def, p).signum() == 1)
             .take(keep)
             .enumerate()
-            .map(|(rank, at)| crate::planes::PairPointAt {
-                cyls: [0, 1],
-                rank,
-                at: at.clone(),
-            })
-            .collect();
+        {
+            let cyls = [0, 1];
+            points.insert((cyls, rank), at.clone());
+            geom[wc]
+                .pair_points
+                .push(crate::planes::PairPointName { cyls, rank });
+        }
         assert_eq!(geom[wc].pair_points.len(), keep);
-        let jd = Judge::new(&geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&geom, setup.standard, &setup.notes).stating(&points);
         circle_crosses_ruling(&jd, &cyls, wc, &circle, &long)
     };
     assert_eq!(

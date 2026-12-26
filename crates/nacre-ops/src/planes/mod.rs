@@ -709,22 +709,44 @@ pub(crate) struct WorkingCyl {
     pub(crate) crossings: Vec<LateralCrossing>,
 }
 
-/// **Where a lateral face of another solid crosses one of this class's** — the stretches of the
-/// curve the two cylinders share that lie on both faces, read with this cylinder first.
+/// **What this class and another share** — one record for the two, read with this cylinder first: the
+/// stretches of the curve the two cylinders share where a lateral face lies on one or the other
+/// about it, and which lie there.
 #[derive(Clone, Debug)]
 pub(crate) struct LateralCrossing {
     /// The other cylinder's class.
     pub(crate) other: usize,
-    /// Whose face crosses: what is on its two sides of the curve differs in this solid.
-    pub(crate) by: SolidSide,
     /// The two cylinders, this one first.
     pub(crate) pair: nacre_exact::cylinder_pair::Pair,
     pub(crate) curve: PairCurve,
-    /// The stretches of the curve on both faces.
+    /// The stretches of the curve lateral faces of the two classes share.
     pub(crate) pieces: Vec<CrossingPiece>,
+    /// **What each solid (`[A, B]`) has about each stretch**, as `pieces` lists them.
+    pub(crate) sheets: Vec<[Sheets; 2]>,
     /// **The named points of the curve**, by their rank: the vertices of the lower class's reading
     /// as it counts them, then the points the plane classes cut it at. One table for the two classes.
     pub(crate) named: std::sync::Arc<Vec<NamedPoint>>,
+}
+
+/// **Which of the four sheets about a stretch of two cylinders' curve a solid's lateral faces are** —
+/// each cylinder's surface, parted by the other: `[inside it, outside it]`. A face the stretch runs
+/// through the inside of is both of its cylinder's.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Sheets {
+    /// This cylinder's, inside the other and outside it.
+    pub(crate) here: [bool; 2],
+    /// The other's, inside this one and outside it.
+    pub(crate) there: [bool; 2],
+}
+
+impl Sheets {
+    /// The same sheets as the other class reads them.
+    pub(crate) fn exchanged(self) -> Self {
+        Sheets {
+            here: self.there,
+            there: self.here,
+        }
+    }
 }
 
 /// **A place along an axis** — one radical, or the stated number of a point of two cylinders' curve.

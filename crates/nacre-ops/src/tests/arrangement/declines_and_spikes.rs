@@ -11,7 +11,7 @@ fn axis_aligned_cubes_decline_nothing() {
     let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [1.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [1.0, 1.0, 2.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     for wc in 0..setup.geom.len() {
         let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
         assert!(tr.declined.is_empty(), "class {wc} declined: {tr:?}");
@@ -73,7 +73,7 @@ fn direction_families_partition_the_walls() {
             // class as the tracer finds them — so it re-runs the setup and the trace, then checks
             // the partition the collector would build.
             let setup = plane_index_setup(&m, acc, fin).expect("setup");
-            let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+            let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
             let trace_in = combinatorics::trace_input(
                 &m,
                 [(acc, &setup.inc_a), (fin, &setup.inc_b)],

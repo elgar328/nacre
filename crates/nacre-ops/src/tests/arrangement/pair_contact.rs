@@ -124,7 +124,7 @@ impl Laterals {
             &setup.planes,
             &setup.plane_ix,
             setup.n_a,
-            &Judge::new(&setup.geom, setup.standard, &setup.notes),
+            &Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points),
             &paid,
         )
         .expect("the gate passes");

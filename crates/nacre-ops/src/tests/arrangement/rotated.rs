@@ -241,7 +241,7 @@ fn rotated_tunnel_declines_nothing() {
     let a = tilt(&mut m, a, &[Axis::Z, Axis::X]);
     let b = tilt(&mut m, b, &[Axis::Z, Axis::X]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     for wc in 0..setup.geom.len() {
         let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
         assert!(

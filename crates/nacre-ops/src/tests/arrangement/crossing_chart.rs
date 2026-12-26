@@ -98,7 +98,8 @@ impl Body {
     }
 }
 
-/// A crossed class's part in a result: whose laterals cross it, and its faces, one word each ([`word`]).
+/// A crossed class's part in a result: whose laterals cross it, class by class, and its faces, one
+/// word each ([`word`]).
 pub(super) type Shape = (Vec<SolidSide>, String);
 
 /// A face by its boundary walks: `+` and `-` go round the cylinder, `o` does not.
@@ -169,13 +170,20 @@ pub(super) fn result_faces(
     whole.expect("the result's faces").0
 }
 
+/// The solids whose lateral faces cross at a stretch of `x`.
+fn crossed_by(x: &LateralCrossing) -> impl Iterator<Item = SolidSide> {
+    [SolidSide::A, SolidSide::B]
+        .into_iter()
+        .filter(|s| x.sheets.iter().any(|of| of[s.ix()].there != [false; 2]))
+}
+
 /// Every cell of every crossed cylinder's chart, against the solids: its middle just inside and
 /// just outside the cylinder says what is kept there and whether a face of the result is.
 pub(super) fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape> {
     let mut m = Model::new();
     let (sa, sb) = (a.build(&mut m), b.build(&mut m));
     let setup = plane_index_setup(&m, sa, sb).unwrap_or_else(|e| panic!("{name}: {e:?}"));
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let cyls = &setup.cyls;
     let (_, curved) = traced(&m, kind, [sa, sb], &setup, &jd)
         .unwrap_or_else(|e| panic!("{name}, {kind:?}: {e:?}"));
@@ -205,7 +213,7 @@ pub(super) fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape
         );
         let mut faces: Vec<String> = found.windings(&chart).iter().map(|w| word(w)).collect();
         faces.sort_unstable();
-        let by = cyls[k].crossings.iter().map(|x| x.by).collect();
+        let by = cyls[k].crossings.iter().flat_map(crossed_by).collect();
         shapes.push((by, faces.join(" ")));
     }
     shapes
@@ -945,7 +953,7 @@ fn a_touch_of_a_side_face_or_a_ray_in_a_faces_plane_is_no_answer() {
     let post = Prim::Rod([0.0; 3], Z, X, 1.0, 4.0).build(&mut m);
     let rod = Prim::Rod([-2.0, 0.0, 2.0], X, Z, 0.6, 4.0).build(&mut m);
     let setup = plane_index_setup(&m, post, rod).expect("the crossing is recorded");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let faces: Vec<CompFace> = result_faces(&m, BoolKind::Cut, [post, rod], &setup, &jd)
         .iter()
         .map(|f| crate::assembly::comp_face(&jd, &setup.cyls, f).expect("a face"))
@@ -1020,7 +1028,7 @@ fn a_point_a_side_face_names_is_on_the_boundary() {
             let mut m = Model::new();
             let (sa, sb) = (x.build(&mut m), y.build(&mut m));
             let setup = plane_index_setup(&m, sa, sb).expect("the crossing is recorded");
-            let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+            let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
             let holds = |p: V| match kind {
                 BoolKind::Fuse => x.holds(p) || y.holds(p),
                 BoolKind::Cut => x.holds(p) && !y.holds(p),
@@ -1085,7 +1093,7 @@ fn a_slanted_rim_is_read_on_the_ruling() {
     let pin = Prim::Rod([0.0, -2.0, 0.0], Y, X, 1.25, 4.0).build(&mut m);
     let solids = [post, pin];
     let setup = plane_index_setup(&m, solids[0], solids[1]).expect("the crossing is recorded");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let offered: Vec<_> = result_faces(&m, BoolKind::Cut, solids, &setup, &jd)
         .iter()
         .filter(|f| matches!(f.surf, ClassIx::Cyl(_)))
@@ -1127,7 +1135,7 @@ fn a_point_of_a_side_face_says_what_a_caps_centre_does() {
         let mut m = Model::new();
         let (sa, sb) = (host.build(&mut m), void.build(&mut m));
         let setup = plane_index_setup(&m, sa, sb).expect("an enclosed void");
-        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let cyls = &setup.cyls;
         let faces = result_faces(&m, BoolKind::Cut, [sa, sb], &setup, &jd);
         let (label, n) = crate::assembly::face_components(&jd, cyls, &faces).expect("components");
@@ -1889,7 +1897,7 @@ fn of_a_broken_cross<T>(
     let post = Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0).build(&mut m);
     let bar = Prim::Rod([-3.0, 0.0, 0.0], X, Z, 1.0, 6.0).build(&mut m);
     let setup = plane_index_setup(&m, post, bar).expect("the crossing is recorded");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (faces, curved) = traced(&m, kind, [post, bar], &setup, &jd).expect("traces");
     let (planes, ix) = (&setup.planes, &setup.plane_ix);
     let (mut faces, rims) = whole_result_faces(kind, &jd, &setup.cyls, faces, &curved, planes, ix)
@@ -1982,7 +1990,7 @@ fn pieces_that_do_not_chain_are_refused() {
             let mut setup = plane_index_setup(&m, post, bar).expect("the crossing is recorded");
             let ends = &mut setup.cyls[k].crossings[0].pieces[0].ends;
             ends.as_mut().expect("a piece between two points").reverse();
-            let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+            let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
             let (faces, curved) = traced(&m, kind, [post, bar], &setup, &jd).expect("traces");
             let (planes, ix) = (&setup.planes, &setup.plane_ix);
             let said = whole_result_faces(kind, &jd, &setup.cyls, faces, &curved, planes, ix);
@@ -2067,7 +2075,7 @@ fn an_edge_a_piece_crosses_inside_is_refused() {
     let steps = steps.build(&mut m);
     let low = Prim::Box([-1.0; 3], [1.0; 3]).build(&mut m);
     let setup = plane_index_setup(&m, steps, low).expect("flat solids");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // The class of the plane whose normal is along axis `k`, at `tenths` on it.
     let plane = |k: usize, tenths: i128| {
         let far = Rat::new(tenths, 10).expect("a height");
@@ -2125,14 +2133,17 @@ fn both_readings_of_a_crossing_name_its_pieces_alike() {
                     let x = low
                         .crossings
                         .iter()
-                        .find(|x| {
-                            let places = |x: &LateralCrossing| -> Vec<usize> {
-                                x.pieces.iter().map(|p| p.place).collect()
-                            };
-                            x.other == j && x.by != y.by && places(x) == places(y)
-                        })
+                        .find(|x| x.other == j)
                         .unwrap_or_else(|| panic!("{name}: the other class's record"));
                     assert!(x.pieces.iter().all(|p| p.local == p.place && p.same));
+                    let places = |x: &LateralCrossing| -> Vec<usize> {
+                        x.pieces.iter().map(|p| p.place).collect()
+                    };
+                    assert_eq!(places(x), places(y), "{name}");
+                    let exchanged: Vec<_> = (x.sheets.iter())
+                        .map(|of| of.map(crate::planes::Sheets::exchanged))
+                        .collect();
+                    assert_eq!(exchanged, y.sheets, "{name}");
                     // The curve, solved again as the higher class states it.
                     let pair = Pair::new(&high.def, &low.def);
                     let curve = pair.curve();
@@ -2348,10 +2359,10 @@ fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
             let n = pieces.len();
             let x = LateralCrossing {
                 other: 1,
-                by: SolidSide::B,
                 pair: pair.clone(),
                 curve: curve.clone(),
                 pieces: Vec::new(),
+                sheets: Vec::new(),
                 named: Default::default(),
             };
             let mut loops_seen = 0;

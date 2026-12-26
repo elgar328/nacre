@@ -654,17 +654,12 @@ pub(super) fn self_touch_reject(
         // What it leans on for a point no face has inside: two edges touching there that bound faces
         // on one surface keep it as that surface's corner, and `NonManifoldVertex` names it; two that
         // bound none have it on two plane classes, which `CylinderPairContact` refuses before.
-        //
-        // One pair of cylinders is recorded once for each two faces of it that meet, all of them with
-        // the same points.
-        let mut pairs: Vec<(usize, &crate::planes::LateralCrossing)> = cyls
+        let pairs: Vec<(usize, &crate::planes::LateralCrossing)> = cyls
             .iter()
             .enumerate()
             .flat_map(|(k, c)| c.crossings.iter().map(move |x| (k, x)))
             .filter(|(k, x)| *k < x.other)
             .collect();
-        pairs.sort_by_key(|(k, x)| (*k, x.other));
-        pairs.dedup_by_key(|(k, x)| (*k, x.other));
         let corners: std::collections::HashSet<(NodeId, ClassIx)> = if pairs.is_empty() {
             std::collections::HashSet::new()
         } else {

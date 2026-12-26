@@ -310,7 +310,7 @@ fn a_point_on_a_shared_ruling_is_on_the_boundary() {
         };
         let b = second.build(&mut m);
         let setup = plane_index_setup(&m, a, b).expect("the crossing is recorded");
-        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         // Each class's chart of the pair, by the side it is on: the post's in the difference, both in
         // the common part.
         for kind in [BoolKind::Cut, BoolKind::Common] {

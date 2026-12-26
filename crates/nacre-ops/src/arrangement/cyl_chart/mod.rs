@@ -464,14 +464,17 @@ impl Chart {
 
     /// **The sections a cell lies between, and the branches between it and each** — below, above.
     /// A present crossing runs between a face's ends, which are sections, so there is one either way.
-    fn bay(&self, cell: &Cell) -> Option<[(usize, Vec<usize>); 2]> {
+    #[allow(clippy::type_complexity)]
+    fn bay(&self, cell: &Cell) -> Option<[(usize, Vec<(usize, usize)>); 2]> {
         let order = &self.slabs[cell.slab];
         let to = |mut it: Box<dyn Iterator<Item = usize> + '_>| {
             let mut crossed = Vec::new();
             it.find_map(|l| match self.lines[l] {
                 Line::Section(c) => Some(c),
-                Line::Branch { crossing, .. } => {
-                    crossed.push(crossing);
+                Line::Branch {
+                    crossing, piece, ..
+                } => {
+                    crossed.push((crossing, piece));
                     None
                 }
             })

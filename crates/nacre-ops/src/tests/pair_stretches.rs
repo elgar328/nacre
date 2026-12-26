@@ -125,7 +125,11 @@ impl Fixture {
             .collect();
         let named =
             named_points(&both, &self.low.curve, &planes, [a.def, b.def]).expect("points alone");
-        let low = stretches(&both[0], &self.low, &named).expect("read");
+        let low: Vec<CrossingPiece> = stretches(&self.low, &named)
+            .expect("read")
+            .into_iter()
+            .map(|s| s.piece)
+            .collect();
         let high = mirrored(&self.low, &self.high, &named, &low).expect("one curve");
         (named, [low, high])
     }
@@ -400,10 +404,10 @@ fn a_joined_piece_is_its_stretches_one_after_another() {
                 let r = f.reading(k);
                 let x = LateralCrossing {
                     other: 1 - k,
-                    by: SolidSide::B,
                     pair: r.pair.clone(),
                     curve: r.curve.clone(),
                     pieces: pieces.clone(),
+                    sheets: vec![Default::default(); pieces.len()],
                     named: named.clone(),
                 };
                 f.cyls[k].crossings = vec![x];
@@ -500,20 +504,23 @@ fn a_place_two_curves_share_on_a_class_is_refused() {
             for (k, other, r) in [(0, other, &low), (other, 0, &high)] {
                 cyls[k].crossings.push(LateralCrossing {
                     other,
-                    by: crate::planes::SolidSide::B,
                     pair: r.pair.clone(),
                     curve: r.curve.clone(),
                     pieces: Vec::new(),
+                    sheets: Vec::new(),
                     named: named.clone(),
                 });
             }
         }
-        state_pair_points(&cyls, &mut geom).map(|()| {
+        state_pair_points(&cyls, &mut geom).map(|at| {
             geom.iter()
                 .map(|p| {
                     p.pair_points
                         .iter()
-                        .map(|p| (p.cyls, p.rank, p.at[0].nearest_f64().unwrap()))
+                        .map(|p| {
+                            let [x, ..] = &at[&(p.cyls, p.rank)];
+                            (p.cyls, p.rank, x.nearest_f64().unwrap())
+                        })
                         .collect::<Vec<_>>()
                 })
                 .collect::<Vec<_>>()

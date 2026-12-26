@@ -450,7 +450,7 @@ fn a_proved_side_is_the_judges_side() {
     .unwrap();
     let setup =
         crate::arrangement::plane_index_setup(&m, cube, moved).expect("no cylinder, no gate");
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // The cube's planes by their world names: `x = k`, `y = k`, `z = k` for k ∈ {0, 1}.
     let class_at = |axis: usize, k: i128| {
         (0..setup.geom.len())

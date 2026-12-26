@@ -41,6 +41,9 @@ pub(crate) struct PlaneSetup {
     /// the record's own proposition false and break the `debug_assert`s that lean on it. See
     /// [`Tangency`].
     pub(crate) tangencies: Vec<Tangency>,
+    /// **Where the points of two cylinders' curves are** — every named point of every recorded
+    /// crossing ([`crate::planes::NamedPoint`]), for the [`Judge`] that reads a name of one.
+    pub(crate) points: nacre_judge::predicate::PairPoints,
     /// How this operation judges, and where its evidence goes — the two facts that belong to the
     /// operation rather than to any one plane. The caller pairs them with a table to make a
     /// [`Judge`].
@@ -73,7 +76,7 @@ pub(crate) fn plane_index_setup(
             &paid,
         )?;
         pair_contact::record_crossings(model, &setup, &mut cyls, &pairs)?;
-        pair_contact::state_pair_points(&cyls, &mut setup.geom)?;
+        setup.points = pair_contact::state_pair_points(&cyls, &mut setup.geom)?;
         setup.cyls = cyls;
         setup.tangencies = tangencies;
     }
@@ -144,6 +147,7 @@ pub(crate) fn plane_index_setup_inner(
             plane_ix,
             class_owner,
             cyls: Vec::new(),
+            points: Default::default(),
             tangencies: Vec::new(),
             standard,
             notes,

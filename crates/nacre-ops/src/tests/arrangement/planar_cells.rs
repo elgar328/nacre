@@ -62,7 +62,7 @@ fn a_seated_cap_emits_its_boundary_with_the_right_body_side() {
     let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [1.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [1.0, 1.0, 2.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
 
     // The shared class z=1: the class both solids seat a cap on.
     let wc = (0..setup.geom.len())
@@ -484,7 +484,7 @@ fn coincident_cap_edges_merge_by_footprint() {
         let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [1.0, 1.0, 1.0]);
         let b = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [1.0, 1.0, 2.0]);
         let setup = plane_index_setup(&m, a, b).unwrap();
-        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
         let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
         let merged = merge_coincident(&jd, &tr.segs, wc, &Aliases::default()).expect("merge");
@@ -505,7 +505,7 @@ fn coincident_cap_edges_merge_by_footprint() {
         let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
         let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
         let setup = plane_index_setup(&m, a, b).unwrap();
-        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
         let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
         let merged = merge_coincident(&jd, &tr.segs, wc, &Aliases::default()).expect("merge");
@@ -534,7 +534,7 @@ fn split_cuts_the_cross_into_the_right_pieces() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
     let merged = merge_coincident(&jd, &tr.segs, wc, &Aliases::default()).expect("merge");
@@ -615,7 +615,7 @@ fn partial_overlap_is_resolved() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [2.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [3.0, 1.0, 1.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
     let merged = merge_coincident(&jd, &tr.segs, wc, &Aliases::default()).expect("merge");
@@ -669,7 +669,7 @@ fn a_circle_meeting_a_ruling_at_no_named_point_is_refused() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
     let merged = merge_coincident(&jd, &tr.segs, wc, &Aliases::default()).expect("merge");
@@ -771,7 +771,7 @@ fn the_cross_arrangement_has_six_cells() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
     let merged = merge_coincident(&jd, &tr.segs, wc, &Aliases::default()).expect("merge");
@@ -893,7 +893,7 @@ fn cell_labels_propagate_and_match_footprints() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
     let merged = merge_coincident(&jd, &tr.segs, wc, &Aliases::default()).expect("merge");
@@ -952,7 +952,7 @@ fn a_straddle_drives_the_above_bit_and_seated_wins() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [1.0, 1.0, 2.0]);
     let b = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [1.0, 1.0, 2.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // a passes through z=1 (no seated face); find the class b caps at z=1.
     let wc = (0..setup.geom.len())
         .find(|&c| {
@@ -1009,7 +1009,7 @@ fn boolean_keep_and_result_faces_on_the_cross() {
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
     let setup = plane_index_setup(&m, a, b).unwrap();
-    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
     let merged = merge_coincident(&jd, &tr.segs, wc, &Aliases::default()).expect("merge");

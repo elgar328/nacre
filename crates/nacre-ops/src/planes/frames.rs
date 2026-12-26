@@ -72,17 +72,17 @@ pub(crate) struct WorkingPlane {
     /// measured, a box whose corner lies on a wall exactly (`3·0.1 = 0.3`) was judged off it and
     /// the common refused.
     pub(crate) name_ints: Option<nacre_judge::predicate::NameInts>,
-    /// **The points of two cylinders' curves on this class** ([`super::NamedPoint`]) — what a
-    /// [`crate::combinatorics::NodeKind::PairPoint`] on it is stated by.
-    pub(crate) pair_points: Vec<PairPointAt>,
+    /// **The points of two cylinders' curves on this class** ([`super::NamedPoint`]), by name; where
+    /// each is, the operation's one table says ([`crate::combinatorics::pair_point_at`]).
+    pub(crate) pair_points: Vec<PairPointName>,
 }
 
-/// One point of [`WorkingPlane::pair_points`]: the name's cylinder classes and rank, and where it is.
-#[derive(Clone, Debug)]
-pub(crate) struct PairPointAt {
+/// The name of a point of two cylinders' curve — a [`crate::combinatorics::NodeKind::PairPoint`]'s
+/// cylinder classes, the lower first, and rank.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PairPointName {
     pub(crate) cyls: [usize; 2],
     pub(crate) rank: usize,
-    pub(crate) at: [nacre_exact::NumDef; 3],
 }
 
 impl WorkingPlane {
