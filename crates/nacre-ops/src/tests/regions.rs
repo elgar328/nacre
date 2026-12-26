@@ -118,6 +118,7 @@ fn a_walk_short_of_a_whole_piece_is_refused() {
     let of_piece = |local| crate::arrangement::pair_contact::whole_piece(&pair, &curve, local);
     let x = LateralCrossing {
         other: 1,
+        own: Default::default(),
         named: Default::default(),
         pieces: vec![of_piece(0), of_piece(1)],
         sheets: vec![Default::default(); 2],

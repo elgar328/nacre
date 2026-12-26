@@ -119,6 +119,12 @@ fn a_point_on_two_cylinders_is_never_one_component() {
     assert_eq!(al.union_point(three(2), on(1)), Err(TwoCylinders));
     assert_eq!(al.learned(), learned, "a refused union is not learnt");
     assert!(!al.one_point(on(0), on(1)));
+    // Nor has a point of two cylinders' curve a second name, whichever component meets the other.
+    let pair = NodeId::pair_point([0, 1], 0);
+    for (x, y) in [(pair, three(5)), (three(5), pair), (pair, on(0))] {
+        assert_eq!(al.union_point(x, y), Err(TwoCylinders));
+    }
+    assert_eq!(al.learned(), learned, "nor is that learnt");
     // Another table put a corner of the same point on cylinder 1.
     let mut other = Aliases::default();
     other.union_point(three(3), on(1)).expect("one cylinder");

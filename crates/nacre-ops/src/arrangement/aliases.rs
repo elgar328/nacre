@@ -509,9 +509,7 @@ impl Aliases {
             }
             NodeKind::Pierce { .. } => 0,
             NodeKind::ThreePlane(_) => 2,
-            // Every other name of a point is of two planes or three, and one that two planes hold is
-            // refused before a class is traced (`pair_contact`). A rank would let it stand for a
-            // pierce name, and `join_points` tells two cylinders by the representatives' pierce names.
+            // `join_points` makes no union with such a point.
             NodeKind::PairPoint { .. } => {
                 unreachable!("a point of two cylinders' curve has a second name: {n:?}")
             }
@@ -537,7 +535,8 @@ impl Aliases {
     /// component holding a pierce name is represented by one (`rep_rank` puts every pierce name
     /// before every three-plane one), and every pierce name of a component stands on its
     /// representative's cylinder — this refusal is what keeps it so — so two components stand on
-    /// two cylinders exactly when their representatives do. Such a point is a corner of two planes
+    /// two cylinders exactly when their representatives do — or when one is a point of two cylinders'
+    /// curve, whose only name that is. Such a point is a corner of two planes
     /// and two cylinders, which no road builds: the union is not made and does not count as learnt, and the caller
     /// says what that means — a seed keeps the names apart, a road that proved them one point
     /// refuses the boolean.
@@ -546,11 +545,12 @@ impl Aliases {
         if ra == rb {
             return Ok(());
         }
-        if let (Some((_, ca, _)), Some((_, cb, _))) = (
-            combinatorics::pierce_name(ra),
-            combinatorics::pierce_name(rb),
-        ) && ca != cb
-        {
+        let two_cylinders = match (ra.kind(), rb.kind()) {
+            (NodeKind::PairPoint { .. }, _) | (_, NodeKind::PairPoint { .. }) => true,
+            (NodeKind::Pierce { cyl: ca, .. }, NodeKind::Pierce { cyl: cb, .. }) => ca != cb,
+            _ => false,
+        };
+        if two_cylinders {
             return Err(TwoCylinders);
         }
         self.joined += 1;

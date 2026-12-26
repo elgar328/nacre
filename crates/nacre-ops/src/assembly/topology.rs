@@ -200,17 +200,15 @@ pub(crate) fn face_components(
     // read off the kind of bound ([`Bound::on`] — the first reader of a whole circle's key, so a
     // circle spelled on the wrong face kind is named here, before anything is grouped).
     let mut rims: BTreeMap<(usize, usize), Vec<(usize, RimSpoke)>> = BTreeMap::new();
-    // **A closed piece of two cylinders' curve** is keyed by its name. No piece, closed or a ring's,
-    // has a star to ask: two laterals of two solids cross along it, and an operation keeps one side
-    // of each.
-    let mut whole: BTreeMap<PieceName, Vec<usize>> = BTreeMap::new();
+    // **A closed piece of two cylinders' curve** is keyed by its name.
+    let mut whole: BTreeMap<PieceName, Vec<(usize, bool)>> = BTreeMap::new();
     for (i, lf) in faces.iter().enumerate() {
         let bounds = std::iter::once((&lf.outer, true)).chain(lf.inner.iter().map(|b| (b, false)));
         for (b, outer) in bounds {
             let (key, spoke) = match b.on(lf.surf)? {
                 FaceBound::Ring(_) => continue,
-                FaceBound::Piece { name, .. } => {
-                    whole.entry(name).or_default().push(i);
+                FaceBound::Piece { name, forward } => {
+                    whole.entry(name).or_default().push((i, forward));
                     continue;
                 }
                 FaceBound::Cap { cyl, plane } if outer => ((cyl, plane), RimSpoke::CapInside),
@@ -246,8 +244,18 @@ pub(crate) fn face_components(
                     join(a, b);
                 }
             }
-            // As a closed piece below: no star of a piece has more than two faces.
-            (_, NodeEdge::Piece(_)) => return Err(reject(RejectReason::CylinderStagesDisagree)),
+            (_, NodeEdge::Piece(name)) => {
+                let on: Vec<(usize, bool)> = us
+                    .iter()
+                    .map(|u| match u.wall() {
+                        Wall::Piece { forward, .. } => (u.face, forward),
+                        _ => unreachable!("a piece's key is of a piece"),
+                    })
+                    .collect();
+                for (a, b) in piece_star(cyls, faces, *name, &on)? {
+                    join(a, b);
+                }
+            }
             (_, NodeEdge::Line(_)) => {
                 for (a, b) in line_star(jd, cyls, faces, us)? {
                     join(a, b);
@@ -266,12 +274,16 @@ pub(crate) fn face_components(
             }
         }
     }
-    for us in whole.values() {
+    for (name, us) in &whole {
         match us[..] {
             // An open shell, which the closed-shell guard names.
             [_] => {}
-            [a, b] => join(a, b),
-            _ => return Err(reject(RejectReason::CylinderStagesDisagree)),
+            [a, b] => join(a.0, b.0),
+            _ => {
+                for (a, b) in piece_star(cyls, faces, *name, us)? {
+                    join(a, b);
+                }
+            }
         }
     }
     let mut label: HashMap<usize, usize> = HashMap::new();
@@ -635,4 +647,49 @@ fn ruling_spokes(
     })
     .or_reject()?;
     Ok(placed.into_iter().map(|(_, _, spoke)| spoke).collect())
+}
+
+/// **The faces round a piece of two cylinders' curve, two and two** — `on` is each with whether it
+/// walks the piece the way its name does, material on its left. More than two faces are the four sheets
+/// of the two cylinders, of two bodies that meet along the piece or of one that touches itself there.
+///
+/// The two surfaces part the space about the piece into four chambers, in or out of each cylinder, and
+/// each chamber of a body is bounded by a sheet of each. So the two faces of one chamber are of one
+/// body: a face bounds its cylinder's inside where it is not flipped, and is itself inside the other
+/// cylinder where that is on the left of a walk along `n × n′` ([`crate::planes::LateralCrossing::runs_along`]).
+/// Two cylinders that only touch along the piece leave two faces on it at most: with all four sheets the
+/// boolean is refused before ([`crate::arrangement::cyl_chart::emit_lateral`]).
+fn piece_star(
+    cyls: &[crate::planes::WorkingCyl],
+    faces: &[LocalFace],
+    name: PieceName,
+    on: &[(usize, bool)],
+) -> Result<Vec<(usize, usize)>, BoolError> {
+    let stages = || reject(RejectReason::CylinderStagesDisagree);
+    let [low, _] = name.cyls();
+    let (x, piece) = cyls[low].piece_named(name).ok_or_else(stages)?;
+    let along = x.runs_along(piece.local).ok_or_else(stages)?;
+    // The faces of each chamber: in the lower cylinder, in the higher.
+    let mut chambers: BTreeMap<[bool; 2], Vec<usize>> = BTreeMap::new();
+    for &(f, forward) in on {
+        let ClassIx::Cyl(k) = faces[f].surf else {
+            return Err(stages());
+        };
+        let in_own = !faces[f].flip;
+        // The product of the two normals turns round with their order.
+        let in_other = (along == (k == low)) == forward;
+        let at = if k == low {
+            [in_own, in_other]
+        } else {
+            [in_other, in_own]
+        };
+        chambers.entry(at).or_default().push(f);
+    }
+    chambers
+        .into_values()
+        .map(|two| match two[..] {
+            [a, b] => Ok((a, b)),
+            _ => Err(stages()),
+        })
+        .collect()
 }

@@ -1025,7 +1025,7 @@ fn assert_same_reading(
     use crate::combinatorics::Carrier;
     for lp in loops {
         match lp {
-            LateralLoop::Piece(_) => panic!("an operand has no edge on two cylinders"),
+            LateralLoop::Piece(_) => panic!("no operand here has an edge on two cylinders"),
             LateralLoop::Rim(c) => {
                 let w = jd.world_rat(*c).expect("stated");
                 assert_eq!(a.height(def, &w), b.height(def, &w), "rim {c}");

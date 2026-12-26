@@ -86,12 +86,19 @@ fn circle_spans(
     // two rims and its holes are its loops (`combinatorics::lateral_cycles`); a panel or a chain
     // rim is a cycle like a hole, carved out of an outer answer that may be **absent** rather than
     // out of a whole trace.
-    let shape = lateral_shape(jd, fl, def, cyl)?;
+    let shape = lateral_shape(jd, cyls, fl, def, cyl)?;
     let mut rings: Vec<(bool, &combinatorics::NamedRing)> = Vec::with_capacity(shape.cycles.len());
     for (inner, ring) in &shape.cycles {
-        // A one-edge loop whose far face is a cylinder is two laterals meeting: a cylinder pair,
-        // not this road's. It has no ring to walk, so it declines rather than passing unread.
+        // A closed piece of another cylinder's curve has no ring to walk: [`trace_by_points`] reads it.
+        if matches!(ring, combinatorics::LoopRing::Piece { .. }) {
+            continue;
+        }
         rings.push((*inner, ring.poly().ok_or(DeclineKind::CylFaceHole)?));
+    }
+    if has_piece(&shape) {
+        return trace_by_points(
+            jd, cyls, cf, def, wc, cyl, world, &coeffs, &shape, &rings, ties,
+        );
     }
     let read = trace_on_face(
         jd, cyls, cf, def, wc, cyl, world, &coeffs, &shape, &rings, ties,
@@ -103,6 +110,170 @@ fn circle_spans(
     } else {
         read
     }
+}
+
+/// **Does another cylinder bound this lateral face** — by an edge the two share, or a corner on
+/// their curve? What it leaves on a class is then cut at points and asked ([`trace_by_points`],
+/// `rulings::rulings_by_points`): the walks of the other faces read a cycle by its sections and rulings.
+pub(super) fn has_piece(shape: &LateralShape) -> bool {
+    use combinatorics::LoopRing;
+    shape.cycles.iter().any(|(_, r)| match r {
+        LoopRing::Piece { .. } => true,
+        LoopRing::Poly(nr) => {
+            (nr.walls.iter()).any(|w| matches!(w, combinatorics::Wall::Piece { .. }))
+                || nr.triples.iter().any(|&n| combinatorics::is_pair_point(n))
+        }
+        _ => false,
+    })
+}
+
+/// **The trace of a lateral another cylinder bounds** ([`has_piece`]) — the class's section cut at
+/// every point the face's boundary has on it: the meets with the boundary's sections and rulings, the
+/// ends of its arcs on the class, and the points the class has on this cylinder's curves
+/// ([`WorkingPlane::pair_points`]). Between two of them the boundary meets the section nowhere or runs
+/// along it, so the middle of the part answers for it ([`combinatorics::loop_parity`]) — the rule a
+/// stretch of two cylinders' curve is read by (`pair_contact::crossings`). A part on the boundary is
+/// a graze of the arc that lies over it, and `CylSpan` where none does.
+///
+/// Two names at one place are one point, handed out as `ties`.
+#[allow(clippy::too_many_arguments)]
+fn trace_by_points(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    cf: &crate::planes::CylFaceInfo,
+    def: &nacre_topo::CylinderRat,
+    wc: usize,
+    cyl: usize,
+    world: &crate::planes::WorldName,
+    coeffs: &[Rat; 4],
+    shape: &LateralShape,
+    rings: &[(bool, &combinatorics::NamedRing)],
+    ties: &mut Vec<(NodeId, NodeId)>,
+) -> Result<Vec<CircleSpan>, DeclineKind> {
+    use crate::combinatorics::Wall;
+    use nacre_geom::intersect::RingSide;
+    let up = crate::planes::plus_t_is_above(world, def);
+    let loops = lateral_loops(jd, cyls, shape, rings)?;
+    if let Some(&(_, above)) = shape.rims.iter().find(|r| r.0 == wc) {
+        let on = CylOnClass::Grazes {
+            body_above: if above { up } else { !up },
+        };
+        return Ok(vec![CircleSpan { arc: None, on }]);
+    }
+    let mut names: Vec<NodeId> = Vec::new();
+    // The boundary's arcs on this class, counter-clockwise, and what the face does there.
+    let mut runs: Vec<([NodeId; 2], CylOnClass)> = Vec::new();
+    for &c in shape.sections.iter().filter(|&&c| c != wc) {
+        match combinatorics::rim_crossings(jd, def, wc, c, cyl) {
+            Some(Some(r)) => names.extend(r),
+            Some(None) => {}
+            None => return Err(DeclineKind::ObliqueSection),
+        }
+    }
+    for (_, nr) in rings {
+        let n = nr.walls.len();
+        for i in 0..n {
+            let ends = [nr.triples[i], nr.triples[(i + 1) % n]];
+            match nr.walls[i] {
+                Wall::Arc { ccw, plane, .. } if plane == wc => {
+                    names.extend(ends);
+                    let on = CylOnClass::Grazes {
+                        body_above: ((cf.orient_sign > 0) == ccw) == up,
+                    };
+                    runs.push((if ccw { ends } else { [ends[1], ends[0]] }, on));
+                }
+                Wall::Ruling { side, plane, .. } => names.push(
+                    combinatorics::crossing_on_ruling(jd, def, wc, plane, cyl, side).map_err(
+                        |e| match e {
+                            combinatorics::RulingNameFail::Width => DeclineKind::Width,
+                            combinatorics::RulingNameFail::Undecided => DeclineKind::CylSpan,
+                            combinatorics::RulingNameFail::NoCrossing => {
+                                DeclineKind::CylHoleFeature
+                            }
+                        },
+                    )?,
+                ),
+                _ => {}
+            }
+        }
+    }
+    for p in &jd.planes[wc].pair_points {
+        if p.cyls.contains(&cyl) {
+            names.push(NodeId::pair_point(p.cyls, p.rank));
+        }
+    }
+    names.sort_unstable();
+    names.dedup();
+    let groups = combinatorics::theta_groups(jd, cyl, def, &names).map_err(theta_decline)?;
+    for g in &groups {
+        for &i in &g[1..] {
+            ties.push((names[g[0]], names[i]));
+        }
+    }
+    let frame = nacre_exact::cylinder_pair::Frame::new(def);
+    // The middle of the part between two rulings — of the whole trace, one point.
+    let ask = |ends: Option<[&nacre_exact::cylinder_pair::Ruling; 2]>| {
+        let at = frame.ruling_between(ends);
+        let z = frame.height_of(coeffs, &at).ok_or(DeclineKind::Width)?;
+        let p = frame.point(&at, &z);
+        let x = combinatorics::StatedPoint::new(def, &frame, &p);
+        combinatorics::loop_parity(jd, def, &loops, &x).map_err(|_| DeclineKind::CylSpan)
+    };
+    if groups.is_empty() {
+        return match ask(None)? {
+            RingSide::Inside => Ok(vec![CircleSpan {
+                arc: None,
+                on: CylOnClass::Crosses,
+            }]),
+            RingSide::Outside => Ok(Vec::new()),
+            RingSide::OnBoundary => Err(DeclineKind::CylSpan),
+        };
+    }
+    let group_of = |x: NodeId| {
+        (groups.iter())
+            .position(|g| g.iter().any(|&i| names[i] == x))
+            .expect("an arc's ends are among the names")
+    };
+    let rulings = groups
+        .iter()
+        .map(|g| {
+            combinatorics::stated_coords(jd, cyl, def, names[g[0]]).map(|p| frame.ruling_of(&p).0)
+        })
+        .collect::<Option<Vec<_>>>()
+        .ok_or(DeclineKind::Width)?;
+    let n = groups.len();
+    let mut carved = Vec::new();
+    for k in 0..n {
+        let next = (k + 1) % n;
+        let on = match ask(Some([&rulings[k], &rulings[next]]))? {
+            RingSide::Inside => Some(CylOnClass::Crosses),
+            RingSide::Outside => None,
+            RingSide::OnBoundary => {
+                // Part `k` is past the arc's start by less than the arc's parts: from 1 to all `n`,
+                // where it ends at the point it starts at.
+                let run = runs.iter().find(|([a, b], _)| {
+                    let (a, b) = (group_of(*a), group_of(*b));
+                    (k + n - a) % n < (b + n - a - 1) % n + 1
+                });
+                Some(run.ok_or(DeclineKind::CylSpan)?.1)
+            }
+        };
+        carved.push((k, next, on));
+    }
+    if n == 1 {
+        return Ok(carved[0]
+            .2
+            .map(|on| vec![CircleSpan { arc: None, on }])
+            .unwrap_or_default());
+    }
+    let carved: Vec<Carved> = carved
+        .into_iter()
+        .map(|(a, b, on)| Carved {
+            arc: [names[groups[a][0]], names[groups[b][0]]],
+            on,
+        })
+        .collect();
+    assemble_spans(jd, cyl, def, &carved, None, ties)
 }
 
 /// **What a lateral face leaves on a plane class not along its axis** — the extents of the class's
@@ -239,7 +410,8 @@ fn trace_on_face(
 /// **The face's boundary as loops on its chart** — what [`combinatorics::loop_parity`] reads: each
 /// rim (closed or split into arcs) as its plane class, every other cycle — the polygon rings
 /// [`trace_on_face`] was handed, a lateral's cycles that are no rim — as its edges
-/// ([`combinatorics::ring_edges`], with no plane — a lateral's corners are pierce names).
+/// ([`combinatorics::ring_edges`], with no plane — a lateral's corners are pierce names), and every
+/// edge on another cylinder, in a ring or closed by itself, as the piece of the two's curve it is.
 pub(super) fn lateral_loops(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -257,8 +429,30 @@ pub(super) fn lateral_loops(
             combinatorics::ring_edges(jd, cyls, &nr.triples, &nr.walls, None)
                 .map_err(|_| DeclineKind::CylSpan)?,
         ));
+        for w in &nr.walls {
+            if let crate::combinatorics::Wall::Piece { name, .. } = *w {
+                loops.push(piece_loop(cyls, shape.cyl, name)?);
+            }
+        }
+    }
+    for (_, r) in &shape.cycles {
+        if let combinatorics::LoopRing::Piece { name } = *r {
+            loops.push(piece_loop(cyls, shape.cyl, name)?);
+        }
     }
     Ok(loops)
+}
+
+/// A named piece of cylinder `cyl`'s curve with another, as a loop of a face on it.
+fn piece_loop(
+    cyls: &[crate::planes::WorkingCyl],
+    cyl: usize,
+    name: crate::planes::PieceName,
+) -> Result<combinatorics::LateralLoop, DeclineKind> {
+    let (x, p) = cyls[cyl].piece_named(name).ok_or(DeclineKind::CylSpan)?;
+    Ok(combinatorics::LateralLoop::Piece(Box::new(
+        combinatorics::PieceLoop::of(x, &p),
+    )))
 }
 
 /// **What the trace's uncarved part answers** — one point of it, asked of the face's loops.
@@ -491,6 +685,7 @@ fn middle_direction(
 /// statement, or a rim whose side its face's other boundary does not decide.
 pub(super) fn lateral_shape(
     jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
     fl: &combinatorics::FaceLoops,
     def: &nacre_topo::CylinderRat,
     cyl: usize,
@@ -522,7 +717,7 @@ pub(super) fn lateral_shape(
                 // ring stays as the model has it (`combinatorics::FaceLoops::cycles`): «is this a
                 // rim» is a question about the face's shape, asked here, where both lateral roads
                 // read it — a different question from the gate's whole rim
-                // (`planes::cyl_gate::only_whole_rims`).
+                // (`planes::cyl_gate::rims_of`).
                 if let Some(nr) = ring.poly()
                     && let Some(plane) = arcs_on_one_class(&nr.walls)
                 {
@@ -548,9 +743,10 @@ pub(super) fn lateral_shape(
     }
     let rims = rims
         .iter()
-        .map(|&c| Ok((c, rim_side(jd, cyl, def, c, &rims, &rest)?)))
+        .map(|&c| Ok((c, rim_side(jd, cyls, cyl, def, c, &rims, &rest)?)))
         .collect::<Result<Vec<_>, DeclineKind>>()?;
     Ok(LateralShape {
+        cyl,
         rims,
         sections,
         cycles: rest,
@@ -575,6 +771,7 @@ pub(super) fn lateral_shape(
 /// whose point the order needs and `Rat` cannot state.
 fn rim_side(
     jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
     cyl: usize,
     def: &nacre_topo::CylinderRat,
     c: usize,
@@ -605,13 +802,58 @@ fn rim_side(
     }
     for nr in rest.iter().filter_map(|(_, ring)| ring.poly()) {
         for &n in &nr.triples {
+            // A point of two cylinders has no section to order by, and coordinates.
+            if combinatorics::is_pair_point(n) {
+                let at = combinatorics::pair_point_at(jd, n).ok_or(DeclineKind::CylSpan)?;
+                note(stand_at(def, &w, at)?)?;
+                continue;
+            }
             let realize = || combinatorics::exact_point(jd, cyl, def, n).ok();
             let section = combinatorics::section_of(jd, def, n).ok_or(DeclineKind::CylSpan)?;
             let x = combinatorics::ChartPoint::lazy(section, &realize);
             note(x.order(&w, def).ok_or(DeclineKind::CylSpan)?)?;
         }
     }
+    // A piece of another cylinder's curve, by one point inside it: a closed one has no corner.
+    for (_, ring) in rest {
+        let names: Vec<crate::planes::PieceName> = match ring {
+            combinatorics::LoopRing::Piece { name } => vec![*name],
+            combinatorics::LoopRing::Poly(nr) => nr
+                .walls
+                .iter()
+                .filter_map(|w| match w {
+                    crate::combinatorics::Wall::Piece { name, .. } => Some(*name),
+                    _ => None,
+                })
+                .collect(),
+            _ => vec![],
+        };
+        for name in names {
+            let (x, p) = cyls[cyl].piece_named(name).ok_or(DeclineKind::CylSpan)?;
+            let Some(leg) = p.run.legs().first() else {
+                continue;
+            };
+            let between = leg.ends.as_ref().map(|[a, b]| [a, b]);
+            let at = x.pair.frame().ruling_between(between);
+            let at = (x.pair.point_on(leg.branch.upper, &at)).ok_or(DeclineKind::CylSpan)?;
+            note(stand_at(def, &w, &at)?)?;
+        }
+    }
     side.ok_or(DeclineKind::CylSpan)
+}
+
+/// Where a point of the cylinder stands to a section of it, along the axis.
+fn stand_at(
+    def: &nacre_topo::CylinderRat,
+    w: &[Rat; 4],
+    at: &[nacre_exact::NumDef; 3],
+) -> Result<core::cmp::Ordering, DeclineKind> {
+    let side = nacre_exact::plane_side_stated(w, at);
+    match nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &def.dir()) {
+        nacre_exact::Orient::Positive => Ok(side.into()),
+        nacre_exact::Orient::Negative => Ok((-side).into()),
+        nacre_exact::Orient::Zero => Err(DeclineKind::CylSpan),
+    }
 }
 
 /// The one plane class every wall of a ring is an arc on, `None` when a wall is not an arc or two

@@ -114,7 +114,7 @@ fn cyl_rows_gives_one_row_per_lateral_face() {
     let rows = cyl_rows(&setup.planes, &setup.plane_ix).expect("rows");
     let spans: Vec<[f64; 2]> = rows
         .iter()
-        .map(|r| [r.reach[0].to_f64(), r.reach[1].to_f64()])
+        .map(|r| r.reach.expect("a stated span").map(|t| t.to_f64()))
         .collect();
     assert_eq!(
         spans,

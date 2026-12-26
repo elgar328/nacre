@@ -42,7 +42,13 @@ pub(crate) fn side_of(
 ) -> Option<i8> {
     match n.kind() {
         NodeKind::ThreePlane(t) => Some(jd.orient3d(t[0], t[1], t[2], q)),
-        NodeKind::PairPoint { .. } => pair_point_side(jd, n, q),
+        // A class the gate proved beside either cylinder's lateral faces has the point on that side —
+        // the names asked here are ends of edges and points of faces, so on those faces. (A vertex of
+        // the curve off them has a place in the table, and no edge or ring is named by it.)
+        NodeKind::PairPoint { cyls: on, .. } => on
+            .iter()
+            .find_map(|&c| cyls.get(c)?.beside(q))
+            .or_else(|| pair_point_side(jd, n, q)),
         // **A pierce point's side of a plane is one `a + b√c` sign.** The point is
         // `line.base() + s·line.dir()`, the plane's coefficients are rational, and
         // `quad::plane_side` is that sign — the same predicate `ruling_side` reads. A class the

@@ -266,3 +266,64 @@ fn a_half_rod_cut_by_the_slant_spans_its_half_turn() {
         })
     );
 }
+
+/// **[`pair_band`] holds every point of the two cylinders' curve**, and no more than the closed form gives:
+/// at a right angle the band is the other's radius over the sine, met by the curve itself.
+#[test]
+fn a_pairs_band_holds_its_curve() {
+    let cyl = |o: [i128; 3], d: [i128; 3], r: (i128, i128)| {
+        let of = |v: [i128; 3]| v.map(Rat::from_int);
+        let seam =
+            nacre_exact::cross3_rat(&of(d), &of(if d[0] == 0 { [1, 0, 0] } else { [0, 1, 0] }));
+        let r2 = nacre_exact::BigRat::from(q(r.0 * r.0, r.1 * r.1));
+        nacre_topo::CylinderRat::new(of(o), of(d), seam.expect("a seam"), r2).expect("a cylinder")
+    };
+    let f = |v: [Rat; 3]| v.map(|x| x.to_f64());
+    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: [f64; 3], b: [f64; 3]| {
+        [1, 2, 0]
+            .map(|i: usize| (i, (i + 1) % 3))
+            .map(|(i, j)| a[i] * b[j] - a[j] * b[i])
+    };
+    let mut met = 0;
+    for (o, d, r) in [
+        ([0, 0, 2], [1, 0, 0], (1, 2)),
+        ([0, 0, 2], [3, 0, 1], (1, 2)),
+        ([1, 0, -1], [1, 2, 3], (2, 1)),
+        ([0, 1, 5], [1, 1, -4], (1, 3)),
+    ] {
+        let this = cyl([0, 0, 0], [0, 0, 1], (1, 1));
+        let other = cyl(o, d, r);
+        for (a, b) in [(&this, &other), (&other, &this)] {
+            let [lo, hi] = pair_band(b, a).expect("a band").map(|x| x.to_f64());
+            let (o, m, s) = (f(a.origin()), f(a.dir()), f(a.ref_dir()));
+            let unit = |v: [f64; 3]| v.map(|x| x / dot(v, v).sqrt());
+            let (s, t) = (unit(s), unit(cross(m, s)));
+            let (ra, rb) = (
+                a.radius_f64().expect("a radius"),
+                b.radius_f64().expect("a radius"),
+            );
+            let (o2, m2) = (f(b.origin()), unit(f(b.dir())));
+            let (mut least, mut most) = (f64::INFINITY, f64::NEG_INFINITY);
+            for i in 0..20_000 {
+                let (sn, c) = (f64::from(i) * std::f64::consts::TAU / 20_000.0).sin_cos();
+                let foot: [f64; 3] =
+                    core::array::from_fn(|i| o[i] + ra * (c * s[i] + sn * t[i]) - o2[i]);
+                let (w, u) = (cross(foot, m2), cross(m, m2));
+                let (qa, qb, qc) = (dot(u, u), dot(w, u), dot(w, w) - rb * rb);
+                let root = (qb * qb - qa * qc).sqrt();
+                if root.is_nan() {
+                    continue;
+                }
+                least = least.min((-qb - root) / qa);
+                most = most.max((-qb + root) / qa);
+            }
+            assert!(
+                least >= lo - 1e-9 && most <= hi + 1e-9,
+                "{least}..{most} in {lo}..{hi}"
+            );
+            met += usize::from((least - lo).abs() < 1e-6 && (most - hi).abs() < 1e-6);
+        }
+    }
+    assert!(met >= 2, "the band is the curve's own reach: {met}");
+}

@@ -331,11 +331,14 @@ pub(crate) fn rim_witness_count(
 /// and the only road a rotated class has), then the corners' rational coordinates, then the
 /// rational **pierce** corners (a fillet tangency), then a whole chord's **midpoint**, then a
 /// rational point **inside** an edge whose ends are two solves' roots. Then an interior witness,
-/// where there is one: a disk's centre, and a ring that *is* a circle. Last, the corners' **pierce
+/// where there is one: a disk's centre, and a ring that *is* a circle. Then the corners' **pierce
 /// names** — boundary points the ray road casts from along the class's meet with each plane of
 /// their pair, and the only supply a ring whose every corner is a pierce point on a class with no
-/// world statement has (a cylinder's section between two rulings). They come after everything
-/// else, so a question another witness answers is answered by that one.
+/// world statement has (a cylinder's section between two rulings). Last, every corner that can be
+/// **stated**, by its coordinates: a point of two cylinders' curve has no other witness, and a pierce
+/// name says nothing to a disk: the section, along their axes, of what two rods share has nothing else
+/// where its rational points are too wide to form. They come after everything else, so a question
+/// another witness answers is answered by that one.
 ///
 /// **A circle has no corner, yet it has boundary points that can be named.** Every supply above
 /// reads the *arrangement* — names, nodes, chords, edge interiors — and an uncut circle carries
@@ -387,11 +390,17 @@ fn witnesses<'a>(
             let pierce = r.iter().filter_map(|e| {
                 combinatorics::pierce_name(e.node).map(|_| Witness::On(Where::Named(e.node)))
             });
-            let pair = r.iter().filter_map(|e| {
-                let at = combinatorics::pair_point_at(jd, e.node)?;
-                Some(Witness::On(Where::Stated(Box::new(at.clone()))))
+            let stated = r.iter().filter_map(|e| {
+                let at = combinatorics::stated_node(jd, cyls, e.node)?;
+                Some(Witness::On(Where::Stated(Box::new(at))))
             });
-            Box::new(named.chain(coords).chain(centre).chain(pierce).chain(pair))
+            Box::new(
+                named
+                    .chain(coords)
+                    .chain(centre)
+                    .chain(pierce)
+                    .chain(stated),
+            )
         }
     }
 }

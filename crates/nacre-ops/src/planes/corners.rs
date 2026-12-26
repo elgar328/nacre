@@ -245,11 +245,53 @@ pub(super) fn pierce_on(
     def: &nacre_topo::CylinderRat,
     rank: u8,
 ) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), CornerFail> {
-    let p1 = world_narrow(model, planes[0])?;
-    let p2 = world_narrow(model, planes[1])?;
-    let (o, m, r2) = (def.origin(), def.dir(), def.r2());
+    let [p, q] = [
+        world_narrow(model, planes[0])?,
+        world_narrow(model, planes[1])?,
+    ];
+    crossing_of([&p, &q], def, rank)
+}
+
+/// **A corner of a plane and two cylinders on parallel axes, as a pierce corner** — of that plane, the
+/// plane through the rulings the two share, and the first cylinder. That plane is `n·x = k`, `n` the
+/// second axis from the first, `k` where the two circles' powers are equal; the rank reads the first
+/// cylinder's seam, as a pierce corner's does. `Shape` for axes that are not parallel.
+pub(super) fn pair_on(
+    model: &Model,
+    plane: Handle<Surface>,
+    cylinders: [Handle<Surface>; 2],
+    rank: u8,
+) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), CornerFail> {
+    use nacre_exact::{Rat, dot_rat};
+    let c = world_cylinder(model, cylinders[0])?;
+    let d = world_cylinder(model, cylinders[1])?;
+    let (o, m) = (c.origin(), c.dir());
+    if !nacre_exact::parallel_rat(&m, &d.dir()) {
+        return Err(CornerFail::Shape);
+    }
+    let of_powers = || {
+        let n = nacre_exact::off_axis_rat(&nacre_exact::vec_sub_rat(&d.origin(), &o)?, &m)?;
+        let powers = dot_rat(&n, &n)?
+            .checked_add(c.r2().narrow()?)?
+            .checked_sub(d.r2().narrow()?)?;
+        let k = powers
+            .checked_mul(Rat::new(1, 2)?)?
+            .checked_add(dot_rat(&n, &o)?)?;
+        Some([n[0], n[1], n[2], Rat::from_int(0).checked_sub(k)?])
+    };
+    let through = of_powers().ok_or(CornerFail::Width)?;
+    crossing_of([&world_narrow(model, plane)?, &through], &c, rank)
+}
+
+/// The crossing of the line of two planes with the cylinder `def` at `rank`.
+fn crossing_of(
+    [p, q]: [&[nacre_exact::Rat; 4]; 2],
+    def: &nacre_topo::CylinderRat,
+    rank: u8,
+) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), CornerFail> {
+    let (o, m) = (def.origin(), def.dir());
     let meet =
-        nacre_exact::quad::plane_plane_cylinder(&p1, &p2, &o, &m, r2).ok_or(CornerFail::Width)?;
+        nacre_exact::quad::plane_plane_cylinder(p, q, &o, &m, def.r2()).ok_or(CornerFail::Width)?;
     nacre_exact::quad::seam_ranked(meet, &o, &m, &def.ref_dir())
         .ok_or(CornerFail::Width)?
         .into_iter()
@@ -555,20 +597,26 @@ fn exact_start(model: &Model, vh: Handle<Vertex>) -> Result<Corner, CornerFail> 
         // `vertex_meet` declines a `Pierce` because its coordinates are quadratic-irrational,
         // which is a statement about *rationals*, not about knowability: the point is exactly
         // `line.base() + s·line.dir()`, and the questions asked of it read that spelling
-        // directly. Any other vertex has no exact spelling on this road — an `OnSeam` vertex
+        // directly. So is a corner of two parallel cylinders ([`pair_on`]). Any other vertex has no
+        // exact spelling on this road — an `OnSeam` vertex
         // pins a curve, a three-plane one whose planes share no frame has no meet — and
         // [`start_corner`] reads it on its box.
-        None => {
-            let nacre_topo::Vertex::Pierce {
+        None => match *model.vertex(vh) {
+            Vertex::Pierce {
                 planes,
                 cylinder,
                 rank,
-            } = *model.vertex(vh)
-            else {
-                return Err(CornerFail::Shape);
-            };
-            pierce_corner(model, planes, cylinder, rank)
-        }
+            } => pierce_corner(model, planes, cylinder, rank),
+            Vertex::CylinderPair {
+                plane,
+                cylinders,
+                rank,
+            } => {
+                let (line, s) = pair_on(model, plane, cylinders, rank)?;
+                Ok(Corner::Pierce(line, s))
+            }
+            _ => Err(CornerFail::Shape),
+        },
     }
 }
 
@@ -654,16 +702,8 @@ fn vertex_point(model: &Model, vh: Handle<Vertex>) -> Result<[nacre_exact::Rat; 
             Ok(model.chain_point_rat(leaf, *q)?)
         }
         None => {
-            let nacre_topo::Vertex::Pierce {
-                planes,
-                cylinder,
-                rank,
-            } = *model.vertex(vh)
-            else {
+            let Corner::Pierce(line, s) = exact_start(model, vh)? else {
                 return Err(CornerFail::Shape);
-            };
-            let Corner::Pierce(line, s) = pierce_corner(model, planes, cylinder, rank)? else {
-                unreachable!("pierce_corner builds a pierce piece")
             };
             let sr = s.as_rat().ok_or(CornerFail::Shape)?;
             line.point_at(sr).ok_or(CornerFail::Width)

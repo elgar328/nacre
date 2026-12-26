@@ -193,7 +193,7 @@ pub(crate) fn census(
         // chart is still recorded, with the comparison empty and the refusal counted.
         let reads: Vec<CellRead<'_>> = match cells
             .iter()
-            .map(|c| chart.read_cell(jd, k, def, &cyls[k].crossings, kind, c, curved))
+            .map(|c| chart.read_cell(jd, cyls, k, kind, c, curved))
             .collect::<Result<Vec<_>, BoolError>>()
         {
             Ok(v) => v,
@@ -211,6 +211,7 @@ pub(crate) fn census(
             ..probe::cell_ends::Row::default()
         };
         // What the record-site assertions below count; no test reads them as columns.
+        let crossings = &cyls[k].crossings;
         let (mut src0_present, mut nocircle_present, mut emit_unknown) = (0usize, 0usize, 0usize);
         // ── The emitter's regions, held against the reads they came from. ──
         // The walk is the emitter's own code, so its faces are not compared with the emission
@@ -230,13 +231,13 @@ pub(crate) fn census(
                         let beside = in_slab[(c.slab + n - 1 + 2 * east) % n][c.gap];
                         assert_eq!(
                             side.iter().map(|x| x.cell).collect::<Vec<_>>(),
-                            if pinched { vec![] } else { vec![beside] },
+                            if pinched { vec![] } else { vec![Some(beside)] },
                             "a gap goes on in its own place across an event: cyl {k}, {c:?}"
                         );
                     }
                 }
             }
-            let across = &cyls[k].crossings;
+            let across = crossings;
             let faces_of = |w: &regions::Regions| {
                 regions::faces(jd, k, def, &chart, &cells, &reads, curved, across, w)
             };
@@ -374,13 +375,14 @@ pub(crate) fn census(
                 // **Not «exactly one»:** a ⊥ cap through a wall boss's notch cuts the circle
                 // *inside the lateral's hole*, and the arc there carries **no** mark — the face is
                 // absent along it, and the cell reads absent. So the contract is «at most one of
-                // each solid, and none of either exactly where the cell is not there».
+                // each solid, and none of either exactly where the cell is not there» — where no
+                // other cylinder's curve lies between the arc and the cell.
                 assert!(
                     marks.iter().all(|&n| n <= 1),
                     "a cut end read carries {marks:?} lateral marks of the two solids: {arc:?}"
                 );
                 assert!(
-                    marks.contains(&1) || !r.present,
+                    marks.contains(&1) || !r.present || !crossings.is_empty(),
                     "a cut end read with no lateral mark reads present: {arc:?}"
                 );
             }
@@ -395,14 +397,15 @@ pub(crate) fn census(
                 Some(false) => {}
             }
         }
-        // **The horizontal lines always speak for a face that is there** — asserted where
+        // **The horizontal lines always speak for a face that is there, on a cylinder no other's curve
+        // bounds a face of** (past such a curve a cell is asked itself, `Chart::ask_cell`) — asserted where
         // the fact is made: `circle_on_class` leaves a circle on every ⊥ class within a lateral
         // face's span (Crosses inside, Grazes at the rims), and `emit_faces` labels every circle
         // cell and arc outside the keep filter — which is why no "which side of the wall" sign is
         // needed to read a cell. The true proposition is the emitter's: over a present cell with
         // no end speaking it builds nothing, it refuses the class by name.
         assert!(
-            src0_present == 0 || emission.is_err(),
+            src0_present == 0 || !crossings.is_empty() || emission.is_err(),
             "a cell with a face has no label at either end and the emitter read it: cyl {k}"
         );
         // **Over a present cell whose chamber could not be read, the emitter emits
@@ -485,11 +488,16 @@ pub(crate) fn census(
             // (`unpaired`). A plane across the axis needs no asking: within a face's span it is a
             // line, so none lies inside a band a ruling crosses. A cylinder on a parallel axis that
             // crosses this one is asked like a wall, for both of its rulings: each changes its solid's
-            // side of the material, so the two cancel on the walk and it counts neither.
+            // side of the material, so the two cancel on the walk and it counts neither. One that
+            // only touches this one along a line changes the material where a solid's own side face
+            // ends on that line, and nothing cancels it: the line is recorded there, and only there.
             let rods = (0..cyls.len()).filter(|&j| j != k).all(|j| {
                 use nacre_exact::cylinder_pair::{PairCurve, pair_curve};
-                !matches!(pair_curve(def, &cyls[j].def), PairCurve::Lines(f) if f.len() == 2)
-                    || crossed.iter().filter(|x| x.other == j).count() == 2
+                let PairCurve::Lines(feet) = pair_curve(def, &cyls[j].def) else {
+                    return true;
+                };
+                let here = crossed.iter().filter(|x| x.other == j).count();
+                here == if feet.len() == 2 { 2 } else { 0 }
             });
             let paired = rods
                 && (0..jd.planes.len()).all(|j| {

@@ -68,8 +68,9 @@ pub(crate) struct CylRow {
     /// The [`ClassIx::Cyl`] payload — which lateral surface this face lies on. Several rows may
     /// share it.
     pub(crate) class: usize,
-    /// How far this face reaches along the axis (its footprint's span) — the rows' order.
-    pub(crate) reach: [Rat; 2],
+    /// How far this face reaches along the axis (its footprint's span) — the rows' order. `None` where
+    /// it could not be stated: the chart reads the face off its boundary and not off its reach.
+    pub(crate) reach: Option<[Rat; 2]>,
 }
 
 /// One row per lateral **face**, ordered by `(class, lowest reach)`.
@@ -93,23 +94,20 @@ pub(crate) fn cyl_rows(faces: &[FaceRow], plane_ix: &[ClassIx]) -> Result<Vec<Cy
             continue;
         };
         n_class = n_class.max(k + 1);
-        let Some(reach) = cf.footprint.span else {
-            return Err(reject(RejectReason::TraceDeclined {
-                kind: crate::DeclineKind::CylSpan,
-                face: cf.face,
-            }));
-        };
-        // A lateral with no world statement declines the same way a missing reach does — the chart
-        // states every line against world planes.
+        // A lateral with no world statement declines — the chart states every line against world
+        // planes.
         if cf.def.is_none() {
             return Err(reject(RejectReason::TraceDeclined {
                 kind: crate::DeclineKind::CylSpan,
                 face: cf.face,
             }));
         }
-        out.push(CylRow { class: k, reach });
+        out.push(CylRow {
+            class: k,
+            reach: cf.footprint.span,
+        });
     }
-    out.sort_by(|a, b| (a.class, a.reach[0]).cmp(&(b.class, b.reach[0])));
+    out.sort_by_key(|row| (row.class, row.reach.map(|[lo, _]| lo)));
     // A class exists because a face made it, so a class with no row is the class table and the
     // face rows disagreeing rather than an input. It has never fired; an unfired guard stays,
     // under the name its whole class of guards shares (`CylinderStagesDisagree`).

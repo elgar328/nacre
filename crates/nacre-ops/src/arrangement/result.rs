@@ -209,6 +209,82 @@ pub(crate) struct Curved {
     /// **Its consumer is `cyl_chart`** — production: `emit_lateral` names
     /// every ruling from these (`Chart::ruling_name`), and the census reads their `label`/`marks`.
     pub(crate) rulings: HashMap<usize, Vec<RulingExtent>>,
+    /// The operands' own faces, where two cylinders' curve is recorded ([`operand_faces`]).
+    pub(crate) solids: Option<OperandFaces>,
+}
+
+/// Each operand's faces with their classes.
+pub(crate) type OperandFaces = [Vec<(ClassIx, combinatorics::CompFace)>; 2];
+
+/// **The operands' faces as a ray reads them** — what the chart asks a cell of where no line of it
+/// says which solids it is in (`cyl_chart::Chart::ask_cell`). `None` where no two cylinders cross:
+/// every cell then has a section at both its ends.
+fn operand_faces(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    faces: &[FaceRow],
+    plane_ix: &[ClassIx],
+    trace_in: &combinatorics::TraceInput,
+) -> Result<Option<OperandFaces>, BoolError> {
+    use combinatorics::{BoundEdges, CompFace, CompSurf, LoopRing};
+    if cyls.iter().all(|c| c.crossings.is_empty()) {
+        return Ok(None);
+    }
+    let mut out = [Vec::new(), Vec::new()];
+    for (s, of) in trace_in.faces.iter().enumerate() {
+        for (fp, fl) in of {
+            let bad = || reject(RejectReason::CurvedOperandBoundary);
+            let cf = match plane_ix[*fp] {
+                ClassIx::Plane(c) => {
+                    let bound = |r: &LoopRing| -> Result<BoundEdges, BoolError> {
+                        Ok(match r {
+                            LoopRing::Poly(nr) => BoundEdges::Ring(combinatorics::ring_edges(
+                                jd,
+                                cyls,
+                                &nr.triples,
+                                &nr.walls,
+                                Some(c),
+                            )?),
+                            LoopRing::Circle { cyl } => {
+                                BoundEdges::Circle(Box::new(cyls[*cyl].def.clone()))
+                            }
+                            _ => return Err(bad()),
+                        })
+                    };
+                    CompFace {
+                        surf: CompSurf::Plane(c),
+                        outer: bound(fl.outer.as_ref().ok_or_else(bad)?)?,
+                        inner: fl
+                            .holes
+                            .iter()
+                            .flatten()
+                            .map(bound)
+                            .collect::<Result<_, _>>()?,
+                    }
+                }
+                ClassIx::Cyl(k) => {
+                    let def = &cyls[k].def;
+                    let loops = (|| {
+                        let shape = lateral_shape(jd, cyls, fl, def, k)?;
+                        let rings: Vec<(bool, &combinatorics::NamedRing)> = shape
+                            .cycles
+                            .iter()
+                            .filter_map(|(i, r)| Some((*i, r.poly()?)))
+                            .collect();
+                        lateral_loops(jd, cyls, &shape, &rings)
+                    })()
+                    .map_err(|kind| reject(decline_to_reject(kind, faces[*fp].face())))?;
+                    CompFace {
+                        surf: CompSurf::Cylinder(Box::new(def.clone())),
+                        outer: BoundEdges::Lateral(loops),
+                        inner: Vec::new(),
+                    }
+                }
+            };
+            out[s].push((plane_ix[*fp], cf));
+        }
+    }
+    Ok(Some(out))
 }
 
 /// **The seam table — every node the result faces reference, realized to the cache its vertex
@@ -719,6 +795,7 @@ pub(super) fn trace_result_faces(
     // alike.
     let per_class = crate::par::try_map_range(splits.len(), one_class)?;
     let mut curved = Curved {
+        solids: operand_faces(jd, cyls, faces, plane_ix, trace_in)?,
         disk_labels: HashMap::new(),
         arc_labels: HashMap::new(),
         split_rims: HashMap::new(),

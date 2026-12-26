@@ -192,6 +192,22 @@ pub(super) fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape
         if cyls[k].crossings.is_empty() {
             continue;
         }
+        // A ruling two cylinders share is no line of the chart.
+        for (c, x) in cyls[k].crossings.iter().enumerate() {
+            for (p, piece) in x.pieces.iter().enumerate() {
+                let (Some(run), PairCurve::Lines(feet)) = (piece.run.upright(), &x.curve) else {
+                    continue;
+                };
+                let near = |n: &NumDef| n.nearest_f64().expect("a figure");
+                let foot = [0, 1, 2].map(|i| near(&feet[piece.local][i]));
+                let d = cyls[k].def.dir().map(|d| d.to_f64());
+                let o = cyls[k].def.origin().map(|o| o.to_f64());
+                let [lo, hi] = [0, 1].map(|i| near(&run.heights[i]));
+                let up = dot(foot, d) - dot(o, d);
+                let at = |z: f64| core::array::from_fn(|i| foot[i] + (z - up) * d[i]);
+                sheets_stand(name, [a, b], cyls, k, (c, p), at(0.437 * lo + 0.563 * hi));
+            }
+        }
         let def = &cyls[k].def;
         let chart = chart_of(&jd, cyls, k, &curved).unwrap_or_else(|e| panic!("{name}: {e:?}"));
         let cells = chart.cells();
@@ -199,7 +215,7 @@ pub(super) fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape
             .iter()
             .map(|c| {
                 chart
-                    .read_cell(&jd, k, def, &cyls[k].crossings, kind, c, &curved)
+                    .read_cell(&jd, cyls, k, kind, c, &curved)
                     .unwrap_or_else(|e| panic!("{name}: {e:?}"))
             })
             .collect();
@@ -312,6 +328,22 @@ fn against_the_solids(
         };
         let z: Vec<f64> = chart.slabs[slab].iter().map(|&l| height(l)).collect();
         assert!(z.is_sorted(), "{name}, class {k}, slab {slab}: {z:?}");
+        for (i, &l) in chart.slabs[slab].iter().enumerate() {
+            let alone = z[i.saturating_sub(1)..=(i + 1).min(z.len() - 1)]
+                .iter()
+                .filter(|&x| (x - z[i]).abs() < 1e-3)
+                .count();
+            if let (
+                Line::Branch {
+                    crossing, piece, ..
+                },
+                1,
+            ) = (chart.lines[l], alone)
+            {
+                let p = core::array::from_fn(|c| foot[c] + z[i] * dir[c]);
+                sheets_stand(name, [a, b], cyls, k, (crossing, piece), p);
+            }
+        }
         for (ci, cell) in cells.iter().enumerate().filter(|(_, c)| c.slab == slab) {
             let (z0, z1) = (z[cell.gap], z[cell.gap + 1]);
             if z1 - z0 < 1e-4 {
@@ -343,6 +375,56 @@ fn against_the_solids(
         }
     }
     hit.iter().filter(|&&h| h).count()
+}
+
+/// **The sheets a stretch of two cylinders' curve is recorded with are the faces the solids have about
+/// `p`**, a point of it: a hundred-thousandth to either side along each cylinder, a solid has a face
+/// where it is on one side of that cylinder and not on the other.
+fn sheets_stand(
+    name: &str,
+    solids: [&Body; 2],
+    cyls: &[WorkingCyl],
+    k: usize,
+    (crossing, piece): (usize, usize),
+    p: V,
+) {
+    let x = &cyls[k].crossings[crossing];
+    let round = [&cyls[k].def, other_def(cyls, k, crossing)].map(|c| {
+        let f = |v: [Rat; 3]| v.map(|x| x.to_f64());
+        let (o, d) = (f(c.origin()), f(c.dir()));
+        let d = d.map(|x| x / dot(d, d).sqrt());
+        (o, d, c.radius_f64().expect("a radius"))
+    });
+    // The foot of a point on an axis, and the unit way out from it.
+    let out = |(o, d, _): (V, V, f64), p: V| {
+        let w: V = core::array::from_fn(|i| p[i] - o[i]);
+        let t = dot(w, d);
+        let across: V = core::array::from_fn(|i| w[i] - t * d[i]);
+        let r = dot(across, across).sqrt();
+        (
+            core::array::from_fn(|i| o[i] + t * d[i]),
+            across.map(|x| x / r),
+        )
+    };
+    let there = |on: usize, inside: bool| -> [bool; 2] {
+        let [n, m]: [V; 2] = [on, 1 - on].map(|c| out(round[c], p).1);
+        let c = dot(n, m);
+        let step = if inside { -1e-5 } else { 1e-5 } / (1.0 - c * c).sqrt();
+        let near: V = core::array::from_fn(|i| p[i] + step * (m[i] - c * n[i]));
+        let (foot, way): (V, V) = out(round[on], near);
+        let at = |r: f64| core::array::from_fn(|i| foot[i] + r * way[i]);
+        let r = round[on].2;
+        solids.map(|s| s.holds(at(r - 1e-8)) != s.holds(at(r + 1e-8)))
+    };
+    let seen = [0, 1].map(|on| [true, false].map(|inside| there(on, inside)));
+    for s in 0..2 {
+        let got = x.sheets[piece][s];
+        assert_eq!(
+            [got.here, got.there],
+            seen.map(|at| at.map(|of| of[s])),
+            "{name}, class {k}: the sheets of solid {s} about {p:?}"
+        );
+    }
 }
 
 /// The other cylinder of a crossing: the one class whose crossings read the same curve back.
@@ -766,7 +848,7 @@ impl Prim {
 /// The volumes of `a`, of `b` and of what they share, off the solids' own statement: over a grid of
 /// parallel lines, each cut where it enters or leaves a primitive and every stretch between two cuts
 /// asked at its middle.
-fn volumes(a: &Body, b: &Body) -> [f64; 3] {
+pub(super) fn volumes(a: &Body, b: &Body) -> [f64; 3] {
     const N: usize = 400;
     let prims: Vec<Prim> = [a, b]
         .iter()
@@ -2364,6 +2446,7 @@ fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
                 pieces: Vec::new(),
                 sheets: Vec::new(),
                 named: Default::default(),
+                own: Default::default(),
             };
             let mut loops_seen = 0;
             for set in 1u32..1 << n {
@@ -2425,12 +2508,12 @@ fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
     assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
 }
 
-/// **A ring that has a corner of the curve and corners on a plane with no world statement is refused by
-/// the gate's silence**: a post on a plate whose far corner a plane turned by 60° takes off, drilled
+/// **A ring that has a corner of the curve and corners on a plane with no world statement is read by its
+/// corners' places**: a post on a plate whose far corner a plane turned by 60° takes off, drilled
 /// through the post and the plate's walls. The plate's underside keeps both kinds of corner in the union
-/// and in the plate less the drill. The other two results have no face on that plane, and are built.
+/// and in the plate less the drill.
 #[test]
-fn a_ring_with_a_silent_corner_and_one_of_the_curve_is_refused_by_the_silence() {
+fn a_ring_with_a_silent_corner_and_one_of_the_curve_is_read_by_its_places() {
     use nacre_exact::{Angle, Axis, Isometry, Rotation};
     let whole = Body(
         Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 3.2),
@@ -2441,7 +2524,10 @@ fn a_ring_with_a_silent_corner_and_one_of_the_curve_is_refused_by_the_silence() 
     );
     let drill = Body(Prim::Rod([-3.5, 0.0, 0.0], X, Z, 0.7, 7.0), Vec::new());
     // The corner is clear of the drill, so what they share is what the whole plate has.
-    let [_, drilled, both] = volumes(&whole, &drill);
+    let [plate, drilled, both] = volumes(&whole, &drill);
+    // The turned plane is `x + √3·y = 6`: a triangle off the plate's corner `(1.2, 3)`.
+    let root = 3f64.sqrt();
+    let plate_left = plate - 0.5 * (1.2 - (6.0 - 3.0 * root)) * (3.0 - 4.8 / root) * 0.7;
     let turn = Isometry::rotation(Rotation {
         axis: Axis::Z,
         pivot: [Rat::from_int(0); 3],
@@ -2460,19 +2546,8 @@ fn a_ring_with_a_silent_corner_and_one_of_the_curve_is_refused_by_the_silence() 
         let want = match (kind, swap) {
             (BoolKind::Common, _) => both,
             (BoolKind::Cut, true) => drilled - both,
-            _ => {
-                assert!(
-                    matches!(
-                        out,
-                        Err(BoolError::Rejected {
-                            reason: RejectReason::CylinderGateUndecided,
-                            ..
-                        })
-                    ),
-                    "{at}: {out:?}"
-                );
-                continue;
-            }
+            (BoolKind::Cut, false) => plate_left - both,
+            (BoolKind::Fuse, _) => plate_left + drilled - both,
         };
         let out = out.unwrap_or_else(|e| panic!("{at}: {e:?}"));
         assert_eq!(nacre_validate::validate(&m), [], "{at}");

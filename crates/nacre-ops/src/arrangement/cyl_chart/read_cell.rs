@@ -175,11 +175,12 @@ impl Chart {
     /// the result's self-touch verdict asks it once the solids are known — the walls' edge inside
     /// the solid's own lateral (`assembly::self_touch`).
     ///
-    /// **Another cylinder's stretch** ([`Vertical::Stretch`]) is always one the lateral ends at. A
-    /// point inside it is on one side face of each solid and nothing else, and the other solid's
-    /// crosses this one there; a side face is kept by which side of the other solid it is on alone, so
-    /// one side of the stretch keeps it and the other does not, whatever the operation. `regions`
-    /// holds the answer to that: cells kept on both sides are refused.
+    /// **Another cylinder's stretch** ([`Vertical::Stretch`]) cuts no two cells that are one face.
+    /// Where the two cross, they part the space about it into four chambers, and the lateral kept on
+    /// both sides with the same side kept puts the two inside this cylinder on one side of the result:
+    /// then no sheet of the other cylinder is a face there, and the lateral runs on. Where they touch,
+    /// the other's two sheets may both be faces with this lateral running on, and that is refused
+    /// ([`emit_lateral`]).
     ///
     /// `Err` when a label, a side or a station could not be read: the labels are formed for every
     /// ruling piece, a tangent one's two cells too, and every secant piece is a station, so their
@@ -195,7 +196,7 @@ impl Chart {
         let stages = RejectReason::CylinderStagesDisagree;
         let keeps = |b: (bool, bool)| crate::draft::keep(kind, b.0, b.1);
         let Some(seg) = self.theta[i].wall() else {
-            return Ok(true);
+            return Ok(false);
         };
         // A tangent ruling (see the doc). The room is the lateral's outside, so the lateral keeps
         // its inside exactly where the room is not kept — read off one cell, by the premise below.
@@ -301,30 +302,37 @@ impl Chart {
     ///
     /// No sign is derived here: `band_is_above` is `planes::plus_t_is_above` at the low end and
     /// its negation at the high end, a wall's side is `plus_theta_is_above`, and the bits come out
-    /// through [`read_bits`]. A face that is here has a section at both its ends, so the sections
-    /// above and below the cell always speak (`census` asserts `src0_present == 0`), each read over
-    /// the branches between it and the cell; the walls' rulings check them.
+    /// through [`read_bits`]. Each section above or below the cell is read over the branches between it
+    /// and the cell; the walls' rulings check them.
+    ///
+    /// **A section's label is carried only through cells a lateral face is in.** The label is written
+    /// about the cylinder's inside by the planes and by the trace, and past a cell no lateral face is in
+    /// nothing of the other solid need have marked that section. Where neither section nor wall
+    /// speaks to a cell a face is in, a point of it is asked of the solids themselves
+    /// ([`Chart::ask_cell`]).
     ///
     /// **A ruling's label is read over no branch**: where a ruling meets a branch is a named point of
     /// the curve on the ruling's wall, an event of the chart, and the wall's pieces of the ruling end
     /// there (`split_rulings`).
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn read_cell<'a>(
         &self,
         jd: &Judge<'_, WorkingPlane>,
+        cyls: &[WorkingCyl],
         k: usize,
-        def: &nacre_topo::CylinderRat,
-        crossings: &[LateralCrossing],
         kind: BoolKind,
         cell: &Cell,
         curved: &'a Curved,
     ) -> Result<CellRead<'a>, BoolError> {
+        let WorkingCyl { def, crossings, .. } = &cyls[k];
         let mut ends: Vec<End<'a>> = Vec::with_capacity(2);
         let mut above: [bool; 2] = [false; 2];
-        let bay = self
-            .bay(cell)
-            .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+        let bay = self.bay(cell);
         for (e, &(c, _)) in bay.iter().enumerate() {
+            // Past every section no face is: a face that ends there ends on a branch.
+            let Some(c) = c else {
+                ends.push(End::Uncovered);
+                continue;
+            };
             // The band leaves the low line toward `+t` and arrives at the high line from `−t`.
             let world = jd.planes[c]
                 .world
@@ -403,8 +411,8 @@ impl Chart {
         // on both sides of that wall, so the vertical line says nothing about it — the two
         // readings would contradict by construction. An event with no ruling across the gap
         // has no wall to read, and a wall that cannot be read (a tangent station, a side it cannot
-        // name) is silent: it checks the chamber, it does not decide it — a present cell always
-        // has a horizontal answer (the census asserts `src0_present == 0`).
+        // name) is silent: it checks the chamber, it does not decide it — a present cell of a cylinder
+        // no other crosses always has a horizontal answer (the census asserts `src0_present == 0`).
         let walls = match cell.walls {
             [Some(x), Some(y)] if x == y => [None, None],
             [x, y] => [
@@ -423,23 +431,12 @@ impl Chart {
             }
             (a, b)
         };
-        let (chamber, disagree) = match agreement(
-            (0..2)
-                .filter_map(|e| Some(across(ends[e].chamber(above[e])?, &bay[e].1)))
-                .chain(walls.into_iter().flatten()),
-        ) {
-            Agreement::One(b) => (Some(b), false),
-            Agreement::Silent => (None, false),
-            Agreement::Split => (None, true),
+        // Whether a solid's lateral face here and at the section past `crossed` are not alike.
+        let turns = |s: usize, crossed: &[(usize, usize)]| {
+            (crossed.iter()).fold(false, |f, &(x, p)| {
+                f ^ crossings[x].sheets[p][s].ends_here()
+            })
         };
-        let unread = match (chamber, disagree) {
-            (Some(_), _) => None,
-            (None, true) => Some(RejectReason::LabelConflict),
-            // No side spoke over a present cell: both its lines carry no circle of this cylinder,
-            // against «a face that is here has a circle at both its ends».
-            (None, false) => Some(RejectReason::CylinderStagesDisagree),
-        };
-
         // ── Existence: what the trace left on the lines at the cell's two ends, per solid. ──
         // A line carries each solid's lateral marks over the cell's slab — an arc's when its circle
         // is cut, the whole circle's when it is not — and `face_spans` reads them: through the
@@ -452,7 +449,6 @@ impl Chart {
         // that line, so no face is over this cell. A cell neither end speaks for — both lines a cut
         // rim with no arc kept — has no trace to read, and a face is never read off nothing: the
         // stages disagree.
-        let uncovered = ends.iter().any(|e| matches!(e, End::Uncovered));
         let mut here = [false; 2];
         for (h, solid) in here.iter_mut().zip([SolidSide::A, SolidSide::B]) {
             let mut by_marks: Option<bool> = None;
@@ -460,20 +456,58 @@ impl Chart {
                 let marks: &[(SolidSide, SegKind)] = match &ends[e] {
                     End::Arc(arc) => &arc.marks,
                     End::Disk(disk) => &disk.marks,
-                    End::Uncovered | End::NoCircle => continue,
+                    End::Uncovered => &[],
+                    End::NoCircle => continue,
                 };
-                let v = face_spans(marks, solid, above[e])?;
+                let v = !marks.is_empty() && face_spans(marks, solid, above[e])?;
+                let v = v ^ turns(usize::from(solid == SolidSide::B), &bay[e].1);
                 if by_marks.replace(v).is_some_and(|p| p != v) {
                     return Err(reject(RejectReason::CylinderFaceUndecided));
                 }
             }
             *h = match by_marks {
-                _ if uncovered => false,
                 Some(v) => v,
                 None => return Err(reject(RejectReason::CylinderStagesDisagree)),
             };
         }
         let present = here[0] || here[1];
+
+        // Whether a lateral face is in every cell from this one to the section past `crossed`.
+        let reached = |crossed: &[(usize, usize)]| {
+            let mut at = here;
+            crossed.iter().all(|&(x, p)| {
+                for (h, s) in at.iter_mut().zip(crossings[x].sheets[p]) {
+                    *h ^= s.ends_here();
+                }
+                at[0] || at[1]
+            })
+        };
+        let (chamber, disagree) = match agreement(
+            (0..2)
+                .filter(|&e| reached(&bay[e].1))
+                .filter_map(|e| Some(across(ends[e].chamber(above[e])?, &bay[e].1)))
+                .chain(walls.into_iter().flatten()),
+        ) {
+            Agreement::One(b) => (Some(b), false),
+            Agreement::Silent => (None, false),
+            Agreement::Split => (None, true),
+        };
+        // Nothing on the cylinder says it: a point of the cell is asked of each solid.
+        let asked = (chamber.is_none() && !disagree && present)
+            .then_some(curved.solids.as_ref())
+            .flatten();
+        let chamber = match asked {
+            Some(solids) => self.ask_cell(jd, cyls, k, cell, solids),
+            None => chamber,
+        };
+        let unread = match (chamber, disagree) {
+            (Some(_), _) => None,
+            (None, true) => Some(RejectReason::LabelConflict),
+            (None, false) if asked.is_some() => Some(RejectReason::WitnessNotRational),
+            // No side spoke over a present cell of a cylinder whose faces end on no other: both its
+            // lines carry no circle of it, against «a face that is here has a circle at both its ends».
+            (None, false) => Some(RejectReason::CylinderStagesDisagree),
+        };
 
         // A cell no face is in emits nothing, chamber or no chamber — a cell outside every span
         // has no circle at either end and no question to answer. Otherwise the cell is a result

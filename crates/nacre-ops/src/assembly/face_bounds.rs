@@ -154,15 +154,14 @@ enum Meet {
 ///    no meet). **Two curves of two cylinders are not asked: on a result they meet only at a node both
 ///    end at**, and neither does a node of one cylinder stand inside a curve of another. A plane
 ///    face's curve of a cylinder is an edge it shares with that cylinder's lateral, and a result's
-///    lateral is part of an operand's. Two cylinders of two operands: a point of a plane class on
-///    both laterals is a named point of the cylinders' curve, and the class's traces, the curve and
-///    the charts' lines are cut at it, or no result is built (`CylinderPairContact`) — so a bound
-///    that meets a piece of the curve on a lateral, which is on a plane class there or on two laterals
-///    of one operand, ends at the point, and so does the piece. Two of one operand: two faces of a solid
-///    meet only at its edges and vertices — here an edge on both cylinders, or a vertex on both,
-///    which it names by both surfaces (`Vertex::CylinderPair`, `Vertex::PairCurve`) — and the
-///    boolean's door refuses either (`CylinderPairEdge`). The day an operand with one is taken in,
-///    this part must ask these pairs.
+///    lateral is part of an operand's. A bound that meets a piece of the curve does so on a third
+///    surface. A plane class: a point of it on both laterals is a named point of the cylinders' curve —
+///    of two operands' laterals, or of one's own edge or vertex (`own_pairs`) — and the class's traces,
+///    the curve and the charts' lines are cut at it, or no result is built (`CylinderPairContact`):
+///    the bound ends at the point, and so does the piece. A third cylinder: the other operand's
+///    through an edge or vertex of this one's two is refused (`own_pairs::no_three`,
+///    `CylinderPairEdge`), and one of this operand's own is there only at a vertex of three
+///    cylinders, which no solid built here has.
 ///
 /// What cannot be decided is held, as the self-touch arms hold it: a proven meet anywhere is the
 /// answer, as a reading that decides one question is that question's though another of its readings

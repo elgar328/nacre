@@ -130,8 +130,8 @@ pub(crate) fn ring_has_pair_point(ring: &[RingEdge]) -> bool {
 /// The ray starts just above the point, and just right of it: a corner level with the point is
 /// below the ray, and a point on a chord is on the side it is moved to. One move for the whole ring.
 ///
-/// A ring with a corner that is not stated is not read, by the gate's silence where a corner's name
-/// holds a class it passed silent, else by the value not formed.
+/// A ring one of whose signs no road gives ([`stated_side_of`]) is not read, by the gate's silence where
+/// a corner's name holds a class it passed silent, else by the value not formed.
 pub(crate) fn stated_ring_side(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -149,64 +149,89 @@ pub(crate) fn stated_ring_side(
     };
     Ok(jd
         .world_rat(wc)
-        .and_then(|w| stated_side_of(jd, cyls, &w, at, ring))
+        .and_then(|w| stated_side_of(jd, cyls, &w, at, ring, None))
         .map_or(RingRead::Cannot(unread), RingRead::At))
 }
 
-/// [`stated_ring_side`]'s parity. `None` where a corner is not stated.
-fn stated_side_of(
+/// [`stated_ring_side`]'s parity, for the point where a ruling of the cylinder `within` meets the plane
+/// too: such a point is on the arcs of that cylinder's circle, and is read as one inside it — a face the
+/// circle bounds is there where the ruling enters it.
+///
+/// Only signs are asked. Where every corner is stated they are exact; where one is not — on a class
+/// with no world statement — every corner is read as its interval, and a sign the intervals prove is
+/// that sign. `None` where a corner has no interval, or a sign that is needed is not proved: so an edge
+/// no crossing can be on is passed before its turn is asked.
+pub(crate) fn stated_side_of(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     w: &[nacre_exact::Rat; 4],
     at: &[nacre_exact::NumDef; 3],
     ring: &[RingEdge],
+    within: Option<&nacre_topo::CylinderRat>,
 ) -> Option<nacre_geom::intersect::RingSide> {
-    use nacre_exact::{NumDef, Orient, Rat};
+    use nacre_exact::{Orient, Rat};
     use nacre_geom::intersect::RingSide;
     let k = (0..3).find(|&k| w[k] != Rat::from_int(0))?;
-    let (i, j) = ((k + 1) % 3, (k + 2) % 3);
-    let corners: Vec<[NumDef; 2]> = ring
+    let axes = [(k + 1) % 3, (k + 2) % 3];
+    let stated: Option<Vec<[Value; 2]>> = ring
         .iter()
         .map(|e| {
             let p = stated_node(jd, cyls, e.node)?;
-            Some([p[i].sub(&at[i]), p[j].sub(&at[j])])
+            Some(axes.map(|i| Value::Stated(p[i].sub(&at[i]))))
         })
-        .collect::<Option<_>>()?;
-    let sign = |v: &NumDef| v.sign().signum();
-    let signs: Vec<[i8; 2]> = corners.iter().map(|c| [sign(&c[0]), sign(&c[1])]).collect();
-    if signs.contains(&[0, 0]) {
-        return Some(RingSide::OnBoundary);
-    }
+        .collect();
+    let prec = jd.standard.prec;
+    let corners = match stated {
+        Some(c) => c,
+        None => {
+            let from = nacre_exact::NumDef::hp_all(at, prec)?;
+            ring.iter()
+                .map(|e| {
+                    let p = node_point_hp(jd, cyls, e.node)?;
+                    Some(axes.map(|i| Value::Within(p[i].sub(&from[i], prec))))
+                })
+                .collect::<Option<_>>()?
+        }
+    };
+    let ups: Vec<i8> = corners.iter().map(|c| c[1].sign()).collect::<Option<_>>()?;
     let mut inside = false;
     for (s, e) in ring.iter().enumerate() {
         let t = (s + 1) % ring.len();
         // Where the point is left of the chord as the ring runs it, and where it is moved to.
-        let turn = sign(
-            &corners[s][0]
-                .mul(&corners[t][1])
-                .sub(&corners[s][1].mul(&corners[t][0])),
-        );
-        let apart = |c: usize| sign(&corners[t][c].sub(&corners[s][c]));
-        let left = match turn {
-            0 => match apart(0) {
-                0 => -apart(1),
-                x => x,
-            },
-            x => x,
+        let turn = || {
+            corners[s][0]
+                .mul(&corners[t][1], prec)?
+                .sub(&corners[s][1].mul(&corners[t][0], prec)?, prec)?
+                .sign()
         };
-        let (from, to) = (signs[s][1] > 0, signs[t][1] > 0);
-        let chord = from != to && (left > 0) == to;
+        let apart = |c: usize| corners[t][c].sub(&corners[s][c], prec)?.sign();
+        let left = |turn: i8| match turn {
+            0 => Some(match apart(0)? {
+                0 => -apart(1)?,
+                x => x,
+            }),
+            x => Some(x),
+        };
+        let (from, to) = (ups[s] > 0, ups[t] > 0);
         match &e.carrier {
             Carrier::Arc(arc) => {
+                let turn = turn()?;
+                let left = left(turn)?;
                 let (o, m) = (arc.def.origin(), arc.def.dir());
-                let radial = nacre_exact::cylinder_radial_side_stated(at, &o, &m, arc.def.r2());
+                let radial = match within {
+                    Some(d) if d.same_surface(&arc.def) => Orient::Negative,
+                    _ => nacre_exact::cylinder_radial_side_stated(at, &o, &m, arc.def.r2()),
+                };
                 // Counter-clockwise in these coordinates the arc runs right of its chord.
                 let up = nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &m).signum()
                     * w[k].sign().signum()
                     * if arc.ccw { 1 } else { -1 };
                 // An arc back to where it starts is the whole circle, and its chord nothing.
-                let whole = turn == 0 && apart(0) == 0 && apart(1) == 0;
+                let whole = turn == 0 && apart(0)? == 0 && apart(1)? == 0;
                 let beyond = whole || left == -up;
+                if ups[s] == 0 && corners[s][0].sign()? == 0 {
+                    return Some(RingSide::OnBoundary);
+                }
                 match radial {
                     Orient::Zero if whole || (turn != 0 && beyond) => {
                         return Some(RingSide::OnBoundary);
@@ -214,21 +239,66 @@ fn stated_side_of(
                     Orient::Negative if beyond => inside = !inside,
                     _ => {}
                 }
+                inside ^= from != to && (left > 0) == to;
             }
             Carrier::Plane { .. } | Carrier::Ruling(_) => {
-                let between = |c: usize| signs[s][c] * signs[t][c] < 0;
-                if turn == 0 && (between(0) || between(1)) {
-                    return Some(RingSide::OnBoundary);
+                // Both ends strictly to one side of the ray's line: the edge meets neither the point
+                // nor the ray.
+                if ups[s] * ups[t] > 0 {
+                    continue;
+                }
+                let turn = turn()?;
+                if turn == 0 {
+                    // On the edge's line: between the ends, or at one.
+                    let (x, y) = (corners[s][0].sign()?, corners[t][0].sign()?);
+                    let at = |c: usize, x: i8| x == 0 && ups[c] == 0;
+                    if x * y < 0 || ups[s] * ups[t] < 0 || at(s, x) || at(t, y) {
+                        return Some(RingSide::OnBoundary);
+                    }
+                }
+                if from != to {
+                    inside ^= (left(turn)? > 0) == to;
                 }
             }
         }
-        inside ^= chord;
     }
     Some(if inside {
         RingSide::Inside
     } else {
         RingSide::Outside
     })
+}
+
+/// A coordinate [`stated_side_of`] asks the sign of: stated, or within an interval. One ring's are all
+/// of one kind.
+enum Value {
+    Stated(nacre_exact::NumDef),
+    Within(nacre_exact::HpBounded),
+}
+
+impl Value {
+    fn sign(&self) -> Option<i8> {
+        match self {
+            Value::Stated(v) => Some(v.sign().signum()),
+            Value::Within(v) => v.sign().map(|up| if up { 1 } else { -1 }),
+        }
+    }
+
+    fn sub(&self, o: &Self, prec: usize) -> Option<Self> {
+        Some(match (self, o) {
+            (Value::Stated(a), Value::Stated(b)) => Value::Stated(a.sub(b)),
+            (Value::Within(a), Value::Within(b)) => Value::Within(a.sub(b, prec)),
+            _ => return None,
+        })
+    }
+
+    fn mul(&self, o: &Self, prec: usize) -> Option<Self> {
+        Some(match (self, o) {
+            (Value::Stated(a), Value::Stated(b)) => Value::Stated(a.mul(b)),
+            (Value::Within(a), Value::Within(b)) => Value::Within(a.mul(b, prec)),
+            _ => return None,
+        })
+    }
 }
 
 /// A line step's corner in chart coordinates, `r₀ + r₁·√c` — one radical for both coordinates.

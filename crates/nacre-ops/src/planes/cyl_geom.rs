@@ -197,8 +197,9 @@ pub(crate) fn section_plane(
 
 /// **How far along its axis a lateral face reaches** — the hull of the bands its boundary sections
 /// sweep ([`trace_band`]), every carrier not along the axis: a circle's band is its own height, an
-/// ellipse's the band about its axis meet, rounded outward. `None` where a band cannot be read or the
-/// hull is a single height, and the consumer declines the face.
+/// ellipse's the band about its axis meet, rounded outward — and the bands of its curves with other
+/// cylinders ([`neighbour_band`]). `None` where a band cannot be read or the hull is a single height,
+/// and the consumer declines the face.
 ///
 /// **A reach, not the face's extent.** It is never narrower than the face — a section bounds the face
 /// only within its band — so a clearance proved against it holds; where every boundary section is a
@@ -221,13 +222,21 @@ pub(super) fn lateral_axial_reach(
             Some([a, b]) => [a.min(lo), b.max(hi)],
         });
     }
+    for other in pair_neighbours(model, face) {
+        let [lo, hi] = neighbour_band(model, other, def)?;
+        hull = Some(match hull {
+            None => [lo, hi],
+            Some([a, b]) => [a.min(lo), b.max(hi)],
+        });
+    }
     let [lo, hi] = hull?;
     (lo < hi).then_some([lo, hi])
 }
 
 /// **The planes whose sections bound a lateral face** — the world coefficients of every boundary
 /// carrier not along the axis (a rim's, an arc's: a circle's or an ellipse's), each once, over every
-/// loop. `None` where a carrier has no narrow world description.
+/// loop. An edge on another cylinder too is on no plane, and is not among them ([`pair_neighbours`]).
+/// `None` where a carrier has no narrow world description.
 pub(crate) fn lateral_boundary_sections(
     model: &Model,
     face: &nacre_topo::Face,
@@ -239,7 +248,11 @@ pub(crate) fn lateral_boundary_sections(
         .chain(&face.inner)
         .flat_map(|l| &l.half_edges)
     {
-        let coeffs = world_narrow(model, boundary_plane(model, face, he)).ok()?;
+        let carrier = boundary_carrier(model, face, he);
+        if is_cylinder(model, carrier) {
+            continue;
+        }
+        let coeffs = world_narrow(model, carrier).ok()?;
         if nacre_exact::axis_relation(&[coeffs[0], coeffs[1], coeffs[2]], &m)
             != nacre_exact::AxisRelation::Along
             && !out.contains(&coeffs)
@@ -250,8 +263,80 @@ pub(crate) fn lateral_boundary_sections(
     Some(out)
 }
 
-/// The plane on the other side of a lateral face's boundary edge.
-fn boundary_plane(
+/// The other cylinders a lateral face ends on, their axes not parallel to its own.
+pub(super) fn pair_neighbours(model: &Model, face: &nacre_topo::Face) -> Vec<Handle<Surface>> {
+    let mut out: Vec<Handle<Surface>> = std::iter::once(&face.outer)
+        .chain(&face.inner)
+        .flat_map(|l| &l.half_edges)
+        .filter(|he| matches!(model.edge(he.edge).piece, nacre_topo::EdgePiece::Of { .. }))
+        .map(|he| boundary_carrier(model, face, he))
+        .collect();
+    out.sort_unstable_by_key(|h| h.index());
+    out.dedup();
+    out
+}
+
+/// [`pair_band`] of the cylinder of the handle `other`; `None` too where it has no world statement.
+pub(super) fn neighbour_band(
+    model: &Model,
+    other: Handle<Surface>,
+    def: &nacre_topo::CylinderRat,
+) -> Option<[nacre_exact::Rat; 2]> {
+    pair_band(&super::corners::world_cylinder(model, other).ok()?, def)
+}
+
+/// **The band of the axis of `def` its curve with `other` lies in**, as axis parameters rounded
+/// outward. The two axes are not parallel. `None` where the arithmetic runs out of width.
+///
+/// With `m` this axis' direction and `d` the other's, write `n = m − k·d` for the part of `m` across
+/// `d`, where `k = m·d/|d|²`, and `e` for the part of `d` across `m`. Then `m·sin² = n + k·e`, `sin²`
+/// that of the angle between the two. A point `p` of the curve is on both cylinders. So `n·p` is
+/// within `r_d·|n|` of its value on the other axis, and `e·p` within `r_m·|e|` of its value on this one.
+fn pair_band(
+    other: &nacre_topo::CylinderRat,
+    def: &nacre_topo::CylinderRat,
+) -> Option<[nacre_exact::Rat; 2]> {
+    use nacre_exact::{Rat, dot_rat, off_axis_rat, sqrt_upper_rat};
+    let (d, m) = (other.dir(), def.dir());
+    let (n, e) = (off_axis_rat(&m, &d)?, off_axis_rat(&d, &m)?);
+    let (zero, one) = (Rat::from_int(0), Rat::from_int(1));
+    let inverse = |x: Rat| Rat::new(x.denom(), x.numer());
+    let (mm, md) = (dot_rat(&m, &m)?, dot_rat(&m, &d)?);
+    let k = md.checked_mul(inverse(dot_rat(&d, &d)?)?)?;
+    let sin2 = one.checked_sub(k.checked_mul(md)?.checked_mul(inverse(mm)?)?)?;
+    // `r·|v|`, rounded up.
+    let reach = |r2: &nacre_exact::BigRat, v: &[Rat; 3]| {
+        sqrt_upper_rat(r2.narrow()?.checked_mul(dot_rat(v, v)?)?)
+    };
+    let lean = if k == zero {
+        zero
+    } else {
+        reach(def.r2(), &e)?.checked_mul(k.max(zero.checked_sub(k)?))?
+    };
+    let half = reach(other.r2(), &n)?.checked_add(lean)?;
+    let between = nacre_exact::vec_sub_rat(&other.origin(), &def.origin())?;
+    let middle = dot_rat(&n, &between)?;
+    let scale = inverse(mm.checked_mul(sin2)?)?;
+    Some([
+        middle.checked_sub(half)?.checked_mul(scale)?,
+        middle.checked_add(half)?.checked_mul(scale)?,
+    ])
+}
+
+fn is_cylinder(model: &Model, h: Handle<Surface>) -> bool {
+    matches!(model.surface(h), nacre_topo::Surface::Cylinder { .. })
+}
+
+/// **Is a boundary carrier of a face of `def` a cylinder on a parallel axis?** — the edge on it is
+/// then a ruling, as one on a wall along the axis is.
+fn is_parallel_cylinder(model: &Model, h: Handle<Surface>, def: &nacre_topo::CylinderRat) -> bool {
+    is_cylinder(model, h)
+        && super::corners::world_cylinder(model, h)
+            .is_ok_and(|c| nacre_exact::parallel_rat(&c.dir(), &def.dir()))
+}
+
+/// The surface on the other side of a lateral face's boundary edge: a plane, or another cylinder.
+fn boundary_carrier(
     model: &Model,
     face: &nacre_topo::Face,
     he: &nacre_topo::HalfEdge,
@@ -280,9 +365,10 @@ pub(super) fn lateral_t_range(
 /// Each such edge's carrier pair is `[lateral, cap-plane]`; the cap plane meets the axis
 /// `o + t·m` at `t = −(n·o + d)/(n·m)` — rational whenever the plane has a narrow name (its
 /// ⊥-ness guarantees `n·m ≠ 0`). A carrier parallel to the axis is a ruling's wall and gives no
-/// height. `None` where a carrier has no world description, the arithmetic runs out, or a carrier
-/// is oblique to the axis — its section is an ellipse with no one height, so the face's boundary is
-/// not a set of circles at all.
+/// height; nor does another cylinder on a parallel axis. `None` where a carrier has no world
+/// description, the arithmetic runs out, or a carrier is oblique to the axis or another cylinder that
+/// is not parallel — its section has no one height, so the face's boundary is not a set of circles at
+/// all.
 pub(super) fn lateral_circle_heights(
     model: &Model,
     face: &nacre_topo::Face,
@@ -295,7 +381,10 @@ pub(super) fn lateral_circle_heights(
         .chain(&face.inner)
         .flat_map(|l| &l.half_edges)
     {
-        let cap = boundary_plane(model, face, he);
+        let cap = boundary_carrier(model, face, he);
+        if is_parallel_cylinder(model, cap, def) {
+            continue; // a ruling
+        }
         // **The cap's world coefficients** — a plane's name is stated in the frame its own
         // motion names, and this parameter is read against a *world* axis. One whose chain does
         // not fold has no world description and the face declines (`None`), which is the same
@@ -325,11 +414,11 @@ pub(super) fn lateral_circle_heights(
 /// [`Theta::Whole`]. The outer loop is enough: a band's outer
 /// loop is a wrapping rim, and that rim's arcs alone close the circle.
 ///
-/// **The extent is never narrower than the face.** A lateral face is bounded on its chart by
-/// rulings and arcs of plane sections — a boolean refuses an operand with an edge on two cylinders
-/// (`CylinderPairEdge`), so none carries anything else — and every plane section not along
-/// the axis is a graph over θ, so at every angle the face covers, its upper and lower boundaries
-/// are such arcs: the face's angular projection is the union of its arcs'. What the extent does not see is a **hole** in the face, the conservative
+/// **The extent is never narrower than the face.** An outer loop with an edge on another cylinder
+/// that is not parallel gives [`Theta::Whole`]. Any other is rulings and arcs of plane sections on the
+/// chart, and every plane section not along the axis is a graph over θ, so at every angle the face
+/// covers, its upper and lower boundaries are such arcs, or the boundary of a hole: the face's angular
+/// projection is the union of its arcs'. What the extent does not see is a **hole** in the face, the conservative
 /// side. Every reader of a face's angle leans on this — the reaches ([`arc_extent`]), the box, the
 /// common cross-section and a line off the arc.
 ///
@@ -358,7 +447,11 @@ fn rim_arc_union(
         |vh: Handle<Vertex>, cap: [Rat; 4]| rim_radial(model, face, def, vh, &cap).ok()?.as_rat();
     let mut acc: Option<RimArc> = None;
     for he in &face.outer.half_edges {
-        let coeffs = world_narrow(model, boundary_plane(model, face, he)).ok()?;
+        let carrier = boundary_carrier(model, face, he);
+        if is_parallel_cylinder(model, carrier, def) {
+            continue; // a ruling
+        }
+        let coeffs = world_narrow(model, carrier).ok()?;
         if nacre_exact::axis_relation(&[coeffs[0], coeffs[1], coeffs[2]], &m)
             == nacre_exact::AxisRelation::Along
         {
@@ -490,6 +583,22 @@ pub(super) fn rim_radial(
     let (o, m) = (def.origin(), def.dir());
     let width = CornerFail::Width;
     let centre = nacre_exact::axis_plane_meet(cap, &o, &m).ok_or(width)?;
+    let from_crossing = |(line, s): (nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)| {
+        let (b, d) = (line.base(), line.dir());
+        let r0 = (|| {
+            let along = nacre_exact::vec_add_rat(&b, &nacre_exact::vec_scale_rat(&d, s.a())?)?;
+            nacre_exact::vec_sub_rat(&along, &centre)
+        })()
+        .ok_or(width)?;
+        let r1 = nacre_exact::vec_scale_rat(&d, s.b()).ok_or(width)?;
+        // Both parts off the axis: the projection is linear, and leaves a vector across the
+        // axis as it is.
+        Ok(QuadVec {
+            r0: nacre_exact::off_axis_rat(&r0, &m).ok_or(width)?,
+            r1: nacre_exact::off_axis_rat(&r1, &m).ok_or(width)?,
+            c: s.c(),
+        })
+    };
     match *model.vertex(vh) {
         // A seam vertex ends only a whole rim (`[v, v]`), which both readers answer as the whole
         // circle before asking for a corner.
@@ -502,24 +611,17 @@ pub(super) fn rim_radial(
             if cylinder != face.surface {
                 return Err(CornerFail::Shape);
             }
-            let (line, s) = pierce_on(model, planes, def, rank)?;
-            let (b, d) = (line.base(), line.dir());
-            let r0 = (|| {
-                let along = nacre_exact::vec_add_rat(&b, &nacre_exact::vec_scale_rat(&d, s.a())?)?;
-                nacre_exact::vec_sub_rat(&along, &centre)
-            })()
-            .ok_or(width)?;
-            let r1 = nacre_exact::vec_scale_rat(&d, s.b()).ok_or(width)?;
-            // Both parts off the axis: the projection is linear, and leaves a vector across the
-            // axis as it is.
-            Ok(QuadVec {
-                r0: nacre_exact::off_axis_rat(&r0, &m).ok_or(width)?,
-                r1: nacre_exact::off_axis_rat(&r1, &m).ok_or(width)?,
-                c: s.c(),
-            })
+            from_crossing(pierce_on(model, planes, def, rank)?)
         }
-        // A boolean refuses an operand with a corner of two cylinders before the gate reads its rims
-        // (`CylinderPairEdge`); unread, the corner answers as one the rule cannot state.
+        // Two arcs of parallel cylinders meet at the corner. On axes that are not parallel the corner
+        // has no radical spelling, and answers as one the rule cannot state.
+        Vertex::CylinderPair {
+            plane,
+            cylinders,
+            rank,
+        } if cylinders.contains(&face.surface) => {
+            from_crossing(super::corners::pair_on(model, plane, cylinders, rank)?)
+        }
         Vertex::ThreePlane(_) | Vertex::CylinderPair { .. } | Vertex::PairCurve { .. } => {
             Err(CornerFail::Shape)
         }
@@ -624,8 +726,8 @@ pub(super) fn lateral_sides_on_ruling(
 /// `Err` names why the face could not be read, as the gate names everything it forms: a value
 /// `Rat` does not hold is width ([`RejectReason::WitnessNotRational`]); a neighbour with no world
 /// statement, or a corner [`rim_radial`] cannot state, by the corner reader's cause
-/// ([`CornerFail::stated_reason`]); and a shape this reading does not spell — an edge to a surface
-/// that is not a plane (in the cover, the face's own seam), a corner it cannot spell, stations that
+/// ([`CornerFail::stated_reason`]); and a shape this reading does not spell — an edge on another
+/// cylinder that is not parallel, or, in the cover, on the face's own (a seam), a corner it cannot spell, stations that
 /// do not pair, the cover's ruling edge on the line — is the lateral the gate could not read,
 /// [`RejectReason::CylinderGateUndecided`].
 ///
@@ -665,8 +767,17 @@ fn lateral_stations_on_ruling(
             if other == face.surface && beside.is_some() {
                 continue; // a seam: the face runs on across it
             }
-            if !matches!(model.surface(other), nacre_topo::Surface::Plane { .. }) {
-                return Err(unread);
+            if is_cylinder(model, other) {
+                // Another cylinder on a parallel axis: a ruling edge, read as a wall's below.
+                let c = super::corners::world_cylinder(model, other).map_err(|_| unread)?;
+                let on_line = || {
+                    nacre_exact::quad::cylinder_radial_side(foot, &c.origin(), &c.dir(), c.r2())
+                        == nacre_exact::Orient::Zero
+                };
+                if !nacre_exact::parallel_rat(&c.dir(), &m) || beside.is_none() && on_line() {
+                    return Err(unread);
+                }
+                continue;
             }
             let coeffs =
                 world_narrow(model, other).map_err(|f| f.stated_reason().unwrap_or(unread))?;

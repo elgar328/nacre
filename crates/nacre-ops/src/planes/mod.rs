@@ -716,6 +716,8 @@ pub(crate) struct WorkingCyl {
 pub(crate) struct LateralCrossing {
     /// The other cylinder's class.
     pub(crate) other: usize,
+    /// What the operands' own edges and vertices on the two are named.
+    pub(crate) own: std::sync::Arc<OwnRuns>,
     /// The two cylinders, this one first.
     pub(crate) pair: nacre_exact::cylinder_pair::Pair,
     pub(crate) curve: PairCurve,
@@ -726,6 +728,44 @@ pub(crate) struct LateralCrossing {
     /// **The named points of the curve**, by their rank: the vertices of the lower class's reading
     /// as it counts them, then the points the plane classes cut it at. One table for the two classes.
     pub(crate) named: std::sync::Arc<Vec<NamedPoint>>,
+}
+
+/// **What the operands' own edges and vertices on a pair of cylinder classes are named**
+/// (`arrangement::own_pairs`).
+#[derive(Clone, Debug, Default)]
+pub(crate) struct OwnRuns {
+    pub(crate) edges: std::collections::HashMap<Handle<nacre_topo::Edge>, OwnRun>,
+    /// The rank of each vertex' point among the named ones.
+    pub(crate) verts: std::collections::HashMap<Handle<nacre_topo::Vertex>, usize>,
+}
+
+/// One such edge: the stretches it runs over, the way the lower class's reading runs them, and whether
+/// that is the edge's own way.
+#[derive(Clone, Debug)]
+pub(crate) struct OwnRun {
+    pub(crate) names: Vec<PieceName>,
+    pub(crate) same: bool,
+}
+
+/// The name of an operand's edge of two cylinders; `None` for another edge.
+pub(crate) fn own_run(cyls: &[WorkingCyl], e: Handle<nacre_topo::Edge>) -> Option<&OwnRun> {
+    (cyls.iter().flat_map(|c| &c.crossings)).find_map(|x| x.own.edges.get(&e))
+}
+
+/// The name of an operand's vertex of two cylinders: the two classes, the lower first, and the rank.
+/// `None` for another vertex.
+pub(crate) fn own_point(
+    cyls: &[WorkingCyl],
+    v: Handle<nacre_topo::Vertex>,
+) -> Option<PairPointName> {
+    cyls.iter().enumerate().find_map(|(k, c)| {
+        c.crossings.iter().find_map(|x| {
+            Some(PairPointName {
+                cyls: [k.min(x.other), k.max(x.other)],
+                rank: *x.own.verts.get(&v)?,
+            })
+        })
+    })
 }
 
 /// **Which of the four sheets about a stretch of two cylinders' curve a solid's lateral faces are** —
@@ -740,6 +780,24 @@ pub(crate) struct Sheets {
 }
 
 impl Sheets {
+    /// Whether any is there.
+    pub(crate) fn any(self) -> bool {
+        self != Sheets::default()
+    }
+
+    /// These and `more`.
+    pub(crate) fn add(&mut self, more: Sheets) {
+        for k in 0..2 {
+            self.here[k] |= more.here[k];
+            self.there[k] |= more.there[k];
+        }
+    }
+
+    /// **Does this cylinder's lateral face end on the stretch?** — it lies on one side of it alone.
+    pub(crate) fn ends_here(self) -> bool {
+        self.here[0] != self.here[1]
+    }
+
     /// The same sheets as the other class reads them.
     pub(crate) fn exchanged(self) -> Self {
         Sheets {
@@ -805,6 +863,11 @@ pub(crate) struct Upright {
     pub(crate) heights: [nacre_exact::NumDef; 2],
 }
 
+/// **Do the two cylinders only touch along a line?** — parallel axes, and one ruling shared.
+pub(crate) fn touch_along_a_line(curve: &PairCurve) -> bool {
+    matches!(curve, PairCurve::Lines(feet) if feet.len() == 1)
+}
+
 /// What a stretch runs through, as one of the two classes reads it.
 #[derive(Clone, Debug)]
 pub(crate) enum Run {
@@ -846,6 +909,14 @@ pub(crate) struct CrossingPiece {
     pub(crate) ends: Option<[usize; 2]>,
     /// What it runs through, in this reading.
     pub(crate) run: Run,
+}
+
+impl CrossingPiece {
+    /// Its name, of the two classes in either order.
+    pub(crate) fn name(&self, mut cyls: [usize; 2]) -> PieceName {
+        cyls.sort_unstable();
+        PieceName::new(cyls, self.place, self.ends)
+    }
 }
 
 /// **The name of a stretch of the curve two cylinder classes share** — a closed piece of it, or a
@@ -966,6 +1037,16 @@ impl LateralCrossing {
         };
         &pieces[i]
     }
+
+    /// **Does piece `local` run along the cross product of the two cylinders' outward normals**, this
+    /// one's first ([`nacre_exact::cylinder_pair::Pair::runs`])? `None` where the two are on one line,
+    /// all along: the cylinders touch there.
+    pub(crate) fn runs_along(&self, local: usize) -> Option<bool> {
+        match self.pair.runs(&self.curve, local)? {
+            nacre_exact::Orient::Zero => None,
+            way => Some(way == nacre_exact::Orient::Positive),
+        }
+    }
 }
 
 /// **Where one lateral face runs through a tangent wall's line** — an entry of
@@ -1028,12 +1109,12 @@ pub(crate) enum Silence {
     Beside(i8),
     /// The class's plane may cut the cylinder but is not shown to run along its axis within the
     /// radius (it is oblique to the axis, or the intervals and the reading before its turn cannot
-    /// part it from the radius), every face on it stands apart from every lateral face's box, and
-    /// the cylinder leaves only whole rims. On that class each solid with a lateral face here is
+    /// part it from the radius), or cuts it where another cylinder does; every face on it stands apart
+    /// from every lateral face's box, and what the cylinder leaves on plane faces goes with it whole
+    /// (`cyl_gate::rims_of`). On that class each solid with a lateral face here is
     /// sectioned as if the bore were filled or the boss removed. That reading and the true one
-    /// differ only inside the lateral boxes, which hold the bore or the boss, and everything the
-    /// class's faces put on an arrangement lies outside them — so the cylinder may carry other
-    /// records as well, a sectioned class among them. A pierce point or an arc another record puts
+    /// answer alike where the class's faces are (`cyl_gate::fill_together`) — so the cylinder may
+    /// carry other records as well, a sectioned class among them. A pierce point or an arc another record puts
     /// on the cylinder has no recorded side of this class: a road that asks one reads it on the
     /// interval road ([`crate::combinatorics::PiercePoint`]), as it does of a
     /// [`Silence::Sectioned`] class.
@@ -1045,10 +1126,11 @@ pub(crate) enum Silence {
     /// the shape where a filled reading and a true one stand on one cylinder (a bored plate with an
     /// oblique cube fused on, and a box whose wall runs through the bore —
     /// `a_plane_along_the_axis_sections_a_cylinder_with_a_whole_rim`). A class that reads one
-    /// cylinder filled and another truly is not built.
+    /// cylinder filled and another truly is built where the two stand apart
+    /// (`cyl_gate::fill_together`).
     Apart,
-    /// The class's plane runs along the axis and cuts the lateral in two rulings, and every face on
-    /// it stands apart from every lateral face's box. On that class's own arrangement the solid is
+    /// The class's plane runs along the axis and cuts the lateral in two rulings, every face on it
+    /// stands apart from every lateral face's box, and no other cylinder bounds a lateral face. On that class's own arrangement the solid is
     /// sectioned truly — the rulings are drawn there, and a disk of the cylinder its chord, and
     /// they close the section (their pierce points are interval boxes,
     /// [`crate::combinatorics::PiercePoint`]) — and nowhere else: the lateral chart takes no ruling
@@ -1138,6 +1220,21 @@ impl WorkingCyl {
         self.records
             .iter()
             .any(|&(c, r)| c == wc && matches!(r, CylRecord::Silent(_)))
+    }
+
+    /// Whether class `wc` reads this cylinder filled ([`Silence::Apart`]).
+    pub(crate) fn filled(&self, wc: usize) -> bool {
+        self.records
+            .iter()
+            .any(|&(c, r)| c == wc && r == CylRecord::Silent(Silence::Apart))
+    }
+
+    /// Whether class `wc` may meet this cylinder and yet draws nothing of it: read filled, or touched
+    /// along a ruling ([`Silence::Grazes`]).
+    pub(crate) fn undrawn(&self, wc: usize) -> bool {
+        self.records.iter().any(|&(c, r)| {
+            c == wc && matches!(r, CylRecord::Silent(Silence::Apart | Silence::Grazes))
+        })
     }
 
     /// Every class the gate proved this whole cylinder beside, with the side.

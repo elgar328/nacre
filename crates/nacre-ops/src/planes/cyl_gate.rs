@@ -119,16 +119,16 @@ pub(crate) fn cylinder_gate(
     // would ask read the record (`WorkingCyl::records`). The boxes are built only when such a
     // class is present — the common boolean pays nothing.
     let unstated = geom.iter().any(|wp| wp.world.is_err());
-    let mut whole_rims = vec![false; cyls.len()];
+    let mut rims = vec![Rims::Broken; cyls.len()];
     if unstated {
-        for (k, (cyl, whole)) in cyls.iter_mut().zip(&mut whole_rims).enumerate() {
+        for (k, (cyl, rims)) in cyls.iter_mut().zip(&mut rims).enumerate() {
             let fps = lateral_footprints(faces, plane_ix, k);
             cyl.boxes = fps
                 .iter()
                 .map(|fp| lateral_box(&cyl.def, fp))
                 .collect::<Option<Vec<_>>>()
                 .unwrap_or_default();
-            *whole = only_whole_rims(model, faces, plane_ix, k);
+            *rims = rims_of(model, faces, plane_ix, k);
         }
     }
     let cx = PairCx {
@@ -138,7 +138,7 @@ pub(crate) fn cylinder_gate(
         plane_ix,
         n_a,
         jd,
-        whole_rims: &whole_rims,
+        rims: &rims,
     };
     let mut meets: Vec<Vec<ClassMeet>> = Vec::with_capacity(cyls.len());
     let mut throughs: Vec<Vec<LateralThrough>> = Vec::with_capacity(cyls.len());
@@ -156,6 +156,9 @@ pub(crate) fn cylinder_gate(
         }
         meets.push(row);
         throughs.push(through);
+    }
+    for c in (0..geom.len()).filter(|&c| geom[c].world.is_err()) {
+        fill_together(&cx, &cyls, &mut meets, c)?;
     }
     // The classes whose answer about cylinder `ci` is `want`, and the tangent ones, whether or not
     // their faces wrote rows.
@@ -189,10 +192,10 @@ pub(crate) fn cylinder_gate(
     // draws none of the cylinder's rulings ([`WorkingCyl::draws_rulings`]), and that includes a
     // sectioned class of the same cylinder. An apart plane that does not run along the axis meets
     // any other record's plane along the axis in a line across it, which is no ruling. One that
-    // runs along the axis is apart only where neither the intervals nor the exact reading before
-    // its turn part it from the radius (`class_meet`); such a plane has population 0 in the
-    // suite, the census, the ignored sweep and the kit, so that its line with another record is
-    // safe on a lateral face is a risk, not a proof.
+    // runs along the axis may hold a ruling another record draws, and the two names of it never
+    // meet: the class puts no point and no line of the cylinder on its arrangement, its faces end
+    // outside the lateral boxes, and the other class ends nothing at a class whose faces are not
+    // there.
     let mut hinged: Vec<(usize, SharedRuling)> = Vec::new();
     let mut grazed: Vec<(usize, GrazeLine)> = Vec::new();
     for (ci, cyl) in cyls.iter().enumerate() {
@@ -429,7 +432,7 @@ enum ClassMeet {
 }
 
 /// What [`class_meet`] reads besides the pair: the operands' face table and the judge, the
-/// operands' vertex caches as paid for, and which cylinders leave only whole rims.
+/// operands' vertex caches as paid for, and what loops each cylinder bounds.
 #[derive(Clone, Copy)]
 struct PairCx<'a, 'j> {
     model: &'a Model,
@@ -438,7 +441,7 @@ struct PairCx<'a, 'j> {
     plane_ix: &'a [ClassIx],
     n_a: usize,
     jd: &'a Judge<'j, WorkingPlane>,
-    whole_rims: &'a [bool],
+    rims: &'a [Rims],
 }
 
 /// **What plane class `c` receives from cylinder `cyl`** — the gate's one answer per pair.
@@ -490,7 +493,7 @@ fn class_meet(
         plane_ix,
         n_a,
         jd,
-        whole_rims,
+        rims,
     } = *cx;
     use nacre_exact::Orient;
     let undecided = || reject(RejectReason::CylinderGateUndecided);
@@ -518,12 +521,16 @@ fn class_meet(
         // With every face of the class apart from the lateral boxes, a plane cutting the
         // lateral in rulings draws them on its own arrangement only ([`Silence::Sectioned`]),
         // and a disk of the cylinder on the class its chord — the section drawn truly, whatever
-        // the rims. Asked before the filled reading: a class that read one cylinder filled and
-        // another, inside it, truly would meet itself across the two readings (`LabelConflict`).
-        if stance == Stance::Rulings && apart {
+        // the rims, but for a cylinder the class would cut where no name states the point
+        // ([`Rims::Crossed`]). Asked before the filled reading: a class that read one cylinder filled
+        // and another, inside it, truly would meet itself across the two readings (`LabelConflict`);
+        // where a crossed one is read filled, [`fill_together`] settles its neighbours.
+        // A lateral another cylinder's curve bounds is read filled or not at all: the class would cut
+        // the curve at points it cannot name. Both cylinders of the curve answer so.
+        if stance == Stance::Rulings && apart && matches!(rims[ci], Rims::Broken | Rims::Whole) {
             return Ok((ClassMeet::Silent(Silence::Sectioned), Vec::new()));
         }
-        if whole_rims[ci] && apart {
+        if matches!(rims[ci], Rims::Crossed | Rims::Whole) && apart {
             return Ok((ClassMeet::Silent(Silence::Apart), Vec::new()));
         }
         return Err(undecided());
@@ -558,6 +565,16 @@ fn class_meet(
             // the lateral's chart reads as a line, wherever the plane touches none of the lateral's
             // circles ([`ClassMeet::Sections`], [`oblique_section_meet`]).
             let fps = footprints.get_or_insert_with(|| lateral_footprints(faces, plane_ix, ci));
+            let wide = |(_, cf): (usize, &CylFaceInfo)| {
+                cf.face.is_some_and(|fh| {
+                    pair_neighbours(model, model.face(fh))
+                        .into_iter()
+                        .any(|h| neighbour_band(model, h, &cyl.def).is_none())
+                })
+            };
+            if fps.is_empty() && lateral_rows(faces, plane_ix, ci).any(wide) {
+                return Err(reject(RejectReason::WitnessNotRational));
+            }
             let meet = if laterals_clear_plane(&cyl.def, fps, &coeffs) {
                 ClassMeet::Clear
             } else {
@@ -599,11 +616,14 @@ fn class_meet(
         // Only a footprint that can be **stated** proves the cut: the plane did not clear the
         // lateral faces above, so a stated one is cut. An unstatable one (a rotated class, no
         // span) proves nothing, and recording on it draws rulings no face has (measured, the
-        // rigid-motion oracle) — its class's faces are asked below.
+        // rigid-motion oracle) — its class's faces are asked below. But a face with an edge of two
+        // cylinders has a boundary the footprint does not read, and its rulings are drawn: a disk of
+        // it on the class whose rulings are missing is read inside out.
         if clearance == Orient::Negative
-            && !footprints
+            && (!footprints
                 .get_or_insert_with(|| lateral_footprints(faces, plane_ix, ci))
                 .is_empty()
+                || lateral_edges(model, faces, plane_ix, ci).any(|e| on_two_cylinders(model, e)))
         {
             return Ok((ClassMeet::Cuts, Vec::new()));
         }
@@ -2693,6 +2713,22 @@ fn lateral_rows<'a>(
         })
 }
 
+/// **Every edge of a cylinder class's lateral faces.**
+fn lateral_edges<'a>(
+    model: &'a Model,
+    faces: &'a [FaceRow],
+    plane_ix: &'a [ClassIx],
+    k: usize,
+) -> impl Iterator<Item = Handle<nacre_topo::Edge>> + 'a {
+    lateral_rows(faces, plane_ix, k)
+        .filter_map(|(_, cf)| cf.face)
+        .flat_map(|fh| {
+            let f = model.face(fh);
+            std::iter::once(&f.outer).chain(&f.inner)
+        })
+        .flat_map(|l| l.half_edges.iter().map(|h| h.edge))
+}
+
 /// [`lateral_rows`] of the operands `solids` marks (`[A, B]`, [`class_presence`]'s order).
 fn lateral_rows_of<'a>(
     faces: &'a [FaceRow],
@@ -2759,39 +2795,207 @@ fn lateral_reach(
     })
 }
 
-/// **Does this cylinder leave only whole rims?** — every loop of every lateral face is one edge
-/// that closes on itself (a whole circle, the spelling [`lateral_spans`] reads a rim by), and every
-/// planar face whose outer loop is such a circle (a cap's disk, a blind bore's floor) holds only
-/// such circles. Then the cylinder puts no ruling edge, no pierce corner and no arc on any other
-/// face, and a class that cuts its lateral cuts only circles of it: on that class the solid with a
-/// lateral face here is sectioned as if the bore were filled or the boss removed, and every traced
-/// boundary still closes. A disk with a polygon in it would not — the disk's own trace stops before
-/// its holes are read.
-fn only_whole_rims(model: &Model, faces: &[FaceRow], plane_ix: &[ClassIx], k: usize) -> bool {
-    let whole = |lp: &nacre_topo::Loop| whole_rim(model, lp);
-    let loops = |f: &nacre_topo::Face| {
-        std::iter::once(&f.outer)
-            .chain(f.inner.iter())
-            .cloned()
-            .collect::<Vec<_>>()
-    };
-    let mut rims = Vec::new();
-    for (_, cf) in lateral_rows(faces, plane_ix, k) {
-        let Some(fh) = cf.face else { return false };
-        for lp in loops(model.face(fh)) {
-            if !whole(&lp) {
-                return false;
-            }
-            rims.push(lp.half_edges[0].edge);
-        }
+/// **Can a class read this cylinder filled** — as if its bore were filled or its boss removed? Where
+/// nothing it leaves on a plane face is left half there: every loop of a plane face that has an edge
+/// of its lateral faces lies on cylinders alone, and where that loop is the face's outer one, so does
+/// every other loop of the face. Then the loop goes with the cylinder — a hole's is closed, a disk's
+/// face is not there — and every boundary the class traces still closes. A polygon with one arc of the
+/// cylinder in it would be left open, and so would the holes of a disk that is gone.
+fn rims_of(model: &Model, faces: &[FaceRow], plane_ix: &[ClassIx], k: usize) -> Rims {
+    if lateral_rows(faces, plane_ix, k).any(|(_, cf)| cf.face.is_none()) {
+        return Rims::Broken;
     }
-    faces.iter().all(|row| {
+    let edges: std::collections::HashSet<_> = lateral_edges(model, faces, plane_ix, k).collect();
+    let mine = |lp: &nacre_topo::Loop| lp.half_edges.iter().any(|h| edges.contains(&h.edge));
+    let goes = faces.iter().all(|row| {
         let FaceRow::Plane(fi) = row else { return true };
         let Some(fh) = fi.face else { return true };
         let f = model.face(fh);
-        let disk = f.outer.half_edges.len() == 1 && rims.contains(&f.outer.half_edges[0].edge);
-        !disk || loops(f).iter().all(whole)
+        let outer = mine(&f.outer);
+        loops_of(f).all(|lp| !(outer || mine(lp)) || on_cylinders(model, lp))
+    });
+    let whole = lateral_rows(faces, plane_ix, k)
+        .filter_map(|(_, cf)| cf.face)
+        .all(|fh| loops_of(model.face(fh)).all(|lp| whole_rim(model, lp)));
+    match (goes, whole) {
+        (false, _) if edges.iter().any(|&e| on_two_cylinders(model, e)) => Rims::Torn,
+        (false, _) => Rims::Broken,
+        (true, false) => Rims::Crossed,
+        (true, true) => Rims::Whole,
+    }
+}
+
+/// What a cylinder leaves on the faces beside it ([`rims_of`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Rims {
+    /// A loop that lies on a cylinder in part: the cylinder cannot be read filled.
+    Broken,
+    /// Such a loop, and an edge along another cylinder: the cylinder can be read neither way.
+    Torn,
+    /// Whole circles, and no other loop bounds its lateral faces.
+    Whole,
+    /// It can be read filled, and not every loop of its lateral faces is a whole circle: one runs
+    /// along another cylinder, or is of several arcs. Such a cylinder is read filled or not at all: a
+    /// class with no world statement that cut it truly would end at points of the two cylinders'
+    /// curve no name states.
+    Crossed,
+}
+
+fn loops_of(f: &nacre_topo::Face) -> impl Iterator<Item = &nacre_topo::Loop> {
+    std::iter::once(&f.outer).chain(&f.inner)
+}
+
+/// Whether every edge of the loop lies on a cylinder.
+fn on_cylinders(model: &Model, lp: &nacre_topo::Loop) -> bool {
+    lp.half_edges.iter().all(|h| {
+        (model.edge(h.edge).surfaces.iter())
+            .any(|&s| matches!(model.surface(s), Surface::Cylinder { .. }))
     })
+}
+
+/// **Class `c`, which has no world statement, reads the cylinders of a solid one way where they reach
+/// each other — and the filled reading is the true one on its faces**, or the pair is undecided.
+///
+/// Filled ([`Silence::Apart`]) a lateral has nothing drawn, so what ends on it is read filled too: one
+/// with a loop in a plane face whose outer loop goes with the filled one, however far its box — the bore
+/// of a post with hollow sides, or of a leaning disk — and a cylinder of the same solid whose box meets
+/// the box of a [`Rims::Crossed`] one: a bore down the middle of a cross-drilled post, whose rulings would
+/// end nowhere where the cross bore is gone. A partner that stands beside the class, or that it only
+/// touches, draws nothing there either way.
+///
+/// **Why the class's faces answer the same.** On the class's plane let `D` be where the two readings of
+/// the solid differ. Its boundary runs along the filled lateral faces, and across the loops that go with
+/// them ([`rims_of`]), nowhere else. The outer boundary of a piece of `D` is one curve, so it lies
+/// among boxes that meet one another — of the lateral faces, and of the loops of several arcs — and the
+/// piece inside the box round all of those. So a face of the class apart from each such box
+/// ([`clusters`]) is outside `D`. Apart from each lateral's box is not enough: four rods of radius 10
+/// cut from a block leave a post with hollow sides, whose middle is in no rod's box and in `D`. Where
+/// every filled cylinder has whole circles alone its own box holds its piece of `D`, and the class's
+/// faces are apart from it already.
+///
+/// The argument is made on the plane, not in space: with a partner beside the class the difference of
+/// the two solids need not close there.
+fn fill_together(
+    cx: &PairCx<'_, '_>,
+    cyls: &[WorkingCyl],
+    meets: &mut [Vec<ClassMeet>],
+    c: usize,
+) -> Result<(), BoolError> {
+    let undecided = || reject(RejectReason::CylinderGateUndecided);
+    let filled = |meet: &ClassMeet| *meet == ClassMeet::Silent(Silence::Apart);
+    let cuts = |meet: &ClassMeet| *meet == ClassMeet::Silent(Silence::Sectioned);
+    let mut spread: Vec<usize> = (0..cyls.len()).filter(|&i| filled(&meets[i][c])).collect();
+    while let Some(i) = spread.pop() {
+        if !meets.iter().any(|m| cuts(&m[c])) {
+            break;
+        }
+        let within = loops_within(cx, i);
+        for k in 0..cyls.len() {
+            let one_solid = (0..2).any(|s| cyls[i].solids[s] && cyls[k].solids[s]);
+            let meet = |a: &LateralBox| cyls[k].boxes.iter().any(|b| !a.off(b));
+            if one_solid
+                && cuts(&meets[k][c])
+                && (cx.rims[i] == Rims::Crossed && cyls[i].boxes.iter().any(meet)
+                    || lateral_edges(cx.model, cx.faces, cx.plane_ix, k)
+                        .any(|e| within.contains(&e)))
+            {
+                if cx.rims[k] == Rims::Broken {
+                    return Err(undecided());
+                }
+                meets[k][c] = ClassMeet::Silent(Silence::Apart);
+                spread.push(k);
+            }
+        }
+    }
+    for side in [SolidSide::A, SolidSide::B] {
+        let on: Vec<usize> = (0..cyls.len())
+            .filter(|&k| cyls[k].solids[side.ix()] && filled(&meets[k][c]))
+            .collect();
+        if on.iter().all(|&k| cx.rims[k] != Rims::Crossed) {
+            continue;
+        }
+        let hulls = clusters(filled_boxes(cx, cyls, side, &on));
+        let apart = |lo: &_, hi: &_| hulls.iter().all(|b| b.apart_from(lo, hi));
+        if !every_face_reach(cx.paid, cx.model, cx.faces, cx.plane_ix, c, apart) {
+            return Err(undecided());
+        }
+    }
+    Ok(())
+}
+
+/// The edges of the inner loops of every plane face cylinder class `i` bounds from outside.
+fn loops_within(
+    cx: &PairCx<'_, '_>,
+    i: usize,
+) -> std::collections::HashSet<Handle<nacre_topo::Edge>> {
+    let mine: std::collections::HashSet<_> =
+        lateral_edges(cx.model, cx.faces, cx.plane_ix, i).collect();
+    let has = |lp: &nacre_topo::Loop| lp.half_edges.iter().any(|h| mine.contains(&h.edge));
+    let bounded = cx.faces.iter().filter_map(|row| match row {
+        FaceRow::Plane(fi) => fi.face.map(|fh| cx.model.face(fh)),
+        _ => None,
+    });
+    bounded
+        .filter(|f| has(&f.outer))
+        .flat_map(|f| f.inner.iter().flat_map(|lp| &lp.half_edges))
+        .map(|h| h.edge)
+        .collect()
+}
+
+/// The boxes of the lateral faces of the classes `filled`, and one round those that bound each loop of
+/// several arcs on a plane face of the operand `side` — the pieces of the boundary [`fill_together`]
+/// speaks of.
+fn filled_boxes(
+    cx: &PairCx<'_, '_>,
+    cyls: &[WorkingCyl],
+    side: SolidSide,
+    filled: &[usize],
+) -> Vec<LateralBox> {
+    let mut on: HashMap<_, Vec<usize>> = HashMap::new();
+    for &k in filled {
+        for e in lateral_edges(cx.model, cx.faces, cx.plane_ix, k) {
+            on.entry(e).or_default().push(k);
+        }
+    }
+    let mut out: Vec<LateralBox> = (filled.iter())
+        .flat_map(|&k| cyls[k].boxes.iter().cloned())
+        .collect();
+    for (i, row) in cx.faces.iter().enumerate() {
+        let FaceRow::Plane(fi) = row else { continue };
+        let Some(fh) = fi.face.filter(|_| SolidSide::of_row(i, cx.n_a) == side) else {
+            continue;
+        };
+        for lp in loops_of(cx.model.face(fh)) {
+            if lp.half_edges.len() == 1 || !on_cylinders(cx.model, lp) {
+                continue;
+            }
+            let bounding = (lp.half_edges.iter())
+                .filter_map(|h| on.get(&h.edge))
+                .flatten()
+                .flat_map(|&k| &cyls[k].boxes);
+            let mut hull: Option<LateralBox> = None;
+            for b in bounding {
+                hull.get_or_insert_with(|| b.clone()).widen(b);
+            }
+            out.extend(hull);
+        }
+    }
+    out
+}
+
+/// Boxes that meet joined into the box round them, until those left stand apart.
+fn clusters(mut boxes: Vec<LateralBox>) -> Vec<LateralBox> {
+    let mut out: Vec<LateralBox> = Vec::new();
+    while let Some(mut b) = boxes.pop() {
+        match out.iter().position(|o| !o.off(&b)) {
+            Some(i) => {
+                b.widen(&out.swap_remove(i));
+                boxes.push(b);
+            }
+            None => out.push(b),
+        }
+    }
+    out
 }
 
 /// **Where a plane with no world statement stands against a cylinder** — what the gate's nameless
@@ -2935,12 +3139,9 @@ fn graze_ruling(
     )
 }
 
-/// **Do the faces on class `c` stand apart from every lateral box?** — every face's edges are
-/// straight (a curved edge bulges past its corners) and the box of its corners' proven reaches, in
-/// rationals ([`vertex_reach_rat`]; a corner with no rational box leaves the face unproven), lies
-/// strictly beyond each box on some axis. A planar face lies in the hull of its own corners, so
-/// a face apart by its corners' box is apart. `false` when there are no lateral boxes. A loop's
-/// corners are its half-edges' starts, so each is read once.
+/// **Do the faces on class `c` stand apart from every lateral box?** — the box of each
+/// ([`every_face_reach`]) lies strictly beyond each box on some axis. `false` when there are no
+/// lateral boxes.
 fn faces_apart(
     paid: &PaidVertices,
     model: &Model,
@@ -2949,9 +3150,24 @@ fn faces_apart(
     c: usize,
     boxes: &[LateralBox],
 ) -> bool {
-    if boxes.is_empty() {
-        return false;
-    }
+    !boxes.is_empty()
+        && every_face_reach(paid, model, faces, plane_ix, c, |lo, hi| {
+            boxes.iter().all(|b| b.apart_from(lo, hi))
+        })
+}
+
+/// **Does the box of every face on class `c` pass `test`?** — a face whose edges are straight (a
+/// curved edge bulges past its corners) lies in the hull of its own corners, so in the box of their
+/// proven reaches, in rationals ([`vertex_reach_rat`]). `false` for a face with a curved edge, or a
+/// corner with no rational box. A loop's corners are its half-edges' starts, so each is read once.
+fn every_face_reach(
+    paid: &PaidVertices,
+    model: &Model,
+    faces: &[FaceRow],
+    plane_ix: &[ClassIx],
+    c: usize,
+    test: impl Fn(&[nacre_exact::Rat; 3], &[nacre_exact::Rat; 3]) -> bool,
+) -> bool {
     faces.iter().zip(plane_ix).all(|(row, ix)| {
         let (FaceRow::Plane(fi), ClassIx::Plane(k)) = (row, ix) else {
             return true;
@@ -2962,7 +3178,7 @@ fn faces_apart(
         let Some(fh) = fi.face else { return false };
         let f = model.face(fh);
         let mut reach: Option<([nacre_exact::Rat; 3], [nacre_exact::Rat; 3])> = None;
-        for lp in std::iter::once(&f.outer).chain(f.inner.iter()) {
+        for lp in loops_of(f) {
             for he in &lp.half_edges {
                 let e = model.edge(he.edge);
                 let straight = e
@@ -2982,8 +3198,7 @@ fn faces_apart(
                 }
             }
         }
-        let Some((lo, hi)) = reach else { return false };
-        boxes.iter().all(|b| b.apart_from(&lo, &hi))
+        reach.is_some_and(|(lo, hi)| test(&lo, &hi))
     })
 }
 
@@ -3009,6 +3224,26 @@ impl LateralBox {
             } else {
                 self.hi[k].clone()
             }
+        })
+    }
+
+    /// Grow to hold `o` too.
+    fn widen(&mut self, o: &LateralBox) {
+        for i in 0..3 {
+            if o.lo[i].cmp_value(&self.lo[i]).is_lt() {
+                self.lo[i] = o.lo[i].clone();
+            }
+            if o.hi[i].cmp_value(&self.hi[i]).is_gt() {
+                self.hi[i] = o.hi[i].clone();
+            }
+        }
+    }
+
+    /// Whether the two boxes stand strictly apart, on some axis.
+    fn off(&self, o: &LateralBox) -> bool {
+        use std::cmp::Ordering::Greater;
+        (0..3).any(|k| {
+            self.lo[k].cmp_value(&o.hi[k]) == Greater || o.lo[k].cmp_value(&self.hi[k]) == Greater
         })
     }
 
@@ -3218,12 +3453,18 @@ pub(crate) fn boundary_stand(
 }
 
 /// **Is this loop a whole circle** — one edge that closes on itself, the spelling a rim is read by
-/// ([`lateral_spans`])?
+/// ([`lateral_spans`]), and not on two cylinders: a closed piece of their curve is no circle?
 fn whole_rim(model: &Model, lp: &nacre_topo::Loop) -> bool {
     lp.half_edges.len() == 1 && {
-        let [a, b] = model.edge(lp.half_edges[0].edge).vertices;
-        a == b
+        let e = lp.half_edges[0].edge;
+        let [a, b] = model.edge(e).vertices;
+        a == b && !on_two_cylinders(model, e)
     }
+}
+
+/// Whether the edge lies on two cylinders.
+fn on_two_cylinders(model: &Model, e: Handle<nacre_topo::Edge>) -> bool {
+    (model.edge(e).surfaces.iter()).all(|&s| matches!(model.surface(s), Surface::Cylinder { .. }))
 }
 
 /// **Does oblique class `c` section this cylinder on its own arrangement?** —
@@ -3261,6 +3502,9 @@ fn oblique_section_meet(
             BoundaryStand::Sections => sectioned = true,
             BoundaryStand::Clear => {}
         }
+        // Where the plane stands to a curve of two cylinders the boundary's sections do not say; it may
+        // cut the face there, and a class recorded so that misses it draws nothing on it.
+        sectioned |= !pair_neighbours(model, model.face(cf.face?)).is_empty();
     }
     Some(if sectioned {
         ClassMeet::Sections

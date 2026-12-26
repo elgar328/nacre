@@ -1401,6 +1401,7 @@ fn armed_curved(
         plane_faces.extend(staged.faces);
     }
     let curved = Curved {
+        solids: None,
         disk_labels,
         arc_labels,
         split_rims: cut_rims,
@@ -1523,6 +1524,7 @@ fn a_cut_circle_bounds_the_bands() {
     // answer the chamber there, but not whether the face is there at all: that is the trace's
     // marks, which ride with the arc labels.
     let blind = Curved {
+        solids: None,
         disk_labels: curved.disk_labels.clone(),
         arc_labels: HashMap::new(),
         split_rims: curved.split_rims.clone(),
@@ -1546,6 +1548,7 @@ fn a_cut_circle_bounds_the_bands() {
     // chamber reads — the walls read the opposite chamber on every cell they bound, and the reader
     // answers neither.
     let mut contrary = Curved {
+        solids: None,
         disk_labels: curved.disk_labels.clone(),
         arc_labels: curved.arc_labels.clone(),
         split_rims: curved.split_rims.clone(),
@@ -1605,6 +1608,7 @@ fn armed_assembled_through_boss() -> (Model, crate::arrangement::PlaneSetup, usi
         faces.extend(staged.faces);
     }
     let curved = Curved {
+        solids: None,
         disk_labels,
         arc_labels,
         split_rims: cut_rims,

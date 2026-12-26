@@ -123,8 +123,8 @@ impl Fixture {
             .zip(cuts)
             .map(|(c, w)| (c, w.map(|n| Rat::new(n, 8).unwrap())))
             .collect();
-        let named =
-            named_points(&both, &self.low.curve, &planes, [a.def, b.def]).expect("points alone");
+        let named = named_points(&both, None, &self.low.curve, &planes, [a.def, b.def])
+            .expect("points alone");
         let low: Vec<CrossingPiece> = stretches(&self.low, &named)
             .expect("read")
             .into_iter()
@@ -404,6 +404,7 @@ fn a_joined_piece_is_its_stretches_one_after_another() {
                 let r = f.reading(k);
                 let x = LateralCrossing {
                     other: 1 - k,
+                    own: Default::default(),
                     pair: r.pair.clone(),
                     curve: r.curve.clone(),
                     pieces: pieces.clone(),
@@ -504,6 +505,7 @@ fn a_place_two_curves_share_on_a_class_is_refused() {
             for (k, other, r) in [(0, other, &low), (other, 0, &high)] {
                 cyls[k].crossings.push(LateralCrossing {
                     other,
+                    own: Default::default(),
                     pair: r.pair.clone(),
                     curve: r.curve.clone(),
                     pieces: Vec::new(),

@@ -75,6 +75,8 @@ pub(crate) struct Regions {
     cycles: Vec<Vec<Vec<Edge>>>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) neighbours: Vec<Vec<usize>>,
+    /// The chart's rulings the lateral is kept on both sides of ([`Chart::theta`]'s indices).
+    pub(crate) kept_across: Vec<usize>,
 }
 
 /// **An edge of the chart as a way out of the corner it leaves** — along a line over slab `unit`,
@@ -121,25 +123,27 @@ fn way_out(chart: &Chart, came: Edge, outs: impl Iterator<Item = Edge>) -> Optio
 /// along a ruling the wall's pieces do not tile, a cycle whose pieces do not chain, a component
 /// with no outer cycle, a run along an uncut rim — or a rim cut at one node — that is not the whole
 /// circle, a cycle whose arc units are not a whole number of turns, the lateral kept on both sides
-/// of a station it ends at (`ChordSays::NoPiece`, or another cylinder's ruling), a cycle whose way out is an edge another cycle
+/// of a station it ends at (`ChordSays::NoPiece`), a cycle whose way out is an edge another cycle
 /// already took. What the walk cannot spell is
 /// named where it fires: wrapping cycles other than one lower and one upper (`ArcBoundNotYet`).
 fn split_disagrees() -> BoolError {
     reject(RejectReason::CylinderStagesDisagree)
 }
 
-/// A cell the region goes on into across an event, over the heights `lo` to `hi` its side and the
+/// A cell the region goes on into across an event — `None` past the lines of the slab there, where no
+/// lateral face is — over the heights `lo` to `hi` its side and the
 /// other's share, and the ruling standing there.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct Across {
-    pub(crate) cell: usize,
+    pub(crate) cell: Option<usize>,
     lo: usize,
     hi: usize,
     wall: Option<usize>,
 }
 
 /// **What lies across a cell's two events** — `[west, east]`: every cell of the slab beside whose
-/// side shares more than a point with this one's on the generator between them. A gap whose lines
+/// side shares more than a point with this one's on the generator between them, and what of this
+/// one's side no cell there shares. A gap whose lines
 /// meet there shares none. Empty with no event, and with one, where the slab runs round to itself.
 pub(crate) fn across(
     chart: &Chart,
@@ -156,18 +160,28 @@ pub(crate) fn across(
             let side = |e: usize, slab: usize| {
                 let at = |c: &Cell| c.lines.map(|l| chart.height(e, l));
                 let [a, b] = at(c);
-                in_slab[slab]
-                    .iter()
-                    .filter_map(|&cell| {
-                        let [x, y] = at(&cells[cell]);
-                        let (lo, hi) = (a.max(x), b.min(y));
-                        (lo < hi).then(|| Across {
-                            cell,
-                            lo,
-                            hi,
-                            wall: chart.wall_over(e, lo, hi),
-                        })
+                let share = |cell: Option<usize>, [x, y]: [usize; 2]| {
+                    let (lo, hi) = (a.max(x), b.min(y));
+                    (lo < hi).then(|| Across {
+                        cell,
+                        lo,
+                        hi,
+                        wall: chart.wall_over(e, lo, hi),
                     })
+                };
+                // The slab's cells tile the heights between its first line and its last.
+                let ends = in_slab[slab].iter().flat_map(|&cell| at(&cells[cell]));
+                let past = match (ends.clone().min(), ends.max()) {
+                    (Some(first), Some(last)) => [Some([a, first]), Some([last, b])],
+                    _ => [Some([a, b]), None],
+                };
+                (in_slab[slab].iter())
+                    .filter_map(|&cell| share(Some(cell), at(&cells[cell])))
+                    .chain(
+                        past.into_iter()
+                            .flatten()
+                            .filter_map(|ends| share(None, ends)),
+                    )
                     .collect()
             };
             [
@@ -227,26 +241,28 @@ pub(crate) fn regions(
     // and `slit_at` reads it as one the lateral does not cross. Cells kept on both its sides at a
     // height they share would be the lateral crossing it after all — the premise broken, refused
     // rather than walked through. A cell whose two walls are this one station (the circle opened there
-    // alone) lies on both its sides. A stretch another cylinder draws is one too: the other solid's
-    // lateral crosses this one there, and one side of it alone is kept.
-    for (j, seg) in chart.theta.iter().enumerate() {
-        let one_sided = seg.wall().is_none_or(|w| {
+    // alone) lies on both its sides.
+    let mut kept = vec![false; chart.theta.len()];
+    for ci in (0..cells.len()).filter(|&ci| emitted[ci]) {
+        if let [Some(a), Some(b)] = cells[ci].walls {
+            kept[a] |= a == b;
+        }
+        for x in &across[ci][1] {
+            if let (Some(j), Some(y)) = (x.wall, x.cell) {
+                kept[j] |= emitted[y];
+            }
+        }
+    }
+    let kept_across: Vec<usize> = (0..kept.len()).filter(|&j| kept[j]).collect();
+    for &j in &kept_across {
+        let one_sided = chart.theta[j].wall().is_some_and(|w| {
             w.station.as_ref().is_some_and(|st| {
                 st.chords
                     .iter()
                     .any(|c| matches!(c.says, super::ChordSays::NoPiece))
             })
         });
-        if !one_sided {
-            continue;
-        }
-        let kept_on_both = (0..cells.len()).filter(|&ci| emitted[ci]).any(|ci| {
-            cells[ci].walls == [Some(j); 2]
-                || across[ci][1]
-                    .iter()
-                    .any(|x| x.wall == Some(j) && emitted[x.cell])
-        });
-        if kept_on_both {
+        if one_sided {
             return Err(split_disagrees());
         }
     }
@@ -257,7 +273,7 @@ pub(crate) fn regions(
                 .iter()
                 .flatten()
                 .filter(|x| !x.wall.is_some_and(slit))
-                .map(|x| x.cell)
+                .filter_map(|x| x.cell)
                 .collect();
             let column = &in_slab[c.slab];
             out.extend(c.gap.checked_sub(1).map(|g| column[g]));
@@ -321,7 +337,7 @@ pub(crate) fn regions(
                 // cut there, a ruling between other lines) carries no line the boundary could run
                 // along — the chart has no vertical line for it.
                 for x in side {
-                    if in_c(x.cell) && !x.wall.is_some_and(slit) {
+                    if x.cell.is_some_and(in_c) && !x.wall.is_some_and(slit) {
                         continue;
                     }
                     x.wall
@@ -386,6 +402,7 @@ pub(crate) fn regions(
         cells_of: components,
         cycles: cycles_of,
         neighbours,
+        kept_across,
     })
 }
 
@@ -701,11 +718,9 @@ pub(crate) fn faces(
                             if let Vertical::Stretch { crossing, piece } = chart.theta[j].by {
                                 let x = &crossings[crossing];
                                 let piece = &x.pieces[piece];
-                                let mut cyls = [k, x.other];
-                                cyls.sort_unstable();
                                 pieces.push(Piece {
                                     wall: Wall::Piece {
-                                        name: PieceName::new(cyls, piece.place, piece.ends),
+                                        name: piece.name([k, x.other]),
                                         forward: up == piece.same,
                                     },
                                     ends: if up { (e0, e1) } else { (e1, e0) },

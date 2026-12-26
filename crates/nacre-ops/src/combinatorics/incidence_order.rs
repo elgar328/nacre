@@ -23,6 +23,10 @@ impl EdgeFaces {
     pub(crate) fn get(&self, e: &Handle<Edge>) -> Option<&EdgeIncidence> {
         self.edges.get(e)
     }
+    /// Every edge with its incidence, in no particular order.
+    pub(crate) fn iter(&self) -> impl Iterator<Item = (&Handle<Edge>, &EdgeIncidence)> {
+        self.edges.iter()
+    }
     /// Every edge's `(bounds, faces)`, in no particular order — the audits' walk.
     #[cfg(test)]
     pub(crate) fn edges(&self) -> impl Iterator<Item = &EdgeIncidence> {

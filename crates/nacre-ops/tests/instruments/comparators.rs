@@ -42,6 +42,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
          ruling, which are ordered exactly",
     ),
     (
+        "nacre-ops/src/arrangement/rulings.rs",
+        1,
+        "heights on one ruling: exact signs of stated numbers",
+    ),
+    (
         "nacre-ops/src/assembly/grouping.rs",
         1,
         "f64 coordinates under the finite-vertex invariant, which the `expect` states",
@@ -50,11 +55,6 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "nacre-ops/src/assembly/reconstruct.rs",
         1,
         "the same coordinate keys as `grouping`'s, under the same `expect`",
-    ),
-    (
-        "nacre-ops/src/bands.rs",
-        1,
-        "a class index, then an exact `Rat` span end",
     ),
     (
         "nacre-ops/src/combinatorics/witnesses.rs",

@@ -52,13 +52,12 @@ pub(super) fn rulings_on_class(
         let Some(def) = cf.def.as_ref() else {
             return Err(DeclineKind::Ruling);
         };
-        let shape = lateral_shape(jd, fl, def, k)?;
+        let shape = lateral_shape(jd, cyls, fl, def, k)?;
         let above = axis_above(jd, wc, def).ok_or(DeclineKind::Ruling)?;
         let mut grazes = Vec::new();
         let mut touches = rim_points(jd, def, &shape.rims, wc, k, 0)?;
         for (inner, ring) in &shape.cycles {
-            // A loop on another lateral states no plane-pair line (an operand with an edge on two
-            // laterals is refused at the door, `CylinderPairEdge`).
+            // A closed piece of another cylinder's curve states no plane-pair line.
             let Some(nr) = ring.poly() else {
                 continue;
             };
@@ -104,10 +103,14 @@ pub(super) fn rulings_on_class(
         "a recorded pair's plane runs within the radius"
     );
     // The face's shape from its cycles — the same reading the ⊥ road makes.
-    let LateralShape { rims, cycles, .. } = lateral_shape(jd, fl, def, k)?;
+    let shape = lateral_shape(jd, cyls, fl, def, k)?;
+    if has_piece(&shape) {
+        return rulings_by_points(jd, cf, def, &shape, wc, k, which, cyls, found);
+    }
+    let LateralShape { rims, cycles, .. } = shape;
     let mut read: Vec<(&combinatorics::NamedRing, WallCycle)> = Vec::with_capacity(cycles.len());
     for (inner, ring) in &cycles {
-        // A one-edge loop whose far face is a cylinder is two laterals meeting: a cylinder pair.
+        // A lateral another cylinder bounds went the other way above.
         let Some(nr) = ring.poly() else {
             return Err(DeclineKind::CylFaceHole);
         };
@@ -177,6 +180,161 @@ pub(super) fn rulings_on_class(
         }
     }
     Ok((out, grazes, Vec::new()))
+}
+
+/// **The rulings of a lateral another cylinder bounds** (`cyl_trace::has_piece`) — each of the class's
+/// two rulings cut at every point the face's boundary has on it: the meets with the boundary's
+/// sections, the ends of its edges along the ruling, and the points the class has on this cylinder's
+/// curves ([`WorkingPlane::pair_points`]). The middle of each part answers for it, as on a section
+/// ([`super::cyl_trace`]'s `trace_by_points`). A part on the boundary is a graze where the class holds
+/// the edge over it, silent where another plane does (its half of a plane-pair line is stated apart),
+/// and `Ruling` where no edge says.
+///
+/// Two names at one height are one point, recorded for the next round.
+#[allow(clippy::too_many_arguments)]
+fn rulings_by_points(
+    jd: &Judge<'_, WorkingPlane>,
+    cf: &crate::planes::CylFaceInfo,
+    def: &nacre_topo::CylinderRat,
+    shape: &LateralShape,
+    wc: usize,
+    k: usize,
+    which: SolidSide,
+    cyls: &[crate::planes::WorkingCyl],
+    found: &mut Aliases,
+) -> Result<OnWall, DeclineKind> {
+    use combinatorics::Wall;
+    use nacre_geom::intersect::RingSide;
+    let rings: Vec<(bool, &combinatorics::NamedRing)> = shape
+        .cycles
+        .iter()
+        .filter_map(|(i, r)| Some((*i, r.poly()?)))
+        .collect();
+    let loops = lateral_loops(jd, cyls, shape, &rings)?;
+    let frame = nacre_exact::cylinder_pair::Frame::new(def);
+    let place = |n: NodeId| {
+        let p = combinatorics::stated_coords(jd, k, def, n).ok_or(DeclineKind::Width)?;
+        Ok(frame.ruling_of(&p))
+    };
+    let half = nacre_exact::NumDef::from(Rat::new(1, 2).expect("a half"));
+    let mut grazes = Vec::new();
+    let mut lines = Vec::new();
+    for side in [1i8, -1] {
+        let above = |a, b| body_side(jd, cf, def, wc, k, side, a, b).map(|(_, above)| above);
+        let mut nodes: Vec<NodeId> = Vec::new();
+        for &c in &shape.sections {
+            nodes.push(
+                combinatorics::crossing_on_ruling(jd, def, c, wc, k, side)
+                    .map_err(|_| DeclineKind::Ruling)?,
+            );
+        }
+        for p in jd.planes[wc]
+            .pair_points
+            .iter()
+            .filter(|p| p.cyls.contains(&k))
+        {
+            let n = NodeId::pair_point(p.cyls, p.rank);
+            let on = combinatorics::node_ruling_side(jd, def, wc, n).ok_or(DeclineKind::Ruling)?;
+            if on == side {
+                nodes.push(n);
+            }
+        }
+        // The boundary's own edges along this ruling, with what the class holds of each.
+        let mut runs: Vec<([NodeId; 2], Option<SegKind>)> = Vec::new();
+        for (_, nr) in &rings {
+            let n = nr.walls.len();
+            let mut quiet = Vec::new();
+            for i in 0..n {
+                let Wall::Ruling { plane, .. } = nr.walls[i] else {
+                    continue;
+                };
+                let ends = [nr.triples[i], nr.triples[(i + 1) % n]];
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a point question: does an edge's end lie on the class"
+                )]
+                let on_class = |&e: &NodeId| combinatorics::side_of(jd, cyls, e, wc) == Some(0);
+                if !ends.iter().all(on_class)
+                    || combinatorics::node_ruling_side(jd, def, wc, ends[0]) != Some(side)
+                {
+                    continue;
+                }
+                nodes.extend(ends);
+                let kind = if plane == wc {
+                    let body_above = above(ends[0], ends[1])?;
+                    Some(SegKind::Graze { body_above })
+                } else {
+                    quiet.push(i);
+                    None
+                };
+                runs.push((ends, kind));
+            }
+            lateral_half_of_plane_pair_lines(jd, wc, nr, &quiet, which, &above, &mut grazes)?;
+        }
+        nodes.sort_unstable();
+        nodes.dedup();
+        let mut at = Vec::with_capacity(nodes.len());
+        for n in nodes {
+            let (ruling, z) = place(n)?;
+            at.push((n, ruling, z));
+        }
+        at.sort_by(|a, b| a.2.cmp_value(&b.2));
+        for w in 1..at.len() {
+            if at[w - 1].2.cmp_value(&at[w].2).is_eq() {
+                found.record_same_point_traced(jd, cyls, at[w - 1].0, at[w].0)?;
+                at[w].0 = at[w - 1].0;
+            }
+        }
+        at.dedup_by(|a, b| a.0 == b.0);
+        // Which parts each run lies over.
+        let mut over: Vec<(core::ops::Range<usize>, Option<SegKind>)> = Vec::new();
+        for (ends, kind) in runs {
+            let mut span = [0; 2];
+            for (s, e) in span.iter_mut().zip(ends) {
+                let z = place(e)?.1;
+                let on = at.iter().position(|x| x.2.cmp_value(&z).is_eq());
+                *s = on.ok_or(DeclineKind::Ruling)?;
+            }
+            over.push((span[0].min(span[1])..span[0].max(span[1]), kind));
+        }
+        let mut pieces: Vec<([NodeId; 2], SegKind)> = Vec::new();
+        for (w, ends) in at.windows(2).enumerate() {
+            let [(from, ruling, lo), (to, _, hi)] = ends else {
+                unreachable!("windows of two");
+            };
+            let p = frame.point(ruling, &lo.add(hi).mul(&half));
+            let x = combinatorics::StatedPoint::new(def, &frame, &p);
+            let kind = match combinatorics::loop_parity(jd, def, &loops, &x)
+                .map_err(|_| DeclineKind::Ruling)?
+            {
+                RingSide::Inside => Some(SegKind::Transversal {
+                    mat: cf.orient_sign,
+                }),
+                RingSide::Outside => None,
+                RingSide::OnBoundary => {
+                    (over.iter().find(|(span, _)| span.contains(&w)))
+                        .ok_or(DeclineKind::Ruling)?
+                        .1
+                }
+            };
+            let Some(kind) = kind else { continue };
+            // One piece while the face says the same.
+            match pieces.last_mut() {
+                Some((ends, of)) if *of == kind && ends[1] == *from => ends[1] = *to,
+                _ => pieces.push(([*from, *to], kind)),
+            }
+        }
+        lines.extend(pieces.into_iter().map(|(end, kind)| RulingTrace {
+            cyl: k,
+            side,
+            end,
+            solid: which,
+            kind,
+            #[cfg(test)]
+            orient: cf.orient_sign,
+        }));
+    }
+    Ok((lines, grazes, Vec::new()))
 }
 
 /// **Where a lateral face's whole rims meet ruling `side` of class `wc`** — one point per rim, its
@@ -464,6 +622,21 @@ fn cycle_on_wall(
             }
         }
     }
+    // A piece meets a plane touching this cylinder at named points alone, its ends.
+    if tangent {
+        for i in (0..n).filter(|&i| matches!(nr.walls[i], Wall::Piece { .. })) {
+            for x in [ring[i], ring[(i + 1) % n]] {
+                #[expect(
+                    clippy::disallowed_methods,
+                    reason = "a point question: does a piece's end lie on the class"
+                )]
+                let on = combinatorics::side_of(jd, cyls, x, wc) == Some(0);
+                if on {
+                    touches.push(x);
+                }
+            }
+        }
+    }
     let features = match combinatorics::ring_against_plane(
         jd,
         cyls,
@@ -474,6 +647,16 @@ fn cycle_on_wall(
             Wall::Arc { cyl: c, ccw, plane } => {
                 combinatorics::arc_departure(jd, cyls, ring[i], plane, wc, c, ccw)
             }
+            // A cylinder lies on its axis' side of a plane touching it, and so does its curve with
+            // another: one along the touch is refused with the pair, by the plane that holds it.
+            Wall::Piece { .. } if tangent => (|| {
+                let w = jd.world_rat(wc)?;
+                Some(EdgeMeet::Departs {
+                    side: jd.outward_fix(wc)?
+                        * nacre_exact::plane_side_rat(&w, &def.origin()).signum() as i8,
+                    tangent: ring[i] == ring[(i + 1) % n],
+                })
+            })(),
             Wall::Plane(_) | Wall::Piece { .. } => None,
         },
         |i, _| u8::try_from(meets[i].inside.len()).ok(),

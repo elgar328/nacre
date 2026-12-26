@@ -70,6 +70,7 @@ mod cyl_trace;
 pub(crate) mod disk_side_probe;
 mod emit;
 mod line_sweep;
+mod own_pairs;
 mod pair_contact;
 mod per_class;
 mod result;
@@ -144,6 +145,7 @@ type ClassLineStation = (LineEvent, (NodeId, combinatorics::EndPin));
 /// of every boundary section (`sections` — rims' and arcs' planes, each once), and every other
 /// boundary cycle with whether it is an inner loop.
 struct LateralShape {
+    cyl: usize,
     rims: Vec<(usize, bool)>,
     sections: Vec<usize>,
     cycles: Vec<(bool, combinatorics::LoopRing)>,

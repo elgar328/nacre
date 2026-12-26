@@ -81,12 +81,14 @@ pub(crate) struct NamedRing {
 /// One loop of a face, in the vocabulary the tracer speaks: a polygon of three-plane
 /// triples, a **full circle** — one rim edge whose far face is a cylinder, named by that
 /// cylinder's class — or, on a lateral face, a **rim** — one closed rim edge whose far face is
-/// a cap plane, named by that plane's class. Neither closed loop has triples, walls or endpoints.
+/// a cap plane, named by that plane's class — or a **piece**, one closed edge on another cylinder too,
+/// named as a piece of the two's curve. No closed loop has triples, walls or endpoints.
 #[derive(Clone, Debug)]
 pub(crate) enum LoopRing {
     Poly(NamedRing),
     Circle { cyl: usize },
     Rim { plane: usize },
+    Piece { name: crate::planes::PieceName },
 }
 
 impl LoopRing {
@@ -94,7 +96,7 @@ impl LoopRing {
     pub(crate) fn poly(&self) -> Option<&NamedRing> {
         match self {
             LoopRing::Poly(nr) => Some(nr),
-            LoopRing::Circle { .. } | LoopRing::Rim { .. } => None,
+            LoopRing::Circle { .. } | LoopRing::Rim { .. } | LoopRing::Piece { .. } => None,
         }
     }
 }
@@ -261,14 +263,24 @@ fn loop_triples(
     // A **full-circle loop**: one rim edge whose far face is a cylinder — no triples,
     // no walls, no endpoints; it is named by the cylinder's class. Detected structurally
     // (`[v, v]` rims are the only single-edge loops a producer makes), so no curve is read.
+    // A closed piece of two cylinders' curve is one too, unless a plane cuts it: then it has corners.
+    let run = |e: Handle<Edge>| crate::planes::own_run(cyls, e);
     if n == 1 {
-        let (_, pair) = edge(&hes[0])?;
-        match (plane_ix[p], plane_ix[other(pair)]) {
-            (_, ClassIx::Cyl(k)) => return Ok(LoopRing::Circle { cyl: k }),
-            // A lateral face's own whole rim: one closed edge whose far face is a cap plane —
-            // one of its loops, named by the plane it rides.
-            (ClassIx::Cyl(_), ClassIx::Plane(w)) => return Ok(LoopRing::Rim { plane: w }),
-            _ => {}
+        if let Some(run) = run(hes[0].edge) {
+            if let [name] = run.names[..]
+                && name.ends().is_none()
+            {
+                return Ok(LoopRing::Piece { name });
+            }
+        } else {
+            let (_, pair) = edge(&hes[0])?;
+            match (plane_ix[p], plane_ix[other(pair)]) {
+                (_, ClassIx::Cyl(k)) => return Ok(LoopRing::Circle { cyl: k }),
+                // A lateral face's own whole rim: one closed edge whose far face is a cap plane —
+                // one of its loops, named by the plane it rides.
+                (ClassIx::Cyl(_), ClassIx::Plane(w)) => return Ok(LoopRing::Rim { plane: w }),
+                _ => {}
+            }
         }
     }
     let mut out = Vec::with_capacity(n);
@@ -322,10 +334,9 @@ fn loop_triples(
         // is there on valid input — a definition naming a surface no face at the vertex lies on
         // is `VertexNamesAbsentSurface`.
         let classes = incident_plane_classes(corner, inc, plane_ix);
-        // The laterals among this visit's face and neighbours. A lateral of a cylinder other than
-        // the one the corner's definition names — a lateral's loop along a second lateral, a plane
-        // face's corner beside two cylinders — is the cylinder pair's road (`Vertex::CylinderPair`),
-        // not this one's, and the arms below refuse it. A plane face may pass between two laterals
+        // The laterals among this visit's face and neighbours. A corner of two cylinders has a name of
+        // the pair's (`Vertex::CylinderPair`, `Vertex::PairCurve`), so beside a corner that names one
+        // cylinder a lateral of another is refused below. A plane face may pass between two laterals
         // of the corner's own cylinder: along a ruling where the lateral across it changes face, as
         // where a rod fills part of the notch its cylinder cut, and on the rod cap's rim there.
         let [lp, la, lb] = [p, a, b].map(|x| match plane_ix[x] {
@@ -347,6 +358,11 @@ fn loop_triples(
                         .ok_or_else(|| reject(RejectReason::CurvedOperandBoundary))?,
                 )
             }
+            Vertex::CylinderPair { .. } | Vertex::PairCurve { .. } => {
+                let at = crate::planes::own_point(cyls, corner)
+                    .ok_or_else(|| reject(RejectReason::CurvedOperandBoundary))?;
+                Some(NodeId::pair_point(at.cyls, at.rank))
+            }
             // A corner a cylinder did not make, on a lateral or beside one, is not this road's.
             _ if laterals.clone().next().is_some() => {
                 return Err(reject(RejectReason::CurvedOperandBoundary));
@@ -355,6 +371,21 @@ fn loop_triples(
         };
         // Edge `i`'s carried wall, read off `inc` and the edge — total even where the vertex
         // *names* below have to fall back or decline (see [`NamedRing`]).
+        // An edge of two cylinders is a wall for each stretch of it, and a corner where each starts.
+        if let Some(run) = run(hes[i].edge) {
+            let forward = run.same == hes[i].forward;
+            let mut names = run.names.clone();
+            if !forward {
+                names.reverse();
+            }
+            for name in names {
+                let [a, _] = piece_nodes(name, forward)
+                    .ok_or_else(|| reject(RejectReason::CurvedOperandBoundary))?;
+                out.push(a);
+                walls.push(crate::combinatorics::Wall::Piece { name, forward });
+            }
+            continue;
+        }
         walls.push(match (plane_ix[b], plane_ix[p]) {
             // A lateral's own edge: the curved wall a plane face's curved edge gets, with the
             // plane across it as `near` — an arc with its direction about the axis (`he.forward`,
@@ -574,8 +605,8 @@ pub(crate) fn arc_leaving_side(
 ///
 /// `side` is [`ruling_side_signed`]'s one spelling, and it needs a point on the ruling
 /// *exactly* — which is why the pierce name comes in: [`pierce_meet`] realizes it as the `(line, s)`
-/// that function takes. A ruling whose end is not a pierce point has no such point and is refused
-/// rather than guessed.
+/// that function takes. A ruling with an end on another cylinder is read off that end's coordinates; one
+/// whose end is neither has no such point and is refused rather than guessed.
 fn curved_wall(
     model: &Model,
     jd: &Judge<'_, WorkingPlane>,
@@ -606,6 +637,43 @@ fn curved_wall(
         nacre_geom::Curve::PairArc(_) => Err(curved()),
         nacre_geom::Curve::Line(_) => {
             let def = cyls.get(cyl).ok_or_else(curved)?.def.clone();
+            let edge = model.edge(he.edge);
+            // The plane of the end's name that places it along the generator.
+            let section = |v: Handle<Vertex>| -> Option<[nacre_exact::Rat; 4]> {
+                let nacre_topo::Vertex::Pierce { planes, .. } = *model.vertex(v) else {
+                    return None;
+                };
+                crate::planes::section_plane(
+                    planes
+                        .iter()
+                        .filter_map(|&h| crate::planes::world_narrow(model, h).ok()),
+                    &def,
+                )
+            };
+            // **An end on another cylinder has coordinates and no radical**: the side and the two
+            // heights are read off them, the other end's off its section on that end's generator.
+            let pair = edge.vertices.map(|v| {
+                let at = crate::planes::own_point(cyls, v)?;
+                jd.pair_point(at.cyls, at.rank)
+            });
+            if let Some(p) = pair.iter().flatten().next() {
+                let frame = nacre_exact::cylinder_pair::Frame::new(&def);
+                let ruling = frame.ruling_of(p).0;
+                let [from, to] = [0, 1].map(|i| match pair[i] {
+                    Some(p) => Some(frame.ruling_of(p).1),
+                    None => frame.height_of(&section(edge.vertices[i])?, &ruling),
+                });
+                let ascends = to
+                    .ok_or_else(curved)?
+                    .cmp_value(&from.ok_or_else(curved)?)
+                    .is_gt();
+                return Ok(crate::combinatorics::Wall::Ruling {
+                    cyl,
+                    side: node_ruling_side(jd, &def, near, end).ok_or_else(curved)?,
+                    up: ascends == he.forward,
+                    plane: near,
+                });
+            }
             let at = pierce_meet(jd, cyl, &def, end)
                 .and_then(PiercePoint::into_exact)
                 .ok_or_else(curved)?;
@@ -635,18 +703,7 @@ fn curved_wall(
             // Two sections that cross somewhere are compared on a generator, which a model vertex
             // does not carry here; the boundary is then read as curved (`curved`), as it is where
             // an end has no section or the two stand level (two ends of an edge are two points).
-            let section = |v: Handle<Vertex>| -> Option<[nacre_exact::Rat; 4]> {
-                let nacre_topo::Vertex::Pierce { planes, .. } = *model.vertex(v) else {
-                    return None;
-                };
-                crate::planes::section_plane(
-                    planes
-                        .iter()
-                        .filter_map(|&h| crate::planes::world_narrow(model, h).ok()),
-                    &def,
-                )
-            };
-            let [v0, v1] = model.edge(he.edge).vertices;
+            let [v0, v1] = edge.vertices;
             let (w0, w1) = (
                 section(v0).ok_or_else(curved)?,
                 section(v1).ok_or_else(curved)?,

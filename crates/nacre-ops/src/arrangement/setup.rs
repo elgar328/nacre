@@ -75,7 +75,15 @@ pub(crate) fn plane_index_setup(
             &Judge::new(&setup.geom, setup.standard, &setup.notes),
             &paid,
         )?;
-        pair_contact::record_crossings(model, &setup, &mut cyls, &pairs)?;
+        // The operands' own edges of two cylinders first, alone: the faces are read by the names of
+        // their edges, and the names of a pair's points are its record's.
+        let own = own_pairs::own_of(model, &setup, &cyls)?;
+        if !own.is_empty() {
+            pair_contact::record_crossings(model, &setup, &mut cyls, &[], &own)?;
+            setup.points = pair_contact::state_pair_points(&cyls, &mut setup.geom)?;
+            own_pairs::no_three(model, &setup, &cyls, &pairs, &own)?;
+        }
+        pair_contact::record_crossings(model, &setup, &mut cyls, &pairs, &own)?;
         setup.points = pair_contact::state_pair_points(&cyls, &mut setup.geom)?;
         setup.cyls = cyls;
         setup.tangencies = tangencies;

@@ -1,5 +1,5 @@
-//! **The other cylinders' curves, as lines of a chart** — where another solid's lateral face crosses
-//! this class's ([`LateralCrossing`]), each leg of a stretch both faces hold is a line of the chart
+//! **The other cylinders' curves, as lines of a chart** — where another cylinder's lateral faces meet
+//! this class's ([`LateralCrossing`]), each leg of a stretch both have a face on is a line of the chart
 //! over the slabs between its two ends.
 //!
 //! A stretch ends at a named point: a point a plane class holds — where it meets that class's section

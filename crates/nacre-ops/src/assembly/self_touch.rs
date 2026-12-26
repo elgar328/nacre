@@ -405,8 +405,8 @@ pub(super) fn self_touch_reject(
         // arc, the point is a named point of the two cylinders' curve, and the named-point arm asks
         // it whether or not it is still a vertex. An edge along two
         // cylinders' curve is the same: where it meets a face it does not bound, that
-        // point is on a plane class, so a named point the edge ends at, or two laterals of
-        // one operand meet there, on an edge the door refuses. A vertex resting on
+        // point is on a plane class, so a named point the edge ends at, or on a third cylinder, whose
+        // points on the curve are refused (`own_pairs::no_three`). A vertex resting on
         // a rim: the arrangement cuts the rim's two faces at it, so it bounds both, and the result
         // check names the pinch (`NonManifoldVertex`). A point of a lateral on the stretch of a
         // tangent line a tangency row speaks for, a result face of the row's wall covering it: a
@@ -575,8 +575,8 @@ pub(super) fn self_touch_reject(
         // corner of a plane face, and the named-point arm below asks it either way. One the curve
         // crosses itself at with no plane class through it is on side faces
         // alone, so it is not, here or in the lateral arms, and there is nothing to ask: no flat
-        // face is there, and another side face of one operand there would meet that operand's own
-        // side face away from an edge, which no solid's does.
+        // face is there, and a side face on a third cylinder there is refused before a class is
+        // traced (`own_pairs::no_three`).
         visits.sort_unstable();
         for at in visits.chunk_by(|x, y| x.0 == y.0) {
             let n = at[0].0;

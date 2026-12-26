@@ -94,6 +94,7 @@ use crate::{BoolError, BoolKind, OrReject, RejectReason, combinatorics, reject};
 use core::cmp::Ordering;
 use nacre_exact::quad::Toward;
 
+mod ask_cell;
 pub(crate) mod branches;
 #[cfg(test)]
 #[path = "../../tests/probes/chart_census.rs"]
@@ -133,9 +134,9 @@ pub(crate) struct ThetaSeg<L = Vertical> {
 pub(crate) enum Vertical {
     /// A plane along the axis.
     Wall(WallRuling),
-    /// The other solid's cylinder, on a parallel axis: the stretch `piece` of the class's `crossing`
+    /// Another cylinder, on a parallel axis: the stretch `piece` of the class's `crossing`
     /// ([`WorkingCyl::crossings`]). No plane holds it — a plane that does is refused with the pair —
-    /// and the two side faces cross there, so that solid's membership turns over across it. It
+    /// and which side faces are there the stretch says ([`crate::planes::Sheets`]). It
     /// states no label: what a cell beside it is, the lines at its ends say.
     Stretch { crossing: usize, piece: usize },
 }
@@ -293,6 +294,8 @@ pub(crate) struct Chart {
     /// turn of a crossing. Between two consecutive events (a *slab*) no line is cut, starts or stops,
     /// no two lines meet and no ruling stands, so a slab of a gap is one cell, and a rim's arc covering it is one arc.
     pub(crate) events: Vec<Event>,
+    /// Where each event stands: its ruling of the cylinder.
+    pub(crate) at: Vec<nacre_exact::cylinder_pair::Ruling>,
     /// For each class whose rim the split cut on this cylinder, the event of each of its
     /// [`crate::draft::CutRim`] nodes, in the rim's own order.
     pub(crate) rim_events: std::collections::HashMap<usize, Vec<usize>>,
@@ -395,6 +398,10 @@ pub(crate) struct Cell {
     pub(crate) walls: [Option<usize>; 2],
 }
 
+/// One way out of a cell along a ruling: the first section on it, and the branches before that one, each
+/// as its crossing and the piece of it.
+type Beyond = (Option<usize>, Vec<(usize, usize)>);
+
 impl Chart {
     /// **The cells**: every slab crossed with every gap between its lines, gap by gap (lowest
     /// first), slab by slab within a gap.
@@ -462,14 +469,13 @@ impl Chart {
         }
     }
 
-    /// **The sections a cell lies between, and the branches between it and each** — below, above.
-    /// A present crossing runs between a face's ends, which are sections, so there is one either way.
-    #[allow(clippy::type_complexity)]
-    fn bay(&self, cell: &Cell) -> Option<[(usize, Vec<(usize, usize)>); 2]> {
+    /// **The sections a cell lies between, and the branches between it and each** — below, above, a
+    /// branch as its crossing and the piece of it. `None` past every section.
+    fn bay(&self, cell: &Cell) -> [Beyond; 2] {
         let order = &self.slabs[cell.slab];
         let to = |mut it: Box<dyn Iterator<Item = usize> + '_>| {
             let mut crossed = Vec::new();
-            it.find_map(|l| match self.lines[l] {
+            let c = it.find_map(|l| match self.lines[l] {
                 Line::Section(c) => Some(c),
                 Line::Branch {
                     crossing, piece, ..
@@ -477,13 +483,13 @@ impl Chart {
                     crossed.push((crossing, piece));
                     None
                 }
-            })
-            .map(|c| (c, crossed))
+            });
+            (c, crossed)
         };
-        Some([
-            to(Box::new(order[..=cell.gap].iter().rev().copied()))?,
-            to(Box::new(order[cell.gap + 1..].iter().copied()))?,
-        ])
+        [
+            to(Box::new(order[..=cell.gap].iter().rev().copied())),
+            to(Box::new(order[cell.gap + 1..].iter().copied())),
+        ]
     }
 
     /// Where line `l` stands in slab `u`'s order.
@@ -847,6 +853,7 @@ fn events_of(
             .collect()
     };
     let mut events: Vec<Event> = Vec::with_capacity(n);
+    let mut rulings_at = Vec::new();
     let mut slabs = Vec::with_capacity(n.max(1));
     for (e, (g, _)) in at.iter().enumerate() {
         let rulings: Vec<usize> = (0..theta.len())
@@ -887,8 +894,7 @@ fn events_of(
                             };
                             name(a, &theta[i])? == name(b, &theta[j])?
                         }
-                        // Two side faces of the other solid through one stretch: it has an edge of
-                        // two cylinders there or touches itself, and is no operand.
+                        // One stretch is recorded once, whatever side faces are about it.
                         (None, None) => true,
                         _ => false,
                     };
@@ -913,6 +919,7 @@ fn events_of(
         })
         .or_reject()?;
         slabs.push(after);
+        rulings_at.push(g.ruling(frame).clone());
         events.push(Event {
             #[cfg(test)]
             at: g.at.clone().expect("an event stands somewhere"),
@@ -949,6 +956,7 @@ fn events_of(
         lines: lines.to_vec(),
         theta,
         events,
+        at: rulings_at,
         rim_events,
         slabs,
     })

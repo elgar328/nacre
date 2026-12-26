@@ -950,7 +950,9 @@ pub(super) fn split_rulings(
             for (ri, place) in places {
                 match place {
                     OnPiece::Inside => on_ruling[ri].push(n),
-                    // An end is on a second plane class, and such a point is refused.
+                    // A lateral face may end there, by the point's name. An end by another name is on a
+                    // second plane class, and such a point is refused.
+                    OnPiece::End(e) if rulings[ri].end[e] == n => {}
                     OnPiece::End(_) => return Err(reject(RejectReason::CylinderStagesDisagree)),
                 }
             }

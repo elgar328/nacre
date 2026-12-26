@@ -539,7 +539,8 @@ pub(crate) fn silent_name_by_box(
 /// [`PiercePoint::point_hp`] for a pierce point — exact or, with a plane of no world statement
 /// among its two, an interval box ([`PiercePoint::Bounded`]). `None` for a meet the precision could
 /// not separate, a pierce point no box states (a tangency on the interval road, a named meet that
-/// fails its exact solve), a cylinder missing from the table, or a point of two cylinders' curve.
+/// fails its exact solve), or a cylinder missing from the table. A point of two cylinders' curve is the
+/// interval of its stated coordinates.
 pub(crate) fn node_point_hp(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
@@ -547,7 +548,11 @@ pub(crate) fn node_point_hp(
 ) -> Option<[nacre_exact::HpBounded; 3]> {
     match n.kind() {
         NodeKind::ThreePlane(t) => jd.three_hp(t, jd.standard.prec),
-        NodeKind::PairPoint { .. } => None,
+        NodeKind::PairPoint { .. } => {
+            nacre_exact::NumDef::hp_all(pair_point_at(jd, n)?, jd.standard.prec)?
+                .try_into()
+                .ok()
+        }
         NodeKind::Pierce { cyl, .. } => pierce_meet(jd, cyl, &cyls.get(cyl)?.def, n)?.point_hp(jd),
     }
 }
@@ -938,16 +943,18 @@ pub(crate) fn pierce_meet(
     jd.pierce(planes, cyl, def, root)
 }
 
-/// **A node as the point a cylinder question reads** — a three-plane corner or a pierce point.
+/// **A node as the point a cylinder question reads** — a three-plane corner, a pierce point, or a point
+/// of its curve with another cylinder.
 /// The key [`loop_winding`]'s lexicographic scan orders by, and the points a circle's order reads
 /// off interval boxes. An arc's own minimum is ordered in the same currency: it is the pierce point
 /// of the cap plane, a plane through the axis, and the cylinder (`winding`'s `arc_extremum_winding`), though
 /// no ring node stands there.
 ///
-/// **The two arms are not two widths of one thing, they are two *kinds*.** A three-plane node is
+/// **The arms are not widths of one thing, they are *kinds*.** A three-plane node is
 /// the rational meet of three planes; a pierce node's coordinate is `a + b√c` and no rational
-/// vessel holds it. That is why this is an enum and not a `[Rat; 3]` with a decline: the second
-/// arm is not a precision failure to be lifted, it is a different number.
+/// vessel holds it; a pair point's is a root of a higher degree, stated as an expression. That is why
+/// this is an enum and not a `[Rat; 3]` with a decline: the later arms are not a precision failure to be
+/// lifted, they are different numbers.
 pub(crate) enum NodePoint {
     /// The three classes, handed to `Judge::cmp_coord` — which keeps its toleranced ladder and its
     /// escalation.
@@ -956,13 +963,13 @@ pub(crate) enum NodePoint {
     /// Boxed: this arm is an order of magnitude wider than a name, and a ring of names is the
     /// common case.
     Pierce(Box<PiercePoint>),
-    /// A point of two cylinders' curve.
+    /// A point of two cylinders' curve, by its coordinates.
     Stated(Box<[nacre_exact::NumDef; 3]>),
 }
 
 impl NodePoint {
-    /// Node `n` as a point of a question about cylinder `cyl` — `None` for a pierce point of
-    /// another cylinder or one no meet states ([`pierce_meet`]).
+    /// Node `n` as a point of a question about cylinder `cyl` — `None` for a point of
+    /// other cylinders or one no meet states ([`pierce_meet`]).
     pub(crate) fn on(
         jd: &Judge<'_, WorkingPlane>,
         cyl: usize,
@@ -974,6 +981,9 @@ impl NodePoint {
             NodeKind::Pierce { cyl: c, .. } if c == cyl => {
                 pierce_meet(jd, cyl, def, n).map(|p| NodePoint::Pierce(Box::new(p)))
             }
+            NodeKind::PairPoint { cyls, .. } if cyls.contains(&cyl) => {
+                Some(NodePoint::Stated(Box::new(pair_point_at(jd, n)?.clone())))
+            }
             NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
         }
     }
@@ -984,7 +994,7 @@ impl NodePoint {
         match self {
             NodePoint::Three(t) => CylPoint::Three(*t),
             NodePoint::Pierce(p) => CylPoint::Pierce(p),
-            NodePoint::Stated(_) => unreachable!("[`NodePoint::on`] states none"),
+            NodePoint::Stated(at) => CylPoint::Stated(at),
         }
     }
 }
@@ -1019,6 +1029,18 @@ pub(crate) fn height_order_on_generator(
     a: NodeId,
     b: NodeId,
 ) -> Option<core::cmp::Ordering> {
+    if [a, b]
+        .iter()
+        .any(|n| matches!(n.kind(), NodeKind::PairPoint { .. }))
+    {
+        // The points stand on one generator, so along the axis is along it.
+        let m = def.dir().map(nacre_exact::NumDef::from);
+        let height = |n: NodeId| -> Option<nacre_exact::NumDef> {
+            let p = stated_coords(jd, k, def, n)?;
+            Some(p[0].mul(&m[0]).add(&p[1].mul(&m[1])).add(&p[2].mul(&m[2])))
+        };
+        return Some(height(a)?.cmp_value(&height(b)?));
+    }
     let realize = || exact_point(jd, k, def, a).ok();
     ChartPoint::lazy(section_of(jd, def, a)?, &realize).order(&section_of(jd, def, b)?, def)
 }

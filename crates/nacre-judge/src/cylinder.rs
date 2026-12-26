@@ -278,13 +278,16 @@ impl<W: PlaneWitness> Judge<'_, W> {
     }
 }
 
-/// **A point a cylinder question orders** — the meet of three planes, or a pierce point.
+/// **A point a cylinder question orders** — the meet of three planes, a pierce point,
+/// or a point by its coordinates.
 #[derive(Clone, Copy)]
 pub enum CylPoint<'p> {
     /// The three planes' meet, by their table indices.
     Three([usize; 3]),
     /// A pierce point.
     Pierce(&'p PiercePoint),
+    /// A point stated by its coordinates.
+    Stated(&'p [nacre_exact::NumDef; 3]),
 }
 
 /// **A line along a cylinder's axis, as the caller holds it** — what
@@ -322,6 +325,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
         match p {
             CylPoint::Three(t) => self.three_hp(t, prec),
             CylPoint::Pierce(m) => m.point_hp_at(self, prec),
+            CylPoint::Stated(at) => nacre_exact::NumDef::hp_all(at, prec)?.try_into().ok(),
         }
     }
 
@@ -578,6 +582,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
                 ])?;
                 nacre_exact::cylinder_radial_side(&x, &o, &m, r2)
             }
+            CylPoint::Stated(at) => nacre_exact::cylinder_radial_side_stated(at, &o, &m, r2),
             CylPoint::Pierce(pt) => {
                 let Some((line, s)) = pt.exact() else {
                     return self.radial_box(p, def, self.standard.prec);

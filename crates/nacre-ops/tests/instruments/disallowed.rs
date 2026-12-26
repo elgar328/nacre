@@ -119,6 +119,12 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "`side_of`: a point question in `seed_from_operands` (does a pierce corner lie on a class)",
     ),
     (
+        "nacre-ops/src/arrangement/rulings.rs",
+        2,
+        "`side_of`: two point questions about an edge's named end (does it lie on the class whose \
+         rulings are read)",
+    ),
+    (
         "nacre-ops/src/assembly/self_touch.rs",
         1,
         "`side_of`: a point question in `self_touch_reject`'s `node_side` (where a result node lies \

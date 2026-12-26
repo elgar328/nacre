@@ -84,6 +84,30 @@ fn trace_transversal_face(
     let mut stations: Vec<ClassLineStation> = Vec::new();
     // The outer ring the scan walks — `None` for a circular outer, whose two chord ends are
     // already in `stations` and which has no polygon to walk.
+    // **A loop of arcs of filled cylinders is not there**: the class reads the solid with them filled
+    // ([`crate::planes::Silence::Apart`]), as a circle of one leaves no chord.
+    let gone = |nr: &combinatorics::NamedRing| {
+        let on = |w: &crate::combinatorics::Wall| match w {
+            crate::combinatorics::Wall::Arc { cyl, .. }
+            | crate::combinatorics::Wall::Ruling { cyl, .. } => cyls.get(*cyl),
+            _ => None,
+        };
+        nr.walls
+            .iter()
+            .all(|w| on(w).is_some_and(|cy| cy.undrawn(wc) || cy.beside(wc).is_some()))
+            && nr
+                .walls
+                .iter()
+                .any(|w| on(w).is_some_and(|cy| cy.filled(wc)))
+    };
+    if loops
+        .outer
+        .as_ref()
+        .and_then(|r| r.poly())
+        .is_some_and(&gone)
+    {
+        return;
+    }
     let outer: Option<(Vec<combinatorics::NodeId>, Vec<crate::combinatorics::Wall>)> =
         match loops.outer.as_ref().and_then(|r| r.poly()) {
             Some(nr) => match plane_ring(nr) {
@@ -148,7 +172,7 @@ fn trace_transversal_face(
             // A lateral's own rim is a cycle of a lateral row (`FaceLoops::cycles`), never a
             // plane face's hole: reaching here is a producer inconsistency, declined by the
             // loop it arrived as.
-            combinatorics::LoopRing::Rim { .. } => {
+            combinatorics::LoopRing::Rim { .. } | combinatorics::LoopRing::Piece { .. } => {
                 out.declined.push((fp, DeclineKind::HoleRing));
                 return;
             }
@@ -181,6 +205,7 @@ fn trace_transversal_face(
                 }
                 continue;
             }
+            combinatorics::LoopRing::Poly(r) if gone(r) => {}
             combinatorics::LoopRing::Poly(r) => match plane_ring(r) {
                 Ok(pair) => holes.push(pair),
                 Err(f) => {
@@ -653,7 +678,8 @@ pub(super) fn trace_one(
                 });
             }
             // A lateral's rim never names a plane face's outer loop (see `FaceLoops::cycles`).
-            Some(combinatorics::LoopRing::Rim { .. }) | None => {
+            Some(combinatorics::LoopRing::Rim { .. } | combinatorics::LoopRing::Piece { .. })
+            | None => {
                 out.declined.push((fp, DeclineKind::OuterRing));
                 continue;
             }
@@ -672,7 +698,9 @@ pub(super) fn trace_one(
                     kind,
                     arc: None,
                 }),
-                combinatorics::LoopRing::Rim { .. } => failed = Some(DeclineKind::HoleRing),
+                combinatorics::LoopRing::Rim { .. } | combinatorics::LoopRing::Piece { .. } => {
+                    failed = Some(DeclineKind::HoleRing)
+                }
                 combinatorics::LoopRing::Poly(nr) => match plane_ring(nr) {
                     Ok(r) => rings.push(r),
                     Err(f) => failed = Some(decline_of(f)),
