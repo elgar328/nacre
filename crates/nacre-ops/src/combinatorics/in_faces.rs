@@ -297,7 +297,29 @@ fn ray_misses_face(
 /// a named point asks the judge's radial side ([`named_point_in_disk`]), which reads the same rule
 /// at the name's exact point.
 pub(crate) fn point_in_disk(p: &[nacre_exact::Rat; 3], def: &nacre_topo::CylinderRat) -> RingSide {
-    match nacre_exact::cylinder_radial_side(p, &def.origin(), &def.dir(), def.r2()) {
+    disk_side(nacre_exact::cylinder_radial_side(
+        p,
+        &def.origin(),
+        &def.dir(),
+        def.r2(),
+    ))
+}
+
+/// [`point_in_disk`] of a stated point.
+pub(crate) fn stated_point_in_disk(
+    p: &[nacre_exact::NumDef; 3],
+    def: &nacre_topo::CylinderRat,
+) -> RingSide {
+    disk_side(nacre_exact::cylinder_radial_side_stated(
+        p,
+        &def.origin(),
+        &def.dir(),
+        def.r2(),
+    ))
+}
+
+fn disk_side(radial: nacre_exact::Orient) -> RingSide {
+    match radial {
         nacre_exact::Orient::Negative => RingSide::Inside,
         nacre_exact::Orient::Positive => RingSide::Outside,
         nacre_exact::Orient::Zero => RingSide::OnBoundary,
@@ -408,6 +430,10 @@ pub(crate) fn rational_ring_side(
     let Some(coeffs) = jd.world_rat(wc) else {
         return Ok(cannot(Said::Unformed));
     };
+    if ring_has_pair_point(ring) {
+        let at = p.map(nacre_exact::NumDef::from);
+        return stated_ring_side(jd, cyls, wc, &at, ring);
+    }
     // A polygon: no arc, and every corner rational. With no pierce corner (`!mixed`), a corner
     // without coordinates is a three-plane one no exact meet spells — `node_coords_rat` names only
     // those two kinds — so what falls through to the walk is exactly the mixed and the unspelled.
@@ -509,7 +535,17 @@ pub(crate) fn named_point_in_disk(
     use nacre_judge::cylinder::CylPoint;
     let side = match n.kind() {
         NodeKind::ThreePlane(t) => jd.radial_side(CylPoint::Three(t), def),
-        NodeKind::PairPoint { .. } => None,
+        NodeKind::PairPoint { cyls: pair, .. } => {
+            if pair
+                .iter()
+                .any(|&k| cyls.get(k).is_some_and(|cy| cy.def == *def))
+            {
+                return Some(RingSide::OnBoundary);
+            }
+            pair_point_at(jd, n).map(|at| {
+                nacre_exact::cylinder_radial_side_stated(at, &def.origin(), &def.dir(), def.r2())
+            })
+        }
         NodeKind::Pierce { cyl, .. } => {
             let at = pierce_meet(jd, cyl, &cyls.get(cyl)?.def, n)?;
             jd.radial_side(CylPoint::Pierce(&at), def)
@@ -537,6 +573,10 @@ fn named_point_on_lateral(
     {
         RingSide::OnBoundary => {}
         RingSide::Inside | RingSide::Outside => return Ok(RingSide::Outside),
+    }
+    if let Some(at) = pair_point_at(jd, n) {
+        let frame = nacre_exact::cylinder_pair::Frame::new(def);
+        return loop_parity(jd, def, loops, &StatedPoint::new(def, &frame, at));
     }
     loop_parity(jd, def, loops, &point_on_cylinder(jd, cyls, n, def)?)
 }
@@ -957,6 +997,9 @@ pub(crate) fn loop_parity(
                             // between them where it is on neither end's far side — at or above
                             // one and at or below the other.
                             let end = |n: NodeId| {
+                                if let Some(at) = pair_point_at(jd, n) {
+                                    return x.along(def, at);
+                                }
                                 let section =
                                     section_of(jd, def, n).ok_or_else(|| section_unread(jd, n))?;
                                 x.height(def, &section)
@@ -990,6 +1033,13 @@ pub(crate) trait OnLateral {
         &self,
         def: &nacre_topo::CylinderRat,
         w: &[nacre_exact::Rat; 4],
+    ) -> Result<core::cmp::Ordering, RejectReason>;
+
+    /// Where the point stands along the axis to the stated point `at` of its own generator.
+    fn along(
+        &self,
+        def: &nacre_topo::CylinderRat,
+        at: &[nacre_exact::NumDef; 3],
     ) -> Result<core::cmp::Ordering, RejectReason>;
 
     /// Where the point's generator is about the span `lo → hi`, counter-clockwise, of `arc`: one
@@ -1058,6 +1108,19 @@ impl OnLateral for ChartPoint<'_> {
         })
     }
 
+    fn along(
+        &self,
+        def: &nacre_topo::CylinderRat,
+        at: &[nacre_exact::NumDef; 3],
+    ) -> Result<core::cmp::Ordering, RejectReason> {
+        let (line, s) = self
+            .generator()
+            .ok_or_else(|| self.missing().unwrap_or(RejectReason::WitnessNotRational))?;
+        let m = def.dir().map(nacre_exact::NumDef::from);
+        Ok(nacre_exact::NumDef::dot(&line.stated_at(s), &m)
+            .cmp_value(&nacre_exact::NumDef::dot(at, &m)))
+    }
+
     fn about_arc(
         &self,
         jd: &Judge<'_, WorkingPlane>,
@@ -1076,6 +1139,13 @@ impl OnLateral for ChartPoint<'_> {
             } else {
                 ArcSpan::Outside
             });
+        }
+        if is_pair_point(lo) || is_pair_point(hi) {
+            let (line, s) = self
+                .generator()
+                .ok_or_else(|| self.missing().unwrap_or(width))?;
+            return arc_span_stated(jd, arc.cyl, &arc.def, [lo, hi], &line.stated_at(s))
+                .ok_or(width);
         }
         let (e_lo, e_hi) = (arc_end(jd, arc, lo)?, arc_end(jd, arc, hi)?);
         let ends = if lo == hi {
@@ -1256,9 +1326,9 @@ pub(crate) fn lateral_face_crossings(
 /// open segment meet the region» rather than leaning on that.
 ///
 /// A piece of two cylinders' curve cuts the edge at no height of its own: the point where it crosses
-/// the ruling inside the edge would be on both of the edge's planes, and a curve that meets a plane
-/// class on two side faces is refused before this (`arrangement::pair_contact`). One that does is
-/// the stages disagreeing (`CylinderStagesDisagree`), not a touch that may be missed.
+/// the ruling inside the edge would be on both of the edge's planes and on two side faces, and a
+/// point two plane classes hold there is refused before this (`arrangement::pair_contact`). One that
+/// does is the stages disagreeing (`CylinderStagesDisagree`), not a touch that may be missed.
 ///
 /// `Err` is why it could not say, otherwise only where no piece answered `Inside` or `OnBoundary`: a
 /// plane with no world statement (its silence or width), an end whose name has no plane across the
@@ -1536,6 +1606,14 @@ pub(crate) fn named_point_in_face(
     // silent class — by the ring's box; what none could say is named by the strongest cause.
     let ring_read = |r: &[RingEdge]| -> Result<RingRead, BoolError> {
         let mut why = WitnessTally::default();
+        // A point of two cylinders' curve, or a ring with one: the name casts no ray, and the ring
+        // has no coordinates but stated ones.
+        if is_pair_point(n) || ring_has_pair_point(r) {
+            return match stated_node(jd, cyls, n) {
+                Some(at) => stated_ring_side(jd, cyls, q, &at, r),
+                None => Ok(unstated()),
+            };
+        }
         if let Some(x) = node_coords_rat(jd, n).or_else(|| pierce_coords_rat(jd, cyls, n)) {
             match rational_ring_side(jd, cyls, q, &x, r)? {
                 RingRead::At(side) => return Ok(RingRead::At(side)),

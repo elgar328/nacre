@@ -6,7 +6,7 @@ use super::*;
 /// meet spells.
 pub(crate) fn ring_is_mixed(ring: &[RingEdge]) -> bool {
     ring.iter()
-        .any(|e| matches!(e.carrier, Carrier::Arc(_)) || pierce_name(e.node).is_some())
+        .any(|e| matches!(e.carrier, Carrier::Arc(_)) || three_plane_name(e.node).is_none())
 }
 
 /// Where a point of an arc's circle sits against the arc's CCW span `lo → hi`.
@@ -110,6 +110,124 @@ pub(crate) fn span_about_seam<P: Copy>(
                 ArcSpan::Outside
             }
         }
+    })
+}
+
+/// Whether the ring has a corner on two cylinders' curve, which [`point_in_mixed_ring`] has no
+/// coordinates for.
+pub(crate) fn ring_has_pair_point(ring: &[RingEdge]) -> bool {
+    ring.iter().any(|e| is_pair_point(e.node))
+}
+
+/// **Where a stated point is against a ring of the plane `w`**, both on it: the parity of a ray, in
+/// the coordinates left when an axis the plane is not along is dropped.
+///
+/// **An arc is its chord and what lies between them.** The two bound a convex region, so a ray
+/// crosses the arc as often as the chord, and once more where it starts inside the region: a point
+/// inside the cylinder, on the arc's side of the chord. So no crossing is solved, and every question is a
+/// sign of the point and the corners.
+///
+/// The ray starts just above the point, and just right of it: a corner level with the point is
+/// below the ray, and a point on a chord is on the side it is moved to. One move for the whole ring.
+///
+/// A ring with a corner that is not stated is not read, by the gate's silence where a corner's name
+/// holds a class it passed silent, else by the value not formed.
+pub(crate) fn stated_ring_side(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    wc: usize,
+    at: &[nacre_exact::NumDef; 3],
+    ring: &[RingEdge],
+) -> Result<RingRead, BoolError> {
+    if ring_below_floor(ring) {
+        return Err(reject(RejectReason::DegenerateRing));
+    }
+    let unread = if names_a_silent_class(cyls, ring) {
+        Said::Silent
+    } else {
+        Said::Unformed
+    };
+    Ok(jd
+        .world_rat(wc)
+        .and_then(|w| stated_side_of(jd, cyls, &w, at, ring))
+        .map_or(RingRead::Cannot(unread), RingRead::At))
+}
+
+/// [`stated_ring_side`]'s parity. `None` where a corner is not stated.
+fn stated_side_of(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    w: &[nacre_exact::Rat; 4],
+    at: &[nacre_exact::NumDef; 3],
+    ring: &[RingEdge],
+) -> Option<nacre_geom::intersect::RingSide> {
+    use nacre_exact::{NumDef, Orient, Rat};
+    use nacre_geom::intersect::RingSide;
+    let k = (0..3).find(|&k| w[k] != Rat::from_int(0))?;
+    let (i, j) = ((k + 1) % 3, (k + 2) % 3);
+    let corners: Vec<[NumDef; 2]> = ring
+        .iter()
+        .map(|e| {
+            let p = stated_node(jd, cyls, e.node)?;
+            Some([p[i].sub(&at[i]), p[j].sub(&at[j])])
+        })
+        .collect::<Option<_>>()?;
+    let sign = |v: &NumDef| v.sign().signum();
+    let signs: Vec<[i8; 2]> = corners.iter().map(|c| [sign(&c[0]), sign(&c[1])]).collect();
+    if signs.contains(&[0, 0]) {
+        return Some(RingSide::OnBoundary);
+    }
+    let mut inside = false;
+    for (s, e) in ring.iter().enumerate() {
+        let t = (s + 1) % ring.len();
+        // Where the point is left of the chord as the ring runs it, and where it is moved to.
+        let turn = sign(
+            &corners[s][0]
+                .mul(&corners[t][1])
+                .sub(&corners[s][1].mul(&corners[t][0])),
+        );
+        let apart = |c: usize| sign(&corners[t][c].sub(&corners[s][c]));
+        let left = match turn {
+            0 => match apart(0) {
+                0 => -apart(1),
+                x => x,
+            },
+            x => x,
+        };
+        let (from, to) = (signs[s][1] > 0, signs[t][1] > 0);
+        let chord = from != to && (left > 0) == to;
+        match &e.carrier {
+            Carrier::Arc(arc) => {
+                let (o, m) = (arc.def.origin(), arc.def.dir());
+                let radial = nacre_exact::cylinder_radial_side_stated(at, &o, &m, arc.def.r2());
+                // Counter-clockwise in these coordinates the arc runs right of its chord.
+                let up = nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &m).signum()
+                    * w[k].sign().signum()
+                    * if arc.ccw { 1 } else { -1 };
+                // An arc back to where it starts is the whole circle, and its chord nothing.
+                let whole = turn == 0 && apart(0) == 0 && apart(1) == 0;
+                let beyond = whole || left == -up;
+                match radial {
+                    Orient::Zero if whole || (turn != 0 && beyond) => {
+                        return Some(RingSide::OnBoundary);
+                    }
+                    Orient::Negative if beyond => inside = !inside,
+                    _ => {}
+                }
+            }
+            Carrier::Plane { .. } | Carrier::Ruling(_) => {
+                let between = |c: usize| signs[s][c] * signs[t][c] < 0;
+                if turn == 0 && (between(0) || between(1)) {
+                    return Some(RingSide::OnBoundary);
+                }
+            }
+        }
+        inside ^= chord;
+    }
+    Some(if inside {
+        RingSide::Inside
+    } else {
+        RingSide::Outside
     })
 }
 

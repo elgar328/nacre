@@ -230,7 +230,7 @@ impl NumDef {
     }
 
     /// `Σ aᵢ·bᵢ`.
-    fn dot(a: &[NumDef; 3], b: &[NumDef; 3]) -> NumDef {
+    pub fn dot(a: &[NumDef; 3], b: &[NumDef; 3]) -> NumDef {
         a[0].mul(&b[0]).add(&a[1].mul(&b[1])).add(&a[2].mul(&b[2]))
     }
 

@@ -464,7 +464,6 @@ variant ops::RejectClass::NotSupported
 variant ops::RejectClass::SuspectedDefect
 variant ops::RejectReason::ArcBoundNotYet
 variant ops::RejectReason::CavityNoOwner
-variant ops::RejectReason::CircleCrossesRuling
 variant ops::RejectReason::CoincidentNodes
 variant ops::RejectReason::CoplanarMerge
 variant ops::RejectReason::CurvedOperandBoundary

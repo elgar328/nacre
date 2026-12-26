@@ -465,7 +465,6 @@ pub enum RejectReason {
     ///   across the axis at a slanted rim's highest or lowest point — or touching a corner of a
     ///   side face's boundary from inside the face, or a section in a shape the kernel does not
     ///   read ([`DeclineKind::ObliqueSection`]);
-    /// - a ruling another cylinder leaves on the plane not shown apart from the section;
     /// - the plane sectioning two cylinders whose axes are not parallel, or sectioning one while it
     ///   lies across the axis of another — however far that other cylinder stands.
     ObliqueCylinderCut,
@@ -507,18 +506,21 @@ pub enum RejectReason {
     /// backstop.
     EdgeCurveUnderived,
     // A point's names are its surfaces', so two names on two cylinders put the point on both.
-    /// **Two cylinders' side faces, one of each operand, share a point that is on no piece of the two
-    /// cylinders' curve that the kernel builds.** A cylinder that passes through another's side face
-    /// — a drill through a shaft, a branch on a pipe — leaves whole pieces of that curve, and each is
-    /// an edge of the result: a closed one, or, where the curve crosses itself — two equal cylinders on
-    /// crossing axes, or one that touches the other's side from inside at a point and passes through
-    /// it beside — one from such a point to the next, the points vertices. What is refused:
+    /// **Two cylinders' side faces, one of each operand, share a point that is on no edge the kernel
+    /// builds there.** A cylinder that passes through another's side face — a drill through a shaft, a
+    /// branch on a pipe — leaves stretches of the curve the two cylinders share, and each is an edge of
+    /// the result: a closed one, or one between two vertices — where the curve crosses itself (two equal
+    /// cylinders on crossing axes, or one that touches the other's side from inside at a point and
+    /// passes through it beside), and where the plane of a flat face cuts it (a drill across a key seat
+    /// or a fillet, a branch cut short by a wall). What is refused:
     ///
-    /// - a curve with a point, on both side faces, that the plane of a flat face of either solid
-    ///   holds, wherever on its plane the flat face lies: a drill across a fillet, a branch cut
-    ///   short by a wall;
+    /// - a curve with a point, on both side faces, that the planes of two flat faces hold, wherever on
+    ///   its plane each flat face lies: a drill whose side meets the shaft's just where a flat ends at
+    ///   its cap;
+    /// - a point of a flat face's plane where the curves of two such pairs meet;
     /// - parallel axes, where the two cylinders share lines;
-    /// - side faces that only touch, at a point or along a line, and a curve so near a touch that
+    /// - side faces that touch, at a point or along a line, whether or not they share a stretch
+    ///   elsewhere — a flat whose edge a drill's side just reaches — and a curve so near a touch that
     ///   the cylinders' `f64` numbers cannot tell the two apart.
     ///
     /// Side faces on one cylinder surface are no pair, whichever operands have them and however each
@@ -839,23 +841,6 @@ pub enum RejectReason {
     /// shapes of the *result* the kernel does not build; this one is an *operand* it could not
     /// read.
     CurvedOperandBoundary,
-    // The name says so because reading it the other way refuses valid parts.
-    /// **A circle on a plane crosses the line of another cylinder's ruling there** — for example a
-    /// pin lying in a window cut through a larger cylinder's side, close enough to its edge that
-    /// the pin's end plane carries both.
-    ///
-    /// **Crossing, not merely meeting.** A circle that only touches the line is not refused under
-    /// this name.
-    ///
-    /// The two edges themselves do not cross: two cylinders whose side faces share a point of the
-    /// flat face's plane are refused before this, as [`RejectReason::CylinderPairContact`]. Edges that some direction shows apart
-    /// pass, whatever their lines do. What is left is read wider than the edges are — the ruling as
-    /// its whole line, and an arc with an end at no rational point as its whole circle — so a
-    /// crossing past the end of either is refused with it.
-    ///
-    /// Not [`RejectReason::CurvedOperandBoundary`] (the operand faces here are read) and not
-    /// [`RejectReason::CylinderPairContact`] (the two cylinders' side faces do **not** touch).
-    CircleCrossesRuling,
     // The ruling machinery is `arrangement::rulings`. The assembly's edge road is open (a ruling
     // edge is a straight edge, keyed by its two ends, its carriers read off the faces using it) and
     // so is the gate's record-and-pass arm, so this name is **reachable from production**. A boss
@@ -869,9 +854,8 @@ pub enum RejectReason {
     // piece only where the lateral face is.
     //
     // **«A class carrying both circles and rulings» is not one of those guards**: it would refuse a
-    // population it has no reason to — the two conflict only where they *meet*, and a meeting means
-    // two lateral faces share a point of the class's plane, which `arrangement::pair_contact`
-    // refuses first, by `CylinderPairContact`.
+    // population it has no reason to — the two conflict only where they *meet*, and where they do is
+    // a named point of the two cylinders' curve, a vertex of both.
     //
     // The ruling machinery's own refusal. The gate records the lines of two secant classes, of a
     // secant and a tangent one, or of a secant and a sectioned class whose hinge it is, that lie on
@@ -927,7 +911,9 @@ pub enum RejectReason {
     // lateral loop's curve along the axis or a plane carrier on it, an edge whose two planes are
     // parallel, a lateral face read with no lateral loops), the gate's section records and the
     // circle–ruling net's class coefficients (a ruling on a class not parallel to its axis, an
-    // ellipse on a class no record says sections its cylinder obliquely), and the stage that put a
+    // ellipse on a class no record says sections its cylinder obliquely), the points the pair rule put
+    // on a class and that class's edges (a circle and a ruling that meet where the table names no
+    // point, an edge at such a point with no direction there, a ruling cut past its ends), and the stage that put a
     // circle on a class and that class's coefficients (a circle on a class its axis runs along —
     // the disk nesting, the witness supply, an arc's direction, the circle–ruling net, a
     // whole-circle cap's probes).
@@ -1019,8 +1005,8 @@ pub enum DeclineKind {
     CoincidentFeatures,
     /// **A point the trace found stands on two cylinders** — two names it tied at one place, or a
     /// corner it learnt a fourth plane through, belong to two cylinders — a corner of the result
-    /// where a flat face meets two cylinders, which the kernel does not build. Raised as [`RejectReason::CylinderPairContact`], its
-    /// cause.
+    /// where two flat faces meet two cylinders, which the kernel does not build. Raised as
+    /// [`RejectReason::CylinderPairContact`], its cause.
     CylinderPair,
     /// A run of the boundary along the swept line is not one interval: a run ends with none open,
     /// or a crossing or a second run comes while one is open.
@@ -1232,7 +1218,6 @@ impl RejectReason {
             Self::WitnessNotRational => "witness_not_rational",
             Self::ArcBoundNotYet => "arc_bound_not_yet",
             Self::CurvedOperandBoundary => "curved_operand_boundary",
-            Self::CircleCrossesRuling => "circle_crosses_ruling",
             Self::RulingBoundNotYet => "ruling_bound_not_yet",
             Self::PointOnRing => "point_on_ring",
             Self::HoleDepth => "hole_depth",
@@ -1267,8 +1252,6 @@ impl RejectReason {
             | Self::ObliqueCylinderCut
             | Self::CylinderPairContact
             | Self::CylinderPairEdge
-            // A ruling read as its whole line, past the face the edge ends with.
-            | Self::CircleCrossesRuling
             | Self::CylinderGateUndecided
             // A coordinate outside `Rat`'s range or a frame past `i128`: the *kernel* cannot
             // represent it exactly, not that no answer exists — a wider rational would lift it.

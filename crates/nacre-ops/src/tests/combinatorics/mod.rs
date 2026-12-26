@@ -9,5 +9,6 @@ use super::*;
 mod charts;
 mod naming;
 mod order;
+mod pair_corners;
 mod points;
 mod rings;

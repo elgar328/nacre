@@ -28,8 +28,8 @@ use std::collections::HashMap;
 /// two ways. `Three` is a triple the naming derives from the faces through the node (or, in the
 /// seam table, the node's own triple — the same point); `Pierce` is a **declaration, not a
 /// derivation**: `NodeId::Pierce` already names two result plane classes and the cylinder, so its
-/// def is the name's own payload ([`Def::of_pierce_name`]); so is `PairPoint`'s, a point two
-/// cylinders' curve crosses itself at, which no plane class is on.
+/// def is the name's own payload ([`Def::of_pierce_name`]); so is `PairPoint`'s, a named point of two
+/// cylinders' curve, with the plane class through it where one is asked for.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Def {
     Three(combinatorics::Canon3),
@@ -290,7 +290,7 @@ impl Ring {
 /// `Rim`, or a ring of arcs and rulings where the rim is cut (a chain) — or by another cylinder's
 /// curve in a rim's place, and no seam edge. Such a curve bounds two laterals and no plane face: a
 /// closed piece of it is a `Piece`, one vertex and one edge as a whole circle is, and pieces that
-/// end where the curve crosses itself are the walls of a ring ([`Wall::Piece`]).
+/// end at its named points are walls of a ring ([`Wall::Piece`]).
 #[derive(Clone, Debug)]
 pub(crate) enum Bound {
     Ring(Ring),

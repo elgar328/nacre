@@ -12,7 +12,7 @@ impl EdgeDir {
     pub(crate) fn sense(&self) -> Option<i8> {
         match self {
             EdgeDir::Line { sense, .. } => Some(*sense),
-            EdgeDir::Arc(_) | EdgeDir::Ruling(_) => None,
+            EdgeDir::Arc(_) | EdgeDir::Ruling(_) | EdgeDir::Germ(_) => None,
         }
     }
 }
@@ -106,6 +106,11 @@ pub(crate) fn dir_at(
         Carrier::Plane { wall, sense: None } => {
             edge_dir(jd, cyls, p, *wall, (e.node, e.from_h), (e.to, e.to_h))
         }
+        Carrier::Arc(_) | Carrier::Ruling(_)
+            if matches!(node.kind(), NodeKind::PairPoint { .. }) =>
+        {
+            germ_at(jd, p, &e.carrier, node)
+        }
         Carrier::Arc(a) => arc_at(jd, p, a, node),
         // A ruling's direction is `±m` at both ends — the carrier states the travel, no endpoint
         // order is asked (its ends are pierce points, which have no third plane to order by).
@@ -116,6 +121,98 @@ pub(crate) fn dir_at(
             up: r.up,
         }))),
     }
+}
+
+/// **An arc's or a ruling's direction of travel at a point of two cylinders' curve** — the traces of
+/// two cylinders on class `p` meet there, so directions of both kinds are read in one vocabulary: a
+/// tangent and a bend, over the point as stated.
+///
+/// On `p` with stored normal `n`, about a cylinder with axis `m`, the radial `g = (x − o)⊥` is square
+/// to `m`. The section's counter-clockwise tangent is `sign(n·m)·(n × g)`, a ruling's `±m`. A travel
+/// at velocity `t` along the section keeps `|m|²|w|² − (w·m)²` fixed, so the part of its acceleration
+/// across `t` in the class, `κ·(n × t)`, has `κ·(|m|²g · (n × t)) = −(|m|²|t|² − (t·m)²)`.
+fn germ_at(
+    jd: &Judge<'_, WorkingPlane>,
+    p: usize,
+    carrier: &Carrier,
+    node: NodeId,
+) -> Result<EdgeDir, BoolError> {
+    use nacre_exact::NumDef;
+    let stages = || reject(RejectReason::CylinderStagesDisagree);
+    let x = pair_point_at(jd, node).ok_or_else(stages)?;
+    let world = jd
+        .stored_world_rat(p)
+        .ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
+    let n: [NumDef; 3] = core::array::from_fn(|i| NumDef::from(world[i]));
+    let way = |v: [NumDef; 3], forward: bool| if forward { v } else { v.map(|c| c.neg()) };
+    let zero = || NumDef::from(nacre_exact::Rat::from_int(0));
+    Ok(EdgeDir::Germ(Box::new(match carrier {
+        Carrier::Ruling(r) => GermDir {
+            trace: (r.cyl, Some(r.side)),
+            forward: r.up,
+            tangent: way(r.def.dir().map(NumDef::from), r.up),
+            bend: zero(),
+        },
+        Carrier::Arc(a) => {
+            let (o, m) = (a.def.origin(), a.def.dir().map(NumDef::from));
+            let w: [NumDef; 3] = core::array::from_fn(|i| x[i].sub(&NumDef::from(o[i])));
+            let (mm, wm) = (NumDef::dot(&m, &m), NumDef::dot(&w, &m));
+            // `|m|²g`.
+            let g: [NumDef; 3] = core::array::from_fn(|i| mm.mul(&w[i]).sub(&wm.mul(&m[i])));
+            let up = match NumDef::dot(&n, &m).sign() {
+                nacre_exact::Orient::Zero => return Err(stages()),
+                s => s == nacre_exact::Orient::Positive,
+            };
+            let tangent = way(cross_stated(&n, &g), up == a.ccw);
+            let tm = NumDef::dot(&tangent, &m);
+            let falls = mm.mul(&NumDef::dot(&tangent, &tangent)).sub(&tm.mul(&tm));
+            let bend = falls
+                .neg()
+                .div(&NumDef::dot(&g, &cross_stated(&n, &tangent)))
+                .ok_or_else(stages)?;
+            GermDir {
+                trace: (a.cyl, None),
+                forward: a.ccw,
+                tangent,
+                bend,
+            }
+        }
+        Carrier::Plane { .. } => return Err(stages()),
+    })))
+}
+
+fn cross_stated(
+    a: &[nacre_exact::NumDef; 3],
+    b: &[nacre_exact::NumDef; 3],
+) -> [nacre_exact::NumDef; 3] {
+    core::array::from_fn(|i| {
+        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+        a[j].mul(&b[k]).sub(&a[k].mul(&b[j]))
+    })
+}
+
+/// The turn from one germ to another about the class's stored normal, by their tangents alone.
+fn germ_turn(jd: &Judge<'_, WorkingPlane>, p: usize, a: &GermDir, b: &GermDir) -> Option<i8> {
+    let world = jd.stored_world_rat(p)?;
+    let n: [nacre_exact::NumDef; 3] = core::array::from_fn(|i| world[i].into());
+    Some(
+        nacre_exact::NumDef::dot(&n, &cross_stated(&a.tangent, &b.tangent))
+            .sign()
+            .signum(),
+    )
+}
+
+/// Whether two germs whose tangents are along one line leave the same way.
+fn germs_agree(a: &GermDir, b: &GermDir) -> bool {
+    nacre_exact::NumDef::dot(&a.tangent, &b.tangent).sign() == nacre_exact::Orient::Positive
+}
+
+/// **The turn two germs that leave one way make by bending**: `b` lies to the left of `a` where it
+/// bends more to the left. Each `bend` is over its own `tangent`, so `b`'s is read at `a`'s speed.
+fn germ_bend_turn(a: &GermDir, b: &GermDir) -> Option<i8> {
+    use nacre_exact::NumDef;
+    let speed = NumDef::dot(&a.tangent, &b.tangent).div(&NumDef::dot(&b.tangent, &b.tangent))?;
+    Some(b.bend.mul(&speed).sub(&a.bend).sign().signum())
 }
 
 /// **An arc's direction of travel at one of its ends** — the curved half of [`dir_at`].
@@ -280,13 +377,14 @@ pub(crate) fn antiparallel(a: &EdgeDir, b: &EdgeDir) -> bool {
         (EdgeDir::Ruling(x), EdgeDir::Ruling(y)) => {
             x.cyl == y.cyl && x.side == y.side && x.up != y.up
         }
+        (EdgeDir::Germ(x), EdgeDir::Germ(y)) => x.trace == y.trace && x.forward != y.forward,
         // **A line and an arc are never the π pole here, and the reason is upstream**: this is
         // asked only where the turn already came back `0`, and a `0` turn against an arc means the
         // segment is *tangent* at that node — while the split cuts only at **transversal**
         // crossings. So `false` is not a shrug: it sends the pair to the `0` bucket, where
         // `angular_order`'s `UnorderedEdges` names the surprise rather than ranking it. The same
         // sentence covers a line against a ruling (their `0` is a parallel-concurrency
-        // degeneracy) and a ruling against an arc (they cannot share a node at all).
+        // degeneracy) and a ruling against an arc (a node they share is a germ's).
         _ => false,
     }
 }
@@ -316,8 +414,9 @@ pub(crate) fn antiparallel(a: &EdgeDir, b: &EdgeDir) -> bool {
 /// arc arrives as a direction this signature cannot spell: what grows is the **input type**, not
 /// the skeleton around it — the identity above becomes a cross product with one quadratic factor,
 /// whose sign closes over `QuadVal::sign` (the tangent `m × (p − o)` is *linear* in the pierce
-/// point, so no biquadratic is needed; two tangents at one vertex would be quadratic, and that is
-/// two circles meeting on their plane, already refused as `CylinderPairContact`).
+/// point, so no biquadratic is needed; two tangents at one vertex are quadratic, and that is two
+/// traces of two cylinders meeting on their plane, whose directions there are germs,
+/// [`EdgeDir::Germ`]).
 ///
 /// **What catches a mistake here, measured.** Negating this product fails **83** tests — but
 /// *not* `arrangement`'s `angular_order_…_ccw` nor `a_reflex_node_turns_against_its_ring`, the two
@@ -385,8 +484,8 @@ pub(crate) fn turn(
             -sense * arc_side(jd, p, *carrier, arc)?
         }
         // Two arcs of one circle at one node are tangent: no turn to read. (Two *different*
-        // circles cannot meet at a node: side faces of different operands share no point of a plane
-        // class (`arrangement::pair_contact`'s module doc), and an operand whose own arcs meet at a
+        // circles meet at a named point of their cylinders' curve alone, where every direction is a
+        // germ (`arrangement::pair_contact`'s module doc), and an operand whose own arcs meet at a
         // corner — two cylinders on one edge — is refused before the arrangement,
         // `CylinderPairEdge`.)
         (EdgeDir::Arc(_), EdgeDir::Arc(_)) => 0,
@@ -412,12 +511,19 @@ pub(crate) fn turn(
         // All rulings on one class run along `±m`: parallel, no turn — the `0` bucket, where
         // `antiparallel` separates the π pole (same ruling, opposite travel).
         (EdgeDir::Ruling(_), EdgeDir::Ruling(_)) => 0,
-        // A ruling and an arc cannot meet at a node: their classes demand the axis parallel and
-        // perpendicular to `P` respectively, so the node would lie on two distinct cylinders —
-        // faces that share no point of `P` (different operands, `arrangement::pair_contact`) or
+        // A ruling and an arc meet at no other node than a germ's: their classes demand the axis
+        // along `P` and across it respectively, so the node lies on two distinct cylinders — a named
+        // point of their curve (different operands, `arrangement::pair_contact`) or a point of two
         // faces of one valid operand, which do not cross. `0` sends a surprise to the bucket whose
         // walk names it (`UnorderedEdges`) rather than ranking it.
         (EdgeDir::Ruling(_), EdgeDir::Arc(_)) | (EdgeDir::Arc(_), EdgeDir::Ruling(_)) => 0,
+        (EdgeDir::Germ(x), EdgeDir::Germ(y)) => {
+            germ_turn(jd, p, x, y).ok_or_else(|| reject(RejectReason::WitnessNotRational))? * frame
+        }
+        // Every direction at a point of two cylinders' curve is a germ.
+        (EdgeDir::Germ(_), _) | (_, EdgeDir::Germ(_)) => {
+            return Err(reject(RejectReason::CylinderStagesDisagree));
+        }
     })
 }
 
@@ -580,6 +686,9 @@ pub(crate) fn departure_pole(
     a: &EdgeDir,
     b: &EdgeDir,
 ) -> Result<bool, BoolError> {
+    if let (EdgeDir::Germ(x), EdgeDir::Germ(y)) = (a, b) {
+        return Ok(turn(jd, p, a, b)? == 0 && !germs_agree(x, y));
+    }
     Ok(one_carrier_pole(jd, p, a, b)? || tangent_pole(jd, p, a, b)?)
 }
 
@@ -596,6 +705,13 @@ pub(crate) fn departure_turn(
     let t = turn(jd, p, a, b)?;
     if t != 0 {
         return Ok(t);
+    }
+    if let (EdgeDir::Germ(x), EdgeDir::Germ(y)) = (a, b) {
+        if x.trace == y.trace || !germs_agree(x, y) {
+            return Ok(0);
+        }
+        let bend = germ_bend_turn(x, y).ok_or_else(|| reject(RejectReason::CylinderStagesDisagree));
+        return Ok(bend? * jd.planes[p].frame_sign);
     }
     Ok(tangent_codirected_turn(jd, p, a, b)?.unwrap_or(0))
 }

@@ -30,3 +30,38 @@ fn the_ray_roads_refusals_are_read_by_whose_they_are() {
         );
     }
 }
+
+/// **Arcs of one circle that go round it are that circle; a lens is not**: two circles' arcs between the
+/// points they share chain the whole way round one way, on two cylinders.
+#[test]
+fn a_lens_of_two_circles_is_neither() {
+    use nacre_exact::Rat;
+    let at = |k: usize| NodeId::pair_point([0, 1], k);
+    let ring = |cyls: [usize; 2]| -> Vec<combinatorics::RingEdge> {
+        (0..2)
+            .map(|k| combinatorics::RingEdge {
+                node: at(k),
+                to: at(1 - k),
+                carrier: combinatorics::Carrier::Arc(Box::new(combinatorics::ArcCarrier {
+                    cyl: cyls[k],
+                    def: nacre_topo::CylinderRat::new(
+                        [cyls[k] as i128, 0, 0].map(Rat::from_int),
+                        [0, 0, 1].map(Rat::from_int),
+                        [1, 0, 0].map(Rat::from_int),
+                        nacre_exact::BigRat::from(Rat::from_int(1)),
+                    )
+                    .expect("a cylinder"),
+                    plane: 0,
+                    ccw: true,
+                })),
+                from_h: combinatorics::EndPin::Cylinder,
+                to_h: combinatorics::EndPin::Cylinder,
+            })
+            .collect()
+    };
+    assert!(
+        ring_own_circle(&ring([0, 0])).is_some(),
+        "one circle, cut twice"
+    );
+    assert!(ring_own_circle(&ring([0, 1])).is_none(), "a lens");
+}

@@ -1256,6 +1256,239 @@ fn answers(name: &str, a: &Body, b: &Body) -> Vec<(String, Result<Vec<Part>, Boo
     WAYS.into_iter().map(answer).collect()
 }
 
+/// Two solids whose side faces cross on a curve a plane of one of them cuts.
+fn cut_rows() -> Vec<(&'static str, Body, Body)> {
+    let rod = |o, d, s, r, h| Prim::Rod(o, d, s, r, h);
+    let one = |p| Body(p, Vec::new());
+    let cut = |p, ps: &[Prim]| Body(p, ps.iter().map(|&q| (BoolKind::Cut, q)).collect());
+    let fused = |p, ps: &[Prim]| Body(p, ps.iter().map(|&q| (BoolKind::Fuse, q)).collect());
+    let post = || rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0);
+    let low = |h| rod([0.0, 0.0, -3.0], Z, X, 1.0, h);
+    let bar = |r, y, z| rod([-3.5, y, z], X, Z, r, 7.0);
+    let flat = |x| Prim::Box([x, -2.0, -4.0], [2.0, 2.0, 4.0]);
+    let slot = |x| Prim::Box([x, -0.25, -4.0], [2.0, 0.25, 4.0]);
+    let stadium = || {
+        fused(
+            Prim::Box([-1.0, -0.7, -1.0], [1.0, 0.7, 1.0]),
+            &[
+                rod([-1.0, 0.0, -1.0], Z, X, 0.7, 2.0),
+                rod([1.0, 0.0, -1.0], Z, X, 0.7, 2.0),
+            ],
+        )
+    };
+    vec![
+        (
+            "a flat across a drill",
+            cut(post(), &[flat(0.8)]),
+            one(bar(0.7, 0.0, 0.0)),
+        ),
+        (
+            "a flat, the drill off the axis",
+            cut(post(), &[flat(0.8)]),
+            one(rod([-3.5, 0.5, 0.0], X, Z, 0.4, 7.0)),
+        ),
+        (
+            "a flat along a drill",
+            cut(post(), &[flat(0.8)]),
+            one(rod([0.1, -3.5, 0.7], Y, Z, 0.4, 7.0)),
+        ),
+        (
+            "a key seat across a drill",
+            cut(post(), &[slot(0.6)]),
+            one(bar(0.5, 0.0, 0.0)),
+        ),
+        (
+            "a key seat, the drill off the axis",
+            cut(post(), &[slot(0.6)]),
+            one(bar(0.4, 0.2, 0.1)),
+        ),
+        (
+            "a pin that ends in the side",
+            one(post()),
+            one(rod([0.9, 0.0, 0.0], X, Z, 0.7, 4.0)),
+        ),
+        (
+            "a pin that ends in the side off the axis",
+            one(post()),
+            one(rod([0.9, 0.2, 0.0], X, Z, 0.7, 4.0)),
+        ),
+        (
+            "a cap across a drill",
+            one(low(3.2)),
+            one(bar(0.7, 0.0, 0.0)),
+        ),
+        (
+            "a cap on a drill's axis",
+            one(low(3.0)),
+            one(bar(0.7, 0.0, 0.0)),
+        ),
+        (
+            "a cap on an equal drill's axis",
+            one(low(3.0)),
+            one(bar(1.0, 0.0, 0.0)),
+        ),
+        (
+            "a thick bar off the cap",
+            one(low(3.2)),
+            one(bar(1.3, 1.0, 0.0)),
+        ),
+        (
+            "a slot, the drill on the tangent line",
+            stadium(),
+            one(rod([1.0, -3.5, 0.0], Y, Z, 0.4, 7.0)),
+        ),
+        (
+            "a slot, the drill through its cap",
+            stadium(),
+            one(rod([1.2, -3.5, 0.8], Y, Z, 0.4, 7.0)),
+        ),
+        (
+            "a flat on an eight",
+            cut(post(), &[flat(0.5)]),
+            one(bar(0.6, 0.4, 0.0)),
+        ),
+        (
+            "a flat on two equal cylinders",
+            cut(post(), &[flat(0.5)]),
+            one(bar(1.0, 0.0, 0.0)),
+        ),
+        (
+            "a flat on each",
+            cut(post(), &[flat(0.8)]),
+            cut(
+                bar(0.7, 0.0, 0.0),
+                &[Prim::Box([-4.0, -2.0, 0.5], [4.0, 2.0, 2.0])],
+            ),
+        ),
+        (
+            "a flat, a drill that ends inside",
+            cut(post(), &[flat(0.5)]),
+            one(rod([0.5, 0.0, 0.0], X, Z, 0.7, 4.0)),
+        ),
+        (
+            "three flats",
+            cut(
+                post(),
+                &[
+                    flat(0.8),
+                    Prim::Box([-2.0, -2.0, -4.0], [-0.7, 2.0, 4.0]),
+                    Prim::Box([-2.0, 0.5, -4.0], [2.0, 2.0, 4.0]),
+                ],
+            ),
+            one(bar(0.9, 0.0, 0.0)),
+        ),
+        (
+            "a step across a drill",
+            fused(
+                rod([0.0; 3], Z, X, 1.5, 2.0),
+                &[rod([0.2, 0.0, 2.0], Z, X, 1.0, 2.0)],
+            ),
+            one(bar(0.6, 0.2, 1.8)),
+        ),
+        (
+            "a flat, and a step behind",
+            cut(
+                post(),
+                &[flat(0.8), Prim::Box([-2.0, -2.0, 0.3], [-0.6, 2.0, 4.0])],
+            ),
+            one(bar(0.9, 0.0, 0.0)),
+        ),
+        (
+            "a half post, an equal drill along",
+            cut(post(), &[Prim::Box([-2.0, 0.0, -4.0], [2.0, 2.0, 4.0])]),
+            one(bar(1.0, 0.0, 0.0)),
+        ),
+        (
+            "a half post, an equal drill",
+            cut(post(), &[flat(0.0)]),
+            one(bar(1.0, 0.0, 0.0)),
+        ),
+        // The drill's section touches the half post's straight side, at a corner it comes back to.
+        (
+            "a half post, a bar with a void",
+            cut(post(), &[flat(0.0)]),
+            cut(
+                bar(0.6, 0.4, 0.0),
+                &[Prim::Box([0.02, 0.45, 0.1], [0.42, 0.65, 0.2])],
+            ),
+        ),
+        (
+            "a half post, a pipe",
+            cut(post(), &[flat(0.0)]),
+            cut(bar(0.6, 0.4, 0.0), &[bar(0.3, 0.4, 0.0)]),
+        ),
+        (
+            "a pin wider than a window, from inside it",
+            cut(
+                rod([0.0; 3], Z, X, 1.0, 4.0),
+                &[Prim::Box([0.5, -0.6, 1.5], [2.0, 0.6, 2.5])],
+            ),
+            one(rod([0.7, 0.0, 2.0], X, Z, 0.65, 2.3)),
+        ),
+        // What the bar takes of the cap has corners on the curve alone, and the column's top stands
+        // beside it on one plane.
+        (
+            "a post and a column beside it, a bar",
+            fused(
+                low(3.2),
+                &[
+                    Prim::Box([-1.5, -1.5, -3.0], [1.5, 3.0, -2.0]),
+                    Prim::Box([-0.4, 2.0, -2.0], [0.4, 3.0, 0.2]),
+                ],
+            ),
+            one(bar(0.7, 0.0, 0.0)),
+        ),
+        (
+            "a cap touching a drill",
+            one(low(3.7)),
+            one(bar(0.7, 0.0, 0.0)),
+        ),
+    ]
+}
+
+/// **A plane through the curve cuts it there**: what a boolean builds is what the solids say.
+#[test]
+fn a_curve_a_plane_cuts_is_built() {
+    use RejectReason::{NonManifoldVertex, SelfTouchingResult};
+    // What is left meets itself at a point, or along the line the drill touches the cap on.
+    let touching = &[
+        ("a flat on an eight, Cut, swapped false", NonManifoldVertex),
+        (
+            "a half post, an equal drill along, Cut, swapped true",
+            NonManifoldVertex,
+        ),
+        (
+            "a half post, a bar with a void, Cut, swapped false",
+            NonManifoldVertex,
+        ),
+        ("a half post, a pipe, Cut, swapped false", NonManifoldVertex),
+        (
+            "a cap touching a drill, Cut, swapped false",
+            SelfTouchingResult,
+        ),
+    ];
+    let row = |(name, a, b): &(&'static str, Body, Body)| {
+        for (at, answer) in answers(name, a, b) {
+            let refused = touching.iter().find(|(row, _)| *row == at);
+            if let Some((_, want)) = refused {
+                let got = answer.map_err(|e| match e {
+                    BoolError::Rejected { reason, .. } => Some(reason),
+                    _ => None,
+                });
+                assert!(matches!(&got, Err(Some(r)) if r == want), "{at}: {got:?}");
+                continue;
+            }
+            answer.unwrap_or_else(|e| panic!("{at}: {e:?}"));
+        }
+    };
+    std::thread::scope(|s| {
+        let rows = cut_rows();
+        for r in rows {
+            s.spawn(move || row(&r));
+        }
+    });
+}
+
 /// What an operation makes: each solid's vertices, edges and faces in order, or why it makes none.
 type Made = Result<Vec<[usize; 3]>, RejectReason>;
 
@@ -1739,8 +1972,8 @@ fn every_cell_beside_a_crossing_is_what_the_solids_say() {
 /// piece's lower crossing or its upper alike; one that ends where the piece does, or is on a ruling
 /// the piece is not over, is asked as any other.
 ///
-/// The pair rule refuses every solid with such an edge, so no boolean hands one over: the edges'
-/// planes here are another model's.
+/// Such a point is on the edge's two planes and on two side faces, which the pair rule refuses, so no
+/// boolean hands one over: the edges' planes here are another model's.
 #[test]
 fn an_edge_a_piece_crosses_inside_is_refused() {
     use combinatorics::{LateralLoop, PieceLoop, QuadRoot};
@@ -1940,11 +2173,10 @@ fn both_readings_of_a_crossing_name_its_pieces_alike() {
     );
 }
 
-/// **A section across the curve is refused before the arrangement** — one that no boundary of either
-/// face is on: the tab's top cuts the boss beside the pin, and its circle runs through the pin's
-/// loops.
+/// **A section cuts the curve where no boundary of either face is on it**: the tab's top cuts the boss
+/// beside the pin, and its circle runs through the pin's loops.
 #[test]
-fn a_section_across_the_curve_is_refused_before_the_arrangement() {
+fn a_section_no_side_face_ends_on_cuts_the_curve() {
     let boss = Body(Prim::Rod([0.0; 3], Z, X, 1.0, 4.0), vec![]);
     let pin = Body(
         Prim::Rod([-2.0, 0.0, 2.0], X, Z, 0.5, 4.0),
@@ -1953,13 +2185,8 @@ fn a_section_across_the_curve_is_refused_before_the_arrangement() {
             (BoolKind::Fuse, Prim::Box([-0.3, 0.8, 0.5], [2.0, 3.0, 2.1])),
         ],
     );
-    for (a, b) in [(&boss, &pin), (&pin, &boss)] {
-        let mut m = Model::new();
-        let (a, b) = (a.build(&mut m), b.build(&mut m));
-        assert_eq!(
-            plane_index_setup(&m, a, b).err(),
-            Some(reject(RejectReason::CylinderPairContact))
-        );
+    for (at, answer) in answers("a tab beside a pin", &boss, &pin) {
+        answer.unwrap_or_else(|e| panic!("{at}: {e:?}"));
     }
 }
 
@@ -2125,4 +2352,90 @@ fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
         }
     }
     assert!(seen[0] > 0 && seen[1] > 0, "{seen:?}");
+}
+
+/// **A ring that has a corner of the curve and corners on a plane with no world statement is refused by
+/// the gate's silence**: a post on a plate whose far corner a plane turned by 60° takes off, drilled
+/// through the post and the plate's walls. The plate's underside keeps both kinds of corner in the union
+/// and in the plate less the drill. The other two results have no face on that plane, and are built.
+#[test]
+fn a_ring_with_a_silent_corner_and_one_of_the_curve_is_refused_by_the_silence() {
+    use nacre_exact::{Angle, Axis, Isometry, Rotation};
+    let whole = Body(
+        Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 3.2),
+        vec![(
+            BoolKind::Fuse,
+            Prim::Box([-1.5, -1.5, -0.5], [1.2, 3.0, 0.2]),
+        )],
+    );
+    let drill = Body(Prim::Rod([-3.5, 0.0, 0.0], X, Z, 0.7, 7.0), Vec::new());
+    // The corner is clear of the drill, so what they share is what the whole plate has.
+    let [_, drilled, both] = volumes(&whole, &drill);
+    let turn = Isometry::rotation(Rotation {
+        axis: Axis::Z,
+        pivot: [Rat::from_int(0); 3],
+        angle: Angle::from_deg(Rat::from_int(60)).expect("an angle"),
+    });
+    for (kind, swap, _) in WAYS {
+        let at = format!("{kind:?}, swapped {swap}");
+        let mut m = Model::new();
+        let plate = whole.build(&mut m);
+        let block = cuboid(&mut m, [3.0, -3.0, -1.0], [5.0, 3.0, 1.0]);
+        let block = crate::transform::transform(&mut m, block, &turn).expect("the block turns");
+        let plate = boolean(&mut m, BoolKind::Cut, plate, block).expect("the corner goes")[0];
+        let drill = drill.build(&mut m);
+        let (x, y) = if swap { (drill, plate) } else { (plate, drill) };
+        let out = boolean(&mut m, kind, x, y);
+        let want = match (kind, swap) {
+            (BoolKind::Common, _) => both,
+            (BoolKind::Cut, true) => drilled - both,
+            _ => {
+                assert!(
+                    matches!(
+                        out,
+                        Err(BoolError::Rejected {
+                            reason: RejectReason::CylinderGateUndecided,
+                            ..
+                        })
+                    ),
+                    "{at}: {out:?}"
+                );
+                continue;
+            }
+        };
+        let out = out.unwrap_or_else(|e| panic!("{at}: {e:?}"));
+        assert_eq!(nacre_validate::validate(&m), [], "{at}");
+        let got: f64 = out
+            .iter()
+            .map(|&s| nacre_props::mass_props(&m, s).expect("props").volume)
+            .sum();
+        assert!((got - want).abs() < 2e-3 * want, "{at}: {got}, not {want}");
+    }
+}
+
+/// **A point of the curve that two flat faces' planes hold is refused**: a post cut by a flat at
+/// `x = 3/5` and by its cap at `z = 1/4`, and a drill about `(1/5, 0)` whose side passes the corner
+/// `(3/5, 4/5, 1/4)` the two leave. A cap a little above is built.
+#[test]
+fn a_point_of_the_curve_on_two_planes_is_refused() {
+    let drill = Body(Prim::Rod([-3.5, 0.2, 0.0], X, Z, 0.65, 7.0), Vec::new());
+    let post = |top: f64| {
+        Body(
+            Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 3.0 + top),
+            vec![(BoolKind::Cut, Prim::Box([0.6, -2.0, -4.0], [2.0, 2.0, 4.0]))],
+        )
+    };
+    for (at, answer) in answers("a cap above the corner", &post(0.375), &drill) {
+        answer.unwrap_or_else(|e| panic!("{at}: {e:?}"));
+    }
+    for (kind, swap, _) in WAYS {
+        let mut m = Model::new();
+        let (a, b) = (post(0.25).build(&mut m), drill.build(&mut m));
+        let (a, b) = if swap { (b, a) } else { (a, b) };
+        assert_eq!(
+            boolean(&mut m, kind, a, b),
+            Err(reject(RejectReason::CylinderPairContact)),
+            "{kind:?}, swapped {swap}"
+        );
+    }
 }

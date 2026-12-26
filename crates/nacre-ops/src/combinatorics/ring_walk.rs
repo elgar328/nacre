@@ -1,4 +1,13 @@
 use super::*;
+
+/// [`side_of`] at a point of two cylinders' curve — out of line: `side_of` is every ring's inner read.
+#[cold]
+#[inline(never)]
+fn pair_point_side(jd: &Judge<'_, WorkingPlane>, n: NodeId, q: usize) -> Option<i8> {
+    let side = nacre_exact::plane_side_stated(&jd.world_rat(q)?, pair_point_at(jd, n)?);
+    Some(jd.outward_fix(q)? * side.signum())
+}
+
 /// The exact side of plane `q` that the implicit point `t` lies on: `0` means *on* it.
 ///
 /// `+1` is the side the witness triangle's right-hand normal points to — that is `n_out(q)`, the face's
@@ -15,7 +24,7 @@ use super::*;
 /// such a class**; multiply by `orient_sign(q)` if that is what you are computing. Reading a sign
 /// *difference* (does this edge cross `W`?) is frame-free and needs no correction.
 /// **A three-plane node reads `orient3d`; a [`NodeKind::Pierce`] reads one `a + b√c` sign** (its arm
-/// below). `None` is a point of two cylinders' curve, which no ring of a plane face has, or a
+/// below), and a [`NodeKind::PairPoint`] the point as a class states it ([`pair_point_at`]). `None` is a
 /// missing description, which callers turn
 /// into their own vocabulary (the tracer a [`crate::DeclineKind`], the ray caster a reject) —
 /// which is why it is not a reject here.
@@ -33,7 +42,7 @@ pub(crate) fn side_of(
 ) -> Option<i8> {
     match n.kind() {
         NodeKind::ThreePlane(t) => Some(jd.orient3d(t[0], t[1], t[2], q)),
-        NodeKind::PairPoint { .. } => None,
+        NodeKind::PairPoint { .. } => pair_point_side(jd, n, q),
         // **A pierce point's side of a plane is one `a + b√c` sign.** The point is
         // `line.base() + s·line.dir()`, the plane's coefficients are rational, and
         // `quad::plane_side` is that sign — the same predicate `ruling_side` reads. A class the

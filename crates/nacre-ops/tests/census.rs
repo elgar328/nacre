@@ -2628,11 +2628,8 @@ fn measure_census() {
                     (up, shift(m, across, [-10.0, 0.0, 10.0]))
                 }),
             ),
-            // **Why a crossing never reaches the class-edge net, held as a row.** The second starts on
-            // the first's axis, so its cap's plane carries its own circle and the first's rulings,
-            // *touching*, which no split cuts; the pair rule refuses the pair
-            // (`CylinderPairContact`) before any class is traced, and this row is what would notice
-            // that stopping.
+            // The second starts on the first's axis, so its cap's plane carries its own circle and
+            // the first's rulings, *touching* where the curve crosses itself: both are cut there.
             (
                 "branch from the axis",
                 Box::new(|m| {

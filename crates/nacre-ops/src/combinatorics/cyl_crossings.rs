@@ -107,6 +107,19 @@ pub(crate) fn theta_groups(
     nodes: &[NodeId],
 ) -> Result<Vec<Vec<usize>>, ThetaUndecided> {
     use nacre_exact::quad::{SeamOrder, circular_order_about_seam};
+    if nodes
+        .iter()
+        .any(|n| matches!(n.kind(), NodeKind::PairPoint { .. }))
+    {
+        // A point of two cylinders' curve is a point and no meet of a line: every node by its ruling.
+        let frame = nacre_exact::cylinder_pair::Frame::new(def);
+        let rulings = nodes
+            .iter()
+            .map(|&n| Some(frame.ruling_of(&stated_coords(jd, cyl, def, n)?).0))
+            .collect::<Option<Vec<_>>>()
+            .ok_or(ThetaUndecided)?;
+        return grouped(rulings.len(), |i, j| Ok(rulings[i].about_seam(&rulings[j])));
+    }
     let meets = nodes
         .iter()
         .map(|&n| {
@@ -130,7 +143,15 @@ pub(crate) fn theta_groups(
     for i in 0..meets.len() {
         cmp(i, i)?;
     }
-    let mut order: Vec<usize> = (0..meets.len()).collect();
+    grouped(meets.len(), cmp)
+}
+
+/// `0..n` in the order `cmp` puts them, those it cannot tell apart together.
+fn grouped(
+    n: usize,
+    cmp: impl Fn(usize, usize) -> Result<core::cmp::Ordering, ThetaUndecided>,
+) -> Result<Vec<Vec<usize>>, ThetaUndecided> {
+    let mut order: Vec<usize> = (0..n).collect();
     try_sort_by(&mut order, |&i, &j| cmp(i, j))?;
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for &i in &order {
@@ -610,6 +631,9 @@ pub(crate) fn node_ruling_side(
     wall: usize,
     n: NodeId,
 ) -> Option<i8> {
+    if let Some(at) = pair_point_at(jd, n) {
+        return Some(nacre_exact::ruling_side_stated(&jd.world_rat(wall)?, def, at).signum());
+    }
     let (_, cyl, _) = pierce_name(n)?;
     pierce_meet(jd, cyl, def, n)?.ruling_side(jd, wall, def)
 }

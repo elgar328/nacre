@@ -20,7 +20,10 @@ fn coord_key(
         // this `else` unnamed.
         return match node.kind() {
             NodeKind::ThreePlane(t) => Ok(NodePoint::Three(t)),
-            NodeKind::PairPoint { .. } => Err(reject(RejectReason::RingNaming)),
+            NodeKind::PairPoint { .. } => match pair_point_at(jd, node) {
+                Some(at) => Ok(NodePoint::Stated(Box::new(at.clone()))),
+                None => Err(reject(RejectReason::RingNaming)),
+            },
             NodeKind::Pierce { .. } => unreachable!("the let-else above took every pierce node"),
         };
     };
@@ -74,6 +77,24 @@ impl KeyCmp<'_> {
     fn cmp(&self, a: &NodePoint, b: &NodePoint, axis: usize) -> Result<i8, BoolError> {
         use nacre_exact::quad;
         let jd = self.jd;
+        if matches!(a, NodePoint::Stated(_)) || matches!(b, NodePoint::Stated(_)) {
+            let at = |k: &NodePoint| -> Result<nacre_exact::NumDef, BoolError> {
+                Ok(match k {
+                    NodePoint::Stated(at) => at[axis].clone(),
+                    NodePoint::Pierce(m) => {
+                        let (line, s) = exact(m)?;
+                        let along = nacre_exact::NumDef::from(line.dir()[axis]).mul(&s.into());
+                        nacre_exact::NumDef::from(line.base()[axis]).add(&along)
+                    }
+                    NodePoint::Three(t) => {
+                        let at = node_coords_rat(jd, NodeId::three_planes(Canon3::three(*t)))
+                            .ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
+                        at[axis].into()
+                    }
+                })
+            };
+            return Ok(nacre_exact::Orient::from(at(a)?.cmp_value(&at(b)?)).signum());
+        }
         let bounded = |k: &NodePoint| matches!(k, NodePoint::Pierce(m) if m.exact().is_none());
         if bounded(a) || bounded(b) {
             return self.bounded(a, b, axis);
@@ -103,6 +124,9 @@ impl KeyCmp<'_> {
             },
             (NodePoint::Pierce(a), NodePoint::Pierce(b)) => {
                 quad::cmp_coord_branch(exact(a)?, exact(b)?, axis).signum()
+            }
+            (NodePoint::Stated(_), _) | (_, NodePoint::Stated(_)) => {
+                unreachable!("compared as stated numbers")
             }
         };
         Ok(order)
@@ -139,6 +163,7 @@ impl KeyCmp<'_> {
                     Some((line, _)) => (line.dir()[axis] == zero).then(|| line.base()[axis]),
                     None => m.name_planes()?.iter().find_map(|&c| flat_value(c)),
                 },
+                NodePoint::Stated(_) => None,
             }
         };
         if let (Some(x), Some(y)) = (stated(a), stated(b)) {
@@ -166,6 +191,7 @@ impl KeyCmp<'_> {
             .flat_map(|k| match k {
                 NodePoint::Three(t) => t.to_vec(),
                 NodePoint::Pierce(m) => m.name_planes().map_or(Vec::new(), |p| p.to_vec()),
+                NodePoint::Stated(_) => Vec::new(),
             })
             .collect();
         let refuse = || reject(undecided_reason(self.cyls, &classes));
@@ -287,9 +313,7 @@ fn arc_extremum_winding(
         };
         // Read first: `arc_at` is where an arc's start is required to be a pierce name
         // (`RingNaming` otherwise), and the halves below must not read an end that is not.
-        let EdgeDir::Arc(ad) = dir_at(jd, cyls, p, e, e.node)? else {
-            unreachable!("an arc carrier's direction is an arc")
-        };
+        dir_at(jd, cyls, p, e, e.node)?;
         let (o, m, r2) = (ac.def.origin(), ac.def.dir(), ac.def.r2());
         let cap = jd.world_rat(p).ok_or_else(width)?;
         let n_p = [cap[0], cap[1], cap[2]];
@@ -384,6 +408,7 @@ fn arc_extremum_winding(
                     let (line, s) = b.exact().ok_or_else(width)?;
                     nacre_exact::quad::plane_side(&h_plane, line, s)
                 }
+                NodePoint::Stated(at) => nacre_exact::plane_side_stated(&h_plane, at),
             };
             Ok(match o {
                 Orient::Positive => true,
@@ -406,7 +431,13 @@ fn arc_extremum_winding(
             continue;
         }
         // The winding read **there**: the ring is smooth at an arc's interior point.
-        let w = smooth_extremum_winding(&ad);
+        let up =
+            crate::planes::frame_faces_up_the_axis(&jd.planes[p], &ac.def).ok_or_else(width)?;
+        let w = if crate::planes::arc_ccw_in_frame(up, ac.ccw) {
+            1
+        } else {
+            -1
+        };
         // **The minimum, not the first.** Two arcs of one ring can each dip below `lo` only if
         // they ride different circles; the ring is supported at the lower of the two, and reading
         // the other would ask about a point the region is not extreme at.
@@ -636,14 +667,18 @@ pub(crate) fn loop_winding(
                     dirs[k].reversed()
                 };
                 match travelled {
-                    EdgeDir::Arc(a) => Some(a),
+                    EdgeDir::Arc(a) => Some(smooth_extremum_winding(&a)),
+                    EdgeDir::Germ(g) => match g.bend.sign().signum() {
+                        0 => None,
+                        s => Some(s * jd.planes[p].frame_sign),
+                    },
                     _ => None,
                 }
             });
             // Two straight departures exactly opposite would be a straight run through `P`,
             // which an extreme node cannot have.
             return match arc {
-                Some(a) => Ok(smooth_extremum_winding(&a)),
+                Some(w) => Ok(w),
                 None => Err(reject(RejectReason::StraightAngle)),
             };
         }

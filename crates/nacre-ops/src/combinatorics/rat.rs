@@ -274,6 +274,11 @@ pub(crate) fn same_place(p: &[nacre_exact::NumDef; 3], q: &[nacre_exact::NumDef;
     p.iter().zip(q).all(|(a, b)| a.cmp_value(b).is_eq())
 }
 
+/// Whether `n` is a point of two cylinders' curve.
+pub(crate) fn is_pair_point(n: NodeId) -> bool {
+    matches!(n.kind(), NodeKind::PairPoint { .. })
+}
+
 /// The ruling of the cylinder `def`, class `cyl`, that `n` is on ([`stated_coords`]).
 pub(crate) fn node_ruling(
     jd: &Judge<'_, WorkingPlane>,
@@ -285,6 +290,29 @@ pub(crate) fn node_ruling(
     Some(nacre_exact::cylinder_pair::Frame::new(def).ruling_of(&at).0)
 }
 
+/// [`arc_span`] of the arc `lo → hi` of cylinder `cyl` at the stated point `at`, for an arc with an
+/// end on two cylinders' curve: every point by its ruling. `None` as there, or where an end is not
+/// stated.
+pub(crate) fn arc_span_stated(
+    jd: &Judge<'_, WorkingPlane>,
+    cyl: usize,
+    def: &nacre_topo::CylinderRat,
+    [lo, hi]: [NodeId; 2],
+    at: &[nacre_exact::NumDef; 3],
+) -> Option<ArcSpan> {
+    let root = nacre_exact::cylinder_pair::Frame::new(def).ruling_of(at).0;
+    let (e_lo, e_hi) = (
+        node_ruling(jd, cyl, def, lo)?,
+        node_ruling(jd, cyl, def, hi)?,
+    );
+    let ends = if lo == hi {
+        ArcEnds::Closed(&e_lo)
+    } else {
+        ArcEnds::Open(&e_lo, &e_hi)
+    };
+    span_about_seam(ends, &root, |p, q| Some(p.about_seam(q)))
+}
+
 /// **The point a name states, whatever kind it is** — a pierce point's cylinder is `cyl`, stated as
 /// `def`. `None` where a plane of the name has no narrow world statement or the arithmetic overflows.
 pub(crate) fn stated_coords(
@@ -294,12 +322,32 @@ pub(crate) fn stated_coords(
     n: NodeId,
 ) -> Option<[nacre_exact::NumDef; 3]> {
     match n.kind() {
-        NodeKind::ThreePlane(_) => Some(node_coords_rat(jd, n)?.map(nacre_exact::NumDef::from)),
         NodeKind::Pierce { .. } => {
             let (meet, s) = pierce_meet(jd, cyl, def, n)?.into_exact()?;
             Some(meet.stated_at(&s))
         }
+        NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => stated_off_pierce(jd, n),
+    }
+}
+
+/// [`stated_coords`] of a name no single cylinder's root is in; `None` for a pierce point.
+fn stated_off_pierce(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Option<[nacre_exact::NumDef; 3]> {
+    match n.kind() {
+        NodeKind::ThreePlane(_) => Some(node_coords_rat(jd, n)?.map(nacre_exact::NumDef::from)),
         NodeKind::PairPoint { .. } => pair_point_at(jd, n).cloned(),
+        NodeKind::Pierce { .. } => None,
+    }
+}
+
+/// [`stated_coords`], a pierce point's cylinder looked up by its name.
+pub(crate) fn stated_node(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    n: NodeId,
+) -> Option<[nacre_exact::NumDef; 3]> {
+    match pierce_name(n) {
+        Some((_, cyl, _)) => stated_coords(jd, cyl, &cyls.get(cyl)?.def, n),
+        None => stated_off_pierce(jd, n),
     }
 }
 
@@ -869,10 +917,8 @@ fn rational_ends_midpoint(
 /// the only hits are the first cause, from `a_circle_meeting_a_ruling_is_refused_by_name`'s
 /// hand-built ruling.
 ///
-/// A point of two cylinders' curve ([`NodeKind::PairPoint`]) is `None` as well, and no caller hands
-/// one in: it is made after the arrangements, on side faces alone. Where a plane through the curve
-/// brings one here it needs its own cause — `WitnessNotRational` is a width sentence, and this is a
-/// naming fact.
+/// A point of two cylinders' curve ([`NodeKind::PairPoint`]) is no pierce point and `None` as well:
+/// where it is, is [`pair_point_at`]'s, which a caller that can hold one asks first.
 pub(crate) fn pierce_meet(
     jd: &Judge<'_, WorkingPlane>,
     cyl: usize,
@@ -914,6 +960,8 @@ pub(crate) enum NodePoint {
     /// Boxed: this arm is an order of magnitude wider than a name, and a ring of names is the
     /// common case.
     Pierce(Box<PiercePoint>),
+    /// A point of two cylinders' curve.
+    Stated(Box<[nacre_exact::NumDef; 3]>),
 }
 
 impl NodePoint {
@@ -940,6 +988,7 @@ impl NodePoint {
         match self {
             NodePoint::Three(t) => CylPoint::Three(*t),
             NodePoint::Pierce(p) => CylPoint::Pierce(p),
+            NodePoint::Stated(_) => unreachable!("[`NodePoint::on`] states none"),
         }
     }
 }

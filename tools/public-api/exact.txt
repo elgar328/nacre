@@ -51,6 +51,7 @@ function exact::NumDef::add
 function exact::NumDef::as_rat
 function exact::NumDef::cmp_value
 function exact::NumDef::div
+function exact::NumDef::dot
 function exact::NumDef::lower_f64
 function exact::NumDef::mul
 function exact::NumDef::nearest_f64

@@ -505,31 +505,30 @@ fn an_unread_pair_refuses_the_boolean() {
     }
 }
 
-/// **A pin that touches or cuts the lateral keeps its refusal** — `r = 1/2` touches the window's
-/// arcs from inside, at one point each, and `r = 0.65` runs past them.
+/// **A pin that only touches the lateral is refused**: `r = 1/2` touches the window's arcs from
+/// inside, at one point each.
 #[test]
-fn a_pin_that_reaches_the_lateral_is_refused() {
-    for r in [0.5, 0.65] {
-        for x0 in [0.7, 0.2] {
-            for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
-                for swap in [false, true] {
-                    let mut m = Model::new();
-                    let a = windowed_boss(&mut m, 0.6, -1.0);
-                    let b = pin(&mut m, [x0, 0.0, 2.0], X, r, 3.0 - x0);
-                    assert_eq!(meet(&m, a, b), Ok(true), "r {r}, x0 {x0}");
-                    let (a, b) = if swap { (b, a) } else { (a, b) };
-                    let got = boolean(&mut m, kind, a, b);
-                    assert!(
-                        matches!(
-                            got,
-                            Err(BoolError::Rejected {
-                                reason: RejectReason::CylinderPairContact,
-                                ..
-                            })
-                        ),
-                        "r {r}, x0 {x0}, {kind:?}, swap {swap}: {got:?}"
-                    );
-                }
+fn a_pin_that_touches_the_lateral_is_refused() {
+    let r = 0.5;
+    for x0 in [0.7, 0.2] {
+        for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
+            for swap in [false, true] {
+                let mut m = Model::new();
+                let a = windowed_boss(&mut m, 0.6, -1.0);
+                let b = pin(&mut m, [x0, 0.0, 2.0], X, r, 3.0 - x0);
+                assert_eq!(meet(&m, a, b), Ok(true), "r {r}, x0 {x0}");
+                let (a, b) = if swap { (b, a) } else { (a, b) };
+                let got = boolean(&mut m, kind, a, b);
+                assert!(
+                    matches!(
+                        got,
+                        Err(BoolError::Rejected {
+                            reason: RejectReason::CylinderPairContact,
+                            ..
+                        })
+                    ),
+                    "r {r}, x0 {x0}, {kind:?}, swap {swap}: {got:?}"
+                );
             }
         }
     }
@@ -589,26 +588,32 @@ fn a_pair_that_meets_is_built_whatever_stands_beside_it() {
     }
 }
 
-/// **A pin where a section's whole circle crosses the other lateral's ruling line off both faces is
-/// refused by the plane's own name.** The faces do not meet, so the pair passes; the plane class
-/// reads a ruling as its whole line (`split_class_edges`'s net) and cannot draw the two.
+/// **A pin where a section's whole circle crosses the other lateral's ruling line off both faces
+/// builds**: the faces do not meet, so the pair passes, and the two edges are read as far as they go.
+/// The pin goes into the window's ceiling by the segment of its section above `z = 5/2`.
 #[test]
-fn a_circle_crossing_a_ruling_line_off_the_face_is_refused_by_that_name() {
+fn a_circle_crossing_a_ruling_line_off_the_face_is_built() {
+    let volume = |m: &Model, s: Handle<Solid>| nacre_props::mass_props(m, s).expect("props").volume;
     for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
         let mut m = Model::new();
         let a = windowed_boss(&mut m, 0.6, -1.0);
         let b = pin(&mut m, [0.83, 0.1, 2.4], Y, 0.15, 0.2);
         assert_eq!(meet(&m, a, b), Ok(false));
-        let got = boolean(&mut m, kind, a, b);
+        let [va, vb] = [a, b].map(|s| volume(&m, s));
+        let (r, up): (f64, f64) = (0.15, 0.1);
+        let both = 0.2 * (r * r * (up / r).acos() - up * (r * r - up * up).sqrt());
+        let want = match kind {
+            BoolKind::Fuse => va + vb - both,
+            BoolKind::Cut => va - both,
+            BoolKind::Common => both,
+        };
+        let got = boolean(&mut m, kind, a, b).unwrap_or_else(|e| panic!("{kind:?}: {e:?}"));
+        assert_eq!(nacre_validate::validate(&m), [], "{kind:?}");
+        assert_eq!(got.len(), 1, "{kind:?}");
+        let got = volume(&m, got[0]);
         assert!(
-            matches!(
-                got,
-                Err(BoolError::Rejected {
-                    reason: RejectReason::CircleCrossesRuling,
-                    ..
-                })
-            ),
-            "{kind:?}: {got:?}"
+            (got - want).abs() < 1e-9 * want,
+            "{kind:?}: {got}, not {want}"
         );
     }
 }

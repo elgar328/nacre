@@ -343,8 +343,8 @@ pub(super) fn split_at_crossings(
             // a concurrency `{wc, w, ·, ·}` and records as one; a tie with a cylinder-pinned point
             // records every name the point has ([`Aliases::record_same_point`]) — this is a round of
             // the fixed-point loop, and the next round reads the point under one name, which the
-            // pieces below ship (`sorted`). Two pierce names on two cylinders are where two
-            // cylinders meet, a point no road names, and are refused.
+            // pieces below ship (`sorted`). Two pierce names on two cylinders are a
+            // corner of two planes and two cylinders, which no road builds, and are refused.
             let mut reps: Vec<Split> = Vec::with_capacity(pts.len());
             let mut group: Vec<Split> = Vec::new();
             let mut refused: Option<RejectReason> = None;

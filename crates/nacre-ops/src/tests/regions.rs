@@ -96,7 +96,7 @@ fn a_wedge_closing_at_a_crossing_turns_back_along_the_other_line() {
     );
 }
 
-/// **A walk along another cylinder's curve is whole pieces of it.** A thin bar through a post: each
+/// **A walk along another cylinder's curve is its pieces, each from end to end.** A thin bar through a post: each
 /// of its two pieces is a branch over an arc of the post, up one end and down the other. The walk
 /// round one is that piece; short of any one of its edges, or with one more that is not on the
 /// curve, it is nothing the curve has, and the stages disagree.

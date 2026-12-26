@@ -396,10 +396,11 @@ pub(super) fn self_touch_reject(
         // vertex names, the face lies on a wall tangent along the ruling (the tangency verdict),
         // or it is slanted to the axis — its plane touches the arc's
         // circle at that point, which the gate refuses for every circle a lateral's boundary rides
-        // (`ObliqueCylinderCut`) — or the face's bound is another cylinder's arc
-        // (`CylinderPairContact`); the last two lean on a refusal before this. An edge along two
-        // cylinders' curve leans on the same refusal: where it meets a face it does not bound, that
-        // point is on a plane class, which the pair rule asks of every such curve, or two laterals of
+        // (`ObliqueCylinderCut`), which this leans on. Where the face's bound is another cylinder's
+        // arc, the point is a named point of the two cylinders' curve and both arcs are cut at it:
+        // a vertex, asked as one. An edge along two
+        // cylinders' curve is the same: where it meets a face it does not bound, that
+        // point is on a plane class, so a named point the edge ends at, or two laterals of
         // one operand meet there, on an edge the door refuses. A vertex resting on
         // a rim: the arrangement cuts the rim's two faces at it, so it bounds both, and the result
         // check names the pinch (`NonManifoldVertex`). A point of a lateral on the stretch of a
@@ -565,12 +566,11 @@ pub(super) fn self_touch_reject(
         // pressing a face of its own body through. The reading is `named_point_in_face`'s; what it
         // cannot read is held.
         //
-        // A point two cylinders' curve crosses itself at is on side faces alone, so it is not among
-        // them, here or in the lateral arms, and there is nothing to ask. A result face it does not
-        // bound is another face of one operand: a flat one there is on a plane class that holds a
-        // point of both side faces, which the pair rule refuses (`CylinderPairContact`), and a side
-        // face there meets that operand's own side face away from an edge, which no solid's does.
-        // It holds while the pair rule refuses a plane across the curve.
+        // A named point of two cylinders' curve on a plane class is a corner of plane faces, and is
+        // among them. One the curve crosses itself at with no plane class through it is on side faces
+        // alone, so it is not, here or in the lateral arms, and there is nothing to ask: no flat
+        // face is there, and another side face of one operand there would meet that operand's own
+        // side face away from an edge, which no solid's does.
         visits.sort_unstable();
         for at in visits.chunk_by(|x, y| x.0 == y.0) {
             let n = at[0].0;

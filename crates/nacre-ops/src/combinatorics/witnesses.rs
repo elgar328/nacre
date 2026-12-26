@@ -15,12 +15,10 @@ use super::*;
 /// different questions — "is the ring a circle" versus "which circle bounds the face".
 ///
 /// **Measured over the lib suite: 123 acceptances, and the clause that refuses most is the
-/// first** — 65 rings with no arc at all (the wall panels). Two cylinders' arcs on one planar face
-/// refuse twice (`curved_nesting`'s ring with no three-plane corner) and a plane that is *not*
-/// perpendicular to the axis **0 times**, and both stay: the first would take a circle that bounds
-/// only part of the ring, the second would call an ellipse a circle and put the "centre" off the
-/// face — and a producer that stops holding either proposition should be caught here rather than
-/// two layers down.
+/// first** — 65 rings with no arc at all (the wall panels). Two cylinders' arcs on one planar face are
+/// refused, since either circle bounds only part of the ring, and so is a plane that is *not*
+/// perpendicular to the axis, where an ellipse would be called a circle and the "centre" put off the
+/// face.
 ///
 /// **The perpendicular test is not redundant with the gate**: the gate lets an oblique plane
 /// through when every lateral face of the cylinder provably misses it, or when the class draws the
@@ -424,8 +422,8 @@ fn holed_cap_candidates(
 }
 
 /// **Points inside a component's side faces**, for a component with no vertex and no cap that names
-/// one — two rods' common part is bounded by whole pieces of their curves alone, and a point one of
-/// those crosses itself at names no plane to ask along.
+/// one — two rods' common part is bounded by pieces of their curve alone, and a point the curve
+/// crosses itself at names no plane to ask along.
 ///
 /// On a ruling the face's boundary is read as heights: every loop with no plane's vertex on it — a
 /// rim, the branches of a piece ([`LateralLoop::Piece`]) — crosses the ruling at one height apiece,

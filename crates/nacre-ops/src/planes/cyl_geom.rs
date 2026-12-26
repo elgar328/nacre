@@ -128,10 +128,9 @@ pub(crate) fn trace_band(
 /// that only need the section's shape read it whatever the plane: an arc's direction, side and
 /// extreme off the axis ([`nacre_exact::quad::axial_side`],
 /// [`nacre_exact::quad::ccw_tangent_side`]), its box over the band the section sweeps
-/// ([`trace_band`]), its order about the axis. The sites that read a **circle** ask this:
-/// `circle_crosses_ruling`'s strip (an ellipse it does not measure), the circle crossings'
-/// `segment_meets_cylinder` filter (its precondition `(p1 − p0)·m = 0` holds only across the
-/// axis), [`crate::nesting`]'s rim witnesses and `disk_in_disk`, a planar face's own circle for
+/// ([`trace_band`]), its order about the axis. The sites that read a **circle** ask this: the circle
+/// crossings' `segment_meets_cylinder` filter (its precondition `(p1 − p0)·m = 0` holds only across the
+/// axis), [`crate::nesting`]'s rim witnesses, a planar face's own circle for
 /// interior witnesses (`face_circle`), and the alias folds of a line along the axis, which a class
 /// across it meets at its station.
 ///

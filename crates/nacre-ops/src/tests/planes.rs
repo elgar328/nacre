@@ -22,71 +22,56 @@ impl WorkingPlane {
 
 /// **The same circle and the same ruling, and the arc decides.**
 ///
-/// The unit-ish circle of radius `6/5` about the origin in `z = 0`, and a cylinder along `x`
-/// through the origin with radius `1` — so that plane cuts it in the two rulings `y = ±1`, and
-/// the extent every piece is measured along is `e = n × m = ŷ`.
+/// **The arc's reach, and not its circle's, clears a strip**: the circle of radius `6/5` about the
+/// origin in `z = 0`, and cylinders along `x` of radius `1/5` about `y = ±1`, which that plane cuts in
+/// the strips `4/5 ≤ |y| ≤ 6/5`.
 ///
-/// The whole circle reaches `y ∈ [−6/5, 6/5]` and holds both rulings. The **left** arc — from
-/// `(−24/25, 18/25)` to `(−24/25, −18/25)`, counter-clockwise about `+ẑ`, so it runs through
-/// `−x̂` and holds neither `±ŷ` — reaches only `[−18/25, 18/25]` and holds neither. A **top**
-/// arc holds `+ŷ`, so it reaches `+6/5` and holds the `+1` ruling but not the `−1`.
+/// The whole circle reaches `y ∈ [−6/5, 6/5]`, into both. The **left** arc — from `(−24/25, 18/25)` to
+/// `(−24/25, −18/25)`, counter-clockwise about `+ẑ`, so it runs through `−x̂` and holds neither `±ŷ` —
+/// reaches only `[−18/25, 18/25]` and clears both. A **top** arc holds `+ŷ`, so it reaches the upper
+/// strip and clears the lower.
 ///
-/// Asking the circle instead would refuse a plate whose
-/// corner fillets never come near the drill's rulings.
+/// Asking the circle instead would refuse a plate whose corner fillets never come near a drill.
 #[test]
-fn the_arc_decides_which_ruling_a_circle_holds() {
-    use nacre_exact::{MeetPoint, cylinder_ruling_reached_extent};
+fn the_arc_decides_which_strip_a_circle_reaches() {
+    use nacre_exact::{MeetPoint, StripSide, cylinder_strip_side_extent};
     let q = |n: i128, d: i128| Rat::new(n, d).unwrap();
     let z = |v: i128| Rat::from_int(v);
     let coeffs = [z(0), z(0), z(1), z(0)]; // the plane `z = 0`
     let axis = [z(0), z(0), z(1)]; // the circle's carrier
-    let (o, m, r) = (
-        [z(0); 3],
-        [z(1), z(0), z(0)],
-        nacre_exact::BigRat::from(z(1)),
-    ); // the ruling cylinder, along `x`
+    let (m, r2) = ([z(1), z(0), z(0)], nacre_exact::BigRat::from(q(1, 25)));
     let e = [z(0), z(1), z(0)]; // `n × m`
     let centre = [z(0); 3];
     let rho2 = nacre_exact::BigRat::from(q(36, 25)); // ρ = 6/5, stated as its square
-    let holds = |theta: Theta, side: i8| {
+    let side = |theta: Theta, y: i128| {
         let (lo, hi) = arc_ends_along(&centre, &rho2, &axis, &theta, &e).expect("an extent");
-        cylinder_ruling_reached_extent(
+        cylinder_strip_side_extent(
             &coeffs,
             &nacre_exact::StripReach {
                 lo: (&MeetPoint::Narrow(lo.0), &lo.1),
                 hi: Some((&MeetPoint::Narrow(hi.0), &hi.1)),
             },
-            &o,
+            &[z(0), z(y), z(0)],
             &m,
-            &r,
-            side,
-            // Production's question: a crossing, not a touch. Every case below is
-            // clear of the boundary either way, which is why the boundary has its own lock.
-            false,
+            &r2,
         )
     };
-    // The whole circle spans `±6/5` and holds both.
-    for side in [-1i8, 1] {
-        assert!(holds(Theta::Whole, side), "the whole circle, side {side}");
-    }
-    // The left arc spans `±18/25` and holds neither — the arc's own reach, not its circle's.
+    let both = |theta: Theta| [side(theta, 1), side(theta, -1)];
+    assert_eq!(
+        both(Theta::Whole),
+        [StripSide::Inside; 2],
+        "the whole circle"
+    );
     let left = RimArc {
         from: [q(-24, 25), q(18, 25), z(0)],
         to: [q(-24, 25), q(-18, 25), z(0)],
     };
-    for side in [-1i8, 1] {
-        assert!(!holds(Theta::Arc(left), side), "the left arc, side {side}");
-    }
-    // A top arc holds `+ŷ`, so it reaches `+6/5` — and still never the other ruling.
+    assert_eq!(both(Theta::Arc(left)), [StripSide::Minus, StripSide::Plus]);
     let top = RimArc {
         from: [q(24, 25), q(18, 25), z(0)],
         to: [q(-24, 25), q(18, 25), z(0)],
     };
-    assert!(
-        holds(Theta::Arc(top), 1),
-        "the top arc reaches the `+1` ruling"
-    );
-    assert!(!holds(Theta::Arc(top), -1), "and never the `−1` one");
+    assert_eq!(both(Theta::Arc(top)), [StripSide::Inside, StripSide::Plus]);
 }
 
 /// **An arc's reach, by hand, and which arc it is.**

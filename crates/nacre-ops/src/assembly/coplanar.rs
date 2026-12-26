@@ -581,15 +581,11 @@ fn merge_component(
         let def = &cyls[cyl].def;
         let mut owner = None;
         for (i, (outer, _)) in faces.iter().enumerate() {
-            // A ring outer is asked the centre's parity; a circle outer the two-disk inequality
-            // ([`crate::arrangement::disk_in_disk`], the nesting's own spelling).
+            // A ring outer is asked by the disk's witnesses; a circle outer by the two disks' own
+            // question ([`crate::nesting::disk_in_disk`]).
             let inside = match outer {
                 Bound::Ring(o) => {
                     let ring = o.edges(jd, cyls, Some(wc))?;
-                    // A disk's only witness is its **centre**, which is an interior
-                    // point — it settles «the centre is in that ring», not «the disk is inside
-                    // it», because a ring inside the disk contains the centre too. So
-                    // the engine also asks the converse the rule calls for.
                     crate::nesting::cell_inside(
                         jd,
                         cyls,

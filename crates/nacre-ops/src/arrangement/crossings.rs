@@ -51,6 +51,14 @@ pub(super) fn split_circles(
             }
         }
     }
+    // The points of two cylinders' curves on this class are vertices of both cylinders' traces.
+    for p in &jd.planes[wc].pair_points {
+        for (ci, circ) in circles.iter().enumerate() {
+            if p.cyls.contains(&circ.cyl) {
+                on_circle[ci].push(NodeId::pair_point(p.cyls, p.rank));
+            }
+        }
+    }
     // **Where a segment's ends are, asked once per segment — and a missing one is not
     // fatal.** A pierce end has no rational coordinate at any width, and nothing below needs a
     // coordinate to decide anything; the one thing that reads it is a **filter**.
@@ -668,6 +676,8 @@ type LateralCrossing = (combinatorics::NodeId, combinatorics::PiercePoint);
 #[derive(Clone)]
 enum AxisCoord {
     Exact(nacre_exact::quad::QuadVal),
+    /// A point of two cylinders' curve.
+    Stated(nacre_exact::NumDef),
     Pierce(Box<combinatorics::PiercePoint>),
     Three([usize; 3]),
 }
@@ -691,7 +701,11 @@ impl AxisCoord {
                 }
                 Some(Self::across_axis(jd, def, &t)?.unwrap_or(Self::Three(t)))
             }
-            NodeKind::PairPoint { .. } => None,
+            NodeKind::PairPoint { .. } => {
+                let at = combinatorics::pair_point_at(jd, n)?;
+                let m = def.dir().map(nacre_exact::NumDef::from);
+                Some(Self::Stated(nacre_exact::NumDef::dot(&m, at)))
+            }
             NodeKind::Pierce { cyl: own, .. } => Self::of_meet(
                 jd,
                 def,
@@ -740,12 +754,22 @@ impl AxisCoord {
         ))))
     }
 
+    /// The coordinate as a stated number; `None` for a point only its box describes.
+    fn stated(&self) -> Option<nacre_exact::NumDef> {
+        match self {
+            Self::Exact(q) => Some(q.into()),
+            Self::Stated(x) => Some(x.clone()),
+            Self::Pierce(_) | Self::Three(_) => None,
+        }
+    }
+
     fn value(&self) -> nacre_judge::cylinder::AxisValue<'_> {
         use nacre_judge::cylinder::{AxisValue, CylPoint};
         match self {
             Self::Exact(q) => AxisValue::Stated(q),
             Self::Pierce(p) => AxisValue::Point(CylPoint::Pierce(p)),
             Self::Three(t) => AxisValue::Point(CylPoint::Three(*t)),
+            Self::Stated(_) => unreachable!("compared as a stated number"),
         }
     }
 
@@ -755,6 +779,9 @@ impl AxisCoord {
         jd: &Judge<'_, WorkingPlane>,
         def: &nacre_topo::CylinderRat,
     ) -> Option<core::cmp::Ordering> {
+        if matches!(self, Self::Stated(_)) || matches!(other, Self::Stated(_)) {
+            return Some(self.stated()?.cmp_value(&other.stated()?));
+        }
         jd.axis_order(def, self.value(), other.value())
     }
 }
@@ -768,15 +795,13 @@ type SplitRulings = Option<(Vec<MergedSeg>, Vec<MergedRuling>)>;
 /// already ([`cut_lines_at_their_vertices`], pass A); a knife among those then goes to the fold like
 /// every segment on a recorded line ([`fold_onto_rulings`]).
 ///
-/// **It cuts rulings against *segments*, and deliberately not against arcs** — as its twin cuts
-/// circles against segments and not against rulings. One class *can* carry both populations
-/// (there is no blanket refusal that says otherwise), so what keeps the pair of splits
-/// complete is not «they never share a class» but the sharper fact that **a class's edge is
-/// some face's boundary**: two edges of different cylinders meeting would put two lateral faces on
-/// one point of the class's plane, which [`pair_contact`] denies. That one sentence covers
-/// every pair no split cuts — circle×circle and ruling×ruling as well as this one — and
-/// [`split_class_edges`] carries a shipped backstop over the pair that has an exact predicate
-/// ([`crate::RejectReason::CircleCrossesRuling`]).
+/// **It cuts rulings against segments and at the points of two cylinders' curves, and against no
+/// arc** — as its twin cuts circles. One class can carry both kinds, and an edge of either is some
+/// face's boundary: where two of different cylinders meet, two lateral faces share a point of the
+/// class's plane, and the class holds every such point in its table
+/// ([`crate::planes::WorkingPlane::pair_points`]), where both kinds are cut. That covers circle×circle
+/// and ruling×ruling as well as this pair, and [`split_class_edges`] carries a shipped backstop over
+/// the pair that has an exact predicate.
 ///
 /// The ordering vocabulary is the established one: along a segment,
 /// [`nacre_exact::QuadVal::cmp_value`] on the canonical meet line; along a ruling, the same
@@ -806,6 +831,9 @@ pub(super) fn split_rulings(
     // of both: a corner of one solid can stand on both surfaces where their faces do not meet, and
     // the table keeps one of its names.
     let pierce_of = |n: NodeId, cyl: usize| match combinatorics::pierce_name(n) {
+        None if matches!(n.kind(), NodeKind::PairPoint { cyls, .. } if cyls.contains(&cyl)) => {
+            Ok(())
+        }
         Some((_, c, _)) if c == cyl => Ok(()),
         Some(_) => Err(reject(RejectReason::CylinderPairContact)),
         None => Err(reject(RejectReason::CylinderStagesDisagree)),
@@ -909,6 +937,24 @@ pub(super) fn split_rulings(
     )?;
     for (ri, n) in cuts {
         on_ruling[ri].push(n);
+    }
+    // The points of two cylinders' curves on this class are vertices of both cylinders' traces.
+    for p in &jd.planes[wc].pair_points {
+        let n = NodeId::pair_point(p.cyls, p.rank);
+        for cyl in p.cyls.into_iter().filter(|c| cyl_list.contains(c)) {
+            let def = &cyls[cyl].def;
+            let side = combinatorics::node_ruling_side(jd, def, wc, n).ok_or_else(undecided)?;
+            let c = AxisCoord::of(jd, cyls, cyl, n).ok_or_else(undecided)?;
+            let places = place_on_rulings(jd, def, &c, cyl, side, rulings, &ruling_ends)
+                .ok_or_else(undecided)?;
+            for (ri, place) in places {
+                match place {
+                    OnPiece::Inside => on_ruling[ri].push(n),
+                    // An end is on a second plane class, and such a point is refused.
+                    OnPiece::End(_) => return Err(reject(RejectReason::CylinderStagesDisagree)),
+                }
+            }
+        }
     }
     let mut folds = false;
     for sg in segs {

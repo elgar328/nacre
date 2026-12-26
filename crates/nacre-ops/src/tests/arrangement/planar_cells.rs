@@ -659,15 +659,12 @@ fn partial_overlap_is_resolved() {
     );
 }
 
-/// **The circle-against-ruling net is a check, and this is it being walked.**
-///
-/// A class carrying a circle (⊥ one cylinder) and rulings (∥ another) is fine until the two
-/// **meet**, and then the crossing is `plane ∩ cylinder ∩ cylinder` — a point no road mints.
-/// The population reaches [`split_class_edges`] through a boolean, but the check is the first
-/// thing that function does, so it can be walked here directly — which is the point: it must not be
-/// a device behind a wall.
+/// **The circle-against-ruling net is a check, and this is it being walked**: a circle (⊥ one
+/// cylinder) and a ruling (∥ another) of one class that meet at a point the class's table does not
+/// hold are refused before either is split. No boolean brings such a pair, so the check is walked
+/// here directly.
 #[test]
-fn a_circle_meeting_a_ruling_is_refused_by_name() {
+fn a_circle_meeting_a_ruling_at_no_named_point_is_refused() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
@@ -686,111 +683,84 @@ fn a_circle_meeting_a_ruling_is_refused_by_name() {
         // `r` is the radius; the truth takes its square.
         nacre_topo::CylinderRat::new(o, dir, e, nacre_exact::BigRat::square_of(r)).unwrap()
     };
-    // ⊥ the shared cap: a circle of radius 6/5 about `(3/2, 3/2)` on that plane.
-    //
-    // The contribution is stated **whole** rather than left empty: the check reads
-    // the arc a contribution covers, and an empty list is its fallback path. Carrying a real
-    // contribution keeps this test on the road a model takes.
-    let whole = vec![(SolidSide::A, SegKind::Seated { body_above: true }, None)];
-    let circle_def = def(
-        [q(3, 2), q(3, 2), z(0)],
-        [z(0), z(0), z(1)],
-        [z(1), z(0), z(0)],
-        q(6, 5),
-    );
-    let circle = MergedCircle {
-        cyl: 0,
-        merged: whole.clone(),
-    };
-    // ∥ it, and near enough (`1/2 < 1`) that both caps carry its rulings — at
-    // `y = 3/2 ± √(3)/2`, which the circle above reaches past on either side.
+    // Along `x` at `1/2` under the cap `z = 1`, radius 1: its rulings there are `3/2 ± √3/2`, and the
+    // one of side 1 is taken from the wall `x = 0` to `x = 3`.
     let ruling_def = def(
         [z(0), q(3, 2), q(1, 2)],
         [z(1), z(0), z(0)],
         [z(0), z(0), z(1)],
         z(1),
     );
+    let cap = jd.world_rat(wc).expect("a box's cap");
+    let end = [0, 3].map(|x| {
+        let on = |c: &usize| {
+            let w = jd.world_rat(*c).expect("a box's plane");
+            nacre_exact::plane_side_rat(&w, &[z(x), z(0), z(0)]) == nacre_exact::Orient::Zero
+                && nacre_exact::plane_side_rat(&w, &[z(x), z(7), z(5)]) == nacre_exact::Orient::Zero
+        };
+        let wall = (0..setup.geom.len()).find(on).expect("a wall across x");
+        let hand = crate::tests::hand_stated_cyls(&[ruling_def.clone(), ruling_def.clone()]);
+        [
+            crate::combinatorics::QuadRoot::Lo,
+            crate::combinatorics::QuadRoot::Hi,
+        ]
+        .map(|root| NodeId::pierce(wc, wall, 1, root))
+        .into_iter()
+        .find(|&n| {
+            let p = combinatorics::stated_node(&jd, &hand, n).expect("a point of the wall");
+            nacre_exact::ruling_side_stated(&cap, &ruling_def, &p).signum() == 1
+        })
+        .expect("a root on that ruling")
+    });
     let ruling = MergedRuling {
         cyl: 1,
         side: 1,
-        end: [
-            crate::combinatorics::NodeId::three_planes(crate::combinatorics::Canon3::three([
-                0, 1, 2,
-            ])),
-            crate::combinatorics::NodeId::three_planes(crate::combinatorics::Canon3::three([
-                0, 1, 3,
-            ])),
-        ],
+        end,
         merged: Vec::new(),
         orient: 1,
     };
-    let crossing = crate::tests::hand_stated_cyls(&[circle_def, ruling_def.clone()]);
-    let out = split_edges(
-        &jd,
-        &crossing,
-        &[],
-        &[],
-        wc,
-        &split,
-        std::slice::from_ref(&circle),
-        std::slice::from_ref(&ruling),
-        &Aliases::default(),
-    );
-    assert!(
+    // The circle `r` about `(3/2, 3/2)` on the cap, whole.
+    let refused = |r: nacre_exact::Rat| {
+        let cyls = crate::tests::hand_stated_cyls(&[
+            def(
+                [q(3, 2), q(3, 2), z(0)],
+                [z(0), z(0), z(1)],
+                [z(1), z(0), z(0)],
+                r,
+            ),
+            ruling_def.clone(),
+        ]);
+        let circle = MergedCircle {
+            cyl: 0,
+            merged: vec![(SolidSide::A, SegKind::Seated { body_above: true }, None)],
+        };
+        let out = split_edges(
+            &jd,
+            &cyls,
+            &[],
+            &[],
+            wc,
+            &split,
+            std::slice::from_ref(&circle),
+            std::slice::from_ref(&ruling),
+            &Aliases::default(),
+        );
         matches!(
             out,
             Err(BoolError::Rejected {
-                reason: RejectReason::CircleCrossesRuling,
+                reason: RejectReason::CylinderStagesDisagree,
                 ..
             })
-        ),
-        "a circle across a ruling must be refused by name"
-    );
-    // A coverage end, not a broken invariant: the ruling is read as its whole line, which a valid
-    // input's circle can cross past the edge
-    // (`a_circle_crossing_a_ruling_line_off_the_face_is_refused_by_that_name`).
-    assert_eq!(
-        RejectReason::CircleCrossesRuling.class(),
-        crate::RejectClass::NotSupported
-    );
-    // And a circle that stays clear of both rulings is not refused — without this the check
-    // could be a constant and still be green.
-    let clear_table = crate::tests::hand_stated_cyls(&[
-        def(
-            [q(3, 2), z(10), z(0)],
-            [z(0), z(0), z(1)],
-            [z(1), z(0), z(0)],
-            q(1, 10),
-        ),
-        ruling_def,
-    ]);
-    let clear = MergedCircle {
-        merged: whole,
-        ..circle
+        )
     };
-    // Not «builds» — these edges are hand-made and the rest of the walk has no class table
-    // for them — but **not refused by this name**, which is what says the check reads its
-    // inputs rather than the mere presence of a circle beside a ruling.
     assert!(
-        !matches!(
-            split_edges(
-                &jd,
-                &clear_table,
-                &[],
-                &[],
-                wc,
-                &split,
-                std::slice::from_ref(&clear),
-                std::slice::from_ref(&ruling),
-                &Aliases::default(),
-            ),
-            Err(BoolError::Rejected {
-                reason: RejectReason::CircleCrossesRuling,
-                ..
-            })
-        ),
-        "a circle well inside the rulings shares no point with them"
+        refused(q(6, 5)),
+        "the circle crosses the ruling between its ends"
     );
+    // A circle that stays clear of it is not refused so — without this the check could be a constant
+    // and still be green. Not «builds»: these edges are hand-made, and the rest of the walk has no
+    // class table for them.
+    assert!(!refused(q(1, 10)), "a circle short of the ruling");
 }
 
 /// DCEL face-walk on the cross: 6 cells (1 outer + 5 bounded), exactly one winding -1, and the

@@ -286,7 +286,7 @@ pub(crate) fn seam_table(
 /// **A node's construction figure** — asked only where the realization has no road. A pierce node's
 /// is re-solved from its name — the coordinate is `a + b√c` and `pierce_point` reads it off the
 /// name's `(line, s)`; a rational road cannot hold it (`node_coords_rat`'s doc calls that a type
-/// fact, not a width decline). A point two cylinders' curve crosses itself at is read off the
+/// fact, not a width decline). A named point of two cylinders' curve is read off the
 /// crossing the lower class records.
 pub(crate) fn node_figure(
     jd: &Judge<'_, WorkingPlane>,

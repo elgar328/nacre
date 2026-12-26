@@ -57,8 +57,8 @@ pub(super) fn rulings_on_class(
         let mut grazes = Vec::new();
         let mut touches = rim_points(jd, def, &shape.rims, wc, k, 0)?;
         for (inner, ring) in &shape.cycles {
-            // A loop on another lateral states no plane-pair line (two laterals meeting are the
-            // gate's to refuse, by name).
+            // A loop on another lateral states no plane-pair line (an operand with an edge on two
+            // laterals is refused at the door, `CylinderPairEdge`).
             let Some(nr) = ring.poly() else {
                 continue;
             };

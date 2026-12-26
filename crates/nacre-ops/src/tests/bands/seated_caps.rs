@@ -10,7 +10,7 @@ use super::*;
 // refused by that name too) or another cylinder's rim (→ proved apart per face pair, else
 // `CylinderPairContact`). The wall rule is not a *fence*: it records a crossing or a tangency and
 // the roads behind it answer, so what still stands at the end of this block is the oblique cut
-// that bounds a face along its section and the cylinder pair whose faces do meet.
+// that bounds a face along its section and what a cylinder pair whose faces meet does not build.
 //
 // **A seated-cap refusal standing before the wall and curved-depth rules would refuse all seven of
 // these as a seating problem — the two fences included (measured).** It would answer for those

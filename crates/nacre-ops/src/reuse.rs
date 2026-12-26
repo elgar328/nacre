@@ -306,13 +306,13 @@ pub(crate) enum CanonNode {
         cyl: usize,
         root: crate::combinatorics::QuadRoot,
     },
-    /// A point where the curve two cylinders share crosses itself.
+    /// A named point of the curve two cylinders share.
     PairPoint { cyls: [usize; 2], rank: usize },
     /// A whole circle, by its cylinder class.
     Circle(usize),
     /// A lateral's whole rim, by its plane class and the way it is walked.
     Rim(usize, bool),
-    /// A whole piece of two cylinders' curve, by its name and the way it is walked.
+    /// A closed piece of two cylinders' curve, by its name and the way it is walked.
     Piece(crate::planes::PieceName, bool),
 }
 

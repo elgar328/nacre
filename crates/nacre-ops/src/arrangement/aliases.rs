@@ -281,8 +281,8 @@ impl Aliases {
     /// concurrency ([`Aliases::record`] — a pencil among them is learnt as a line), a point on a
     /// cylinder gets every name that set gives it there ([`Aliases::record_cylinder_point`]), and
     /// the two names are joined. A union the table refuses — the point stands on two cylinders
-    /// ([`Aliases::join_points`]) — is a point where two cylinders meet, which no road names
-    /// (`CylinderPairContact`); two roots of one pair are two points, and a tie between them is the
+    /// ([`Aliases::join_points`]) — is a corner of two planes and two cylinders, which no road
+    /// builds (`CylinderPairContact`); two roots of one pair are two points, and a tie between them is the
     /// arithmetic's defect (`CoincidentNodes`).
     pub(super) fn record_same_point(
         &mut self,
@@ -509,12 +509,11 @@ impl Aliases {
             }
             NodeKind::Pierce { .. } => 0,
             NodeKind::ThreePlane(_) => 2,
-            // A rank would let it stand for a pierce name, and `join_points` tells two
-            // cylinders by the representatives' pierce names.
+            // Every other name of a point is of two planes or three, and one that two planes hold is
+            // refused before a class is traced (`pair_contact`). A rank would let it stand for a
+            // pierce name, and `join_points` tells two cylinders by the representatives' pierce names.
             NodeKind::PairPoint { .. } => {
-                unreachable!(
-                    "a point of two cylinders' curve is on no plane the table reads: {n:?}"
-                )
+                unreachable!("a point of two cylinders' curve has a second name: {n:?}")
             }
         };
         (rank, n)
@@ -538,8 +537,8 @@ impl Aliases {
     /// component holding a pierce name is represented by one (`rep_rank` puts every pierce name
     /// before every three-plane one), and every pierce name of a component stands on its
     /// representative's cylinder — this refusal is what keeps it so — so two components stand on
-    /// two cylinders exactly when their representatives do. Such a point is where two cylinders
-    /// meet, which no road names: the union is not made and does not count as learnt, and the caller
+    /// two cylinders exactly when their representatives do. Such a point is a corner of two planes
+    /// and two cylinders, which no road builds: the union is not made and does not count as learnt, and the caller
     /// says what that means — a seed keeps the names apart, a road that proved them one point
     /// refuses the boolean.
     fn join_points(&mut self, a: NodeId, b: NodeId) -> Result<(), TwoCylinders> {

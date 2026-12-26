@@ -709,7 +709,7 @@ pub(crate) struct WorkingCyl {
     pub(crate) crossings: Vec<LateralCrossing>,
 }
 
-/// **Where a lateral face of another solid crosses one of this class's** — the whole pieces of the
+/// **Where a lateral face of another solid crosses one of this class's** — the stretches of the
 /// curve the two cylinders share that lie on both faces, read with this cylinder first.
 #[derive(Clone, Debug)]
 pub(crate) struct LateralCrossing {

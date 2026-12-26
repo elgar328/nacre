@@ -109,7 +109,7 @@ pub(crate) fn reconstruct(
     // handle.
     //
     // **A closed piece of two cylinders' curve is minted beside it**, by its name: its one vertex is
-    // the piece's anchor. A piece between two points the curve crosses itself at has those as nodes
+    // the piece's anchor. A piece between two named points of the curve has those as nodes
     // and is minted with the rings.
     let mut rim: RimTable = HashMap::new();
     let mut whole: HashMap<(usize, PieceName), Handle<Edge>> = HashMap::new();
@@ -638,7 +638,7 @@ fn whole_piece_edge(
     piece_edge(model, cyls, name, [v, v], memo)
 }
 
-/// **The edge of a whole piece of two cylinders' curve**, from `ends[0]` to `ends[1]` the way the
+/// **The edge of a piece of two cylinders' curve**, from `ends[0]` to `ends[1]` the way the
 /// piece runs — stated, as the piece is named, about the lower class.
 fn piece_edge(
     model: &mut Model,
@@ -704,7 +704,7 @@ pub(crate) fn norm_edge(a: NodeId, b: NodeId) -> (NodeId, NodeId) {
 
 /// **What an edge the assembly asked for and could not have means here** — one reject per
 /// [`nacre_topo::EdgeDecline`] cause. Every edge the assembly pushes joins two distinct nodes on
-/// classes the gate admitted, or is a whole circle or a whole piece of two cylinders' curve, so
+/// classes the gate admitted, or is a whole circle or a piece of two cylinders' curve, so
 /// every cause is a broken promise, named for the promise — but a curve too near a touch, which
 /// [`piece_edge`] names itself.
 fn edge_refused(d: nacre_topo::EdgeDecline) -> crate::BoolError {

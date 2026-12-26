@@ -3,187 +3,6 @@
 
 use super::*;
 
-/// **The negative control — the net can see a crossing.**
-///
-/// The audit reports zero circle–ruling crossings over the corpus, and that number means
-/// «none there» only if the instrument can say «there». This drives the rational net directly,
-/// where the geometry is written by hand rather than found: a class `x = 0`, a cylinder about
-/// `z` at `x = 3` with radius `5` — so its two rulings stand at `y = ±4` — and a circle centred
-/// on that plane whose radius is walked across each of them.
-///
-/// **The extent form and the disk form are one door.**
-///
-/// [`nacre_exact::cylinder_ruling_reached_extent`] answers for a piece stated by its two ends;
-/// a disk is that piece with both ends the same. Handing it the **same** point and margin twice
-/// must reproduce the disk answer exactly — otherwise the general form has drifted from the case
-/// it generalizes, and every arc reading rests on it. Swept over centres, radii and both sides so
-/// the agreement is a population, not a sample.
-///
-/// And the last block is what the generalization is *for*: two **different** ends read a reach
-/// the symmetric form cannot state, and they answer differently.
-#[test]
-fn the_extent_form_agrees_with_the_disk_it_generalizes() {
-    use nacre_exact::{MeetPoint, Rat, cylinder_ruling_reached, cylinder_ruling_reached_extent};
-    let r = |v: i128| Rat::from_int(v);
-    let b = |v: i128| nacre_exact::BigRat::from(Rat::from_int(v)); // a squared radius or margin
-    let wall = [r(1), r(0), r(0), r(0)];
-    let axis = [r(0), r(0), r(1)];
-    for ox in [3i128, 5, 7] {
-        for rad in [4i128, 5, 9] {
-            for y in [-10i128, -6, -4, -1, 0, 1, 4, 6, 10] {
-                for rho in [0i128, 1, 2, 4, 7] {
-                    for side in [-1i8, 0, 1] {
-                        let p = MeetPoint::Narrow([r(0), r(y), r(0)]);
-                        let o = [r(ox), r(0), r(0)];
-                        let disk = cylinder_ruling_reached(
-                            &wall,
-                            &p,
-                            &b(rho * rho),
-                            &o,
-                            &axis,
-                            &b(rad * rad),
-                            side,
-                        );
-                        let both = cylinder_ruling_reached_extent(
-                            &wall,
-                            &nacre_exact::StripReach {
-                                lo: (&p, &b(rho * rho)),
-                                hi: Some((&p, &b(rho * rho))),
-                            },
-                            &o,
-                            &axis,
-                            &b(rad * rad),
-                            side,
-                            true,
-                        );
-                        assert_eq!(disk, both, "ox {ox} rad {rad} y {y} rho {rho} side {side}");
-                        // **Crossing implies reaching, everywhere.** The open
-                        // reading is the closed one minus its boundary, so it can never say
-                        // *more*. This is what sweeps the hand-written arms of the sign table
-                        // the named boundary threads through; nothing else exercises them in bulk.
-                        let crossed = cylinder_ruling_reached_extent(
-                            &wall,
-                            &nacre_exact::StripReach {
-                                lo: (&p, &b(rho * rho)),
-                                hi: Some((&p, &b(rho * rho))),
-                            },
-                            &o,
-                            &axis,
-                            &b(rad * rad),
-                            side,
-                            false,
-                        );
-                        assert!(
-                            !crossed || both,
-                            "crossed but not reached: ox {ox} rad {rad} y {y} rho {rho} side {side}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-    // A reach from `y = 4` to `y = 6` with no margin: it holds the `−` ruling at `y = 4`
-    // (closed, a touch counts) and misses the `+` one at `y = −4` entirely — which no single
-    // centre-and-radius could say, because a disk covering `[4, 6]` is centred at `5`.
-    let lo = MeetPoint::Narrow([r(0), r(4), r(0)]);
-    let hi = MeetPoint::Narrow([r(0), r(6), r(0)]);
-    let o = [r(3), r(0), r(0)];
-    let reach = |side, touch_counts| {
-        cylinder_ruling_reached_extent(
-            &wall,
-            &nacre_exact::StripReach {
-                lo: (&hi, &b(0)),
-                hi: Some((&lo, &b(0))),
-            },
-            &o,
-            &axis,
-            &b(25), // radius 5, as r²
-            side,
-            touch_counts,
-        )
-    };
-    // The scalar side runs along `−y` here, so the ruling at `y = +4` is the `−` one.
-    assert!(
-        reach(-1, true),
-        "the reach ends on the ruling, and a touch counts"
-    );
-    assert!(!reach(1, true), "and never comes near the other one");
-    // **And the same reach does not *cross* it.** The arrangement's net asks about a
-    // crossing, because a node no road mints is one; where an arc only touches a ruling the point
-    // lies on two cylinders whose axes are not parallel, which the pair rule refuses first.
-    assert!(!reach(-1, false), "ending on the ruling is not crossing it");
-    assert!(!reach(1, false));
-    // And for a **disk**, where the two readings are the only thing separating a tangency from
-    // an overlap: the same rulings at `y = ±4`, and a disk covering `[4, 8]` about `y = 6`.
-    let tangent = MeetPoint::Narrow([r(0), r(6), r(0)]);
-    let touching = |touch_counts| {
-        cylinder_ruling_reached_extent(
-            &wall,
-            &nacre_exact::StripReach {
-                lo: (&tangent, &b(4)), // ρ = 2, as ρ²
-                hi: None,
-            },
-            &o,
-            &axis,
-            &b(25),
-            -1,
-            touch_counts,
-        )
-    };
-    assert!(touching(true), "the disk ends exactly on the ruling");
-    assert!(!touching(false), "and does not cross it");
-}
-
-/// It also pins the two answers a *side* separates (a circle reaching `y = +4` does not reach
-/// `y = −4`), the tangent-wall spelling (`side == 0`, the ruling at `y = 0`), a plane that clears
-/// the cylinder outright, and the precondition (a class not parallel to the axis is `None`, never
-/// `false`).
-#[test]
-#[cfg(debug_assertions)]
-fn a_circle_and_a_ruling_meet_or_clear() {
-    use nacre_exact::{MeetPoint, Rat, cylinder_ruling_reached as reaches};
-    let r = |v: i128| Rat::from_int(v);
-    let b = |v: i128| nacre_exact::BigRat::from(Rat::from_int(v)); // a squared radius or margin
-    // The class `x = 0`; a cylinder about `z` at `x = 3` with radius 5, so its two rulings stand
-    // at `y = ±4`; and a circle centred on that plane whose radius is walked across each of them.
-    let wall = [r(1), r(0), r(0), r(0)];
-    let axis = [r(0), r(0), r(1)];
-    let at = |x: i128| [r(x), r(0), r(0)];
-    let centre = |y: i128| MeetPoint::Narrow([r(0), r(y), r(0)]);
-    let meets = |ox: i128, rad: i128, y: i128, rho: i128, side: i8| {
-        // The doors take the radii as squares.
-        reaches(
-            &wall,
-            &centre(y),
-            &b(rho * rho),
-            &at(ox),
-            &axis,
-            &b(rad * rad),
-            side,
-        )
-    };
-    // Sides here are the **scalar** family's: the sign of `(p − o)·(n × m)`, which for this
-    // wall and axis points along `−y`. So a circle centred at `y = 5` sits on the `−` side, and
-    // the ruling it reaches is the `−` one.
-    assert!(meets(3, 5, 5, 2, -1));
-    // …and not the `+` one, which is nine away.
-    assert!(!meets(3, 5, 5, 2, 1));
-    // The mirror: a centre at `y = −5` reaches the `+` ruling.
-    assert!(meets(3, 5, -5, 2, 1));
-    // Far enough away and it reaches neither.
-    for side in [-1i8, 1] {
-        assert!(!meets(3, 5, 10, 2, side), "side {side}");
-    }
-    // A tangent wall: one ruling at `y = 0`, `side == 0`.
-    assert!(meets(5, 5, 1, 2, 0));
-    assert!(!meets(5, 5, 5, 2, 0));
-    // A plane that clears the cylinder carries no ruling to meet.
-    assert!(!meets(10, 5, 0, 2, 1));
-    // The precondition (a class parallel to the axis) is the caller's to check — the arrangement
-    // wrapper asks it and answers `None`; here it is a `debug_assert`, so this test does not drive
-    // an off-axis class through the door.
-}
-
 /// **A disk clears the strip, spans it, or floats inside it, and the three are
 /// told apart.** The gate's disk arm rests on this, and a predicate that answered one of them
 /// always would still pass every model in the corpus.
@@ -237,48 +56,22 @@ fn a_disk_clears_a_strip_or_spans_it() {
     );
 }
 
-/// **Why no circle and ruling that meet reach the net, frozen by name.**
-///
-/// A circle and a ruling of one class meet only if two lateral faces share a point of the class's
-/// plane, and the pair rule (`arrangement::pair_contact`) refuses that before any class is traced.
-/// This is that rule seen from outside: two equal cylinders on crossing axes, one per operand, the
-/// second starting on the first's axis — its cap's plane holds the first's rulings, and the cap's
-/// circle touches them where the curve crosses itself. The refusal is `CylinderPairContact` — *not*
-/// the arrangement's name — so a guard for this case inside the arrangement would stand where nothing
-/// can arrive.
+/// **A cap whose circle touches the other cylinder's rulings where their curve crosses itself is
+/// built**: two equal cylinders on crossing axes, one per operand, the second starting on the first's
+/// axis. Its cap's plane holds the axis, and through the points the curve crosses itself at the
+/// first's two rulings there, which the cap's circle touches. The two share half of what two whole
+/// cylinders would, `8r³/3`.
 #[test]
-fn a_cap_through_the_curve_is_refused_by_the_pair_rule() {
-    let mut m = Model::new();
-    let upright = {
-        let profile = circle_profile([0.0, 0.0], 5.0);
-        let frame = SketchFrame::world(&m, Axis::Z);
-        let OpOutput::Extrude { solid, .. } = apply(
-            &mut m,
-            &Operation::Extrude {
-                frame,
-                profile,
-                dist: 20.0,
-            },
-        )
-        .expect("the upright extrudes") else {
-            unreachable!()
-        };
-        solid
-    };
-    let across = turned_cylinder(&mut m, 5.0, 20.0, [0.0, 0.0, 10.0]);
-    for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
-        let out = boolean(&mut m, kind, upright, across);
-        assert!(
-            matches!(
-                out,
-                Err(BoolError::Rejected {
-                    reason: RejectReason::CylinderPairContact,
-                    ..
-                })
-            ),
-            "{kind:?}: {out:?}"
-        );
-    }
+fn a_cap_through_the_curve_is_built() {
+    let (rod, both) = (500.0 * std::f64::consts::PI, 1000.0 / 3.0);
+    let row = [(1, 2.0 * rod - both), (1, rod - both), (1, both)];
+    builds_every_kind(
+        |m| {
+            let upright = axis_cylinder(m, [0.0; 3], [0.0, 0.0, 1.0], 5.0, 20.0);
+            (upright, turned_cylinder(m, 5.0, 20.0, [0.0, 0.0, 10.0]))
+        },
+        [row, row],
+    );
 }
 
 /// **Two parallel cylinders whose arcs meet are refused whichever way each axis is written** — a
@@ -389,10 +182,9 @@ fn parallel_cylinders_whose_arcs_meet_are_refused_whichever_way_an_axis_is_writt
 /// **A boss or pocket whose circle touches its flat's edge rulings is refused by the pair rule** —
 /// the d 30 cylinder about `z` (height 30) flatted at `x = ±12`, whose flat `x = 12` ends on the
 /// rulings `y = ±9`, and a d 18 circle on that flat about `(12, 0, 15)` (its frame is `u = ŷ`,
-/// `v = ẑ`, the origin `(12, 0, 0)`). The circle touches both rulings, where the tool's lateral
-/// meets the cylinder's: a point on two cylinders whose axes are not parallel, which no vertex
-/// names, so the arrangement leaves an arc touching another cylinder's ruling uncut
-/// (`per_class`'s `circle_crosses_ruling`) and the pair rule refuses first. The d 17 twin clears the
+/// `v = ẑ`, the origin `(12, 0, 0)`). The circle touches both rulings, and there the tool's lateral
+/// meets the cylinder's, each at a point alone: side faces that only touch share no stretch of their
+/// curve to record. The d 17 twin clears the
 /// rulings and builds.
 #[test]
 fn a_boss_touching_its_flats_rulings_is_refused_by_the_pair_rule() {

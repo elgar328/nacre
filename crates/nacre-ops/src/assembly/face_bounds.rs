@@ -151,14 +151,14 @@ enum Meet {
 ///    and a section and a ruling where the ruling's line crosses the section's plane
 ///    ([`combinatorics::crossing_on_ruling`]) — a meet inside both, other than at a corner both end
 ///    at (two pieces ending at one corner meet there, at the point their curves meet, and that is
-///    no meet). **Two curves of two cylinders are not asked: on a result they never meet**, and
-///    neither does a node of one cylinder with a curve of another. A plane face's curve of a
-///    cylinder is an edge it shares with that cylinder's lateral, and a result's lateral is part of
-///    an operand's. Two cylinders of two operands: what their laterals share is proved to be nothing,
-///    or whole pieces of the cylinders' curve that no plane class meets on both faces, or no
-///    result is built (`CylinderPairContact`) — a point of another bound on such a piece is on a
-///    plane class, or on two laterals of one operand, and two pieces meet only at their own ends,
-///    where the curve crosses itself. Two of one operand: two faces of a solid
+///    no meet). **Two curves of two cylinders are not asked: on a result they meet only at a node both
+///    end at**, and neither does a node of one cylinder stand inside a curve of another. A plane
+///    face's curve of a cylinder is an edge it shares with that cylinder's lateral, and a result's
+///    lateral is part of an operand's. Two cylinders of two operands: a point of a plane class on
+///    both laterals is a named point of the cylinders' curve, and the class's traces, the curve and
+///    the charts' lines are cut at it, or no result is built (`CylinderPairContact`) — so a bound
+///    that meets a piece of the curve on a lateral, which is on a plane class there or on two laterals
+///    of one operand, ends at the point, and so does the piece. Two of one operand: two faces of a solid
 ///    meet only at its edges and vertices — here an edge on both cylinders, which the boolean's
 ///    door refuses (`CylinderPairEdge`), or a vertex on both, which a vertex names by both surfaces
 ///    (`Vertex::CylinderPair`) and the kernel builds only at such an edge. The day an operand with
@@ -277,7 +277,8 @@ pub(crate) fn face_bounds_meet(
                         }
                     }
                 }
-                // It meets no other bound of its face, and itself nowhere (part 3).
+                // It meets no other bound of its face — a piece another bound meets is cut there, and
+                // is no closed one — and itself nowhere (part 3).
                 FaceBound::Piece { .. } => {}
                 // A cap's whole circle, a lateral's whole rim: the whole section.
                 FaceBound::Cap { cyl, plane } | FaceBound::Rim { cyl, plane, .. } => {
@@ -659,7 +660,8 @@ fn on_straight(
 ///
 /// A curve of a cylinder is where its cylinder and its plane meet, and the node is asked only what
 /// the face's surface does not already give: every node of a plane face lies on that plane, every
-/// node of a lateral on its cylinder (its corners are that cylinder's pierce names). So a plane
+/// node of a lateral on its cylinder (its corners are that cylinder's pierce names, or named points of
+/// a curve it shares). So a plane
 /// face asks a node of its curves whether it is on the cylinder, as it always has, and a lateral
 /// asks whether it is on the curve's plane.
 fn node_inside(
@@ -670,8 +672,8 @@ fn node_inside(
     p: &BoundPiece,
 ) -> Option<bool> {
     use combinatorics::ThetaPlace;
-    // A node of another cylinder's surface is a point of that cylinder's lateral, which never meets
-    // this one's on a result ([`face_bounds_meet`]'s third part).
+    // A node of another cylinder's surface is a point of that cylinder's lateral, and a point of both
+    // laterals is no pierce node: it is named by the two cylinders, or, on two planes, was refused.
     if let (Some((_, c, _)), Some(k)) = (combinatorics::pierce_name(n), p.cyl())
         && c != k
     {
@@ -925,7 +927,7 @@ fn interiors_meet(
             BoundPiece::Arc { .. } | BoundPiece::Circle { .. },
             BoundPiece::Arc { .. } | BoundPiece::Circle { .. },
         ) => {
-            // Two curves of two cylinders never meet on a result ([`face_bounds_meet`]'s third
+            // Two curves of two cylinders meet at their ends alone ([`face_bounds_meet`]'s third
             // part says why); two of one cylinder in one plane are one section — the same circle,
             // whose meets are the ends.
             let (cyl, p, w) = (a.cyl()?, a.plane()?, b.plane()?);
@@ -955,7 +957,7 @@ fn interiors_meet(
             },
             curve @ (BoundPiece::Arc { .. } | BoundPiece::Circle { .. }),
         ) => {
-            // Of two cylinders they never meet; a section and a ruling of one plane no plane has
+            // Of two cylinders they meet at their ends alone (part 3); a section and a ruling of one plane no plane has
             // (a plane that holds a ruling runs along the axis and has no section).
             let p = curve.plane()?;
             if curve.cyl() != Some(cyl) || p == plane {

@@ -3,17 +3,15 @@
 use super::*;
 use nacre_exact::Rat;
 
-/// **The net cannot measure an oblique section its pieces do not part, and says so.** The bored
+/// **An ellipse and a ruling that meet at a point no table names are found**, and a ruling that ends
+/// before the ellipse is not: the net's two answers, of an oblique section. The bored
 /// plate with a blind bore along `x` — radius ½ about `y = 10, z = 5`, `x ∈ [13, 40]` — and the sunk
 /// gusset, whose slanted plane `z = y/4 + 5/2` sections the `z` bore and runs through the `x` bore's
 /// axis: the class carries the first's ellipse and the second's rulings. With the ruling's own ends
-/// the two pieces part along `x` (`[8, 12]` against `[13, 40]`) and the net answers «no crossing».
-/// With its ends moved out to the plate's wall `x = 0` they overlap along every direction the pair
-/// rule asks — the two axes meet at `(10, 10, 5)` — and the strip's arc ends are a circle's, so the
-/// answer is «not measured», whether the circle states no contribution or one whole one: refused as
-/// the oblique coverage's end, not as the net's backstop.
+/// the two part along `x` (`[8, 12]` against `[13, 40]`). With an end moved out to the plate's wall
+/// `x = 0` the ruling runs through the ellipse, at points the table — empty here — does not hold.
 #[test]
-fn an_oblique_section_its_pieces_do_not_part_is_not_measured() {
+fn an_unnamed_meeting_of_an_ellipse_and_a_ruling_is_found() {
     let mut m = Model::new();
     let plate = crate::tests::plate_with_bore(&mut m);
     let across = crate::fixtures::cylinder_with_seam(
@@ -98,25 +96,24 @@ fn an_oblique_section_its_pieces_do_not_part_is_not_measured() {
         );
         assert_eq!(
             circle_crosses_ruling(&jd, &setup.cyls, wc, &circle, &ruling(x0)),
-            Err(RejectReason::ObliqueCylinderCut),
-            "not parted, and an ellipse is not measured by a circle's strip — the oblique coverage's end"
+            Ok(true),
+            "it runs through the ellipse"
         );
     }
 }
 
-/// **A pair the net cannot measure is refused by what stopped it, never by the net's name.** The
-/// cross of two boxes, whose shared cap `z = 1` carries a circle about `(3/2, 3/2)` and the ruling of
-/// a cylinder along `x` at `y = 3/2, z = 1/2` (radius 1) — the pair
-/// `a_circle_meeting_a_ruling_is_refused_by_name` walks. At radius `6/5` the net measures a
-/// crossing. At `(6·2⁶⁴ + 1)/(5·2⁶⁴)`, a hair wider, the square needs more than `i128`'s width, so
-/// the strip's arc ends cannot be stated (`arc_extent`) while the class's world statement holds:
-/// the question could not be stated exactly (`WitnessNotRational`), which says nothing of a
-/// crossing. And a ruling whose cylinder stands across the class is two stages disagreeing, as is
-/// an ellipse on a class the table records no oblique section for. Called
-/// directly: the net's audit counts the pairs it cannot measure, and the suite asserts that count
-/// is zero.
+/// **The net's answer is about the two edges and the table**: the cross of two boxes, whose shared
+/// cap `z = 1` carries a circle of radius `6/5` about `(3/2, 3/2)` and the ruling of a cylinder along
+/// `x` at `y = 3/2, z = 1/2` (radius 1). The ruling's line meets the circle at `x = 3/2 ± √69/10`,
+/// about `0.67` and `2.33`: inside the ruling from `x = 0` to `3`, past both ends of the one from `1`
+/// to `2`. With the two points in the table there is none unnamed; with one of them, there is.
+///
+/// **A pair it cannot measure is refused by what stopped it**: an end no name states is a value not
+/// formed, and the gate's silence where its name holds a class it passed silent; a ruling or a circle
+/// the class cannot carry is two stages disagreeing. Called directly: the net's audit counts the
+/// pairs it cannot measure, and the suite asserts that count is zero.
 #[test]
-fn a_pair_too_wide_to_measure_is_refused_by_its_cause() {
+fn the_net_reads_the_two_edges_and_the_table() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
@@ -139,19 +136,42 @@ fn a_pair_too_wide_to_measure_is_refused_by_its_cause() {
         [z(0), z(0), z(1)],
         z(1),
     );
-    let ruling = MergedRuling {
+    let at_x = |v: i128| {
+        (0..setup.geom.len())
+            .find(|&c| {
+                jd.world_rat(c).is_some_and(|w| {
+                    w[0] != z(0)
+                        && w[1] == z(0)
+                        && w[2] == z(0)
+                        && w[0].checked_mul(z(v)).unwrap().checked_add(w[3]) == Some(z(0))
+                })
+            })
+            .expect("a wall across x")
+    };
+    let span = |ends: [NodeId; 2]| MergedRuling {
         cyl: 1,
         side: 1,
-        end: [
-            crate::combinatorics::NodeId::three_planes(crate::combinatorics::Canon3::three([
-                0, 1, 2,
-            ])),
-            crate::combinatorics::NodeId::three_planes(crate::combinatorics::Canon3::three([
-                0, 1, 3,
-            ])),
-        ],
+        end: ends,
         merged: Vec::new(),
         orient: 1,
+    };
+    // On either root's ruling the answer is one: the circle is centred between them.
+    let run = |a: i128, b: i128| {
+        let end = |v: i128| {
+            [
+                crate::combinatorics::QuadRoot::Lo,
+                crate::combinatorics::QuadRoot::Hi,
+            ]
+            .map(|r| NodeId::pierce(wc, at_x(v), 1, r))
+        };
+        let on = |n: NodeId, cyls: &[crate::planes::WorkingCyl]| {
+            let p = combinatorics::stated_node(&jd, cyls, n).expect("stated");
+            let w = jd.world_rat(wc).unwrap();
+            nacre_exact::ruling_side_stated(&w, &cyls[1].def, &p).signum() == 1
+        };
+        move |cyls: &[crate::planes::WorkingCyl]| {
+            span([a, b].map(|v| end(v).into_iter().find(|&n| on(n, cyls)).expect("a root")))
+        }
     };
     let circle = MergedCircle {
         cyl: 0,
@@ -161,24 +181,72 @@ fn a_pair_too_wide_to_measure_is_refused_by_its_cause() {
             None,
         )],
     };
-    let at = |r: Rat| {
-        let cyls = crate::tests::hand_stated_cyls(&[
-            def(
-                [q(3, 2), q(3, 2), z(0)],
-                [z(0), z(0), z(1)],
-                [z(1), z(0), z(0)],
-                r,
-            ),
-            ruling_def.clone(),
-        ]);
-        circle_crosses_ruling(&jd, &cyls, wc, &circle, &ruling)
-    };
-    assert_eq!(at(q(6, 5)), Ok(true), "the narrow radius is measured");
-    let wide = 1i128 << 64;
+    let mut cyls = crate::tests::hand_stated_cyls(&[
+        def(
+            [q(3, 2), q(3, 2), z(0)],
+            [z(0), z(0), z(1)],
+            [z(1), z(0), z(0)],
+            q(6, 5),
+        ),
+        ruling_def.clone(),
+    ]);
+    let (long, short) = (run(0, 3)(&cyls), run(1, 2)(&cyls));
+    let ruling = long.clone();
     assert_eq!(
-        at(q(6 * wide + 1, 5 * wide)),
-        Err(RejectReason::WitnessNotRational),
-        "the wide one is not, and the refusal names why"
+        circle_crosses_ruling(&jd, &cyls, wc, &circle, &long),
+        Ok(true),
+        "two points no table names"
+    );
+    assert_eq!(
+        circle_crosses_ruling(&jd, &cyls, wc, &circle, &short),
+        Ok(false),
+        "past both ends of the ruling"
+    );
+    let w = jd.world_rat(wc).unwrap();
+    let nacre_exact::cylinder_pair::PairMeet::Points(met) =
+        nacre_exact::cylinder_pair::plane_cylinder_pair(&w, &cyls[0].def, &cyls[1].def)
+    else {
+        panic!("a circle and two lines meet at points");
+    };
+    let table = |keep: usize| {
+        let mut geom = setup.geom.clone();
+        geom[wc].pair_points = met
+            .iter()
+            .filter(|p| nacre_exact::ruling_side_stated(&w, &cyls[1].def, p).signum() == 1)
+            .take(keep)
+            .enumerate()
+            .map(|(rank, at)| crate::planes::PairPointAt {
+                cyls: [0, 1],
+                rank,
+                at: at.clone(),
+            })
+            .collect();
+        assert_eq!(geom[wc].pair_points.len(), keep);
+        let jd = Judge::new(&geom, setup.standard, &setup.notes);
+        circle_crosses_ruling(&jd, &cyls, wc, &circle, &long)
+    };
+    assert_eq!(
+        (table(2), table(1)),
+        (Ok(false), Ok(true)),
+        "named, half named"
+    );
+    // Three walls that meet nowhere: a name with no point.
+    let nowhere = [at_x(0), at_x(3), wc];
+    let lost = span([
+        NodeId::three_planes(crate::combinatorics::Canon3::three(nowhere)),
+        long.end[1],
+    ]);
+    assert_eq!(
+        circle_crosses_ruling(&jd, &cyls, wc, &circle, &lost),
+        Err(RejectReason::WitnessNotRational)
+    );
+    cyls[1].records.push((
+        at_x(0),
+        crate::planes::CylRecord::Silent(crate::planes::Silence::Sectioned),
+    ));
+    assert_eq!(
+        circle_crosses_ruling(&jd, &cyls, wc, &circle, &lost),
+        Err(RejectReason::CylinderGateUndecided)
     );
     // A ruling of a cylinder across the class is no ruling the class can carry: the record that
     // put it there and the class's coefficients disagree, which no input should reach.
@@ -202,9 +270,7 @@ fn a_pair_too_wide_to_measure_is_refused_by_its_cause() {
         Err(RejectReason::CylinderStagesDisagree),
         "a ruling across its class is two stages disagreeing"
     );
-    // A cylinder the class sections obliquely, on a table that records no oblique section: the
-    // ellipse the coefficients say and the record that says nothing disagree, whether the circle
-    // states no contribution or one whole one.
+    // A tilted cylinder on this class: its ellipse is measured as a circle is, by its coefficients.
     let cyls = crate::tests::hand_stated_cyls(&[
         def(
             [q(3, 2), q(1, 2), z(0)],
@@ -218,8 +284,8 @@ fn a_pair_too_wide_to_measure_is_refused_by_its_cause() {
         let whole = merged.is_empty();
         assert_eq!(
             circle_crosses_ruling(&jd, &cyls, wc, &MergedCircle { cyl: 0, merged }, &ruling),
-            Err(RejectReason::CylinderStagesDisagree),
-            "an ellipse no record states is two stages disagreeing (no contribution: {whole})"
+            Ok(true),
+            "an ellipse through the ruling (no contribution: {whole})"
         );
     }
     // A circle of a cylinder whose axis runs along the class is no circle the class can carry:

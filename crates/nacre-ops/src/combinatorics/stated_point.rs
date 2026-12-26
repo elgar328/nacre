@@ -13,6 +13,7 @@ pub(crate) struct StatedPoint<'a> {
     frame: &'a Frame,
     at: &'a [NumDef; 3],
     ruling: Ruling,
+    height: NumDef,
 }
 
 impl<'a> StatedPoint<'a> {
@@ -24,11 +25,13 @@ impl<'a> StatedPoint<'a> {
             Orient::Zero,
             "the point is not on the cylinder"
         );
+        let (ruling, height) = frame.ruling_of(at);
         Self {
             def,
             frame,
             at,
-            ruling: frame.ruling_of(at).0,
+            ruling,
+            height,
         }
     }
 }
@@ -45,6 +48,14 @@ impl OnLateral for StatedPoint<'_> {
         }
     }
 
+    fn along(
+        &self,
+        _def: &CylinderRat,
+        at: &[NumDef; 3],
+    ) -> Result<core::cmp::Ordering, RejectReason> {
+        Ok(self.height.cmp_value(&self.frame.ruling_of(at).1))
+    }
+
     fn about_arc(
         &self,
         jd: &Judge<'_, WorkingPlane>,
@@ -54,6 +65,9 @@ impl OnLateral for StatedPoint<'_> {
     ) -> Result<ArcSpan, RejectReason> {
         debug_assert_eq!(arc.def, *self.def, "an arc of another cylinder");
         let ruling = |n: NodeId| -> Result<Ruling, RejectReason> {
+            if let Some(at) = pair_point_at(jd, n) {
+                return Ok(self.frame.ruling_of(at).0);
+            }
             let (line, s) = arc_end(jd, arc, n)?;
             Ok(self.frame.ruling_of(&line.stated_at(&s)).0)
         };
@@ -80,14 +94,19 @@ impl OnLateral for StatedPoint<'_> {
             && nacre_exact::ruling_side_stated(w, def, self.at).signum() == rl.side)
     }
 
-    /// A stated point is asked of the operands' faces, and an operand with an edge on two cylinders
-    /// is refused at the door.
     fn about_branch(
         &self,
         _def: &CylinderRat,
-        _pair: &nacre_exact::cylinder_pair::Pair,
-        _branch: &PieceBranch,
+        pair: &nacre_exact::cylinder_pair::Pair,
+        branch: &PieceBranch,
     ) -> Result<Option<(ArcSpan, core::cmp::Ordering)>, RejectReason> {
-        Err(RejectReason::CylinderStagesDisagree)
+        let span = branch.over(&self.ruling)?;
+        if span == ArcSpan::Outside {
+            return Ok(None);
+        }
+        let z = pair
+            .height_on(branch.upper, &self.ruling)
+            .ok_or(RejectReason::CylinderStagesDisagree)?;
+        Ok(Some((span, self.height.cmp_value(&z))))
     }
 }

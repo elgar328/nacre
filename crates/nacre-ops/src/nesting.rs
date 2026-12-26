@@ -28,28 +28,20 @@ use crate::tolerant::Judge;
 /// three-plane names come out **empty** and the road refuses with a name about rays it never cast.
 /// The shape is the same circle either way, and this is what says so.
 ///
-/// **Why the chain is the whole circle.** No plane class holds a point of two lateral faces of
-/// different operands on two cylinders ([`crate::planes::cylinder_gate`], then
-/// `arrangement::pair_contact`, else `CylinderPairContact`), and an arc of a class lies on a
-/// lateral face — so arcs of two cylinders on one class **cannot meet**, though the circles they
-/// ride may: arcs that chain head-to-tail all ride the same circle, and running one way round
-/// (`ccw` all equal — a mixed pair would retrace one arc) closes it exactly once.
+/// **Why the chain is the whole circle.** Arcs that chain head-to-tail on one cylinder all ride the
+/// same circle, and running one way round (`ccw` all equal — a mixed pair would retrace one arc)
+/// closes it exactly once. A ring with arcs of two cylinders is a lens or a crescent between them,
+/// cut where their traces meet, and no one circle.
 ///
-/// **The clauses beyond "the first edge is an arc" are guards, and none of them fired** over the
-/// suite (88 acceptances, 0 rejections past that first test). Each states a proposition proved
-/// elsewhere — the paragraph above, and a ring being a chain (measured over 153,798 rings) — and a
-/// guard that stops holding is how a producer change is meant to surface here rather than two
-/// layers down. The 88 count every ring the supply asks about, not engine questions (most probe
-/// rows are not, `nesting_probe`): over 27,000 engine questions, a ring that *is* a whole circle is
-/// **never** the source of one in this corpus.
+/// The clauses about the way round and the chain are guards: each states a proposition proved
+/// elsewhere — an arrangement keeps no arc twice, and a ring is a chain (measured over 153,798
+/// rings) — and a guard that stops holding is how a producer change is meant to surface here rather
+/// than two layers down. Over 27,000 engine questions, a ring that *is* a whole circle is **never**
+/// the source of one in this corpus (`nesting_probe`).
 ///
-/// Measured: **every** ring with no three-plane corner and no rational one is either such a chain
-/// — and each of those the circle's own centre answers — or a wall panel with no circle at all,
-/// which only its pierce corners can ask (the last supply of [`witnesses`]). Against refusing every
-/// such ring as `NoClearRay`, in cells: of the crossing census's 44, **8** build and **20** are
-/// renamed, the rest being the other road's (`boolean`). Counted as *cells*, not as raises — a
-/// traced boolean runs twice in `debug`, and `reject_census`'s own note forbids reading raise
-/// counts as populations.
+/// A ring with no three-plane corner and no rational one is such a chain, whose own centre answers for
+/// it, or a ring only its pierce corners or its points of two cylinders' curve can ask for (the last
+/// supplies of [`witnesses`]): a wall panel with no circle at all, a lens.
 fn ring_own_circle<'a>(ring: &'a [combinatorics::RingEdge]) -> Option<&'a nacre_topo::CylinderRat> {
     let n = ring.len();
     if n < 2 {
@@ -72,8 +64,8 @@ fn ring_own_circle<'a>(ring: &'a [combinatorics::RingEdge]) -> Option<&'a nacre_
 /// **Whether the disk cylinder `a` cuts on class `wc` lies inside the disk `b` cuts there** — for
 /// parallel axes, whether cylinder `a` lies strictly inside cylinder `b`: `r_a < r_b` and the
 /// distance between the axes below `r_b − r_a`. A section lies inside another iff its rim does,
-/// and two whole rims of two classes never meet (each lies on a lateral face, and no two of those
-/// share a point of a plane class, or the solid is valid);
+/// and two whole rims of two classes never meet (where two traces of two cylinders meet, both are cut
+/// at the point, and neither is whole);
 /// on a class across parallel axes one section is inside the other exactly where one cylinder is
 /// inside the other, whether the class is perpendicular to them (two circles) or oblique (two
 /// ellipses) — concentric or not.
@@ -135,10 +127,12 @@ pub(crate) enum Cell<'a> {
 /// on names. A name is either kind — three planes, or a pierce
 /// point placed by its cylinder on the face plane's meet with each plane of its pair
 /// ([`combinatorics::every_ray`]).
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 enum Where {
     Named(NodeId),
     Coord([nacre_exact::Rat; 3]),
+    /// A point of two cylinders' curve.
+    Stated(Box<[nacre_exact::NumDef; 3]>),
 }
 
 /// **A point that can decide a nesting question — and how much it decides.**
@@ -291,8 +285,8 @@ fn rim_and_centre<'a>(
     out
 }
 
-/// **How many boundary witnesses a disk offers** — the count alone, so a test can read it without
-/// [`Witness`] and [`Where`] leaving this module. `circle_centre_rat` lives in `combinatorics`
+/// **How many rational boundary witnesses a disk offers** — the count alone, so a test can read it
+/// without [`Witness`] and [`Where`] leaving this module. `circle_centre_rat` lives in `combinatorics`
 /// rather than here for exactly that reason (*"opening that module's witness atoms … the shape
 /// those atoms were made private to prevent"*), and a test's lock is not worth undoing it.
 #[cfg(test)]
@@ -303,7 +297,7 @@ pub(crate) fn rim_witness_count(
 ) -> usize {
     rim_and_centre(jd, wc, def)
         .iter()
-        .filter(|w| matches!(w, Witness::On(_)))
+        .filter(|w| matches!(w, Witness::On(Where::Coord(_))))
         .count()
 }
 
@@ -368,7 +362,11 @@ fn witnesses<'a>(
             let pierce = r.iter().filter_map(|e| {
                 combinatorics::pierce_name(e.node).map(|_| Witness::On(Where::Named(e.node)))
             });
-            Box::new(named.chain(coords).chain(centre).chain(pierce))
+            let pair = r.iter().filter_map(|e| {
+                let at = combinatorics::pair_point_at(jd, e.node)?;
+                Some(Witness::On(Where::Stated(Box::new(at.clone()))))
+            });
+            Box::new(named.chain(coords).chain(centre).chain(pierce).chain(pair))
         }
     }
 }
@@ -454,6 +452,10 @@ fn ask(
             }
         }
         (Where::Coord(p), Cell::Disk(def)) => disk(combinatorics::point_in_disk(p, def)),
+        (Where::Stated(p), Cell::Ring(rb)) => {
+            combinatorics::stated_ring_side(jd, cyls, wc, p, rb)?.said()
+        }
+        (Where::Stated(p), Cell::Disk(def)) => disk(combinatorics::stated_point_in_disk(p, def)),
     })
 }
 

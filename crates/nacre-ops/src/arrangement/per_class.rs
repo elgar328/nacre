@@ -412,60 +412,23 @@ fn knives_as_edges(split: &ClassSplit, candidates: Vec<usize>) -> Vec<usize> {
         .collect()
 }
 
-/// **Does this circle actually meet that ruling?** — asked of the class's own tables: `Ok` is the
-/// measured answer ([`crossing_measured`]), `Err` the cause a pair that could not be measured is
-/// refused by. On a class sectioning the circle's cylinder obliquely
-/// ([`crate::planes::CylRecord::Sections`]) that is the oblique coverage's end whatever stopped
-/// the measure (`ObliqueCylinderCut` — an ellipse against a ruling is not measured yet), and
-/// anywhere else the measure's own cause. Never `CircleCrossesRuling`: that name says a crossing
-/// was proved, and a measure that did not finish proved nothing.
+/// **Do these two edges meet at a point the class's table does not name?** The lateral faces of two
+/// cylinders share every point their edges on the class do, and the points two faces share on the
+/// class are all in its table ([`crate::planes::WorkingPlane::pair_points`]), where both edges are
+/// cut: `Ok(true)` is two stages disagreeing.
 ///
-/// Its `Ok(true)` is what `RejectReason::CircleCrossesRuling` is raised on, so it ships.
+/// First the pair rule's own question, of the two edges as pieces ([`crate::planes::pieces_clear`]):
+/// an arc is the piece of the axis band its curve sweeps × its arc on its cylinder, and a ruling its
+/// axis span × the whole circle on its own (one ruling's angle is seldom rational, and the whole
+/// circle is wider, never narrower). A piece that cannot be stated only skips this question.
+///
+/// Then the points themselves ([`nacre_exact::cylinder_pair::plane_cylinder_pair`]), each on both
+/// edges or not. `Err` is the cause a pair could not be measured, never "no": the plane holds the
+/// curve itself (`CylinderPairContact`), a value that could not be stated
+/// ([`combinatorics::undecided_reason`]), the circle's centre by its own cause
+/// ([`combinatorics::CentreFail::reason`]), or a ruling on a class not parallel to its axis
+/// (`CylinderStagesDisagree`).
 fn circle_crosses_ruling(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    wc: usize,
-    circle: &MergedCircle,
-    ruling: &MergedRuling,
-) -> Result<bool, RejectReason> {
-    crossing_measured(jd, cyls, wc, circle, ruling).map_err(|cause| {
-        if cyls[circle.cyl].sections_oblique(wc) {
-            RejectReason::ObliqueCylinderCut
-        } else {
-            cause
-        }
-    })
-}
-
-/// **[`circle_crosses_ruling`]'s measure.**
-///
-/// **First, the pair rule's own question, of the two edges as pieces**
-/// ([`crate::planes::pieces_clear`]): an arc is the piece of the axis band its curve sweeps × its
-/// arc on its cylinder — `[t, t]` for a circle, `t ± Δ` for an oblique section's ellipse — and a
-/// ruling its axis span × the whole circle on its own (one ruling's angle is seldom rational, and
-/// the whole circle is wider, never narrower). So the net and the gate ask one predicate, and
-/// what it is asked about is the bounded piece — the ruling's segment, not the line it lies on.
-/// Of its three witnesses only two can speak here: the class runs along the ruling's axis and
-/// meets the circle's, so the two axes are never parallel and the parallel cross-section never
-/// runs; on a class across the circle's axis the common perpendicular is the strip direction
-/// below, where the ruling's whole-circle reach says less than the strip does. It parts every pair
-/// of edges whose faces the gate parted by their footprints. Faces asked on the curve their
-/// cylinders share ([`pair_contact`]) have edges that do not meet and pieces that may overlap: those
-/// go on to the strip.
-///
-/// Then the strip, for a circle: [`nacre_exact::cylinder_ruling_reached_extent`] — the arc's reach
-/// across the strip, against the one named ruling's line — which reads a tangency as no crossing,
-/// as this net must (a disjointness proof is about closed sets and cannot). The strip's arc ends
-/// are a circle's ([`crate::planes::arc_ends_along`]), so an ellipse the pieces do not part is not
-/// measured. A measure that cannot finish is `Err`, never "no", named by what stopped it: a class
-/// with no world statement, or arithmetic past the narrow width, is the question that could not
-/// be stated ([`combinatorics::undecided_reason`]), save the circle's centre, which names its own
-/// cause ([`combinatorics::CentreFail::reason`]); a ruling on a class not parallel to its axis, a
-/// circle on a class along its axis, or an ellipse the pieces do not part, is two stages stating
-/// one fact differently (`CylinderStagesDisagree`) — the caller answers the ellipse first where
-/// the class's record says the section is oblique. A piece that cannot be stated only skips the
-/// first question.
-fn crossing_measured(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     wc: usize,
@@ -476,7 +439,7 @@ fn crossing_measured(
     let coeffs = jd.world_rat(wc).ok_or_else(unmeasured)?;
     let (circle_def, ruling_def) = (&cyls[circle.cyl].def, &cyls[ruling.cyl].def);
     let centre = combinatorics::circle_centre_rat(jd, wc, circle_def).map_err(|f| f.reason())?;
-    let (o, m, r2) = (ruling_def.origin(), ruling_def.dir(), ruling_def.r2());
+    let m = ruling_def.dir();
     let n = [coeffs[0], coeffs[1], coeffs[2]];
     // The predicate's own precondition, asked rather than assumed: a class that is not parallel
     // to the axis carries no ruling of it, and the decomposition would be about other geometry.
@@ -496,7 +459,6 @@ fn crossing_measured(
             theta: crate::planes::Theta::Whole,
         })
     })();
-    let oblique = !crate::planes::class_carries_circle(&n, &circle_def.dir());
     let circle_band = crate::planes::trace_band(&coeffs, circle_def);
     let apart = |theta: crate::planes::Theta| -> bool {
         match (&ruling_piece, circle_band) {
@@ -512,64 +474,74 @@ fn crossing_measured(
             _ => false,
         }
     };
-    // The strip runs along `e = n × m`, so that is the direction a piece states its reach in.
-    let e = nacre_exact::cross3_rat(&n, &m).ok_or_else(unmeasured)?;
-    let ask = |theta: &crate::planes::Theta| -> Result<bool, RejectReason> {
-        let (lo, hi) =
-            crate::planes::arc_ends_along(&centre, circle_def.r2(), &circle_def.dir(), theta, &e)
-                .ok_or_else(unmeasured)?;
-        Ok(nacre_exact::cylinder_ruling_reached_extent(
-            &coeffs,
-            &nacre_exact::StripReach {
-                lo: (&nacre_exact::MeetPoint::Narrow(lo.0), &lo.1),
-                hi: Some((&nacre_exact::MeetPoint::Narrow(hi.0), &hi.1)),
-            },
-            &o,
-            &m,
-            r2,
-            // **The two vocabularies are opposite.** `ruling.side` is measured against `m × n`
-            // (`ruling_side_signed`), and the scalar family writes its sides about `n × m`. The
-            // restatement is one negation, and it belongs here — at the boundary between the two
-            // index spaces — rather than inside a predicate that would then have to guess.
-            -ruling.side,
-            // **A touch is not what this asks about**. The node no road mints is a
-            // **crossing**. Where an arc only touches the ruling the point lies on two cylinders
-            // whose axes are not parallel, which no vertex names, so the arc stays whole there;
-            // the pair rule refuses first where the two side faces hold it (`CylinderPairContact` —
-            // `a_boss_touching_its_flats_rulings_is_refused_by_the_pair_rule`).
-            false,
-        ))
+    // The arcs a contribution states, not the whole circle, whose rest no face uses.
+    let whole = [None];
+    let extents: Vec<Option<[NodeId; 2]>> = if circle.merged.is_empty() {
+        whole.to_vec()
+    } else {
+        circle.merged.iter().map(|&(_, _, arc)| arc).collect()
     };
-    // **The question is about the arc, not the circle**. A contribution states the
-    // angular extent its face covers, and *that* is the edge — the rest of the circle is a
-    // continuation no face uses. Asking the whole circle refuses a plate whose corner
-    // fillets never come near the drill's rulings.
-    //
-    // An extent that cannot be realized, and a circle with nothing partial to read, fall back to
-    // the whole circle: a superset of every arc on it, so the answer stays sound and is the one
-    // this predicate always gave.
-    if circle.merged.is_empty() {
-        let whole = crate::planes::Theta::Whole;
-        return if apart(whole) {
-            Ok(false)
-        } else if oblique {
-            Err(RejectReason::CylinderStagesDisagree)
-        } else {
-            ask(&whole)
-        };
+    let near: Vec<Option<[NodeId; 2]>> = extents
+        .into_iter()
+        .filter(|arc| {
+            !apart(arc.map_or(crate::planes::Theta::Whole, |ends| {
+                combinatorics::rim_arc_of(jd, cyls, &centre, &circle_def.dir(), ends)
+            }))
+        })
+        .collect();
+    if near.is_empty() {
+        return Ok(false);
     }
-    for (_, _, extent) in &circle.merged {
-        let theta = extent.map_or(crate::planes::Theta::Whole, |ends| {
-            combinatorics::rim_arc_of(jd, cyls, &centre, &circle_def.dir(), ends)
-        });
-        if apart(theta) {
+    use nacre_exact::NumDef;
+    use nacre_exact::cylinder_pair::{PairMeet, plane_cylinder_pair};
+    let PairMeet::Points(points) = plane_cylinder_pair(&coeffs, circle_def, ruling_def) else {
+        return Err(RejectReason::CylinderPairContact);
+    };
+    let axis = m.map(NumDef::from);
+    let along = |at: &[NumDef; 3]| NumDef::dot(&axis, at);
+    // What keeps a named end from being stated.
+    let unstated = |ns: &[NodeId]| {
+        let named: Vec<usize> = ns
+            .iter()
+            .flat_map(|&n| combinatorics::name_planes(n))
+            .collect();
+        combinatorics::undecided_reason(cyls, &named)
+    };
+    let end = |n: NodeId| {
+        combinatorics::stated_node(jd, cyls, n)
+            .map(|at| along(&at))
+            .ok_or_else(|| unstated(&[n]))
+    };
+    let named = |at: &[NumDef; 3]| {
+        jd.planes[wc].pair_points.iter().any(|p| {
+            p.cyls.contains(&circle.cyl)
+                && p.cyls.contains(&ruling.cyl)
+                && combinatorics::same_place(&p.at, at)
+        })
+    };
+    // The ends are stated last: a meeting off the ruling's line, or off the arc, needs neither.
+    for at in &points {
+        let side = nacre_exact::ruling_side_stated(&coeffs, ruling_def, at).signum();
+        if side != ruling.side || named(at) {
             continue;
         }
-        if oblique {
-            return Err(RejectReason::CylinderStagesDisagree);
-        }
-        if ask(&theta)? {
-            return Ok(true);
+        for arc in &near {
+            let on_arc = match arc {
+                None => true,
+                Some(ends) => {
+                    combinatorics::arc_span_stated(jd, circle.cyl, circle_def, *ends, at)
+                        .ok_or_else(|| unstated(ends))?
+                        != combinatorics::ArcSpan::Outside
+                }
+            };
+            if !on_arc {
+                continue;
+            }
+            let z = along(at);
+            let [a, b] = [end(ruling.end[0])?, end(ruling.end[1])?].map(|e| z.cmp_value(&e));
+            if a != b || a.is_eq() {
+                return Ok(true);
+            }
         }
     }
     Ok(false)
@@ -608,59 +580,26 @@ pub(super) fn split_class_edges(
     aliases: &mut Aliases,
 ) -> Result<ClassSplit, BoolError> {
     use std::borrow::Cow;
-    // **A class may carry a circle (⊥ one cylinder's axis) and rulings (∥ another's)
-    // at once, and that is not a refusal**. What would be unarrangeable is the two
-    // **meeting**: neither split cuts the other's kind — [`split_circles`] cuts circles
-    // against segments, [`split_rulings`] cuts rulings against segments — so a crossing they
-    // both walked past would be a node no road ever mints, and the point itself is
-    // `plane ∩ cylinder ∩ cylinder`, in general a nested radical, with no name.
+    // **A class may carry a circle (⊥ one cylinder's axis) and rulings (∥ another's) at once**, and
+    // the two may meet: at `plane ∩ cylinder ∩ cylinder`, a point only the pair rule names. The two
+    // edges are on two lateral faces, which share the point, and every point two such faces share on a
+    // class is in its table ([`crate::planes::WorkingPlane::pair_points`]) — [`split_circles`] and
+    // [`split_rulings`] cut both kinds there, and at no other point of theirs. One solid's own two
+    // faces hold no such point: two cylinder faces whose axes are not parallel need two extrude
+    // directions, hence a boolean that had one of each operand. A point they shared there is on an edge
+    // of both in the result, which is then no operand (`CylinderPairEdge`), or was refused — a touch, a
+    // point of two planes (`CylinderPairContact`).
     //
-    // **That population cannot reach here, by two layers.** A circle only becomes an edge
-    // *whole* (a partial trace forces its own cut, and `PartialCircleUncut` names the
-    // alternative) and a ruling is a segment of a **face**, so two such edges meeting means
-    // two lateral **faces** share a point of the class's plane — exactly what [`pair_contact`]
-    // denies: a pair of classes the gate's footprints do not part is asked on the curve the two
-    // share, and is `CylinderPairContact` where a plane class holds a point of it on both faces,
-    // before any arrangement runs. That covers faces of **different** solids; the pair rule does
-    // not ask two faces of one solid on purpose. But a same-solid pair cannot be built either: two
-    // cylinder faces whose axes are *not* parallel need two extrude directions, hence a boolean,
-    // and at that boolean they are on opposite sides and meet that very question. (Two arcs of one
-    // sketch do make one body whose cylinders meet — with **parallel** axes, which never put a
-    // circle and a ruling on one class, and such an operand is refused at the boolean's entry
-    // anyway, `CylinderPairEdge`.) A circle and rulings that do not meet make an ordinary
-    // class: the cap of a pin nested crosswise in a larger cylinder holds the pin's circle
-    // between the larger one's rulings, and the cap a crosswise stud stands proud of holds the
-    // stud's rulings inside its circle.
+    // **So the check below is a net over an argument, not a filter over a population**: it asks each
+    // pair of edges for a meeting the table does not name, and ships rather than sitting under
+    // `debug_assertions` — a node no road mints is a wrong solid, not a panic.
     //
-    // **So the check below is a net over an argument, not a filter over a population**,
-    // and it ships rather than sitting under `debug_assertions`: a node no road mints is a wrong
-    // solid, not a panic.
+    // **One sentence covers the pairs of one kind too.** Two circles or two rulings are cut at the
+    // table's points and at nothing else of each other, for the same reason. Only this pair carries a
+    // check: building detectors for populations that cannot arrive measures nothing.
     //
-    // **The question is asked of the two edges as pieces** — the arc a contribution states,
-    // not the whole circle (which is not an edge of any face when the face uses a quarter of
-    // it, and reading it that way refuses a plate whose corner fillets never come near a
-    // crosswise drill), and the ruling's segment, not its line (whose line runs past the end
-    // of a short crosswise cylinder and through a cap circle its segment never reaches). Asked
-    // so, it is the gate's own question ([`crate::planes::pieces_clear`]), and the argument holds
-    // edge for edge: a pair the gate's footprints part has its edges apart. **A pair asked on
-    // the shared curve, whose pieces overlap, goes on to a measure that reads the ruling's line**,
-    // and the whole circle of an arc with an end at no rational point (`rim_arc_of`), so a crossing
-    // past the end of either edge is refused, though the two do not meet — a refusal of an input
-    // this could build, never a wrong solid.
-    //
-    // **One sentence covers all three uncut pairs.** Circle×circle, circle×ruling and
-    // ruling×ruling are cut by nothing, and all three are safe for the same reason: **a
-    // class's edge is some face's boundary** (or, for an oblique section, a curve on a
-    // lateral face), so two of them from different cylinders meeting puts two lateral
-    // faces on one point. Only this pair carries a check, because only this
-    // pair has a cheap exact predicate; building detectors for populations that cannot arrive
-    // measures nothing.
-    //
-    // A pair that could not be measured refuses too — by what stopped the measure
-    // (`circle_crosses_ruling`), never by the net's name, which says a crossing was proved:
-    // honest-reject over silent-wrong, and
-    // measured to fire on nothing today (`unmeasured` is 0 across the corpus, the census and
-    // the kit).
+    // A pair that could not be measured refuses too, by what stopped the measure
+    // ([`circle_crosses_ruling`]).
     if !rulings.is_empty() && !circles.is_empty() {
         for c in circles {
             for ru in rulings {
@@ -675,7 +614,7 @@ pub(super) fn split_class_edges(
                 }
                 match crosses {
                     Ok(false) => {}
-                    Ok(true) => return Err(reject(RejectReason::CircleCrossesRuling)),
+                    Ok(true) => return Err(reject(RejectReason::CylinderStagesDisagree)),
                     Err(reason) => return Err(reject(reason)),
                 }
             }

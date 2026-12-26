@@ -468,3 +468,66 @@ fn a_joined_piece_is_its_stretches_one_after_another() {
     }
     assert!(met.iter().all(|&n| n > 0), "{met:?}");
 }
+
+/// **A plane class has each point of two cylinders' curve on it once, and a place two curves share is
+/// refused**: the points of two crossings of one cylinder, stated on the class a plane of theirs
+/// names. The other cylinder of a crossing records it too, and adds nothing.
+#[test]
+fn a_place_two_curves_share_on_a_class_is_refused() {
+    let Fixture {
+        setup,
+        cyls,
+        low,
+        high,
+        ..
+    } = Fixture::of(PAIRS[0]);
+    let q = |v: i128| NumDef::from(Rat::from_int(v));
+    let point = |x: i128, planes: &[usize]| NamedPoint {
+        at: [q(x), q(1), q(2)],
+        planes: planes.to_vec(),
+    };
+    // Class 0 against 1 and against 2, by the points of each.
+    let stated = |one: Vec<NamedPoint>, two: Vec<NamedPoint>| {
+        let mut geom = setup.geom.clone();
+        let defs = [0, 1, 1].map(|k| cyls[k].def.clone());
+        let mut cyls = crate::tests::hand_stated_cyls(&defs);
+        for (other, named) in [(1, one), (2, two)] {
+            let named = std::sync::Arc::new(named);
+            for (k, other, r) in [(0, other, &low), (other, 0, &high)] {
+                cyls[k].crossings.push(LateralCrossing {
+                    other,
+                    by: crate::planes::SolidSide::B,
+                    pair: r.pair.clone(),
+                    curve: r.curve.clone(),
+                    pieces: Vec::new(),
+                    named: named.clone(),
+                });
+            }
+        }
+        state_pair_points(&cyls, &mut geom).map(|()| {
+            geom.iter()
+                .map(|p| {
+                    p.pair_points
+                        .iter()
+                        .map(|p| (p.cyls, p.rank, p.at[0].nearest_f64().unwrap()))
+                        .collect::<Vec<_>>()
+                })
+                .collect::<Vec<_>>()
+        })
+    };
+    let on = stated(
+        vec![point(1, &[]), point(2, &[0]), point(3, &[1])],
+        vec![point(4, &[0]), point(3, &[0])],
+    )
+    .expect("no place is shared on one class");
+    assert_eq!(
+        on[0],
+        [([0, 1], 1, 2.0), ([0, 2], 0, 4.0), ([0, 2], 1, 3.0)]
+    );
+    assert_eq!(on[1], [([0, 1], 2, 3.0)]);
+    assert!(on[2..].iter().all(Vec::is_empty));
+    assert_eq!(
+        stated(vec![point(2, &[0])], vec![point(2, &[0])]),
+        Err(reject(RejectReason::CylinderPairContact))
+    );
+}

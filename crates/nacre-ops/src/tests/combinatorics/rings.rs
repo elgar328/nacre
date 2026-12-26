@@ -412,7 +412,7 @@ fn a_pierce_named_point_is_read_against_a_disk_by_its_name_and_a_polygon_by_its_
 /// of four boxes — `x = 0, 0.5, 0.75, 1, 2, 3`, `y = 0, 0.1, −1.5, ±2`, `z = 1, 2, 3` — every class
 /// with a world statement and no gate record on either cylinder: a pierce corner on them is sided
 /// only through the cylinder table.
-fn stated_planes_beside_a_unit_cylinder() -> (
+pub(super) fn stated_planes_beside_a_unit_cylinder() -> (
     Vec<crate::planes::WorkingPlane>,
     Vec<crate::planes::WorkingCyl>,
 ) {
@@ -432,7 +432,7 @@ fn stated_planes_beside_a_unit_cylinder() -> (
 }
 
 /// The class whose plane is `x_k = d`, among classes with world statements.
-fn class_at(
+pub(super) fn class_at(
     jd: &crate::tolerant::Judge<'_, crate::planes::WorkingPlane>,
     k: usize,
     d: f64,

@@ -297,8 +297,9 @@ impl Chart {
     /// above and below the cell always speak (`census` asserts `src0_present == 0`), each read over
     /// the branches between it and the cell; the walls' rulings check them.
     ///
-    /// **A ruling's label is read over no branch**: a ruling and a branch share no point, because the
-    /// ruling's wall is a plane class and none meets a crossing (`pair_contact`'s `crossing`).
+    /// **A ruling's label is read over no branch**: where a ruling meets a branch is a named point of
+    /// the curve on the ruling's wall, an event of the chart, and the wall's pieces of the ruling end
+    /// there (`split_rulings`).
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn read_cell<'a>(
         &self,

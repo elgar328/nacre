@@ -203,6 +203,23 @@ pub(crate) enum EdgeDir {
     /// with no plane-class carrier to name a `(carrier, sense)` pair by. Boxed for the axis
     /// vector's width.
     Ruling(Box<RulingDir>),
+    /// An arc or a ruling at a point of two cylinders' curve, where the traces of two cylinders
+    /// meet: its tangent there, and how it bends.
+    Germ(Box<GermDir>),
+}
+
+/// The payload of [`EdgeDir::Germ`].
+#[derive(Clone, Debug)]
+pub(crate) struct GermDir {
+    /// The trace it is on: the cylinder, and which ruling where it is one.
+    trace: (usize, Option<i8>),
+    /// Travel is counter-clockwise about the axis, or up a ruling.
+    forward: bool,
+    /// Along the travel, of any length.
+    tangent: [nacre_exact::NumDef; 3],
+    /// Its bend to the left in the class's stored frame — the acceleration of a travel at velocity
+    /// `tangent`, over `n × tangent`.
+    bend: nacre_exact::NumDef,
 }
 
 impl EdgeDir {
@@ -221,6 +238,12 @@ impl EdgeDir {
             EdgeDir::Ruling(r) => EdgeDir::Ruling(Box::new(RulingDir {
                 up: !r.up,
                 ..(**r).clone()
+            })),
+            EdgeDir::Germ(g) => EdgeDir::Germ(Box::new(GermDir {
+                trace: g.trace,
+                forward: !g.forward,
+                tangent: core::array::from_fn(|i| g.tangent[i].neg()),
+                bend: g.bend.neg(),
             })),
         }
     }

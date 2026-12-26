@@ -105,10 +105,7 @@ pub(crate) fn census(
                 let Some(line) = chart.section(t.on[e]) else {
                     // On a curve two cylinders share: the end is a point of that curve.
                     assert!(
-                        matches!(
-                            t.end[e].kind(),
-                            crate::combinatorics::NodeKind::PairPoint { .. }
-                        ),
+                        crate::combinatorics::is_pair_point(t.end[e]),
                         "a ruling ends on a curve at a point that is not the curve's: cyl {k}, wall {}",
                         t.wall
                     );

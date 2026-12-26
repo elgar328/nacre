@@ -1,17 +1,18 @@
 //! **What do two lateral faces share?** — asked of the pairs of cylinder classes the gate's
 //! footprints could not part ([`cylinder_gate`]), over the faces of different solids, and answered
-//! on the curve the two cylinders share. Nothing, and the pair is clear; whole pieces of the curve —
-//! closed, or from one point it crosses itself at to the next — that no plane class meets on both
-//! faces, and each class records them as lines of its chart ([`WorkingCyl::crossings`]); anything
-//! else is refused ([`RejectReason::CylinderPairContact`]).
+//! on the curve the two cylinders share. Nothing, and the pair is clear; stretches of the curve — a
+//! closed piece, or a part from one named point to the next — and each class records them as lines of
+//! its chart ([`WorkingCyl::crossings`]); anything else is refused
+//! ([`RejectReason::CylinderPairContact`]).
 //! Where it cannot be read whether they share a point, the refusal is the reading's own cause
 //! ([`faces_share_a_point`]).
 //!
-//! **What everything after this leans on: no plane class holds a point of two such faces.** A class
-//! may carry a circle or an ellipse of one cylinder and rulings of another at once, and no split
-//! cuts one kind at the other: a crossing of two such **edges** would be a node no road mints. An
-//! edge of a class lies on a lateral face, so two that cross are two lateral faces sharing a point
-//! of the class's plane.
+//! **What everything after this leans on: a point of a plane class on two such faces is a named point
+//! of their curve** ([`NamedPoint`]), stated on the class ([`state_pair_points`]). A class may carry
+//! the traces of two cylinders at once, circles, ellipses and rulings, and an edge of a class lies on
+//! a lateral face: where two traces of two cylinders meet, two lateral faces share a point of the
+//! class's plane. So the two traces, the curve and the lines of the two charts all end there, by one
+//! name, and no two edges of two cylinders meet but at their ends.
 
 use super::*;
 use crate::combinatorics::{Carrier, LateralLoop, NamedRing, StatedPoint};
@@ -498,8 +499,8 @@ fn crossings(
         let (low, high) = (Reading::of(defs[0], defs[1]), Reading::of(defs[1], defs[0]));
         let named =
             std::sync::Arc::new(named_points(&asked, &low.curve, &near, defs).ok_or_else(contact)?);
-        // No class cuts what it holds at a point of the curve.
-        if named.iter().any(|n| !n.planes.is_empty()) {
+        // A point of two plane classes is on their line too, by a name of its own.
+        if named.iter().any(|n| n.planes.len() > 1) {
             return Err(contact());
         }
         for (both, [side_a, side_b]) in asked.iter().zip(meeting) {

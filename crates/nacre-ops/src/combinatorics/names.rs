@@ -48,9 +48,9 @@ pub(crate) enum NodeKind {
         /// Which crossing, along the meet line of `planes` in stored order.
         root: QuadRoot,
     },
-    /// A point where the curve two cylinders share crosses itself — on both their side faces and on
-    /// no plane class, so it is a corner of side faces alone, and what is asked of a name in the
-    /// terms of its planes has no answer here.
+    /// A named point of the curve two cylinders share ([`crate::planes::NamedPoint`]) — one it crosses
+    /// itself at, or one a plane class holds, and no two classes do (`arrangement::pair_contact`). So
+    /// what is asked of a name in the terms of its two or three planes has no answer here.
     PairPoint {
         /// The two cylinder classes, the lower first.
         cyls: [usize; 2],
@@ -502,7 +502,7 @@ pub(crate) enum Wall {
         up: bool,
         plane: usize,
     },
-    /// A piece of the curve two cylinders share, whole from one of the points it crosses itself at
+    /// A piece of the curve two cylinders share, from one of its named points
     /// to the next — a side face's alone, as [`crate::draft::Bound::Piece`] is, which is a closed
     /// piece. `forward` when the edge runs the way the piece does in the lower class's reading.
     Piece {
@@ -1145,7 +1145,8 @@ pub(crate) fn canonical_triple(jd: &Judge<'_, WorkingPlane>, s: &[usize]) -> Opt
 /// root along the line) where neither does: then both hold the line, the pair *is* the line's or
 /// another pair of the classes holding it (a pencil), and the name's own pair solves the point on
 /// it. A pierce name always has a pin; `None` is a three-plane name none of whose planes cuts the
-/// line, which is no point on it, or a point of two cylinders' curve, which no plane class is on.
+/// line, which is no point on it, or a point of two cylinders' curve, which is on one plane class at
+/// most.
 ///
 /// Why it exists: a segment's endpoint travels as a (name, pin) pair, and the alias table can
 /// fold the name onto a representative of another **variant** — a tangent corner's `Pierce` onto

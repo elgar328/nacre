@@ -9,11 +9,13 @@ use crate::combinatorics::Said;
 ///
 /// A **lateral** face's bounds become one list of loops on its cylinder's chart
 /// ([`combinatorics::LateralLoop`]): a band's rims (a whole circle by its class, a chain by its
-/// edges), a panel's ring, the whole pieces of the curves it shares with other cylinders, and the
+/// edges), a panel's ring, the pieces of the curves it shares with other cylinders, and the
 /// holes — outer and holes together, because on the chart's annulus a wrapping loop has no inside
-/// and the face is a parity over all of them. A ring along such a curve is its pieces, one loop
-/// apiece: the parity counts crossings and never asks which pieces are one ring.
-/// A lateral ring's corners are pierce names (the region walk's stations and rim nodes), so its
+/// and the face is a parity over all of them. A ring that runs along such a curve is its other edges as
+/// one loop and each piece as one more: the parity counts crossings and never asks which edges are
+/// one ring.
+/// A lateral ring's corners are pierce names (the region walk's stations and rim nodes) or named
+/// points of such a curve, so its
 /// edges need no plane class to pin a three-plane end and refuse one by name (`RingNaming`).
 pub(crate) fn comp_face(
     jd: &Judge<'_, WorkingPlane>,
