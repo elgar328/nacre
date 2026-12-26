@@ -578,9 +578,9 @@ pub(crate) fn reconstruct(
     // property transform and replay stand on (`transform::foreign_named_vertex`). It is a shipped
     // check, not a debug_assert: a vertex whose definition names a surface no face at it lies on
     // is a wrong name with the right volume, which a release build would otherwise ship silently
-    // (no input in the suite or the census reaches it — the coplanar merge dissolves such
-    // corners, the straight-angle cleaning reads one line's two spellings as one, and the naming
-    // restates the rest; a planted vertex reaches it). ops cannot lean on `validate`, so the check
+    // (the coplanar merge dissolves such corners, the straight-angle cleaning reads one line's two
+    // spellings as one, and the naming restates the rest; a box less a ring under it, the ring's bore
+    // touching the box's bottom edge, reaches it). ops cannot lean on `validate`, so the check
     // is here. The garbage-solid residue is the same class every late reject leaves (see the
     // raise above).
     if let Ok(solids) = &out {
@@ -639,7 +639,8 @@ fn whole_piece_edge(
 }
 
 /// **The edge of a piece of two cylinders' curve**, from `ends[0]` to `ends[1]` the way the
-/// piece runs — stated, as the piece is named, about the lower class.
+/// piece runs — stated, as the piece is named, about the lower class. On parallel axes the curve is
+/// two straight lines, and the edge's ends tell which.
 fn piece_edge(
     model: &mut Model,
     cyls: &[crate::planes::WorkingCyl],
@@ -648,10 +649,16 @@ fn piece_edge(
     memo: &mut crate::realize::PlaneMemo,
 ) -> Result<Handle<Edge>, BoolError> {
     let on = name.cyls().map(|k| cyls[k].surf);
-    let edge = nacre_topo::EdgePiece::Of {
-        about_second: false,
-        place: u8::try_from(name.place())
-            .map_err(|_| reject(RejectReason::CylinderStagesDisagree))?,
+    let (crossing, _) = cyls[name.cyls()[0]]
+        .piece_named(name)
+        .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
+    let edge = match &crossing.curve {
+        nacre_exact::cylinder_pair::PairCurve::Lines(_) => nacre_topo::EdgePiece::Only,
+        _ => nacre_topo::EdgePiece::Of {
+            about_second: false,
+            place: u8::try_from(name.place())
+                .map_err(|_| reject(RejectReason::CylinderStagesDisagree))?,
+        },
     };
     crate::realize::push_edge_realized(model, on, ends, edge, memo).map_err(|d| match d {
         // The curve crosses, and the two cylinders' `f64` numbers cannot be told from a touch's.

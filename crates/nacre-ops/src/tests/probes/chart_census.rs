@@ -71,7 +71,7 @@ pub(crate) fn census(
         // (`beside`) in its stead — every half-edge of the class's walk bounds a cell — and
         // `slit_at` reads them, off the ruling's station where it has one: every secant ruling, and
         // no tangent one, through which no chord runs.
-        for t in &chart.theta {
+        for t in chart.theta.iter().filter_map(ThetaSeg::wall) {
             assert!(
                 t.label.is_some() || t.side == 0,
                 "a ruling reached the chart with no label: cyl {k}, wall {}",
@@ -106,12 +106,15 @@ pub(crate) fn census(
                     // On a curve two cylinders share: the end is a point of that curve.
                     assert!(
                         crate::combinatorics::is_pair_point(t.end[e]),
-                        "a ruling ends on a curve at a point that is not the curve's: cyl {k}, wall {}",
-                        t.wall
+                        "a ruling ends on a curve at a point that is not the curve's: cyl {k}, {:?}",
+                        t.by
                     );
                     continue;
                 };
                 let on_plane = jd.world_rat(line).is_some_and(|w| {
+                    if let Some(at) = crate::combinatorics::pair_point_at(jd, t.end[e]) {
+                        return nacre_exact::plane_side_stated(&w, at) == nacre_exact::Orient::Zero;
+                    }
                     crate::combinatorics::pierce_meet(jd, k, &cyls[k].def, t.end[e])
                         .and_then(crate::combinatorics::PiercePoint::into_exact)
                         .is_some_and(|(l, s)| {
@@ -120,8 +123,8 @@ pub(crate) fn census(
                 });
                 assert!(
                     on_plane,
-                    "a ruling ends off the line its name puts it on: cyl {k}, wall {}",
-                    t.wall
+                    "a ruling ends off the line its name puts it on: cyl {k}, {:?}",
+                    t.by
                 );
             }
         }
@@ -454,6 +457,14 @@ pub(crate) fn census(
                 .filter_map(|e| chart.wall_at(e, pair))
                 .map(|j| &chart.theta[j])
                 .collect();
+            let walls: Vec<&WallRuling> = alive.iter().filter_map(|t| t.wall()).collect();
+            let crossed: Vec<&crate::planes::LateralCrossing> = alive
+                .iter()
+                .filter_map(|t| match t.by {
+                    Vertical::Stretch { crossing, .. } => Some(&cyls[k].crossings[crossing]),
+                    Vertical::Wall(_) => None,
+                })
+                .collect();
             let n = alive.len();
             if n == 0 {
                 whole_circle += 1;
@@ -472,39 +483,47 @@ pub(crate) fn census(
             // line of the chart or has its section wholly below the band's lower line or above its
             // upper one, and every class has a world statement to ask; the rest are counted
             // (`unpaired`). A plane across the axis needs no asking: within a face's span it is a
-            // line, so none lies inside a band a ruling crosses.
-            let paired = (0..jd.planes.len()).all(|j| {
-                let Some(w) = jd.world_rat(j) else {
-                    return false;
-                };
-                match nacre_exact::axis_relation(&[w[0], w[1], w[2]], &def.dir()) {
-                    nacre_exact::AxisRelation::Across => true,
-                    nacre_exact::AxisRelation::Oblique => {
-                        use nacre_exact::quad::{SectionOrder, Toward, section_height_order};
-                        let beyond = |line: usize, side| {
-                            jd.world_rat(section(&chart, line)).is_some_and(|l| {
-                                section_height_order(&w, &l, def, None, Toward::At)
-                                    == Some(SectionOrder::Ordered(side))
-                            })
-                        };
-                        sections(&chart).any(|x| x == j)
-                            || beyond(pair[0], core::cmp::Ordering::Less)
-                            || beyond(pair[1], core::cmp::Ordering::Greater)
-                    }
-                    nacre_exact::AxisRelation::Along => {
-                        nacre_exact::point_plane_clearance_rat(&w, &def.origin(), def.r2())
-                            != nacre_exact::Orient::Negative
-                            || alive.iter().filter(|t| t.wall == j).count() == 2
-                    }
-                }
+            // line, so none lies inside a band a ruling crosses. A cylinder on a parallel axis that
+            // crosses this one is asked like a wall, for both of its rulings: each changes its solid's
+            // side of the material, so the two cancel on the walk and it counts neither.
+            let rods = (0..cyls.len()).filter(|&j| j != k).all(|j| {
+                use nacre_exact::cylinder_pair::{PairCurve, pair_curve};
+                !matches!(pair_curve(def, &cyls[j].def), PairCurve::Lines(f) if f.len() == 2)
+                    || crossed.iter().filter(|x| x.other == j).count() == 2
             });
+            let paired = rods
+                && (0..jd.planes.len()).all(|j| {
+                    let Some(w) = jd.world_rat(j) else {
+                        return false;
+                    };
+                    match nacre_exact::axis_relation(&[w[0], w[1], w[2]], &def.dir()) {
+                        nacre_exact::AxisRelation::Across => true,
+                        nacre_exact::AxisRelation::Oblique => {
+                            use nacre_exact::quad::{SectionOrder, Toward, section_height_order};
+                            let beyond = |line: usize, side| {
+                                jd.world_rat(section(&chart, line)).is_some_and(|l| {
+                                    section_height_order(&w, &l, def, None, Toward::At)
+                                        == Some(SectionOrder::Ordered(side))
+                                })
+                            };
+                            sections(&chart).any(|x| x == j)
+                                || beyond(pair[0], core::cmp::Ordering::Less)
+                                || beyond(pair[1], core::cmp::Ordering::Greater)
+                        }
+                        nacre_exact::AxisRelation::Along => {
+                            nacre_exact::point_plane_clearance_rat(&w, &def.origin(), def.r2())
+                                != nacre_exact::Orient::Negative
+                                || walls.iter().filter(|t| t.wall == j).count() == 2
+                        }
+                    }
+                });
             // Does crossing this wall change the material at the lateral? `Label` is
             // `[A_above, A_below, B_above, B_below]`, so the two sides are the even/odd halves.
             let flip = |l: crate::arrangement::Label| [l[0] != l[1], l[2] != l[3]];
             let mut acc = [false; 2];
             let mut all_known = true;
-            let mut any_flip = false;
-            for t in &alive {
+            let mut any_flip = !crossed.is_empty();
+            for t in &walls {
                 // **Existence before membership**, on the vertical axis. The
                 // chart holds every wall's ruling, whether or not *this* lateral face reaches it,
                 // and a label only ever answers membership. `face_spans` is the one spelling of
@@ -535,7 +554,7 @@ pub(crate) fn census(
             if any_flip {
                 intervals_with_flip += 1;
             }
-            wall_flips += alive
+            wall_flips += walls
                 .iter()
                 .filter(|t| t.label.is_some_and(|l| flip(l)[0] || flip(l)[1]))
                 .count();

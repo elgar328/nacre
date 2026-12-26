@@ -92,7 +92,7 @@ pub fn boolean_with_report(
 
 /// Does `solid` have an edge or a vertex where two of its cylinders meet
 /// ([`RejectReason::CylinderPairEdge`])? A vertex says so by its definition: two side faces may share
-/// a point and no edge there.
+/// a point and no edge there. An edge of two cylinders ends at such vertices, so it is told twice.
 fn meets_itself_on_two_cylinders(model: &Model, solid: Handle<Solid>) -> bool {
     let cylinder = |h| matches!(model.surface(h), nacre_topo::Surface::Cylinder { .. });
     let of_two = |v| {

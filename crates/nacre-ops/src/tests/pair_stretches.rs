@@ -148,11 +148,12 @@ impl Fixture {
             panic!("a curve")
         };
         let run = &pieces[piece.local].branches;
-        for leg in &piece.legs {
+        for leg in piece.run.legs() {
             assert!(run.contains(&(leg.branch, leg.along)));
         }
         let legs: Vec<Drawn> = piece
-            .legs
+            .run
+            .legs()
             .iter()
             .map(|l| Drawn::of(r, self.rounds(k), l))
             .collect();
@@ -351,7 +352,10 @@ fn the_stretches_of_a_curve_cover_it_once() {
             }
             back += read[0]
                 .iter()
-                .filter(|s| s.legs.len() > 1 && s.legs[0].branch == s.legs[s.legs.len() - 1].branch)
+                .filter(|s| {
+                    s.run.legs().len() > 1
+                        && s.run.legs()[0].branch == s.run.legs()[s.run.legs().len() - 1].branch
+                })
                 .count();
             for p in f.samples(&at) {
                 let on = |k: usize| -> Vec<(usize, &Drawn)> {
@@ -415,9 +419,9 @@ fn a_joined_piece_is_its_stretches_one_after_another() {
                     if !whole.same {
                         of.reverse();
                     }
-                    let apart: Vec<&Leg> = of.iter().flat_map(|&s| &read[k][s].legs).collect();
+                    let apart: Vec<&Leg> = of.iter().flat_map(|&s| read[k][s].run.legs()).collect();
                     assert_eq!(
-                        format!("{:?}", whole.legs),
+                        format!("{:?}", whole.run.legs()),
                         format!("{apart:?}"),
                         "{name:?}"
                     );

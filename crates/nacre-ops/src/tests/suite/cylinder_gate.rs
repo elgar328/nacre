@@ -74,17 +74,17 @@ fn a_cap_through_the_curve_is_built() {
     );
 }
 
-/// **Two parallel cylinders whose arcs meet are refused whichever way each axis is written** — a
+/// **Two parallel cylinders whose arcs meet are built alike whichever way each axis is written** — a
 /// plate `[0, 4] × [0, 2]` with its `(4, 0)` corner rounded by the unit circle about `(3, 1)`, and
 /// the half disk `y ≥ 0` of the unit circle about `(4.5, 0)`, both over `z ∈ [0, 2]`. The two
-/// circles cross twice on the fillet's quarter and on the half disk's arc, so the two lateral faces
-/// meet. The half disk is swept up from `z = 0`, and again down from a datum at `z = 2` facing
+/// circles cross twice on the fillet's quarter and on the half disk's arc, so the two solids share
+/// what the two disks do. The half disk is swept up from `z = 0`, and again down from a datum at `z = 2` facing
 /// `−ẑ` — the same solid on a cylinder whose axis is written the other way, so its rim arcs run
 /// the other way round the common direction. Read about the plate's axis without that turn, the
-/// half disk's arc is its complement, which misses the fillet: the pair passed, the union came out
-/// as two bodies and the intersection empty.
+/// half disk's arc is its complement, which misses the fillet: the union would be two bodies and the
+/// common part empty.
 #[test]
-fn parallel_cylinders_whose_arcs_meet_are_refused_whichever_way_an_axis_is_written() {
+fn parallel_cylinders_whose_arcs_meet_are_built_whichever_way_an_axis_is_written() {
     let p = |x: f64, y: f64| nacre_math::Point2::from_array([x, y]);
     let profile = |edges| stated(edges).expect("a profile").remove(0);
     let plate = || {
@@ -164,16 +164,25 @@ fn parallel_cylinders_whose_arcs_meet_are_refused_whichever_way_an_axis_is_writt
                 "down {down}: centroid {c:?}"
             );
             let (x, y) = if swap { (b, a) } else { (a, b) };
-            let out = boolean(&mut m, kind, x, y);
+            let out = boolean(&mut m, kind, x, y)
+                .unwrap_or_else(|e| panic!("down {down} {kind:?} swap {swap}: {e:?}"));
+            assert_eq!(out.len(), 1, "down {down} {kind:?} swap {swap}");
+            assert_eq!(nacre_validate::validate(&m), []);
+            // Two unit disks `√(1.5² + 1²)` apart, over the height 2.
+            let pi = std::f64::consts::PI;
+            let half = 3.25f64.sqrt() / 2.0;
+            let both = 2.0 * (2.0 * half.acos() - 2.0 * half * (1.0 - half * half).sqrt());
+            let (plate, disk) = (2.0 * (7.0 + pi / 4.0), pi);
+            let want = match (kind, swap) {
+                (BoolKind::Fuse, _) => plate + disk - both,
+                (BoolKind::Cut, false) => plate - both,
+                (BoolKind::Cut, true) => disk - both,
+                (BoolKind::Common, _) => both,
+            };
+            let got = nacre_props::mass_props(&m, out[0]).expect("props").volume;
             assert!(
-                matches!(
-                    out,
-                    Err(BoolError::Rejected {
-                        reason: RejectReason::CylinderPairContact,
-                        ..
-                    })
-                ),
-                "down {down} {kind:?} swap {swap}: {out:?}"
+                (got - want).abs() < 1e-9,
+                "down {down} {kind:?} swap {swap}: {got}, want {want}"
             );
         }
     }
@@ -412,6 +421,42 @@ fn a_rim_touching_the_other_lateral_from_inside_is_refused() {
             "{kind:?}: {out:?}"
         );
     }
+}
+
+/// **A rim that touches the other's side from outside is refused too**, two rods that share a point and
+/// no more: the end of `r = 2` about `y = 5` reaches `(4, 3, 0)` of the rod of `r = 5` about `z`. So is
+/// a hole drilled up to a bore's wall, its end on the plane `x = 5` the bore touches along a line.
+#[test]
+fn a_rim_touching_the_other_lateral_from_outside_is_refused() {
+    let (up, out) = ([0.0, 0.0, 1.0], [1.0, 0.0, 0.0]);
+    let refused = |m: &mut Model, kind, a, b| {
+        let got = boolean(m, kind, a, b);
+        assert!(
+            matches!(
+                got,
+                Err(BoolError::Rejected {
+                    reason: RejectReason::CylinderPairContact,
+                    ..
+                })
+            ),
+            "{kind:?}: {got:?}"
+        );
+    };
+    for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
+        for swap in [false, true] {
+            let mut m = Model::new();
+            let post = axis_cylinder(&mut m, [0.0, 0.0, -5.0], up, 5.0, 10.0);
+            let rod = axis_cylinder(&mut m, [4.0, 5.0, 0.0], out, 2.0, 8.0);
+            let (a, b) = if swap { (rod, post) } else { (post, rod) };
+            refused(&mut m, kind, a, b);
+        }
+    }
+    let mut m = Model::new();
+    let block = crate::fixtures::cuboid(&mut m, [-9.0; 3], [9.0; 3]);
+    let bore = axis_cylinder(&mut m, [0.0, 0.0, -10.0], up, 5.0, 20.0);
+    let bored = boolean(&mut m, BoolKind::Cut, block, bore).expect("the bore")[0];
+    let drill = axis_cylinder(&mut m, [5.0, 0.0, 0.0], out, 2.0, 8.0);
+    refused(&mut m, BoolKind::Cut, bored, drill);
 }
 
 /// **A disk that spans a tangent line is one body with what the line touches, and touches itself

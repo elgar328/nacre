@@ -10,7 +10,7 @@ use nacre_exact::cylinder_pair::{
 };
 use nacre_exact::{BigRat, NumDef, Rat};
 
-type V = [f64; 3];
+pub(super) type V = [f64; 3];
 fn dot(a: V, b: V) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
@@ -23,8 +23,8 @@ fn cross(a: V, b: V) -> V {
 }
 
 /// A solid said twice: built by the kernel, and asked whether it holds a point.
-#[derive(Clone, Copy)]
-enum Prim {
+#[derive(Clone, Copy, Debug)]
+pub(super) enum Prim {
     /// Base, unit axis, unit seam, radius, height.
     Rod(V, V, V, f64, f64),
     Box(V, V),
@@ -33,7 +33,7 @@ enum Prim {
 }
 
 impl Prim {
-    fn build(self, m: &mut Model) -> Handle<Solid> {
+    pub(super) fn build(self, m: &mut Model) -> Handle<Solid> {
         match self {
             Prim::Rod(o, d, s, r, h) => {
                 cylinder_with_seam(
@@ -76,9 +76,9 @@ impl Prim {
 }
 
 #[derive(Clone)]
-struct Body(Prim, Vec<(BoolKind, Prim)>);
+pub(super) struct Body(pub(super) Prim, pub(super) Vec<(BoolKind, Prim)>);
 impl Body {
-    fn build(&self, m: &mut Model) -> Handle<Solid> {
+    pub(super) fn build(&self, m: &mut Model) -> Handle<Solid> {
         let first = self.0.build(m);
         self.1.iter().fold(first, |a, &(kind, p)| {
             let b = p.build(m);
@@ -99,7 +99,7 @@ impl Body {
 }
 
 /// A crossed class's part in a result: whose laterals cross it, and its faces, one word each ([`word`]).
-type Shape = (Vec<SolidSide>, String);
+pub(super) type Shape = (Vec<SolidSide>, String);
 
 /// A face by its boundary walks: `+` and `-` go round the cylinder, `o` does not.
 fn word(windings: &[i64]) -> String {
@@ -149,7 +149,7 @@ fn traced(
 }
 
 /// Every face of `kind` on the two solids, before any is a face of the model.
-fn result_faces(
+pub(super) fn result_faces(
     m: &Model,
     kind: BoolKind,
     solids: [Handle<Solid>; 2],
@@ -171,7 +171,7 @@ fn result_faces(
 
 /// Every cell of every crossed cylinder's chart, against the solids: its middle just inside and
 /// just outside the cylinder says what is kept there and whether a face of the result is.
-fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape> {
+pub(super) fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape> {
     let mut m = Model::new();
     let (sa, sb) = (a.build(&mut m), b.build(&mut m));
     let setup = plane_index_setup(&m, sa, sb).unwrap_or_else(|e| panic!("{name}: {e:?}"));
@@ -286,7 +286,7 @@ fn against_the_solids(
                     piece,
                     leg,
                 } => {
-                    let branch = cyls[k].crossings[crossing].pieces[piece].legs[leg].branch;
+                    let branch = cyls[k].crossings[crossing].pieces[piece].run.legs()[leg].branch;
                     let d2 = other_def(cyls, k, crossing);
                     let (o2, m2) = (f(d2.origin()), f(d2.dir()));
                     let r2 = d2.radius_f64().unwrap();
@@ -343,9 +343,9 @@ fn other_def(cyls: &[WorkingCyl], k: usize, crossing: usize) -> &nacre_topo::Cyl
     &cyls[x.other].def
 }
 
-const X: V = [1.0, 0.0, 0.0];
-const Y: V = [0.0, 1.0, 0.0];
-const Z: V = [0.0, 0.0, 1.0];
+pub(super) const X: V = [1.0, 0.0, 0.0];
+pub(super) const Y: V = [0.0, 1.0, 0.0];
+pub(super) const Z: V = [0.0, 0.0, 1.0];
 
 /// The layouts: a name, two solids, and what each crossed class's faces read as ([`word`]) in the
 /// Fuse, the two Cuts and the Common.
@@ -677,7 +677,7 @@ fn singular_rows() -> Vec<(&'static str, Body, Body, Vec<[&'static str; 4]>)> {
 }
 
 /// Each operation with its operands both ways round, and the column of [`rows`] it reads.
-const WAYS: [(BoolKind, bool, usize); 6] = [
+pub(super) const WAYS: [(BoolKind, bool, usize); 6] = [
     (BoolKind::Fuse, false, 0),
     (BoolKind::Fuse, true, 0),
     (BoolKind::Cut, false, 1),
@@ -1178,20 +1178,24 @@ fn a_point_of_a_side_face_says_what_a_caps_centre_does() {
 }
 
 /// The three operations on `a` and `b`, both ways round, all built ([`answers`]).
-fn built_as_the_solids_say(name: &str, a: &Body, b: &Body) {
+pub(super) fn built_as_the_solids_say(name: &str, a: &Body, b: &Body) {
     for (at, answer) in answers(name, a, b) {
         answer.unwrap_or_else(|e| panic!("{at}: {e:?}"));
     }
 }
 
 /// A solid of a result: its vertices, edges and faces, and its volume.
-type Part = ([usize; 3], f64);
+pub(super) type Part = ([usize; 3], f64);
 
 /// What each of [`WAYS`] says of `a` and `b`, by its name. Where one builds, the mesh's volume is the
 /// one the two solids' own statements give — signed, so a shell whose curves all run the wrong way is
 /// not its own answer — the model is valid, and every piece the two share is one edge that two side
 /// faces run opposite ways.
-fn answers(name: &str, a: &Body, b: &Body) -> Vec<(String, Result<Vec<Part>, BoolError>)> {
+pub(super) fn answers(
+    name: &str,
+    a: &Body,
+    b: &Body,
+) -> Vec<(String, Result<Vec<Part>, BoolError>)> {
     let [va, vb, both] = volumes(a, b);
     // The sum, on two solids whose volumes a road that builds no crossing has.
     let mut m = Model::new();

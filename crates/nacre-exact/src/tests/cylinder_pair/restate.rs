@@ -191,11 +191,11 @@ fn a_curve_is_found_past_a_turn_of_the_other_statement() {
 /// cylinders stated another way.
 #[test]
 fn the_models_corpus_is_found_in_other_statements() {
-    let mut pieces = 0;
+    let (mut pieces, mut parallel) = (0, 0);
     for (n, case) in corpus().iter().enumerate() {
         let (c0, c1) = (&case.c0, &case.c1);
         if case.kind == "parallel" {
-            assert_eq!(restate([c0, c1], [c1, c0]), None);
+            parallel += rulings_found([c0, c1], n);
             continue;
         }
         let (a, b) = (restated(c0, n), restated(c1, n / 3));
@@ -204,6 +204,40 @@ fn the_models_corpus_is_found_in_other_statements() {
         }
     }
     assert!(pieces > 1500, "{pieces}");
+    assert!(parallel > 20, "{parallel}");
+}
+
+/// **A ruling two parallel cylinders share is found in the other statements by its place**: a point of
+/// it stands on the foot's ruling there, and one further along it is further along there or less, as
+/// the way it runs says. How many were asked.
+fn rulings_found(from: [&CylinderRat; 2], n: usize) -> usize {
+    let feet = |[a, b]: [&CylinderRat; 2]| match pair_curve(a, b) {
+        PairCurve::Lines(feet) => feet,
+        _ => Vec::new(),
+    };
+    let here = feet(from);
+    let (frame, one) = (Frame::new(from[0]), NumDef::from(Rat::from_int(1)));
+    let mut asked = 0;
+    for k in 0..6 {
+        let (a, b) = (restated(from[0], n + k), restated(from[1], n / 3 + k));
+        for to in [[&a, &b], [&b, &a], [from[1], from[0]]] {
+            let got = restate(from, to).expect("the same two surfaces");
+            assert_eq!((got.pieces.len(), got.points.len()), (here.len(), 0));
+            let there = feet(to);
+            let frame_to = Frame::new(to[0]);
+            for (foot, &(k, same_way)) in here.iter().zip(&got.pieces) {
+                let (ruling, z) = frame.ruling_of(foot);
+                let up = frame.point(&ruling, &z.add(&one));
+                let (at, low) = frame_to.ruling_of(foot);
+                let high = frame_to.ruling_of(&up).1;
+                let of = frame_to.ruling_of(&there[k]).0;
+                assert!(at.about_seam(&of).is_eq(), "row {n}");
+                assert_eq!(high.cmp_value(&low).is_gt(), same_way, "row {n}");
+                asked += 1;
+            }
+        }
+    }
+    asked
 }
 
 /// Two pairs that are not the same two surfaces, and a pair that shares no curve.

@@ -1187,7 +1187,8 @@ fn measure_census() {
     // boss fusing, a bored body fused onto its twin (the plane side), and a twin moved toward
     // another bore's axis — which it misses by the offset's binary error (its origin's `x` is
     // `18 − 7.1e-16`), so the two laterals are parallel, distinct and meet on two rulings, and
-    // the cylinder-pair rule refuses that contact by name (`CylinderPairContact`).
+    // their `f64` numbers are one cylinder's, which the cylinder-pair rule refuses by name
+    // (`CylinderPairContact`).
     {
         let off = |x: f64, y: f64, z: f64| {
             Isometry::translation([x, y, z].map(|c| Rat::try_from_f64(c).expect("rational")))

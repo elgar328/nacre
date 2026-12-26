@@ -8,15 +8,13 @@ use super::*;
 // edge on a plane (parallel to the axis → the wall rule, oblique → asked to touch no circle of a
 // lateral's boundary, else `ObliqueCylinderCut`, and a result face bounded along its section is
 // refused by that name too) or another cylinder's rim (→ proved apart per face pair, else
-// `CylinderPairContact`). The wall rule is not a *fence*: it records a crossing or a tangency and
-// the roads behind it answer, so what still stands at the end of this block is the oblique cut
-// that bounds a face along its section and what a cylinder pair whose faces meet does not build.
+// asked what the two side faces share). Neither rule is a *fence*: each records a crossing or a
+// tangency and the roads behind it answer, so what still stands at the end of this block is the
+// oblique cut that bounds a face along its section.
 //
-// **A seated-cap refusal standing before the wall and curved-depth rules would refuse all seven of
-// these as a seating problem — the two fences included (measured).** It would answer for those
-// rules: an overhanging boss and a pair of coplanar-capped cylinders are refused for reasons that
-// have nothing to do with seating, and the sentence would name the seating anyway. Without it the
-// five build, and the two that stay shut say what is actually in the way.
+// **A seated-cap refusal standing before those rules would answer for them**: an overhanging boss
+// and a pair of coplanar-capped cylinders build or are refused for reasons that have nothing to do
+// with seating, and the sentence would name the seating anyway.
 
 /// **(a) A through hole whose two caps are flush with the plate's own faces.** The drill neither
 /// overshoots nor stops short: both cap planes coincide with the plate's, and every ⊥ class in

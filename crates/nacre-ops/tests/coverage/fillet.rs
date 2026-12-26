@@ -1054,6 +1054,15 @@ fn a_tool_reaching_past_what_it_rounds_refuses() {
     let s = cut(&mut m, bx, void);
     let e = edge(&m, s, [0.0, 10.0, 10.0], [10.0, 10.0, 10.0]);
     refuses("void across the arc", &mut m, s, vec![e], 2.0, through);
+
+    // A bore along the edge, across the arc: the same with the two cylinders' axes parallel.
+    let mut m = Model::new();
+    let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
+    let (along, up) = ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let bore = cylinder(&mut m, [0.0, 9.5, 9.5], along, up, 0.2, 10.0);
+    let s = cut(&mut m, bx, bore);
+    let e = edge(&m, s, [0.0, 10.0, 10.0], [10.0, 10.0, 10.0]);
+    refuses("bore across the arc", &mut m, s, vec![e], 2.0, through);
 }
 
 /// A cylinder of radius `r` about the normal `u × v` of the frame at `origin`, swept `dist` along
@@ -1091,7 +1100,7 @@ fn cylinder(
 
 /// The tool probe's refusal is the boolean's ([`OpError::Boolean`]), and it leaves the live set as
 /// it was. Each body here is refused there, before the boolean that places the tool: a bore along
-/// the edge crossing the tool's arc (two parallel cylinders the gate does not serve), and an
+/// the edge that touches the tool's arc along a line, and an
 /// oblique cylinder beside the tool — a bore through the corner square on the Pythagorean frame's
 /// normal, a boss leaning over the band from beyond it — which the gate leaves undecided. The probe and the placing boolean pair
 /// the same two solids in different operations, so the probe need not refuse first (next test).
@@ -1103,7 +1112,8 @@ fn the_tool_probes_refusal_is_the_booleans() {
     let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
     let bore = cylinder(
         &mut m,
-        [0.0, 9.5, 9.5],
+        // The arc is about (8, 8) in this plane, and `1.32² + 1.76² = (2 + 0.2)²`.
+        [0.0, 9.32, 9.76],
         [0.0, 1.0, 0.0],
         [0.0, 0.0, 1.0],
         0.2,

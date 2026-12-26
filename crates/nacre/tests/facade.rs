@@ -290,9 +290,9 @@ fn disk(m: &mut Model, x: f64) -> Handle<Solid> {
 fn errors_from_the_doors_say_one_line_and_chain_their_cause() {
     use std::error::Error;
 
-    // Two parallel cylinders whose lateral faces meet — a boolean the kernel refuses by name.
+    // Two parallel cylinders that touch along a line — a boolean the kernel refuses by name.
     let mut m = Model::new();
-    let (a, b) = (disk(&mut m, 0.0), disk(&mut m, 0.6));
+    let (a, b) = (disk(&mut m, 0.0), disk(&mut m, 2.0));
     let refused = boolean(&mut m, BoolKind::Fuse, a, b).unwrap_err();
     let BoolError::Rejected { reason, .. } = refused else {
         panic!("{refused:?}")
@@ -307,7 +307,7 @@ fn errors_from_the_doors_say_one_line_and_chain_their_cause() {
         "{line}"
     );
 
-    let (c, d) = (disk(&mut m, 0.0), disk(&mut m, 0.6));
+    let (c, d) = (disk(&mut m, 0.0), disk(&mut m, 2.0));
     let wrapped = apply(
         &mut m,
         &Operation::Boolean {
@@ -372,7 +372,7 @@ fn question_mark_carries_kernel_errors_into_a_box() {
     );
 
     fn fused(m: &mut Model) -> Result<(), Box<dyn std::error::Error>> {
-        let (a, b) = (disk(m, 0.0), disk(m, 0.6));
+        let (a, b) = (disk(m, 0.0), disk(m, 2.0));
         boolean(m, BoolKind::Fuse, a, b)?;
         Ok(())
     }

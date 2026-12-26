@@ -775,6 +775,40 @@ pub(crate) struct Leg {
     pub(crate) along: bool,
 }
 
+/// **A part of a ruling two cylinders on parallel axes share**: the ruling, and the two heights along
+/// this cylinder's stated axis it lies between, the lower first.
+#[derive(Clone, Debug)]
+pub(crate) struct Upright {
+    pub(crate) at: nacre_exact::cylinder_pair::Ruling,
+    pub(crate) heights: [nacre_exact::NumDef; 2],
+}
+
+/// What a stretch runs through, as one of the two classes reads it.
+#[derive(Clone, Debug)]
+pub(crate) enum Run {
+    /// Axes that are not parallel: the legs, the way this reading runs the piece.
+    Legs(Vec<Leg>),
+    /// Parallel axes: one ruling, run up this class's axis.
+    Upright(Upright),
+}
+
+impl Run {
+    /// The legs; none on a ruling, which is over one angle alone.
+    pub(crate) fn legs(&self) -> &[Leg] {
+        match self {
+            Run::Legs(l) => l,
+            Run::Upright(_) => &[],
+        }
+    }
+
+    pub(crate) fn upright(&self) -> Option<&Upright> {
+        match self {
+            Run::Legs(_) => None,
+            Run::Upright(u) => Some(u),
+        }
+    }
+}
+
 /// **One stretch of the curve two classes share, as one of them reads it and by the name both use** —
 /// the reading of the class with the lower index first is the name's.
 #[derive(Clone, Debug)]
@@ -788,8 +822,8 @@ pub(crate) struct CrossingPiece {
     /// The points it starts and ends at, the way the lower reading runs it, by their rank —
     /// [`PieceName::ends`].
     pub(crate) ends: Option<[usize; 2]>,
-    /// The legs, the way this reading runs the piece.
-    pub(crate) legs: Vec<Leg>,
+    /// What it runs through, in this reading.
+    pub(crate) run: Run,
 }
 
 /// **The name of a stretch of the curve two cylinder classes share** — a closed piece of it, or a
@@ -881,13 +915,21 @@ impl WorkingCyl {
             at = next.1.ends?[1];
         }
         let (x, first) = run[0];
-        let mut legs: Vec<&[Leg]> = run.iter().map(|(_, p)| &p.legs[..]).collect();
+        // The way this reading runs the piece.
+        let mut parts: Vec<&Run> = run.iter().map(|(_, p)| &p.run).collect();
         if !first.same {
-            legs.reverse();
+            parts.reverse();
         }
+        let run = match (parts[0], parts[parts.len() - 1]) {
+            (Run::Upright(a), Run::Upright(b)) => Run::Upright(Upright {
+                at: a.at.clone(),
+                heights: [a.heights[0].clone(), b.heights[1].clone()],
+            }),
+            _ => Run::Legs(parts.iter().flat_map(|r| r.legs()).cloned().collect()),
+        };
         let whole = CrossingPiece {
             ends: name.ends(),
-            legs: legs.concat(),
+            run,
             ..*first
         };
         Some((x, whole))
@@ -895,6 +937,7 @@ impl WorkingCyl {
 }
 
 impl LateralCrossing {
+    /// Piece `i` of the curve: asked of a stretch with no end, which no ruling is.
     pub(crate) fn piece(&self, i: usize) -> &nacre_exact::cylinder_pair::Piece {
         let PairCurve::Curve { pieces, .. } = &self.curve else {
             unreachable!("a crossing has pieces")

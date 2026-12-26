@@ -541,8 +541,8 @@ fn a_pin_that_touches_a_windows_edges_is_answered_as_in_a_flat_wall() {
                                 got,
                                 Err(BoolError::Rejected {
                                     reason: RejectReason::SelfTouchingResult,
-                                    ..
-                                })
+                                    at: Some(crate::RejectWhere::Point(p)),
+                                }) if p.as_array()[1] == 0.0 && (p.as_array()[2] - 2.0).abs() == r
                             ),
                             "{name}: {got:?}"
                         );

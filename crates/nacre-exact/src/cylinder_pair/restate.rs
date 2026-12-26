@@ -3,8 +3,9 @@
 
 use super::chart::NEAR_WORK_BITS;
 use super::height::Conic;
-use super::{Arc, Branch, CurvePoint, Frame, Pair, PairCurve, PieceEnds, PointKind, Ruling};
+use super::{Arc, Branch, CurvePoint, Frame, Pair, PairCurve, PieceEnds, PointKind, Ruling, dot};
 use crate::{CylinderRat, NumDef, Orient};
+use num_traits::Signed;
 
 /// **The place of each point in `c`'s chart order** — the angle about its axis, the seam first,
 /// and on one ruling the height along its stated axis direction. The points are on `c`, no two
@@ -51,10 +52,14 @@ pub struct Restated {
 
 /// **The curve of `from` in the reading of `to`** — [`super::pair_curve`]'s answer for the two cylinders
 /// in one order and stated one way, against its answer for the same two surfaces in either order
-/// and stated any way. `None` where the two are not the same two surfaces, or their axes are
-/// parallel; both lists are empty where the two do not meet. Exact and total. A point several
-/// pieces end at is named once: were two of them to name it differently, the answer would be `None`
-/// rather than either.
+/// and stated any way. `None` where the two are not the same two surfaces; both lists are empty
+/// where the two do not meet. Exact and total. A point several pieces end at is named once: were two
+/// of them to name it differently, the answer would be `None` rather than either.
+///
+/// Parallel axes share rulings: each is a piece, in the order of the feet ([`PairCurve::Lines`]),
+/// found in the other reading by its angle there and run the same way where the two first cylinders'
+/// directions agree. No point of a ruling is the curve's own, so there is none to name. The rest is
+/// of the other curves.
 ///
 /// **A piece is found by one point of it.** Over `to`'s first cylinder the curve has two crossings
 /// a ruling, told apart by the sign of `∂F/∂z`, and an arc or two. Two arcs are there only where
@@ -95,6 +100,23 @@ fn restated(
     (pair_to, curve_to): (&Pair, &PairCurve),
     swapped: bool,
 ) -> Option<Restated> {
+    if let (PairCurve::Lines(feet), PairCurve::Lines(feet_to)) = (curve, curve_to) {
+        let same_way = dot(&pair.frame.m, &pair_to.frame.m).is_positive();
+        let ruling = |p: &[NumDef; 3]| pair_to.frame.ruling_of(p).0;
+        let there: Vec<Ruling> = feet_to.iter().map(ruling).collect();
+        let pieces = feet
+            .iter()
+            .map(|f| {
+                let at = ruling(f);
+                let k = there.iter().position(|r| r.about_seam(&at).is_eq())?;
+                Some((k, same_way))
+            })
+            .collect::<Option<_>>()?;
+        return Some(Restated {
+            pieces,
+            points: Vec::new(),
+        });
+    }
     let (
         PairCurve::Curve {
             points,

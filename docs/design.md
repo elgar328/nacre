@@ -1634,7 +1634,7 @@ doc). ops 에는 정책(깊이 패리티)과 문만 있고, 부호 술어는 `na
 — `ref_dir` 은 `Seg3::Arc` doc), 옆면의 향은 `push_walls` 의 주석, 감김은 `winding_sign_quarter_arcs` 라 사분각 배수 아닌
 호는 `ArcSweepNotQuarterTurn` 이다. 직선–호 꼭짓점 `Vertex::Pierce` 와 호–호 꼭짓점 `Vertex::CylinderPair` 의 이름은
 「원통의 진실」 6·7. 두 호 벽 사이의 옆 간선은 공유 룰링이고, 그런 솔리드를 받은 불리언은 입구에서 `CylinderPairEdge` 로
-거절한다 — 차트는 옆면의 룰링이 평면이 자른 것이라고 읽는다.
+거절한다 — 피연산자 옆면의 경계는 평면이 자른 것이라고 읽는다.
 
 ### 거절 분류
 
@@ -2031,24 +2031,24 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
 ### 룰링
 
 게이트가 기록한 (벽, 원통) 쌍(`WorkingCyl::draws_rulings`·`touches`·`SharedRuling`)에서 배열은 밴드를 잘린 원에서
-끊고(`split_rims`) 룰링 조각을 낸다(`arrangement::rulings::rulings_on_class`). 차트(`cyl_chart::chart_of`)는 그 조각을
-세로선(`ThetaSeg`)으로, 클래스의 자취를 선으로 얹는다(`cyl_chart` 의 모듈 doc).
+끊고(`split_rims`) 룰링 조각을 낸다(`arrangement::rulings::rulings_on_class`). 차트(`cyl_chart::chart_of`)는 그 조각과
+평행 축의 다른 원통이 긋는 룰링을 세로선(`ThetaSeg`)으로, 클래스의 자취를 선으로 얹는다(그 모듈 doc).
 
 - **할선 룰링 하나는 정거장 하나이고, 그 별은 그 선에 간선을 가진 반쪽 면 전부다** — 할선 벽들의 현, 그 선에서 끝나는
   다른 솔리드의 접선 벽, 같은 구간의 접선 룰링이 접혀 든 벽의 두 반쪽(`Station`·`Chart::slit_at`). 접선 룰링(제 벽의 것, 갈라지는
   접선의 칼날)은 할선 룰링이 같은 구간을 품으면 그 정거장에 접히고(한 구간 두 이름은 `events_of` 가 거절한다), 아니면 현 없는 제 별 —
-  벽의 두 반쪽 — 이다. 어느 쪽이든 반쪽 너머는 반쪽마다 그 쪽 벽 칸이 말한다(`ThetaSeg::beside` — 정거장에선 이웃 현의 바깥 칸과
+  벽의 두 반쪽 — 이다. 어느 쪽이든 반쪽 너머는 반쪽마다 그 쪽 벽 칸이 말한다(`WallRuling::beside` — 정거장에선 이웃 현의 바깥 칸과
   대조한다). 선을 품는 평면은 할선이거나 접선뿐이다. 공유 룰링은 할선
-  벽들에 면이 없는 높이에서도 차트의 정거장이다 — 차트는 곡면 전체에 선을 깔고 칸을 분류하며(Requicha 의 분류,
-  Mäntylä 의 이웃), 그 선에서 옆면이 끝나는지는 기록이 아니라 이 분류가 정한다.
+  벽들에 면이 없는 높이에서도 차트의 정거장이다 — 그 선에서 옆면이 끝나는지는 기록이 아니라 칸의 분류가 정한다(Requicha,
+  Mäntylä).
 - **옆면 위의 곡선은 룰링이거나 θ 의 그래프다** — 높이 순서 `quad::section_height_order`(래퍼
   `combinatorics::line_order`·`ChartPoint::order`), θ 순서 `circular_order_about_seam`(두 점을 같은 원 위에서 받지 않으므로 다른 벽의 룰링도,
   위치가 무리수(`√(r²−d²)`)인 오프셋 벽(`0 < d < r`)의 룰링도 같은 산술로 비교한다), 코너의 각
   순서 `chart_way_out`. 비스듬한 단면 선을 따라 끝나는 칸은 결과에 타원 간선을 남긴다(「원·호·조각」).
 - **한 룰링의 진술들은 서로의 끝에서 잘린 뒤 같은 조각끼리 접힌다**(`cut_lines_at_their_vertices`, `merge_rulings`) — 두
   피연산자가 한 룰링을 다른 높이로 진술해도 겹치는 구간은 한 간선이다.
-- 룰링의 끝은 언제나 선 위이고(`ThetaSeg::on`), 셀은 slab × 틈이다. 룰링 구간은 `rulings_on_class` 가 정하고 차트는
-  다시 계산하지 않는다. 이름은 `Chart::ruling_name` 한 번, 동일성은 `ruling_side`(`RulingCarrier::side`)다.
+- 룰링의 끝은 언제나 선 위이고(`ThetaSeg::on`), 셀은 slab × 틈이다. 벽의 룰링 구간은 `rulings_on_class`, 다른 원통의 것은 쌍의 기록이 정한다.
+  벽 룰링의 이름은 `Chart::ruling_name`, 동일성은 `RulingCarrier::side` 다.
 - **접선 룰링은 `side = 0` 이라는 «이름»이다**(`QuadRoot::Double`) — 따라오는 것: `tangent_codirected_turn`,
   `End::Uncovered`, `SegKind::Tangent`.
 
@@ -2066,7 +2066,8 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
   인 칸이 면이다 — `emit_faces` 와 한 규칙(`Chart::read_cell`). **한 옆면은 한 향이다**: 걸음은 안쪽을 남기는지가 같은 칸만 잇는다(`regions::regions`).
 - **차트의 선은 평면 단면이거나 다른 원통과의 교선의 가지다**(`cyl_chart::Line`). 가지는 제 호 위에만 서므로 칸의
   이웃은 틈 번호가 아니라 «사건의 생성선 위에서 한 점보다 넓은 높이를 나누는 칸»이고(`regions::across`), 딱지 대신
-  «건너면 상대 솔리드의 소속만 뒤집힌다»를 말한다(`Chart::read_cell`).
+  «건너면 상대 솔리드의 소속만 뒤집힌다»를 말한다(`Chart::read_cell`). 평행 축의 교선은 룰링이라 세로선이고
+  (`Vertical::Stretch`), 옆면은 거기서 늘 끝난다.
 - **두 옆면이 나누는 교선은 이름 붙은 점 사이의 구간, 이름은 하나다** — 낮은 클래스가 읽고 높은 쪽이 옮긴다. 이름 붙은 점
   (`NodeKind::PairPoint`)은 교선이 스스로 만나는 점과 평면 클래스가 두 옆면 위에서 지나는 점이다. 구간마다 간선 하나: 아무 점도 없는
   닫힌 조각은 닻 꼭짓점과 통째 경계(`Bound::Piece`), 나머지는 고리의 벽(`Wall::Piece`).

@@ -532,8 +532,8 @@ fn leaves_as_the_face_walks(
 /// the chart's rule ([`combinatorics::chart_way_out`]) with the heights of the lines read at the
 /// node just after it for a line leaving `+θ` and just before it for one leaving `−θ`
 /// ([`combinatorics::line_order`]). An edge's way is its wall's: an arc runs `+θ` where it runs
-/// counter-clockwise about the axis, a ruling up where it ascends; an arrival turned back runs the
-/// other way. `None` where no visit leaves by another's way and one cannot be read: the ring has an
+/// counter-clockwise about the axis, a ruling up where it ascends, whether a wall or a second cylinder
+/// draws it; an arrival turned back runs the other way. `None` where no visit leaves by another's way and one cannot be read: the ring has an
 /// edge no lateral has (`Wall::Plane`), or a height is asked and the cylinder is not in the table
 /// or the node has no exact point on it, or two lines of two planes are level beside it or cannot be
 /// ordered there. The point is computed only when two lines leaving one side are compared.
@@ -563,12 +563,21 @@ fn leaves_as_the_chart_walks(
         Wall::Ruling { .. } => Some(ChartWay::Down),
         Wall::Piece { name, forward } => {
             let (crossing, piece) = cyls.get(k)?.piece_named(name)?;
-            // The leg at the end the edge leaves by, or arrives by.
             let along = forward == piece.same;
+            // A part of a ruling runs up the axis.
+            if piece.run.upright().is_some() {
+                return Some(if along == leaving {
+                    ChartWay::Up
+                } else {
+                    ChartWay::Down
+                });
+            }
+            // The leg at the end the edge leaves by, or arrives by.
+            let legs = piece.run.legs();
             let leg = if along == leaving {
-                piece.legs.first()
+                legs.first()
             } else {
-                piece.legs.last()
+                legs.last()
             }?;
             let line = Line::Branch(crossing, leg.branch.upper);
             Some(if (leg.along == along) == leaving {

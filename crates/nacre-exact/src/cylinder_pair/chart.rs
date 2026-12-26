@@ -157,7 +157,7 @@ impl Frame {
     }
 
     /// The point `O + a·e₁ + b·e₂ + z·m`.
-    pub(super) fn point(&self, at: &Ruling, z: &NumDef) -> [NumDef; 3] {
+    pub fn point(&self, at: &Ruling, z: &NumDef) -> [NumDef; 3] {
         core::array::from_fn(|i| {
             rat_leaf(&self.o[i])
                 .add(&rat_leaf(&self.e1[i]).mul(&at.a))

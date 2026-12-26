@@ -80,7 +80,7 @@ fn mesh_volume(m: &Model, solids: &[Handle<Solid>]) -> f64 {
         .sum()
 }
 
-/// **A branch on a pipe and a drill across a bore, in all three operations.** Each result is valid,
+/// **A branch on a pipe, a drill across a bore and two rods side by side, in all three operations.** Each result is valid,
 /// measures and meshes to the volume the closed integral gives, moves and exports. What it does not
 /// take yet is said by name: another boolean.
 #[test]
@@ -89,9 +89,11 @@ fn a_solid_two_cylinders_cross_on_meshes_moves_and_exports() {
     let through = shared(r);
     let bar = |length: f64| PI * r * r * length;
     type Build = fn(&mut Model) -> [Handle<Solid>; 2];
+    // Two disks of radius 1 whose centres are 1 apart share this.
+    let lens = 2.0 * PI / 3.0 - 3.0f64.sqrt() / 2.0;
     // The name, the operands, their volumes and what they share, and how many bodies each of the
     // three operations leaves.
-    let rows: [(&str, Build, [f64; 3], [usize; 3]); 2] = [
+    let rows: [(&str, Build, [f64; 3], [usize; 3]); 3] = [
         (
             "a branch from a post's axis",
             |m| {
@@ -108,6 +110,17 @@ fn a_solid_two_cylinders_cross_on_meshes_moves_and_exports() {
             |m| [bored_block(m), rod(m, Axis::X, 0.5, 6.0, [-3, 0, 2])],
             [64.0 - 4.0 * PI, bar(6.0), bar(4.0) - through],
             [1, 1, 2],
+        ),
+        (
+            "two rods side by side",
+            |m| {
+                [
+                    rod(m, Axis::Z, 1.0, 4.0, [0; 3]),
+                    rod(m, Axis::Z, 1.0, 4.0, [1, 0, 2]),
+                ]
+            },
+            [4.0 * PI, 4.0 * PI, 2.0 * lens],
+            [1, 1, 1],
         ),
     ];
     for (name, build, [a, b, both], bodies) in rows {
@@ -131,8 +144,10 @@ fn a_solid_two_cylinders_cross_on_meshes_moves_and_exports() {
             assert!(near(mesh_volume(&m, &out)), "{row}, moved: want {want}");
             assert!(validate(&m).is_empty(), "{row}: {:?}", validate(&m));
             let step = nacre::step::to_step(&m, "").expect("the export");
-            assert!(
+            // Parallel axes share straight lines.
+            assert_eq!(
                 step.contains("B_SPLINE_CURVE"),
+                name != "two rods side by side",
                 "{row}: the curve is written"
             );
 

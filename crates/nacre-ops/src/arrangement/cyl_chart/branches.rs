@@ -62,7 +62,7 @@ impl Heights<'_, '_> {
             return None;
         };
         let x = &self.cyl.crossings[crossing];
-        Some((x, &x.pieces[piece].legs[leg]))
+        Some((x, &x.pieces[piece].run.legs()[leg]))
     }
 
     /// Lines `a` and `b` on the generator `g`, or just after it: `Equal` where they meet. At no
@@ -149,7 +149,7 @@ pub(super) fn rulings_of(cyl: &WorkingCyl, frame: &Frame) -> Vec<Ruling> {
     cyl.crossings
         .iter()
         .flat_map(|x| {
-            let ends = x.pieces.iter().flat_map(|p| &p.legs);
+            let ends = x.pieces.iter().flat_map(|p| p.run.legs());
             let ends = ends.filter_map(|l| l.ends.clone()).flatten();
             let held = x.named.iter().filter(|n| !n.planes.is_empty());
             ends.chain(held.map(|n| frame.ruling_of(&n.at).0))

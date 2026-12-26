@@ -53,7 +53,11 @@ pub(crate) enum BoundEdges {
 pub(crate) struct PieceLoop {
     /// The two cylinders, the face's own first.
     pub(crate) pair: nacre_exact::cylinder_pair::Pair,
+    /// The branches it runs through; none where the axes are parallel.
     pub(crate) branches: Vec<PieceBranch>,
+    /// Where they are, the part of a ruling it is. The parity's rays run along the axis, so none
+    /// crosses it: a point is on it or it says nothing.
+    pub(crate) upright: Option<crate::planes::Upright>,
 }
 
 /// One branch of a [`PieceLoop`]: over the rulings of `ends`, both included, the upper crossing with
@@ -73,13 +77,15 @@ impl PieceLoop {
         PieceLoop {
             pair: crossing.pair.clone(),
             branches: piece
-                .legs
+                .run
+                .legs()
                 .iter()
                 .map(|leg| PieceBranch {
                     upper: leg.branch.upper,
                     ends: leg.ends.clone(),
                 })
                 .collect(),
+            upright: piece.run.upright().cloned(),
         }
     }
 }

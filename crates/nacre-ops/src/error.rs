@@ -492,8 +492,8 @@ pub enum RejectReason {
     // `assembly::reconstruct` hands on), `nacre_topo::EdgeDecline::NoPiece` (a piece that is none
     // of the curve's) and `nacre_topo::EdgeDecline::Degenerate` (a rim the truth states and the
     // cache cannot build; two cylinders' curve it cannot build is `Self::CylinderPairContact`),
-    // mapped by `assembly::reconstruct::edge_refused`. An operand with an edge between two of its
-    // own cylinders is refused at the entry as `Self::CylinderPairEdge`. Nothing raises it.
+    // mapped by `assembly::reconstruct::edge_refused`. An operand with an edge or a vertex of two of
+    // its own cylinders is refused at the entry as `Self::CylinderPairEdge`. Nothing raises it.
     /// **The curve of a result edge could not be computed**, for a reason no earlier check names —
     /// for example two cylinders that do not meet on a line, one cylinder on both sides of the
     /// edge, or a rim (a circle or an ellipse) stated exactly whose `f64` curve cannot be built. A
@@ -506,23 +506,28 @@ pub enum RejectReason {
     /// the result: a closed one, or one between two vertices — where the curve crosses itself (two equal
     /// cylinders on crossing axes, or one that touches the other's side from inside at a point and
     /// passes through it beside), and where the plane of a flat face cuts it (a drill across a key seat
-    /// or a fillet, a branch cut short by a wall). What is refused:
+    /// or a fillet, a branch cut short by a wall). Two parallel cylinders share two straight lines, and
+    /// the edges are the parts of them on both side faces: two rods side by side, a bore into another.
+    /// What is refused:
     ///
     /// - a curve with a point, on both side faces, that the planes of two flat faces hold, wherever on
     ///   its plane each flat face lies: a drill whose side meets the shaft's just where a flat ends at
     ///   its cap;
     /// - a point of a flat face's plane where the curves of two such pairs meet;
-    /// - parallel axes, where the two cylinders share lines;
-    /// - side faces that touch where the two cylinders themselves only touch, at a point or along a
-    ///   line, whether or not the faces share a stretch elsewhere, and a curve so near a touch that the
-    ///   cylinders' `f64` numbers cannot tell the two apart;
+    /// - side faces that touch where the two cylinders themselves only touch: at a point, whether or not
+    ///   the faces share a stretch elsewhere, or along a stretch of a line, as two tangent rods side by
+    ///   side do; and a curve so near a touch that the cylinders' `f64` numbers cannot tell the two
+    ///   apart;
+    /// - parallel cylinders that are one in their `f64` numbers, one radius on one axis: what stands
+    ///   between them has no width there;
     /// - a round flat face, parallel to the other cylinder's axis, whose circle just reaches that
-    ///   one's side from inside — a boss on a shaft's flat, as wide as the flat; a pin inside a bore
-    ///   with its end's rim on the bore's side.
+    ///   one's side, from inside or out — a boss on a shaft's flat, as wide as the flat; a pin inside a
+    ///   bore with its end's rim on the bore's side — or ends on a line its plane touches the side
+    ///   along, for some operations: a hole drilled from outside up to a bore's wall.
     ///
-    /// Side faces that meet only where a flat face's plane cuts them — a drill whose end just reaches
-    /// a bore's side — build, unless the result touches itself there ([`Self::SelfTouchingResult`],
-    /// [`Self::NonManifoldVertex`]).
+    /// Side faces that meet only at other points a flat face's plane cuts — a pin that just touches the
+    /// edges of a window in a boss's side, tangent rods one on the other — build, unless the result
+    /// touches itself there ([`Self::SelfTouchingResult`], [`Self::NonManifoldVertex`]).
     ///
     /// Side faces on one cylinder surface are no pair, whichever operands have them and however each
     /// states the surface — another origin on the axis line, another axis sign or seam direction, a
@@ -540,9 +545,10 @@ pub enum RejectReason {
     /// it. Two faces of one solid (a plate's two fillets, a slot's two half cylinders) are not asked
     /// against each other.
     ///
-    /// Also the refusal of a pair the question cannot answer: a flat face that bounds one of the two
-    /// side faces and lies along a whole curve the two cylinders share, or a flat face whose plane
-    /// the kernel has no exact statement of in the world and cannot show apart from either cylinder.
+    /// Also the refusal of a pair the question cannot answer: a flat face whose plane holds a whole curve
+    /// the two cylinders share, or a line of parallel ones, wherever on its plane the face lies; or a
+    /// flat face whose plane the kernel has no exact statement of in the world and cannot show apart
+    /// from either cylinder.
     ///
     /// Also raised where a point the boolean computes is proved to stand on two cylinders'
     /// surfaces, or a straight edge to run along a line of both: the two surfaces meet there, though

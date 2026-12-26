@@ -113,7 +113,7 @@ impl Chart {
     /// **A tangent ruling folded into the station** — the wall's knife where the operation parts
     /// the material along the line, or its faces' own edge — puts both of the wall's halves in the
     /// star, each sector beyond a half read off the wall's cell beside the line
-    /// (`ThetaSeg::beside`) as well as off the chord next to it. The two disagreeing are labels the
+    /// (`WallRuling::beside`) as well as off the chord next to it. The two disagreeing are labels the
     /// arrangement wrote disagreeing (`LabelConflict`); the wall's cells do not say which lies on
     /// `+τ`, so the pairs are compared as sets. The box less the cylinder its caps touch, where its
     /// wall through the axis holds the line, is three bodies meeting on the lines only where both
@@ -122,7 +122,7 @@ impl Chart {
     /// **A tangent ruling** (`side == 0`) has no [`Station`] — no secant wall's ruling holds the
     /// line over its stretch, or it would have folded into that ruling's station — and its
     /// star is its wall's two halves, the tangent halves, and beyond each half the plane's far side
-    /// as the wall's cell on that side states it (`ThetaSeg::beside`) — each half's own, as a
+    /// as the wall's cell on that side states it (`WallRuling::beside`) — each half's own, as a
     /// secant station reads each tangent half's off the chord next to it. The room between the wall
     /// and the lateral is a cusp of no angle, so another plane through the line leaves it on the
     /// far side, between the wall's halves: a plane the gate draws no ruling of on this cylinder
@@ -175,6 +175,12 @@ impl Chart {
     /// the result's self-touch verdict asks it once the solids are known — the walls' edge inside
     /// the solid's own lateral (`assembly::self_touch`).
     ///
+    /// **Another cylinder's stretch** ([`Vertical::Stretch`]) is always one the lateral ends at. A
+    /// point inside it is on one side face of each solid and nothing else, and the other solid's
+    /// crosses this one there; a side face is kept by which side of the other solid it is on alone, so
+    /// one side of the stretch keeps it and the other does not, whatever the operation. `regions`
+    /// holds the answer to that: cells kept on both sides are refused.
+    ///
     /// `Err` when a label, a side or a station could not be read: the labels are formed for every
     /// ruling piece, a tangent one's two cells too, and every secant piece is a station, so their
     /// absence is the stages disagreeing. Every ruling is read, whether or not the walk uses its
@@ -188,10 +194,12 @@ impl Chart {
     ) -> Result<bool, RejectReason> {
         let stages = RejectReason::CylinderStagesDisagree;
         let keeps = |b: (bool, bool)| crate::draft::keep(kind, b.0, b.1);
+        let Some(seg) = self.theta[i].wall() else {
+            return Ok(true);
+        };
         // A tangent ruling (see the doc). The room is the lateral's outside, so the lateral keeps
         // its inside exactly where the room is not kept — read off one cell, by the premise below.
-        if self.theta[i].side == 0 {
-            let seg = &self.theta[i];
+        if seg.side == 0 {
             let (cells, axis_above) = wall_beside(jd, def, seg.wall, seg.beside)?;
             let keeps_outside = keeps(read_bits(&cells[0], axis_above));
             // Outside, the one spoke standing for every other plane through the line is the far
@@ -206,7 +214,7 @@ impl Chart {
             let far = |_: usize, ccw: bool| Ok(far_beside(cells, axis_above)[usize::from(!ccw)]);
             return lateral_ends(!keeps_outside, chords, halves, kind, far).map(|(ends, _)| ends);
         }
-        let st = self.theta[i].station.as_ref().ok_or(stages)?;
+        let st = seg.station.as_ref().ok_or(stages)?;
         if st
             .chords
             .iter()
@@ -363,7 +371,8 @@ impl Chart {
         // The symmetry is the chamber's: existence below is the rims' marks, and a ruling's own
         // marks are an instrument's field, so a wall says nothing there.
         let vertical = |i: usize, starts_here: bool| -> Option<(bool, bool)> {
-            let seg = self.theta.get(i)?;
+            // Another cylinder's stretch states no label, as a tangent ruling does not.
+            let seg = self.theta.get(i)?.wall()?;
             // A tangent station has no chamber behind it to read: the wall's faces end
             // there, and its `label` is `None` by design — said by the side, not inferred.
             if seg.side == 0 {
@@ -679,7 +688,7 @@ fn chord_side(near: bool, outward: bool, ccw: bool) -> bool {
     near ^ outward ^ ccw
 }
 
-/// **A tangent ruling's wall beside the line** — the wall's two cells there (`ThetaSeg::beside`)
+/// **A tangent ruling's wall beside the line** — the wall's two cells there (`WallRuling::beside`)
 /// and whether the cylinder's axis lies above the wall's plane, the side the cells' near bits are
 /// read on. `CylinderStagesDisagree` where either is missing.
 fn wall_beside(

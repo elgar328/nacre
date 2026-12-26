@@ -16,9 +16,9 @@
 
 use super::*;
 use crate::combinatorics::{Carrier, LateralLoop, NamedRing, StatedPoint};
-use crate::planes::{CrossingPiece, LateralCrossing, Leg, NamedPoint};
+use crate::planes::{CrossingPiece, LateralCrossing, Leg, NamedPoint, Run, Upright};
 use nacre_exact::cylinder_pair::{
-    Frame, Pair, PairCurve, PairMeet, PieceEnds, PointKind, exchanged, pair_curve,
+    CurvePoint, Frame, Pair, PairCurve, PairMeet, PieceEnds, PointKind, exchanged, pair_curve,
     plane_cylinder_pair,
 };
 use nacre_exact::{NumDef, Rat};
@@ -236,6 +236,16 @@ impl Reading {
         Reading { pair, curve }
     }
 
+    /// The part between two points of one ruling, `from` the lower of them on this cylinder's axis.
+    fn upright(&self, [from, to]: [&[NumDef; 3]; 2]) -> Upright {
+        let frame = self.pair.frame();
+        let (at, lo) = frame.ruling_of(from);
+        Upright {
+            at,
+            heights: [lo, frame.ruling_of(to).1],
+        }
+    }
+
     /// The legs of piece `i` from the point `ends[0]` to `ends[1]`, the way this reading runs it; the
     /// whole of it with no ends.
     fn legs(&self, i: usize, ends: Option<[&[NumDef; 3]; 2]>) -> Option<Vec<Leg>> {
@@ -317,7 +327,7 @@ pub(crate) fn whole_piece(pair: &Pair, curve: &PairCurve, local: usize) -> Cross
             PieceEnds::Open { from, to } => Some([from, to]),
             PieceEnds::Returns(at) => Some([at, at]),
         },
-        legs: reading.legs(local, None).expect("a whole piece"),
+        run: Run::Legs(reading.legs(local, None).expect("a whole piece")),
     }
 }
 
@@ -329,10 +339,13 @@ fn named_points(
     planes: &[(usize, [Rat; 4])],
     [a, b]: [&CylinderRat; 2],
 ) -> Option<Vec<NamedPoint>> {
-    let PairCurve::Curve { points, .. } = curve else {
-        return None;
+    let vertices: &[CurvePoint] = match curve {
+        PairCurve::Curve { points, .. } => points,
+        // A ruling has no vertex of its own, and only a plane cuts it.
+        PairCurve::Lines(_) => &[],
+        PairCurve::OneSurface => return None,
     };
-    let mut named: Vec<NamedPoint> = points
+    let mut named: Vec<NamedPoint> = vertices
         .iter()
         .map(|p| NamedPoint {
             at: p.at.clone(),
@@ -371,6 +384,9 @@ fn named_points(
 /// for a point where the two cylinders themselves only touch, which no plane names, or what cannot be
 /// read.
 fn stretches(both: &Both<'_>, low: &Reading, named: &[NamedPoint]) -> Option<Vec<CrossingPiece>> {
+    if let PairCurve::Lines(feet) = &low.curve {
+        return parts_of_rulings(both, low, feet, named);
+    }
     let PairCurve::Curve { points, pieces, .. } = &low.curve else {
         return None;
     };
@@ -427,9 +443,54 @@ fn stretches(both: &Both<'_>, low: &Reading, named: &[NamedPoint]) -> Option<Vec
                     place: i,
                     same: true,
                     ends,
-                    legs,
+                    run: Run::Legs(legs),
                 });
             }
+        }
+    }
+    Some(out)
+}
+
+/// [`stretches`] of two cylinders on parallel axes, whose curve is the rulings through `feet`: each
+/// ruling between two named points next to each other on it is on both faces or on neither past its
+/// ends, and its middle says which — where a face's boundary meets the ruling, a plane of the
+/// boundary does, at a named point. (A plane that holds the ruling names none and is refused before:
+/// [`named_points`].)
+///
+/// `None` where the two cylinders touch along the one ruling they share and both faces have a part of
+/// it. Faces that share points of it alone share no part, and there is none to refuse.
+fn parts_of_rulings(
+    both: &Both<'_>,
+    low: &Reading,
+    feet: &[[NumDef; 3]],
+    named: &[NamedPoint],
+) -> Option<Vec<CrossingPiece>> {
+    let frame = low.pair.frame();
+    let half = NumDef::from(Rat::new(1, 2).expect("a half"));
+    let stands: Vec<_> = named.iter().map(|n| frame.ruling_of(&n.at)).collect();
+    let mut out = Vec::new();
+    for (i, foot) in feet.iter().enumerate() {
+        let at = frame.ruling_of(foot).0;
+        let mut on: Vec<usize> = (0..named.len())
+            .filter(|&r| stands[r].0.about_seam(&at).is_eq())
+            .collect();
+        on.sort_by(|&a, &b| stands[a].1.cmp_value(&stands[b].1));
+        for w in on.windows(2) {
+            let up = low.upright([&named[w[0]].at, &named[w[1]].at]);
+            let middle = up.heights[0].add(&up.heights[1]).mul(&half);
+            if !both.hold(&frame.point(&up.at, &middle)).ok()? {
+                continue;
+            }
+            if feet.len() == 1 {
+                return None;
+            }
+            out.push(CrossingPiece {
+                local: i,
+                place: i,
+                same: true,
+                ends: Some([w[0], w[1]]),
+                run: Run::Upright(up),
+            });
         }
     }
     Some(out)
@@ -451,14 +512,36 @@ fn mirrored(
             let ends = p
                 .ends
                 .map(|[a, b]| (if same { [a, b] } else { [b, a] }).map(|r| &named[r].at));
+            let run = match &p.run {
+                Run::Legs(_) => Run::Legs(high.legs(local, ends)?),
+                Run::Upright(_) => Run::Upright(high.upright(ends?)),
+            };
             Some(CrossingPiece {
                 local,
                 same,
-                legs: high.legs(local, ends)?,
+                run,
                 ..*p
             })
         })
         .collect()
+}
+
+/// **Whether the `f64` numbers of two cylinders on parallel axes are one cylinder's**: one radius, and
+/// the axes no distance apart as those numbers compute it. What stands between two such side faces has
+/// no width in any number the result is drawn from.
+///
+/// It is asked of the pair and not of what an operation leaves, so a result with nothing of no width in
+/// it is refused with the rest: twins stacked end on end, less one another or in common, and two of one
+/// height, joined or in common. And it is no bound on how near two cylinders may be: twins a rounding
+/// apart on a leaning axis are told apart by the rounding of the distance, and radii one last place
+/// apart are two; those are read as any pair is, and the mesh may refuse what is left between them.
+fn one_in_f64(model: &Model, on: [Handle<nacre_topo::Surface>; 2]) -> bool {
+    let [Some(a), Some(b)] = on.map(|h| model.surface_cache(h).cylinder()) else {
+        return false;
+    };
+    let m = a.axis().direction();
+    let w = b.axis().origin() - a.axis().origin();
+    a.radius() == b.radius() && (w - m * w.dot(m)).norm() == 0.0
 }
 
 /// The crossings of `pairs`, each by the class it is recorded on: a crossing is read once, on the
@@ -498,6 +581,11 @@ fn crossings(
         let near = planes_near(&jd, [&cyls[i], &cyls[j]]).ok_or_else(contact)?;
         let defs = [&cyls[i].def, &cyls[j].def];
         let (low, high) = (Reading::of(defs[0], defs[1]), Reading::of(defs[1], defs[0]));
+        if matches!(low.curve, PairCurve::Lines(_))
+            && one_in_f64(model, [cyls[i].surf, cyls[j].surf])
+        {
+            return Err(contact());
+        }
         let named =
             std::sync::Arc::new(named_points(&asked, &low.curve, &near, defs).ok_or_else(contact)?);
         // A point of two plane classes is on their line too, by a name of its own.

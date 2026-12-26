@@ -4,7 +4,8 @@
 //! → emitted cells → **connected components** → the boundary of each component → the boundary's
 //! runs cut into the **neighbouring class's own pieces** (a rim's arcs between its cut nodes, a
 //! wall's ruling pieces) → cycles → a `Bound`. A cycle along another cylinder's curve is whole
-//! stretches of it, each from one named point to the next ([`along_stretch`]). A band, a panel, a
+//! stretches of it, each from one named point to the next ([`along_stretch`]; on a parallel axis a
+//! ruling, [`Vertical::Stretch`]). A band, a panel, a
 //! chain rim, a hole and a notched panel are one thing here: a component and its boundary cycles.
 //! There is no band / panel dispatch, no both-rims-cut rule and no run ladder — a per-interval
 //! vocabulary cannot spell a region that crosses a line transversally in one slab and ends on it in
@@ -30,7 +31,7 @@
 //! keeps the lateral's edges welded to the faces beside them, and what the refused corner
 //! violated.
 
-use super::{Cell, CellRead, Chart};
+use super::{Cell, CellRead, Chart, Vertical};
 use crate::arrangement::Curved;
 use crate::combinatorics::Wall;
 use crate::combinatorics::{ChartWay, NodeId, chart_way_out};
@@ -120,7 +121,7 @@ fn way_out(chart: &Chart, came: Edge, outs: impl Iterator<Item = Edge>) -> Optio
 /// along a ruling the wall's pieces do not tile, a cycle whose pieces do not chain, a component
 /// with no outer cycle, a run along an uncut rim — or a rim cut at one node — that is not the whole
 /// circle, a cycle whose arc units are not a whole number of turns, the lateral kept on both sides
-/// of a station it ends at (`ChordSays::NoPiece`), a cycle whose way out is an edge another cycle
+/// of a station it ends at (`ChordSays::NoPiece`, or another cylinder's ruling), a cycle whose way out is an edge another cycle
 /// already took. What the walk cannot spell is
 /// named where it fires: wrapping cycles other than one lower and one upper (`ArcBoundNotYet`).
 fn split_disagrees() -> BoolError {
@@ -226,14 +227,17 @@ pub(crate) fn regions(
     // and `slit_at` reads it as one the lateral does not cross. Cells kept on both its sides at a
     // height they share would be the lateral crossing it after all — the premise broken, refused
     // rather than walked through. A cell whose two walls are this one station (the circle opened there
-    // alone) lies on both its sides.
+    // alone) lies on both its sides. A stretch another cylinder draws is one too: the other solid's
+    // lateral crosses this one there, and one side of it alone is kept.
     for (j, seg) in chart.theta.iter().enumerate() {
-        let no_piece = seg.station.as_ref().is_some_and(|st| {
-            st.chords
-                .iter()
-                .any(|c| matches!(c.says, super::ChordSays::NoPiece))
+        let one_sided = seg.wall().is_none_or(|w| {
+            w.station.as_ref().is_some_and(|st| {
+                st.chords
+                    .iter()
+                    .any(|c| matches!(c.says, super::ChordSays::NoPiece))
+            })
         });
-        if !no_piece {
+        if !one_sided {
             continue;
         }
         let kept_on_both = (0..cells.len()).filter(|&ci| emitted[ci]).any(|ci| {
@@ -445,7 +449,7 @@ fn stretch_of(
     else {
         return None;
     };
-    let along = crossings[crossing].pieces[piece].legs[leg].along;
+    let along = crossings[crossing].pieces[piece].run.legs()[leg].along;
     Some((crossing, piece, ccw == along))
 }
 
@@ -665,7 +669,7 @@ pub(crate) fn faces(
                     Edge::Ruling { station, up, .. } => {
                         // The run's two heights on the station's generator, lower first.
                         let (h_lo, h_hi) = if up { (ca.1, cb.1) } else { (cb.1, ca.1) };
-                        // The station's rulings are the event's; each piece states its own wall.
+                        // The station's rulings are the event's; each states what draws it.
                         let h = |l: usize| chart.height(station, l);
                         let mut segs: Vec<usize> = chart.events[station]
                             .rulings
@@ -694,6 +698,20 @@ pub(crate) fn faces(
                         };
                         for j in ordered {
                             let [e0, e1] = chart.theta[j].end;
+                            if let Vertical::Stretch { crossing, piece } = chart.theta[j].by {
+                                let x = &crossings[crossing];
+                                let piece = &x.pieces[piece];
+                                let mut cyls = [k, x.other];
+                                cyls.sort_unstable();
+                                pieces.push(Piece {
+                                    wall: Wall::Piece {
+                                        name: PieceName::new(cyls, piece.place, piece.ends),
+                                        forward: up == piece.same,
+                                    },
+                                    ends: if up { (e0, e1) } else { (e1, e0) },
+                                });
+                                continue;
+                            }
                             let (wall, sd) = chart.ruling_name(jd, k, def, j).or_reject()?;
                             pieces.push(Piece {
                                 wall: Wall::Ruling {

@@ -909,9 +909,10 @@ impl<'a> ChartPoint<'a> {
 /// it is above `x` and `θ_x` is in its span — with a span end exactly at `θ_x` counted by the end
 /// the arc *leaves upward* (`+θ`): `lo` counts, `hi` does not
 /// ([`nacre_geom::intersect::ray_step_crossing`]`(Zero, ±, ±)`), and the ruling at that corner
-/// runs along the ray and never counts. A **branch** of a piece of two cylinders' curve is an arc of its
-/// own height, counted the same way. A **ruling** piece is crossed by nothing; `x` on it is
-/// the boundary — asked first whether `x` is on the ruling's line at all, so its ends' heights are
+/// runs along the ray and never counts. A **branch** of a piece of two cylinders' curve is an arc of
+/// its own height, counted the same way; on parallel axes the piece is a part of a ruling, crossed by
+/// nothing and asked for `x` on it ([`OnLateral::on_upright`]). A **ruling** piece is crossed by
+/// nothing; `x` on it is the boundary — asked first whether `x` is on the ruling's line at all, so its ends' heights are
 /// read only for a point on it. Every comparison is one the arrangement already owns: a height by
 /// the one order of two sections ([`ChartPoint::order`] — a rim's or an arc's plane, a ruling end's
 /// section [`section_of`]), `θ` by [`arc_span`], a ruling by its own carrier
@@ -928,7 +929,7 @@ impl<'a> ChartPoint<'a> {
 /// equality: at an arc's end, or on a ruling's line by no plane of its name, it cannot say. A closed
 /// arc asks no `θ` — every point of its circle counts, its node included.
 ///
-/// `OnBoundary` = `x` on a rim, an arc or a ruling of the face. `Err` is why it could not say: a
+/// `OnBoundary` = `x` on a rim, an arc, a ruling or a piece of the face. `Err` is why it could not say: a
 /// curve or an arc end with no world statement — the gate's silence, or a value past `Rat`
 /// ([`crate::planes::WorkingPlane::world_absent`]); a point that needed its generator and has none
 /// ([`ChartPoint::missing`]); a box that cannot part a point from an arc's end or a ruling's line
@@ -953,6 +954,11 @@ pub(crate) fn loop_parity(
                 Equal => return Ok(RingSide::OnBoundary),
             },
             LateralLoop::Piece(piece) => {
+                if let Some(up) = &piece.upright
+                    && x.on_upright(def, up)?
+                {
+                    return Ok(RingSide::OnBoundary);
+                }
                 for branch in &piece.branches {
                     match x.about_branch(def, &piece.pair, branch)? {
                         None | Some((_, Greater)) => {}
@@ -1071,6 +1077,24 @@ pub(crate) trait OnLateral {
         pair: &nacre_exact::cylinder_pair::Pair,
         branch: &PieceBranch,
     ) -> Result<Option<(ArcSpan, core::cmp::Ordering)>, RejectReason>;
+
+    /// Is the point on `up`, its ends included? `up` is as `def` reads it.
+    fn on_upright(
+        &self,
+        def: &nacre_topo::CylinderRat,
+        up: &crate::planes::Upright,
+    ) -> Result<bool, RejectReason>;
+}
+
+/// [`OnLateral::on_upright`] of a point stated: on the ruling `at`, at the height `z`.
+pub(super) fn upright_holds(
+    up: &crate::planes::Upright,
+    at: &nacre_exact::cylinder_pair::Ruling,
+    z: &nacre_exact::NumDef,
+) -> bool {
+    at.about_seam(&up.at).is_eq()
+        && z.cmp_value(&up.heights[0]).is_ge()
+        && z.cmp_value(&up.heights[1]).is_le()
 }
 
 /// The point the pierce name `n` stands for, exactly or as its box.
@@ -1209,6 +1233,19 @@ impl OnLateral for ChartPoint<'_> {
         )
         .map(|o| Some((span, o)))
         .ok_or(RejectReason::CylinderStagesDisagree)
+    }
+
+    fn on_upright(
+        &self,
+        def: &nacre_topo::CylinderRat,
+        up: &crate::planes::Upright,
+    ) -> Result<bool, RejectReason> {
+        let (line, s) = self
+            .generator()
+            .ok_or_else(|| self.missing().unwrap_or(RejectReason::WitnessNotRational))?;
+        let frame = nacre_exact::cylinder_pair::Frame::new(def);
+        let (at, z) = frame.ruling_of(&line.stated_at(s));
+        Ok(upright_holds(up, &at, &z))
     }
 }
 

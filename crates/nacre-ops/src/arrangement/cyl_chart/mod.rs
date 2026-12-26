@@ -18,10 +18,11 @@
 //! A curve on the lateral is a ruling (θ fixed) or a graph over θ: a plane not along the axis
 //! meets the cylinder in `z(θ) = a + b·cosθ + c·sinθ`, a circle at one height when it is across
 //! the axis. A branch of the curve another cylinder shares with this one is a graph over the θ of
-//! its arc. The chart's **lines** are those two ([`Line`]), and all it asks of two of them is which is
-//! higher on a generator ([`combinatorics::line_order`] for two sections, [`branches`] where one is
-//! a branch); a slab's order and a generator's heights hold the answers ([`Chart::slabs`],
-//! [`Event::height`]). The population gate
+//! its arc, and where the two axes are parallel the curve is two rulings, drawn by no plane
+//! ([`Vertical::Stretch`]). The chart's **lines** are the graphs, sections and branches ([`Line`]),
+//! and all it asks of two of them is which is higher on a generator ([`combinatorics::line_order`]
+//! for two sections, [`branches`] where one is a branch); a slab's order and a generator's heights
+//! hold the answers ([`Chart::slabs`], [`Event::height`]). The population gate
 //! (`planes`) sorts every `(plane class, cylinder class)` pair into five, and three leave a mark
 //! on the lateral:
 //!
@@ -57,7 +58,7 @@
 //! carrying no label (the seated face states the piece itself, `SegKind::Tangent`), which the cell
 //! reader takes as «the face ends here» and the vertical-answer assertion exempts. It has no
 //! chord: the wall's halves along `±τ` are the spokes of its star, and beyond each half the cell
-//! beside the line on that side (`ThetaSeg::beside`) says what the sector there holds — so two
+//! beside the line on that side (`WallRuling::beside`) says what the sector there holds — so two
 //! laterals each ending on their own tangent wall from either side of one ruling are cut there
 //! when the material meets on the line alone ([`Chart::slit_at`]). And a third
 //! reading: when the *other* solid's plane runs through the axis, one of its two verticals **is**
@@ -109,12 +110,50 @@ pub(crate) use census::*;
 pub(crate) use emit::*;
 pub(crate) use read_cell::*;
 
-/// One **vertical** segment: a ruling, and the axis interval it spans.
+/// One **vertical** segment: a ruling, and the axis interval it spans — by `L`, what draws it.
 ///
-/// Carried straight from [`RulingExtent`](crate::arrangement::RulingExtent) — the plane pass decides this and the chart must not
-/// decide it again.
+/// Decided before the chart, which must not decide it again: a wall's by the plane pass
+/// ([`RulingExtent`](crate::arrangement::RulingExtent)), another cylinder's by the pair's record
+/// ([`WorkingCyl::crossings`]).
 #[derive(Clone, Debug)]
-pub(crate) struct ThetaSeg {
+pub(crate) struct ThetaSeg<L = Vertical> {
+    /// The piece's own two nodes, the lower first: the θ **order** is asked of these
+    /// (`circular_order_about_seam` via `combinatorics::theta_groups`), never of a coordinate.
+    pub(crate) end: [combinatorics::NodeId; 2],
+    /// The chart lines its two ends lie on — indices into [`Chart::lines`], the lower first. Read
+    /// off the ends' names: a ruling ends where a plane of its end's name meets it, and that plane
+    /// is a line of the chart.
+    pub(crate) on: [usize; 2],
+    /// What draws it.
+    pub(crate) by: L,
+}
+
+/// What draws a vertical segment.
+#[derive(Clone, Debug)]
+pub(crate) enum Vertical {
+    /// A plane along the axis.
+    Wall(WallRuling),
+    /// The other solid's cylinder, on a parallel axis: the stretch `piece` of the class's `crossing`
+    /// ([`WorkingCyl::crossings`]). No plane holds it — a plane that does is refused with the pair —
+    /// and the two side faces cross there, so that solid's membership turns over across it. It
+    /// states no label: what a cell beside it is, the lines at its ends say.
+    Stretch { crossing: usize, piece: usize },
+}
+
+impl ThetaSeg {
+    /// The wall whose ruling this is; `None` for another cylinder's stretch.
+    pub(crate) fn wall(&self) -> Option<&WallRuling> {
+        match &self.by {
+            Vertical::Wall(w) => Some(w),
+            Vertical::Stretch { .. } => None,
+        }
+    }
+}
+
+/// The ruling a plane along the axis draws.
+#[derive(Clone, Debug)]
+pub(crate) struct WallRuling {
+    /// The plane's class.
     pub(crate) wall: usize,
     /// The ruling's side on its wall — `0` a **tangent** ruling: a line the wall's faces end on
     /// (its own tangent edge, or its knife where the operation parts the material there), with no
@@ -122,13 +161,6 @@ pub(crate) struct ThetaSeg {
     /// wall's ruling holds as well it folds into that ruling's station
     /// ([`Station::tangent_rulings`]) and is no segment of its own.
     pub(crate) side: i8,
-    /// The piece's own two pierce nodes: the θ **order** is asked of these
-    /// (`circular_order_about_seam` via `combinatorics::theta_groups`), never of a coordinate.
-    pub(crate) end: [combinatorics::NodeId; 2],
-    /// The chart lines its two ends lie on — indices into [`Chart::lines`], the lower first. Read
-    /// off the ends' names: a ruling ends where a plane of its end's name meets it, and that plane
-    /// is a line of the chart.
-    pub(crate) on: [usize; 2],
     /// **The chart's vertical answer** — the label of the cell this ruling borders inside the
     /// cylinder, carried straight from [`RulingExtent::label`](crate::arrangement::RulingExtent::label). The horizontal lines' answers are
     /// `DiskLabels`/`ArcLabels`; this is the half they do not carry, and [`Chart::read_cell`] reads
@@ -156,7 +188,7 @@ pub(crate) struct ThetaSeg {
     pub(crate) station: Option<Station>,
 }
 
-/// **The secant walls of one station** — see [`ThetaSeg::station`].
+/// **The secant walls of one station** — see [`WallRuling::station`].
 #[derive(Clone, Debug)]
 pub(crate) struct Station {
     /// **The walls in chord order.** Inside the cylinder every secant plane through the line runs
@@ -200,7 +232,7 @@ pub(crate) struct Station {
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TangentRuling {
     pub(crate) wall: usize,
-    /// The wall's two cells beside the line ([`ThetaSeg::beside`]).
+    /// The wall's two cells beside the line ([`WallRuling::beside`]).
     pub(crate) beside: Option<[Label; 2]>,
 }
 
@@ -217,7 +249,7 @@ pub(crate) struct Chord {
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum ChordSays {
     /// A ruling piece over the same interval, end for end: its labels inside and outside the
-    /// cylinder — [`ThetaSeg::label`] and [`ThetaSeg::outer`] of that piece.
+    /// cylinder — [`WallRuling::label`] and [`WallRuling::outer`] of that piece.
     Piece {
         label: Option<Label>,
         outer: Option<Label>,
@@ -240,7 +272,7 @@ pub(crate) enum Line {
     /// The section of a plane class, over every ruling.
     Section(usize),
     /// One leg of a stretch of the curve this cylinder shares with another
-    /// ([`crate::planes::CrossingPiece::legs`]) — by the class's crossing ([`WorkingCyl::crossings`])
+    /// ([`crate::planes::Run::Legs`]) — by the class's crossing ([`WorkingCyl::crossings`])
     /// and the stretch's place in it.
     Branch {
         crossing: usize,
@@ -367,9 +399,10 @@ impl Chart {
     /// **The cells**: every slab crossed with every gap between its lines, gap by gap (lowest
     /// first), slab by slab within a gap.
     ///
-    /// **Every ruling ends on a line** — a ruling's node is named `[wall, other plane]`, and the
-    /// other plane meets the lateral there, so it is a line ([`chart_of`] reads which). So a ruling
-    /// standing at an event spans a gap whole or not at all.
+    /// **Every ruling ends on a line** — a wall's ruling ends at a node named `[wall, other plane]`,
+    /// another cylinder's at a point a plane holds, and that plane meets the lateral there, so it is a
+    /// line ([`line_at`] reads which). So a ruling standing at an event spans a gap whole or not at
+    /// all.
     pub(crate) fn cells(&self) -> Vec<Cell> {
         let n = self.events.len();
         let mut out = Vec::new();
@@ -458,7 +491,7 @@ impl Chart {
             .expect("the line runs over this slab")
     }
 
-    /// A ruling's **name** — `(wall class, side)`, the key the panel join on the other side of
+    /// A wall's ruling's **name** — `(wall class, side)`, the key the panel join on the other side of
     /// the census builds the same way ([`ruling_side_of`]). Derived from the segment rather than
     /// stored beside it.
     pub(crate) fn ruling_name(
@@ -469,7 +502,8 @@ impl Chart {
         i: usize,
     ) -> Result<RulingName, RejectReason> {
         let t = &self.theta[i];
-        Ok((t.wall, ruling_side_of(jd, k, def, t.wall, t.end[0])?))
+        let wall = t.wall().ok_or(RejectReason::CylinderStagesDisagree)?.wall;
+        Ok((wall, ruling_side_of(jd, k, def, wall, t.end[0])?))
     }
 }
 
@@ -534,7 +568,7 @@ pub(crate) fn chart_of(
     let mut lines: Vec<Line> = sections.iter().copied().map(Line::Section).collect();
     for (crossing, x) in cyls[k].crossings.iter().enumerate() {
         for (piece, p) in x.pieces.iter().enumerate() {
-            lines.extend((0..p.legs.len()).map(|leg| Line::Branch {
+            lines.extend((0..p.run.legs().len()).map(|leg| Line::Branch {
                 crossing,
                 piece,
                 leg,
@@ -555,27 +589,58 @@ pub(crate) fn chart_of(
     // **A ruling's ends are on lines, read off their names**: the plane of an end's name that is a
     // line is where the ruling stops. A ruling piece states its ends in ascending axis order, so
     // ends that are not — or are level — are the stages disagreeing.
-    let mut theta: Vec<ThetaSeg> = Vec::new();
+    let mut walls: Vec<ThetaSeg<WallRuling>> = Vec::new();
     for r in curved.rulings.get(&k).map_or(&[][..], Vec::as_slice) {
         let on = [line_of(r.end[0])?, line_of(r.end[1])?];
         let at = generator(jd, &cyls[k], k, r.end)?;
         if height(on[0], on[1], &at)? != Ordering::Less {
             return Err(reject(RejectReason::CylinderStagesDisagree));
         }
-        theta.push(ThetaSeg {
-            wall: r.wall,
-            side: r.side,
+        walls.push(ThetaSeg {
             end: r.end,
             on,
-            label: r.label,
-            outer: r.outer,
-            beside: r.beside,
-            #[cfg(test)]
-            marks: r.marks.clone(),
-            station: None,
+            by: WallRuling {
+                wall: r.wall,
+                side: r.side,
+                label: r.label,
+                outer: r.outer,
+                beside: r.beside,
+                #[cfg(test)]
+                marks: r.marks.clone(),
+                station: None,
+            },
         });
     }
-    let theta = stations_of_lines(jd, cyls, k, theta, &height)?;
+    let mut theta: Vec<ThetaSeg> = stations_of_lines(jd, cyls, k, walls, &height)?
+        .into_iter()
+        .map(|ThetaSeg { end, on, by }| ThetaSeg {
+            end,
+            on,
+            by: Vertical::Wall(by),
+        })
+        .collect();
+    // The rulings another cylinder draws, each between the two named points the pair's record gives it,
+    // the lower on this axis first — held to that as a wall's ends are.
+    for (crossing, x) in cyls[k].crossings.iter().enumerate() {
+        for (piece, p) in x.pieces.iter().enumerate() {
+            let (Some(_), Some(ends)) = (p.run.upright(), p.ends) else {
+                continue;
+            };
+            let mut on_two = [k, x.other];
+            on_two.sort_unstable();
+            let [a, b] = ends.map(|r| combinatorics::NodeId::pair_point(on_two, r));
+            let end = if p.same { [a, b] } else { [b, a] };
+            let on = [line_of(end[0])?, line_of(end[1])?];
+            if height(on[0], on[1], &generator(jd, &cyls[k], k, end)?)? != Ordering::Less {
+                return Err(reject(RejectReason::CylinderStagesDisagree));
+            }
+            theta.push(ThetaSeg {
+                end,
+                on,
+                by: Vertical::Stretch { crossing, piece },
+            });
+        }
+    }
     events_of(jd, k, theta, curved, &sections, &heights)
 }
 
@@ -608,6 +673,10 @@ fn generator(
 /// the ruling too), and it carries at most one line unless two lines meet there, where either is
 /// the place. A name with no line is width where a plane has no world statement and the stages
 /// disagreeing otherwise.
+///
+/// A named point of two cylinders is on the section of a plane that holds it, or on the leg of a
+/// stretch that ends at it. With neither, two side faces touch in the middle of the ruling, where no
+/// line of the chart is: `CylinderPairContact`.
 fn line_at(
     jd: &Judge<'_, WorkingPlane>,
     cyl: &WorkingCyl,
@@ -616,6 +685,18 @@ fn line_at(
 ) -> Result<usize, BoolError> {
     let stages = || reject(RejectReason::CylinderStagesDisagree);
     if let combinatorics::NodeKind::PairPoint { cyls, rank } = n.kind() {
+        let section = cyl
+            .crossings
+            .iter()
+            .find(|x| cyls.contains(&x.other))
+            .and_then(|x| x.named.get(rank))
+            .and_then(|p| {
+                let on = |c: &usize| lines.iter().position(|&l| l == Line::Section(*c));
+                p.planes.iter().find_map(on)
+            });
+        if let Some(l) = section {
+            return Ok(l);
+        }
         // Every leg that ends at the point stands at one height there.
         return lines
             .iter()
@@ -640,7 +721,7 @@ fn line_at(
                 }
                 cyls.contains(&x.other)
                     && (leg == 0 && ends[0] == rank
-                        || leg + 1 == last.legs.len() && ends[1] == rank)
+                        || leg + 1 == last.run.legs().len() && ends[1] == rank)
             })
             .ok_or_else(|| reject(RejectReason::CylinderPairContact));
     }
@@ -661,8 +742,8 @@ fn line_at(
 /// **The chart's events** — every ruling's station, every node a rim is cut at and every point two
 /// lines cross or touch at, grouped by θ ([`combinatorics::theta_groups`]), each with the lines'
 /// heights on it. A generator carries one
-/// ruling name: two would be two stations on one line, refused as the one point under two names it
-/// is (`CoincidentNodes`). A rim's nodes stand at distinct events in the rim's own order — two at
+/// ruling name at a height: two names over one stretch are refused, as one point under two names
+/// (`CoincidentNodes`) where they are not one name twice. A rim's nodes stand at distinct events in the rim's own order — two at
 /// one event are that point again.
 #[allow(clippy::too_many_lines)]
 fn events_of(
@@ -788,19 +869,27 @@ fn events_of(
         }
         // **One stretch of a generator, one name.** Rulings of several walls may stand on one
         // generator between different lines; two over one stretch are one line under two names
-        // (`CoincidentNodes`) — or, one wall's, a piece the split cut twice.
+        // (`CoincidentNodes`) — or, one wall's, a piece the split cut twice. A wall and another
+        // cylinder over one stretch are two names too, and the pair rule refuses the plane first
+        // ([`Vertical::Stretch`]).
         for (x, &i) in rulings.iter().enumerate() {
             for &j in &rulings[x + 1..] {
                 let ([a0, a1], [b0, b1]) = (theta[i].on, theta[j].on);
                 if h[a0] < h[b1] && h[b0] < h[a1] {
-                    let name = |j: usize| -> Result<RulingName, BoolError> {
-                        let t = &theta[j];
-                        Ok((
-                            t.wall,
-                            ruling_side_of(jd, k, def, t.wall, t.end[0]).or_reject()?,
-                        ))
+                    let one_name = match (theta[i].wall(), theta[j].wall()) {
+                        (Some(a), Some(b)) => {
+                            let name = |w: &WallRuling, t: &ThetaSeg| -> Result<_, BoolError> {
+                                let side = ruling_side_of(jd, k, def, w.wall, t.end[0]);
+                                Ok((w.wall, side.or_reject()?))
+                            };
+                            name(a, &theta[i])? == name(b, &theta[j])?
+                        }
+                        // Two side faces of the other solid through one stretch: it has an edge of
+                        // two cylinders there or touches itself, and is no operand.
+                        (None, None) => true,
+                        _ => false,
                     };
-                    return Err(reject(if name(i)? == name(j)? {
+                    return Err(reject(if one_name {
                         RejectReason::CylinderStagesDisagree
                     } else {
                         RejectReason::CoincidentNodes
@@ -884,9 +973,9 @@ fn stations_of_lines(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[WorkingCyl],
     k: usize,
-    theta: Vec<ThetaSeg>,
+    theta: Vec<ThetaSeg<WallRuling>>,
     height: &impl Fn(usize, usize, &branches::Generator) -> Result<Ordering, BoolError>,
-) -> Result<Vec<ThetaSeg>, BoolError> {
+) -> Result<Vec<ThetaSeg<WallRuling>>, BoolError> {
     let undecided = || reject(RejectReason::WitnessNotRational);
     let cyl = &cyls[k];
     let records: Vec<&crate::planes::SharedRuling> = cyl
@@ -925,7 +1014,7 @@ fn stations_of_lines(
         if gone[i] || stations[i].is_some() {
             continue;
         }
-        let (wall, side) = (theta[i].wall, theta[i].side);
+        let (wall, side) = (theta[i].by.wall, theta[i].by.side);
         // A tangent ruling has no chord: the wall's faces end there, and no secant wall runs
         // through it — over a stretch one does, the secant's station folds it in below. Nor does a
         // two-secant record name its class — a class tangent to the cylinder is no secant of it.
@@ -956,8 +1045,8 @@ fn stations_of_lines(
             wall,
             side,
             says: ChordSays::Piece {
-                label: theta[i].label,
-                outer: theta[i].outer,
+                label: theta[i].by.label,
+                outer: theta[i].by.outer,
             },
         }];
         // Two pieces on one line overlap where each starts below the other's top, on that generator
@@ -977,7 +1066,7 @@ fn stations_of_lines(
         };
         for &(q, qs, _) in &partners {
             let on_line =
-                |j: usize| !gone[j] && j != i && theta[j].wall == q && theta[j].side == qs;
+                |j: usize| !gone[j] && j != i && theta[j].by.wall == q && theta[j].by.side == qs;
             let says = match (0..theta.len()).find(|&j| on_line(j) && theta[j].end == theta[i].end)
             {
                 Some(j) => {
@@ -986,8 +1075,8 @@ fn stations_of_lines(
                         wall: q,
                         side: qs,
                         says: ChordSays::Piece {
-                            label: theta[j].label,
-                            outer: theta[j].outer,
+                            label: theta[j].by.label,
+                            outer: theta[j].by.outer,
                         },
                     });
                     continue;
@@ -1025,12 +1114,12 @@ fn stations_of_lines(
             } else {
                 sr.line.0
             };
-            let on_line = |j: usize| !gone[j] && theta[j].wall == t && theta[j].side == 0;
+            let on_line = |j: usize| !gone[j] && theta[j].by.wall == t && theta[j].by.side == 0;
             match (0..theta.len()).find(|&j| on_line(j) && theta[j].end == theta[i].end) {
                 Some(j) => {
                     tangent_rulings.push(TangentRuling {
                         wall: t,
-                        beside: theta[j].beside,
+                        beside: theta[j].by.beside,
                     });
                     gone[j] = true;
                 }
@@ -1043,9 +1132,9 @@ fn stations_of_lines(
         let tangent = tangent_ends(jd, cyls, k, &tangents, theta[i].end)?;
         let keep = *members
             .iter()
-            .min_by_key(|&&j| theta[j].wall)
+            .min_by_key(|&&j| theta[j].by.wall)
             .expect("the piece itself is a member");
-        debug_assert!(theta[keep].side != 0, "a station kept a tangent ruling");
+        debug_assert!(theta[keep].by.side != 0, "a station kept a tangent ruling");
         for &j in &members {
             gone[j] = j != keep;
         }
@@ -1061,7 +1150,7 @@ fn stations_of_lines(
         .zip(gone)
         .filter(|(_, g)| !g)
         .map(|((mut seg, st), _)| {
-            seg.station = st;
+            seg.by.station = st;
             seg
         })
         .collect())

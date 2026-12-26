@@ -30,7 +30,7 @@
 //! a frame restates, one of them with the axis written at another length. A motion that folds back
 //! to no motion at all is one statement.
 
-use super::scoreboard::{OPS, Want, check, counted, refused, run};
+use super::scoreboard::{OPS, Op, Want, check, counted, refused, run};
 use super::*;
 use crate::{Edge2d, Ring2d};
 use nacre_exact::Rat;
@@ -1377,8 +1377,8 @@ fn a_half_pin_lying_on_the_slab_under_the_bore(
 /// A plate on `z ∈ [2, 3]` bored by the unit circle, a slab under it and under that, on
 /// `z ∈ [0, 1]`, a pin of radius `0.5` about `(1.2, 0)`; and the half disk on `x ≥ 0`, one high.
 /// The small pin's lateral crosses the unit circle near `(1, 0)`, inside the half's arc and off
-/// its complement — two lateral faces of different solids that meet, which the pair rule reads
-/// off the half's arc about the class's axis.
+/// its complement — two lateral faces of different solids that meet, which the pair rule is asked
+/// of where the half's arc about the class's axis says they may.
 fn a_small_pin_under_the_bore_and_the_half(
     m: &mut Model,
     a: Says,
@@ -1433,8 +1433,8 @@ fn outcome(m: &Model, got: &super::scoreboard::BoolResult) -> String {
 /// **What the gate reads off a restated row answers as under one handle** — four pairs whose
 /// first solid's lateral on the shared cylinder is a bore's, whole and away from the contact, so
 /// where its other faces meet the second solid's lateral the gate's reading of the second's row is
-/// what the answer rests on: the arc about the class's axis (a second cylinder crossing it, the
-/// pair rule's refusal), the range along the axis and the stretches on a tangent line (a slab the
+/// what the answer rests on: the arc about the class's axis (a second cylinder crossing it on two
+/// rulings, built to the volume the two disks say), the range along the axis and the stretches on a tangent line (a slab the
 /// half pin lies on, the self-touch verdict), and a corner edge on the lateral. Each pair is run
 /// with both cylinders stated plainly (one handle) and again under every ordered pair of two
 /// different statements ([`statement_pairs`]); the outcomes are the same. Planted, an arc left about its own axis builds the crossing pair
@@ -1472,7 +1472,24 @@ fn what_the_gate_reads_off_a_restated_row_answers_as_under_one() {
                 let (a, b) = build(&mut m, Says::Plain, Says::Plain);
                 let (la, lb) = (lateral_surfaces(&m, a), lateral_surfaces(&m, b));
                 assert!(lb.iter().all(|h| la.contains(h)), "{name}: one handle");
+                let volume = |s| nacre_props::mass_props(&m, s).expect("props").volume;
+                let whole = [volume(a), volume(b)];
                 let got = run(&mut m, op, a, b);
+                if name == "a small pin under the bore and the half" {
+                    // What the unit disk and the small one share, over a height of one.
+                    let part = |r: f64, d: f64| r * r * (d / r).acos() - d * (r * r - d * d).sqrt();
+                    let shared = part(1.0, 0.9125) + part(0.5, 0.2875);
+                    let want = match op {
+                        Op::Fuse => whole[0] + whole[1] - shared,
+                        Op::CutAb => whole[0] - shared,
+                        Op::CutBa => whole[1] - shared,
+                        Op::Common => shared,
+                    };
+                    let solids = got.as_ref().expect("the crossing pair builds").iter();
+                    let of = |&s: &_| nacre_props::mass_props(&m, s).expect("props").volume;
+                    let is: f64 = solids.map(of).sum();
+                    assert!((is - want).abs() < 1e-9, "{name} {op:?}: {is}, {want}");
+                }
                 outcome(&m, &got)
             };
             for (sa, sb) in statement_pairs() {

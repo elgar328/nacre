@@ -551,9 +551,9 @@ fn plane_spokes(
 /// where it names it as the meet with another plane class, the line is the two classes' shared
 /// ruling and the gate's record of it says ([`combinatorics::shared_line`]).
 ///
-/// Every lateral and ruling wall here is cylinder `k`'s: a line on two cylinders' laterals is a
-/// contact the arrangement refuses (`CylinderPairContact`), and a ruling's `side` means nothing against
-/// another cylinder, so a stranger reads as the stages disagreeing.
+/// Every lateral and ruling wall here is cylinder `k`'s: a line two cylinders' laterals share is named
+/// as a stretch of their curve ([`Wall::Piece`]), never as a [`Wall::Ruling`], and a ruling's `side`
+/// means nothing against another cylinder, so a stranger reads as the stages disagreeing.
 fn ruling_spokes(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],

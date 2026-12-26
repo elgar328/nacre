@@ -858,12 +858,6 @@ fn the_gate_reads_the_arc_not_the_circle() {
             nacre_validate::validate(m)
         );
     };
-    let rejects = |out: Result<Vec<Handle<Solid>>, BoolError>, want: RejectReason| {
-        assert!(
-            matches!(&out, Err(BoolError::Rejected { reason, .. }) if *reason == want),
-            "{out:?} vs {want:?}"
-        );
-    };
 
     // (a) A quarter-cylinder sector — the third quadrant of a radius-1.5 disk about the z axis,
     // its two flat walls through the axis — and a gusset standing beside it at x ∈ [2, 3] whose
@@ -951,16 +945,17 @@ fn the_gate_reads_the_arc_not_the_circle() {
     let v: f64 = out.iter().map(|&s| volume(&m, s)).sum();
     let want = 2.25 * std::f64::consts::PI;
     assert!((v - want).abs() < 1e-9, "two half disks: {v} vs {want}");
-    // Negative control: the second prism moved to the other side, its arc facing the first's —
-    // the arcs cross, the bodies overlap, and the lines two parallel cylinders share are not built
-    // yet.
+    // Negative control: the second prism moved to the other side, its arc facing the first's — the
+    // arcs cross, and the fuse is one body less what the two disks share.
     let mut m = Model::new();
     let a = half(&mut m, 0.0, -1.0);
     let b = half(&mut m, -2.5, 1.0);
-    rejects(
-        boolean(&mut m, BoolKind::Fuse, a, b),
-        RejectReason::CylinderPairContact,
-    );
+    let out = boolean(&mut m, BoolKind::Fuse, a, b).expect("the arcs cross");
+    assert_eq!(out.len(), 1, "one body");
+    clean(&m);
+    let both = 4.5 * (1.25f64 / 1.5).acos() - 1.25 * (4.0 * (2.25f64 - 1.5625)).sqrt();
+    let v = volume(&m, out[0]);
+    assert!((v - (want - both)).abs() < 1e-9, "{v} vs {}", want - both);
 }
 
 /// Three fixtures a gate reading *surfaces* would refuse, and one the gate refuses for a fact about faces — then three shapes

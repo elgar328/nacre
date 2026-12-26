@@ -109,4 +109,16 @@ impl OnLateral for StatedPoint<'_> {
             .ok_or(RejectReason::CylinderStagesDisagree)?;
         Ok(Some((span, self.height.cmp_value(&z))))
     }
+
+    fn on_upright(
+        &self,
+        _def: &CylinderRat,
+        up: &crate::planes::Upright,
+    ) -> Result<bool, RejectReason> {
+        Ok(super::in_faces::upright_holds(
+            up,
+            &self.ruling,
+            &self.height,
+        ))
+    }
 }
