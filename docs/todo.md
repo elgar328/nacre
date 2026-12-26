@@ -386,13 +386,10 @@ Wide 클래스의 떨어짐을 근사로 인정해 넘기게 하자 26 배치와
   프로필의 pad·pocket 도 거절이다.
 - 원통이 낀 입력에서는 클래스 reuse(닿을 수 없는 평면 건너뛰기)가 꺼진다 — 밴드 소속 판정의 재설계가 필요하다(design
   「상대가 닿을 수 없는 평면은 소식을 나르지 않는다」).
-- 원통의 footprint 판독(`face_clears_footprint`)은 정확히 못 읽는 조각이 있는 면을 통째로 그 원인으로 거절한다 — 물린 판처럼
-  물림이 원통의 상자에서 멀어도 `CurvedOperandBoundary`(`an_unread_wall_face_refuses_through_its_tangency_row`). 접선 판독
-  (`line_runs_through_face`)은 그런 조각을 증명된 경계로 읽는다 — 같은 읽기를 footprint 에 들이면 그 가족이 열린다. 경계가
-  없는 조각(원판이 없는 비스듬한 단면의 한 변 루프)은 접선 판독에서도 외곽 안의 모든 구간을 거절한다
-  (`a_loop_with_no_bound_is_decided_only_by_another_loop`). 못 읽는 조각의 큰 인구는 끝이 유리수가 아닌 호다: 무작위 평면이
-  자르는 두 원통의 불리언 720 에서 138 이 이 이름이고(평평한 자리와 캡을 든 막대에 드릴 — 자리가 `x = 0.8` 이면 짓고 `0.5` 면
-  거절한다), 능력을 막는 이름 가운데 가장 흔하다.
+- 원통에 접하는 평면의 면에 타원 호가 있으면(비스듬한 구멍이 문 판) 물림이 원통에서 멀어도 `CurvedOperandBoundary` 다
+  (`an_unread_wall_face_refuses_through_its_tangency_row`) — `face_clears_footprint` 와 접선 판독(`line_runs_through_face`)은 못
+  읽는 호를 그 원의 원판으로 읽는데 타원 호에는 그것이 없다. 경계가 없는 조각(원판이 없는 비스듬한 단면의 한 변 루프)은 접선
+  판독에서도 외곽 안의 모든 구간을 거절한다(`a_loop_with_no_bound_is_decided_only_by_another_loop`).
 - **떨어진 두 조각이 서로 안에 있는지** 묻는 조립(`assembly::grouping`)의 증인은 세 평면·유리수 꼭짓점, 캡의 안점, 간선의
   안점, 옆면 안의 룰링 위 점이다. 꼭짓점과 옆면의 호 끝에 모두 진술이 없으면 하나도 없고(`RingHasNoWitness`), 광선이 다 스치면
   `NoClearRay` 다. 여는 길: 평면 면의 꼭짓점들 사이에서 유리수 점을 골라 그 면에 묻기(`coord_probes` 의 후보를 하나 더).

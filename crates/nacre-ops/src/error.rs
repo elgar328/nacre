@@ -811,14 +811,14 @@ pub enum RejectReason {
     // speaks — a **full circle**, one rim edge whose far face is the cylinder, which is named by
     // that cylinder's class — and everything else lands here.
     //
-    // **Neither site fires** — measured over the whole suite (`--features reject-trace`, this one
-    // **absent**): a chained operand is read.
+    // The gate raises it on a wall face bitten by a slanted bore
+    // (`an_unread_wall_face_refuses_through_its_tangency_row`).
     //
-    // * `planes::face_clears_footprint` — the population **gate**. A corner a cylinder makes is
-    //   **read exactly** (a pierce point carries one radicand and everything it is measured against
-    //   is rational), so what this name covers is only what the scan genuinely cannot spell: an
-    //   **arc** edge — whose bulge breaks the convex-hull argument the scan rests on — and an
-    //   `OnSeam` vertex, which pins a curve rather than a point. The gate's other failures are not
+    // * `planes::face_clears_footprint` — the population **gate**, asked of a class tangent to a
+    //   cylinder, or within the radius of one whose lateral faces have no span to state. A corner a cylinder makes is **read exactly** (a pierce point carries one radicand
+    //   and everything it is measured against is rational) and an arc whose ends are not rational
+    //   answers as its circle's disk, so what this name covers is only a curved piece with no
+    //   disk — an arc of an **ellipse** — or a corner no box is proven for. The gate's other failures are not
     //   this name: a statement it cannot put in the world wears `Self::CylinderGateUndecided`, a
     //   width `Self::WitnessNotRational`.
     // * `combinatorics::loop_triples` — the road itself, **swallowed**: `trace_input` maps a loop
@@ -836,10 +836,10 @@ pub enum RejectReason {
     //   Measured with the restatement switched off: the ring **declines by this name** and nothing
     //   panics, which is the whole reason the backstop is under the road rather than trusted away.
     //
-    // The two ask the same question of a face in two vocabularies — the gate reads the edge's
-    // **carriers** from the model, the road reads the far face's **class** — and they were measured
-    // to pick the same faces (a face-by-face probe over wall, corner, bore and top-boss operands).
-    // The road's side of that is `an_operand_bounded_by_a_cylinder_is_named_in_class_space`, which
+    // The two name such a face in two vocabularies — the gate reads the edge's
+    // **carriers** from the model, the road reads the far face's **class** — and each asks its own
+    // question: the gate whether the face is near, of a face it needs the answer for; the road what
+    // the ring is, of every one it walks. The road's side is `an_operand_bounded_by_a_cylinder_is_named_in_class_space`, which
     // locks the naming rather than the decline.
     //
     // An operand face is bounded by a cylinder, and the tracer names rings by planes.
@@ -851,7 +851,7 @@ pub enum RejectReason {
     CurvedOperandBoundary,
     // The ruling machinery is `arrangement::rulings`. The assembly's edge road is open (a ruling
     // edge is a straight edge, keyed by its two ends, its carriers read off the faces using it) and
-    // so is the gate's record-and-pass arm, so this name is **reachable from production**. A boss
+    // so is the gate's record of a plane that cuts a cylinder, so this name is **reachable from production**. A boss
     // whose **cap sits inside the other body's material** (the half-height variant) builds, and so
     // does the crossing census's whole column of 15 — a lateral region that crosses a z-line
     // transversally in one sector while ending on it in another (the emitter walks regions of the

@@ -145,7 +145,7 @@ pub(crate) fn cylinder_gate(
     for (ci, cyl) in cyls.iter().enumerate() {
         // The footprint's second axis, gathered **lazily and at most once** per cylinder: it does
         // not depend on the plane class the loop below walks, but almost no boolean ever asks for
-        // it — the plane-level test decides first (`wall_faces_clear`'s doc has the measurement).
+        // it — the plane clears the axis by more than the radius first.
         let mut footprints: Option<Vec<Footprint>> = None;
         let mut row = Vec::with_capacity(geom.len());
         let mut through = Vec::new();
@@ -450,21 +450,20 @@ struct PairCx<'a, 'j> {
 ///   its width;
 /// - `n × m = 0` — a perpendicular cut, [`ClassMeet::Across`], a cap seated flush on the other
 ///   body included;
-/// - `n · m = 0` — a wall parallel to the axis. It must provably miss the **rectangle** the
-///   cylinder occupies in that plane. The infinite plane clearing the axis by more than `r`
-///   (`(n·o + d)² > r²·|n|²`) settles it outright and decides most inputs; so does the plane
+/// - `n · m = 0` — a wall parallel to the axis. The infinite plane clearing the axis by more than
+///   `r` (`(n·o + d)² > r²·|n|²`) settles it outright and decides most inputs; so does the plane
 ///   missing every lateral **face**, read on the faces' arcs ([`laterals_clear_plane`] — a plane
-///   that cuts the infinite cylinder only off a fillet's quarter). Otherwise each face on the
-///   class answers for itself, across the strip or along a lateral face's span
-///   ([`face_clears_footprint`]). A face not shown to miss either rides the rulings road — the
-///   wall's plane within the radius (`0 ≤ d < r`, through the axis or offset from it),
-///   [`ClassMeet::Cuts`] — or, the plane exactly `r` from the axis, is [`ClassMeet::Tangent`]
-///   with its [`Tangency`] rows.
+///   that cuts the infinite cylinder only off a fillet's quarter).
 ///
 ///   **One clearance call, three answers.** Past the lateral faces' question, `Positive` clears;
-///   `Negative` cuts (two rulings); `Zero` is tangent (one grazing line) — not `Cuts`, for the
-///   reason the record-and-pass arm gives. A row that could not be read is refused by the gate, by
-///   its own name, before anything reads it ([`RowDraft`]).
+///   `Negative` — the wall's plane within the radius, through the axis or offset from it — cuts
+///   (two rulings), wherever the class's own faces lie: the record is about the plane; `Zero` is
+///   tangent (one grazing line) — not `Cuts`, for the reason given at the rows. There each face on
+///   the class answers whether it provably misses the **rectangle** the cylinder occupies in that
+///   plane, across the strip or along a lateral face's span ([`face_clears_footprint`]), and one
+///   not shown to miss writes its [`Tangency`] rows. The faces of a plane within the radius are
+///   asked too where no lateral face's span can be stated, since none is shown to be cut. A row that could not be read is refused by
+///   the gate, by its own name, before anything reads it ([`RowDraft`]).
 /// - anything else — an oblique plane, [`ClassMeet::Clear`] when every lateral face of the
 ///   cylinder provably misses the plane — the face's reach along `n` against the plane's station
 ///   ([`lateral_reach`], [`laterals_clear_plane`]) — then [`ClassMeet::Sections`] when the plane
@@ -567,20 +566,10 @@ fn class_meet(
             };
             return Ok((meet, Vec::new()));
         }
-        // A parallel wall must provably miss the lateral surface. **The question is about the
-        // wall's *faces*, not its plane** — the uniform-slab theorem this feeds says so in its own
-        // words ("no boundary but the cylinder's own lateral faces meets the open cylinder slab").
-        // The two cheaper *sufficient* conditions (this function's doc) pass the pair with nothing
-        // recorded: the class's arrangement gets nothing from this cylinder, whose rim arcs bound
-        // its faces and so miss the plane too. Refusing on the plane alone would turn away a whole
-        // family the engine serves — a boss standing far away whose wall plane, extended, happens
-        // to pass through a hole.
-        //
-        // A face is asked whether it misses the **rectangle** this cylinder occupies in that
-        // plane (`face_clears_footprint`). Its strip is the whole circle's, and past the second
-        // question that decides no record wrongly: a plane that cuts a lateral face is recorded
-        // below whatever its faces answer, a tangent plane that reaches a face's arc has that
-        // tangent line for its strip, and a cylinder with no usable footprint has no arc to read.
+        // A parallel wall: the two *sufficient* conditions (this function's doc) — its plane beyond
+        // the radius, or clear of every lateral face — pass the pair with nothing recorded: the
+        // class's arrangement gets nothing from this cylinder, whose rim arcs bound its faces and
+        // so miss the plane too.
         let clearance = nacre_exact::point_plane_clearance_rat(&coeffs, &o, r2);
         if clearance != Orient::Positive
             && laterals_clear_plane(
@@ -590,6 +579,33 @@ fn class_meet(
             )
         {
             return Ok((ClassMeet::Clear, Vec::new()));
+        }
+        // **A plane within the radius cuts the lateral face, whatever its own faces do** — any
+        // `0 ≤ d < r`, the through-axis plane included — so no face of the class is asked. The
+        // tracer's ruling/chord arms fire only on recorded pairs and read the *faces* (a ruling
+        // piece comes from a face's own cycles, a cap's chord is the true meet of that class's
+        // plane with the disk), so a face of the class that misses the lateral contributes nothing
+        // there. And the class needs the ruling where none of its faces comes near: every face of
+        // *this* solid that crosses the class ends on it (a cap's section ends where its rim arc
+        // meets the plane), and without the ruling that end dangles and the walk doubles back
+        // (measured: a gusset beside a filleted plate, its side plane within the fillet's radius).
+        // So the record is «the plane cuts the lateral face», not «the faces touch».
+        //
+        // **No offset is refused** (`0 < d < r`): bosses and bores, rational and irrational
+        // rulings, axis inside or outside the plate, a split bore — every one assembles, validates
+        // clean and answers the exact volume oracle. The arithmetic (`plane_plane_cylinder`'s
+        // roots, `ruling_side`, the chart's circular order) assumes no diameter.
+        //
+        // Only a footprint that can be **stated** proves the cut: the plane did not clear the
+        // lateral faces above, so a stated one is cut. An unstatable one (a rotated class, no
+        // span) proves nothing, and recording on it draws rulings no face has (measured, the
+        // rigid-motion oracle) — its class's faces are asked below.
+        if clearance == Orient::Negative
+            && !footprints
+                .get_or_insert_with(|| lateral_footprints(faces, plane_ix, ci))
+                .is_empty()
+        {
+            return Ok((ClassMeet::Cuts, Vec::new()));
         }
         // **A tangent line's point and the classes holding it, built once for the pair** —
         // [`shared_rulings`] and [`tangency_rows`] read them. They are built here, before any wall
@@ -606,6 +622,11 @@ fn class_meet(
             None
         };
         if clearance != Orient::Positive {
+            // A face is asked whether it misses the **rectangle** this cylinder occupies in that
+            // plane (`face_clears_footprint`). Its strip is the whole circle's, and that decides
+            // no record wrongly here: a tangent plane that reaches a face's arc has that tangent
+            // line for its strip, and a cylinder with no usable footprint has no arc to read.
+            //
             // The face-level test reads each face's own vertices, which are realized
             // world coordinates — so it needs no frame guard of its own; `coeffs` above is
             // already the world description (a class without one never reaches here). A
@@ -617,22 +638,6 @@ fn class_meet(
                 .map(|f| f.span.expect("a listed footprint has a span"))
                 .collect();
             if !wall_faces_clear(paid, model, faces, plane_ix, c, &coeffs, &o, &m, r2, &spans)? {
-                // **The record-and-pass arm**: a wall whose plane runs **within** the radius —
-                // any `0 ≤ d < r`, the through-axis wall included — and whose faces did not clear
-                // the strip is recorded and passed; the tracer's ruling/chord arms fire only on
-                // recorded pairs and read the *faces* (a ruling piece comes from a face's own
-                // cycles, a cap's chord is the true meet of that class's plane with the disk), so
-                // a recorded face that misses the lateral contributes nothing. The record is «may
-                // meet; the tracer decides».
-                //
-                // **No offset is refused** (`0 < d < r`): bosses and bores, rational and
-                // irrational rulings, axis inside or outside the plate, a split bore — every one
-                // assembles, validates clean and answers the exact volume oracle. The arithmetic
-                // (`plane_plane_cylinder`'s roots, `ruling_side`, the chart's circular order)
-                // assumes no diameter. And a contact is a question a fence cannot answer:
-                // `validate` cannot see it (`Cut` returns `Ok`, no net sees the line), which is
-                // why the answer is a judge.
-                //
                 // **A tangency is a graze, not a crossing** — it divides nothing, so it passes,
                 // and it is **not** a cut. A cut's proposition is "the plane runs *within* the
                 // radius", which a tangent plane does not; the three roads gated on that record
@@ -665,24 +670,6 @@ fn class_meet(
                 } else {
                     return Ok((ClassMeet::Cuts, Vec::new()));
                 }
-            } else if clearance == Orient::Negative
-                // Only a footprint that can be **stated** proves a cut — the plane did not
-                // clear the faces above, so a stated one is cut; an unstatable one (a
-                // rotated class, no span) proves nothing either way and records nothing —
-                // recording on it draws rulings no face has (measured, the rigid-motion
-                // oracle).
-                && !footprints
-                    .get_or_insert_with(|| lateral_footprints(faces, plane_ix, ci))
-                    .is_empty()
-            {
-                // **The class cuts this lateral face though no face of the other solid touches
-                // it**: the refusal question is face against face and it is clear, but the
-                // arrangement on this class still needs the ruling — every face of *this* solid
-                // that crosses the class ends on it (a cap's section ends where its rim arc meets
-                // the plane), and without the ruling that end dangles and the walk doubles back
-                // (measured: a gusset beside a filleted plate, its side plane within the fillet's
-                // radius). So the record is «the plane cuts the face», not «the faces touch».
-                return Ok((ClassMeet::Cuts, Vec::new()));
             }
         }
         return Ok(match tangent {
@@ -987,12 +974,14 @@ fn hinge_ruling(
 }
 
 /// **Does every face on plane class `c` provably miss this cylinder?** — the boundary question
-/// [`cylinder_gate`]'s wall rule asks once the cheaper plane-level one has failed.
+/// [`cylinder_gate`]'s wall rule asks of a class whose plane touches the cylinder, and of one within
+/// the radius of a cylinder no lateral face of which has a stated span. A plane that cuts a stated
+/// lateral is not asked about.
 ///
 /// `Err` is the honest "could not decide exactly"; `Ok(false)` means some face was not shown to
-/// clear, which is the wall refusal's whole content.
+/// clear: against a tangent plane, rows ([`tangency_rows`]).
 ///
-/// **No table is built for this.** The scan runs only on the class that failed the plane test —
+/// **No table is built for this.** The scan runs only on such a class —
 /// rare — so walking the face rows there costs nothing on the common path and allocates nothing.
 /// A per-class face table computed for every boolean would be built for everyone and read by
 /// almost no one. The `spans` this takes is held to the same rule: the caller builds it on first
@@ -1037,7 +1026,7 @@ fn wall_faces_clear(
 /// **A wall plane exactly `r` from a cylinder's axis, and everything a verdict needs about it.**
 ///
 /// **A tangency is a graze, not a crossing**: it earns no cut ([`CylRecord::Cuts`]), for the
-/// reason [`class_meet`]'s record-and-pass arm gives. [`WorkingCyl::draws_rulings`] also takes a
+/// reason [`class_meet`] gives where it asks for the rows. [`WorkingCyl::draws_rulings`] also takes a
 /// class that sections the cylinder, `Silence::Sectioned`, whose premise is the same «within the
 /// radius» inequality — read exactly before the class's turn where it turns about the axis, on the
 /// interval road otherwise. A class with no world statement that touches the cylinder is no cut

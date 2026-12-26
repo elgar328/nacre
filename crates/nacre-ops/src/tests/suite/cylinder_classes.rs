@@ -62,23 +62,12 @@ fn chained_cylinder_operations_on_a_face_build() {
     // `a_chained_cylinder_bounded_by_the_first_builds`, beside the mechanism that opens it.
 }
 
-/// **The gate decides a boss-seated wall, and records the pair — and nothing else in the
-/// crate would notice if it stopped.**
+/// **The gate decides a boss-seated wall, and records the pair.**
 ///
-/// The clearance test's whole content is a `bool`, and on a chained operand its answer travels
-/// exactly one place: a `false` sends the seated pair to the `d = 0` record-and-pass arm, which
-/// puts it in `crossings`, which is what makes the tracer's ruling and chord arms fire at all. A
-/// wrong `true` would refuse nothing, panic nowhere and change no output, so **the suite would stay
-/// green with the pierce corner's answer thrown away entirely**. Measured, by throwing it away: 316
-/// green. This is the lock that sees it.
-///
-/// **What it sees is that the corner is *readable*, not what it says** — recorded rather than
-/// claimed. Forcing every pierce corner to one strip side leaves even this lock green, because the
-/// verdict here is settled on the *other* separating axis: the wall's plate corners already sit
-/// inside the boss's axial span, so `along` fails whatever the strip half answers. The corner's
-/// side becomes decisive only for a face that clears along the axis and has to be judged across
-/// it, and no fixture builds one yet. Removing the read itself is what turns this red
-/// (`CurvedOperandBoundary`, measured).
+/// The wall's plane holds the boss's axis, so the pair is a cut
+/// ([`crate::planes::CylRecord::Cuts`]) whatever the wall's faces are — the record is what makes the
+/// tracer's ruling and chord arms fire at all, and it is made on a chained operand whose wall
+/// carries another boss's corners.
 #[test]
 fn the_gate_records_a_wall_the_boss_is_seated_on() {
     let mut m = Model::new();
@@ -104,11 +93,10 @@ fn the_gate_records_a_wall_the_boss_is_seated_on() {
         4.0,
     )
     .solid;
-    // The gate *deciding* is half the claim — past the first corner the boss makes.
+    // The gate *deciding* is half the claim.
     let setup = crate::arrangement::plane_index_setup(&m, first, b).expect("the gate decides");
-    // And recording is the other half. The boss sits **on** `y = 0`, so those faces are not
-    // clear of it; that is what the record-and-pass arm is for, and a missing entry here means the
-    // clearance test answered "clear" about a wall a cylinder is standing in.
+    // And recording is the other half: a missing entry here means the gate answered "clear" about
+    // a wall a cylinder is standing in.
     //
     // The pair is checked by **what it means**, not by its indices: the arm records exactly the
     // classes whose plane the cylinder's axis lies *on*, so that is the assertion — renumbering

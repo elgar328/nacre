@@ -11,8 +11,8 @@
 //!
 //! The plane arrangement decides one plane class at a time; a cylinder's wall is not a plane, so
 //! it is decided here instead — and it is decided *coarsely*, because in this population it can
-//! be. The gate admits only ⊥ cuts, ∥ walls whose **faces** stand clear of the lateral surface,
-//! and oblique planes, and for ⊥ cuts and ∥ walls those facts give the **uniform-slab theorem**:
+//! be. For ⊥ cuts and ∥ walls whose **faces** stand clear of the lateral surface the **uniform-slab
+//! theorem** holds:
 //!
 //! > Between two consecutive ⊥ cuts, no boundary but the cylinder's own lateral faces meets the
 //! > open cylinder slab — the ⊥ faces are the cuts themselves, and every ∥ wall **face** misses
@@ -20,15 +20,11 @@
 //! > cylinder, flipping across it only where that operand has a lateral face, and one witness
 //! > decides the whole band.
 //!
-//! An oblique plane the gate passes touches no circle of a lateral's boundary, and where its faces
-//! meet the lateral they meet it along the plane's section, which the chart reads as one more line
-//! (`cyl_chart`'s module doc): the uniform ground is then the chart's cell between that line and
-//! the cuts, and the cell is what one witness decides.
-//!
-//! **Faces, because that is what a boundary is made of.** Testing each ∥ wall's infinite *plane*
-//! instead is a cheaper sufficient condition and reads almost the same — but it refuses bodies
-//! standing well clear of the cylinder whose plane, extended, crosses it. The theorem asks about
-//! the boundary, and so does the gate.
+//! A ∥ plane within the radius cuts the lateral along two rulings, and those are where the chart's
+//! slabs end. An oblique plane the gate passes touches no circle of a lateral's boundary, and where
+//! its faces meet the lateral they meet it along the plane's section, which the chart reads as one
+//! more line (`cyl_chart`'s module doc): the uniform ground is then the chart's cell between that
+//! line and the cuts, and the cell is what one witness decides.
 //!
 //! **A wall face is asked about a rectangle, and the "consecutive cuts" above are per face.**
 //! What a ∥ plane meets of the solid cylinder is a rectangle of that plane: the strip across, a

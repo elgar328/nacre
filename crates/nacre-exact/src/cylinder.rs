@@ -219,8 +219,8 @@ pub fn point_plane_clearance_rat(coeffs: &[Rat; 4], p: &[Rat; 3], r2: &BigRat) -
 ///
 /// The consumer-side net for [`cylinder_strip_side`]'s on-plane precondition. A plane has two
 /// exact descriptions — its coefficients and the triangle its points span — and they need not
-/// agree; a face merged into a class by *rounded* coefficients can therefore have vertices that
-/// do not satisfy the class root's exact name. Asking here turns that into a fact the caller can
+/// agree; a face merged into a class by a judgement to the coincidence precision can therefore have
+/// vertices that do not satisfy the class root's exact name. Asking here turns that into a fact the caller can
 /// refuse on, instead of a `debug_assert` that says nothing in a release build.
 ///
 /// A `Narrow` point is [`plane_side_rat`]'s question; a `Wide` one is asked in integers.

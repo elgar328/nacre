@@ -1152,9 +1152,8 @@ pub(crate) fn silent_among(cyls: &[WorkingCyl], classes: &[usize]) -> bool {
 /// face's projected span widened by a radial reach `ρ = r·|d⊥|`, carried as its square so no root
 /// is ever formed. Two clearances read it: a cylinder pair asks two of these against each other,
 /// once per direction its shape can state (`cyl_gate::separating_dirs`, `cyl_gate::reaches_apart`
-/// — one witness of `cyl_gate::pieces_clear`); an oblique plane reads `d = n` against its single
-/// station. A wall parallel to the axis does not: its faces are asked against the footprint's span
-/// and the strip ([`face_clears_footprint`]).
+/// — one witness of `cyl_gate::pieces_clear`); a plane that is not across the axis reads `d = n` against its
+/// single station (`cyl_gate::laterals_clear_plane`).
 ///
 /// `span = None` is a face whose span could not be stated (`cyl_gate::lateral_spans` empty). The
 /// reach is still bounded when `d·m = 0` — the projection is a point whatever `s` is — and

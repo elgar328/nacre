@@ -774,9 +774,10 @@ pub(crate) fn arc_ends_along(
 /// cache.
 ///
 /// **The centre is `axis ∩ the face's *own* plane`, not the class's.** The callers check the
-/// piece against the class's coefficients before measuring it, because a face can be merged into a
-/// class by *rounded* coefficients its own points do not satisfy. Deriving the centre from the
-/// class would make that check pass by construction and quietly retire it.
+/// piece against the class's coefficients before measuring it, because a class is one plane by an
+/// exact statement or by a judgement to the coincidence precision (`Judge::planes_coplanar`), and
+/// after the latter a face's own points need not satisfy the class's coefficients. Deriving the
+/// centre from the class would make that check pass by construction and quietly retire it.
 ///
 /// [`CornerFail::Shape`] is any shape this is not: a face that is not planar, an edge no cylinder
 /// carries, or an axis not perpendicular to the plane — that last one traces an **ellipse**, and
@@ -886,8 +887,8 @@ pub(super) fn unreadable_reason(model: &Model, face: &Face) -> RejectReason {
 /// rectangles' edge normals coincide and there are no other separating axes to try. An extruded
 /// wall is exactly that shape (its edges run along the axis or across it), chamfers included: what
 /// a chamfer tilts is the plane, not the edges within it. A face a previous boolean took a bite
-/// out of is not, and neither is a slanted or L-shaped one; those are refused as "not shown to
-/// clear", which is true. Completing the test means adding the face's own edge normals as further
+/// out of is not, and neither is a slanted or L-shaped one; those may be «not shown to clear» where
+/// they are clear. Completing the test means adding the face's own edge normals as further
 /// axes — the same test with more axes, not a different machine — and waits for a shape that
 /// needs it. The cylinder **pair**'s version of this sentence is closed
 /// (`cyl_gate::separating_dirs`); this arm, the plane's, still waits.
@@ -905,8 +906,11 @@ pub(super) fn unreadable_reason(model: &Model, face: &Face) -> RejectReason {
 /// «did not clear» writes tangency rows for contacts that are not there. So the piece answers for
 /// its own **extent** ([`Corner::Round`]): the hull statement below holds because a face is
 /// contained in the hull of its boundary, and each boundary piece reports how far it reaches.
-/// Anything else curved is still refused — an arc that is only part of a loop bulges past a hull
-/// this road cannot state.
+///
+/// **An arc the reader cannot spell answers as its circle's whole disk** ([`disk_of`] — an end at an
+/// irrational root is the usual one): the disk holds the arc, so a side or a span it stays clear of
+/// is one the arc stays clear of, and one it reaches is «not shown to clear». A curved piece with no
+/// disk — an arc of an ellipse — refuses the face by its cause.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn face_clears_footprint(
     paid: &PaidVertices,
@@ -934,11 +938,15 @@ pub(super) fn face_clears_footprint(
         // below then ask it the same things whichever spelling it wears, and the straddle road
         // reads it the very same way.
         let corner = corner_of(paid, model, face, &face.outer, he)
+            .or_else(|e| match e {
+                CornerFail::Inconsistent => Err(e),
+                _ => disk_of(model, face, he).map_err(|_| e),
+            })
             .map_err(|e| reject(e.reason_on(model, face)))?;
         // **The class's coefficients must actually describe *this* face's plane.** Classes merge
-        // on three exact witnesses, one of which compares *rounded* coefficients — so a face can
-        // sit in a class whose exact name its own vertices do not satisfy (the two-descriptions
-        // hazard). The strip decomposition takes the plane's
+        // on exact statements or on a judgement to the coincidence precision
+        // (`Judge::planes_coplanar`) — so a face can sit in a class whose exact name its own
+        // vertices do not satisfy (the two-descriptions hazard). The strip decomposition takes the plane's
         // distance from the axis as the point's, so judging a point against a plane it is not on
         // would answer about geometry that is not there. Checked, not assumed: a `debug_assert`
         // would say nothing in the build that ships. It is also `cylinder_strip_side`'s own

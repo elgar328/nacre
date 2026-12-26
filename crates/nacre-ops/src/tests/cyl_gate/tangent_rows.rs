@@ -275,7 +275,7 @@ fn the_rows_witness_is_the_first_piece_the_line_runs_through() {
 
 /// **A wall face the footprint reader cannot spell rides its tangency row with its own refusal,
 /// and the gate reaches that row only when the class's first face is another.** The D rod and the
-/// bitten slab of `d_rod_on_a_bitten_slab`, against the class `x = 1` and the rod's cylinder: the
+/// slab of `d_rod_on_a_slab_bitten_aslant`, against the class `x = 1` and the rod's cylinder: the
 /// gate's two readers of the class raise the very same value — [`face_clears_footprint`]'s
 /// `CurvedOperandBoundary`, with no place — whichever reaches the slab's face, so the boolean's
 /// answer cannot say which did, and each is asked here directly (the row builder is a pure
@@ -292,7 +292,7 @@ fn an_unread_wall_face_rides_its_tangency_row() {
     let z = Rat::from_int;
     for rod_first in [true, false] {
         let mut m = Model::new();
-        let (rod, slab) = crate::tests::d_rod_on_a_bitten_slab(&mut m);
+        let (rod, slab) = crate::tests::d_rod_on_a_slab_bitten_aslant(&mut m);
         let (a, b) = if rod_first { (rod, slab) } else { (slab, rod) };
         let (setup, cyl_surfs) =
             crate::arrangement::plane_index_setup_inner(&m, a, b).expect("setup");
@@ -309,7 +309,7 @@ fn an_unread_wall_face_rides_its_tangency_row() {
             })
             .expect("the class x = 1");
         let coeffs = jd.world_rat(c).expect("checked above");
-        // The rod's cylinder runs along `z`; the bore that bit the slab runs along `x`.
+        // The rod's cylinder runs along `z`; the bore that bit the slab runs across it.
         let (ci, _, def) = cyl_surfs
             .iter()
             .enumerate()
@@ -682,7 +682,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
     );
 
     let mut m = Model::new();
-    let (rod, slab) = crate::tests::d_rod_on_a_bitten_slab(&mut m);
+    let (rod, slab) = crate::tests::d_rod_on_a_slab_bitten_aslant(&mut m);
     let (setup, c, ci, _, def) = rod_against(&m, rod, slab);
     let coeffs = Judge::new(&setup.geom, setup.standard, &setup.notes)
         .world_rat(c)
@@ -945,7 +945,7 @@ fn a_lateral_read_stops_for_its_width() {
 #[test]
 fn a_sibling_wall_face_refuses_a_row_by_its_own_refusal() {
     let mut m = Model::new();
-    let (rod, slab) = crate::tests::d_rod_on_a_split_bitten_slab(&mut m);
+    let (rod, slab) = crate::tests::d_rod_on_a_split_slab_bitten_aslant(&mut m);
     let (setup, c, ci, _, def) = rod_against(&m, rod, slab);
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
     let coeffs = jd.world_rat(c).expect("narrow");

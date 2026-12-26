@@ -962,16 +962,32 @@ pub(crate) fn d_rod_on_a_bitten_slab(m: &mut Model) -> (Handle<Solid>, Handle<So
     (rod, slab)
 }
 
-/// [`d_rod_on_a_bitten_slab`]'s rod against the slab grooved across `x = 1` over `z ∈ [2.4, 2.6]`,
-/// which splits that face in two: the lower one, plain, runs through the rod's line over the
-/// lateral's `z ∈ [0, 2]`; the upper one carries the bite (about `z = 3.8`, ends
-/// `z = 3.8 ± √3/2`) and stands above the lateral.
-pub(crate) fn d_rod_on_a_split_bitten_slab(m: &mut Model) -> (Handle<Solid>, Handle<Solid>) {
+/// The bore that bites a slab's far edge **aslant**: `r = 1` along `(4, −3, 0)`, crossing `x = 1`
+/// at `(y, z) = (4.5, z)`, so the slab's face `x = 1` carries an arc of an **ellipse**
+/// (`y`-semiaxis 5/4) — a curved piece that is no part of a circle and has no disk to stand for it.
+fn slanting_bore(m: &mut Model, z: f64) -> Handle<Solid> {
+    axis_cylinder(m, [-1.0, 6.0, z], [0.8, -0.6, 0.0], 1.0, 5.0)
+}
+
+/// [`d_rod_on_a_bitten_slab`] with the bite taken by [`slanting_bore`] about `z = 1`.
+pub(crate) fn d_rod_on_a_slab_bitten_aslant(m: &mut Model) -> (Handle<Solid>, Handle<Solid>) {
+    let rod = d_rod(m);
+    let slab = crate::fixtures::cuboid(m, [1.0, -4.0, -3.0], [2.0, 4.0, 5.0]);
+    let bore = slanting_bore(m, 1.0);
+    let slab = boolean(m, BoolKind::Cut, slab, bore).expect("the bite")[0];
+    (rod, slab)
+}
+
+/// [`d_rod_on_a_slab_bitten_aslant`]'s rod against the slab grooved across `x = 1` over
+/// `z ∈ [2.4, 2.6]`, which splits that face in two: the lower one, plain, runs through the rod's
+/// line over the lateral's `z ∈ [0, 2]`; the upper one carries the bite (about `z = 3.8`) and
+/// stands above the lateral.
+pub(crate) fn d_rod_on_a_split_slab_bitten_aslant(m: &mut Model) -> (Handle<Solid>, Handle<Solid>) {
     let rod = d_rod(m);
     let slab = crate::fixtures::cuboid(m, [1.0, -4.0, -3.0], [2.0, 4.0, 5.0]);
     let groove = crate::fixtures::cuboid(m, [0.5, -5.0, 2.4], [1.5, 5.0, 2.6]);
     let slab = boolean(m, BoolKind::Cut, slab, groove).expect("the groove")[0];
-    let bore = axis_cylinder(m, [0.5, 4.5, 3.8], [1.0, 0.0, 0.0], 1.0, 2.0);
+    let bore = slanting_bore(m, 3.8);
     let slab = boolean(m, BoolKind::Cut, slab, bore).expect("the bite")[0];
     (rod, slab)
 }
@@ -999,9 +1015,9 @@ fn d_rod(m: &mut Model) -> Handle<Solid> {
     rod
 }
 
-/// **A wall face the gate cannot read carries its own refusal on the tangency row.** The bitten
-/// slab's face `x = 1` touches the D rod's lateral along `(1, 0)`, and its arc's ends are
-/// irrational, which the footprint reader cannot spell (`face_clears_footprint`) — the rod's
+/// **A wall face the gate cannot read carries its own refusal on the tangency row.** The face
+/// `x = 1` of the slab bitten aslant touches the D rod's lateral along `(1, 0)`, and its arc of an
+/// ellipse is one the footprint reader cannot spell (`face_clears_footprint`) — the rod's
 /// solid's own flat on that plane is the class's first face and does not clear the footprint, so
 /// the class is read row by row (`tangency_rows`), and the slab's face writes a row carrying that
 /// reader's refusal, `CurvedOperandBoundary`, which the gate raises. With the slab given first, the
@@ -1011,7 +1027,142 @@ fn d_rod(m: &mut Model) -> Handle<Solid> {
 #[test]
 fn an_unread_wall_face_refuses_through_its_tangency_row() {
     let refused = [Want::Refused(RejectReason::CurvedOperandBoundary); 3];
-    every_kind(d_rod_on_a_bitten_slab, [refused, refused]);
+    every_kind(d_rod_on_a_slab_bitten_aslant, [refused, refused]);
+}
+
+/// **An arc whose ends are irrational stands as its circle's disk where a tangent wall's face is
+/// asked** — the bite of [`d_rod_on_a_bitten_slab`] is four units off the line `(1, 0)` the rod's
+/// lateral touches the face along, and every kind builds. The rod rests on the slab by its flat, so
+/// the two make one body and share no volume. By hand: the rod is `2·(3π/4 + 1)`, the bite a
+/// segment `π/3 − √3/4` of the unit disk, one deep.
+#[test]
+fn a_tangent_wall_face_with_an_irrational_arc_reads_by_its_disk() {
+    use std::f64::consts::PI;
+    let rod = 2.0 * (0.75 * PI + 1.0);
+    let slab = 64.0 - (PI / 3.0 - 3f64.sqrt() / 4.0);
+    let both = Want::Built(1, rod + slab);
+    let none = Want::Built(0, 0.0);
+    every_kind(
+        d_rod_on_a_bitten_slab,
+        [
+            [both, Want::Built(1, rod), none],
+            [both, Want::Built(1, slab), none],
+        ],
+    );
+}
+
+/// **A plane within a cylinder's radius cuts it whatever its faces are** — a drill along a cap whose
+/// boundary carries an arc with irrational ends, which no reader of that face could spell exactly:
+/// - the plate `[−5, 5] × [−4, 0] × [0, 2]` with a rod `r = 1` about `(0, −½)` standing out of its
+///   side `y = 0` (the cap `z = 2` turns onto the rod at `x = ±√3/2`), and a groove `r = ½` along `x`
+///   about `(y, z) = (−3, z₀)`, clear of the rod, with `z = 2` through its axis (`z₀ = 2`) or
+///   beside it (`z₀ = 9/4`);
+/// - the rod `r = 1` over `z ∈ [0, 2]` with the flat `x = ½` (the cap's corners at `y = ±√3/2`),
+///   and the drill `r = ½` along `x` about `(y, z) = (0, 2)`, whose sides cross.
+///
+/// The volumes are the inputs': the groove takes the part of its disk under `z = 2` along the whole
+/// plate; the drill takes `∫ (½ + √(1 − y²))·√(¼ − y²) dy`, with `y = ½ sin θ` a period of a
+/// periodic function, so evenly spaced samples sum it.
+#[test]
+fn a_plane_within_the_radius_cuts_whatever_its_faces_are() {
+    use std::f64::consts::PI;
+    let rt3 = 3f64.sqrt();
+    let plate = 80.0 + 2.0 * (PI / 3.0 - rt3 / 4.0);
+    for (z0, taken) in [
+        (2.0, PI / 8.0),
+        (2.25, 0.25 * ((0.5f64).acos() - rt3 / 4.0)),
+    ] {
+        let (groove, taken) = (12.0 * PI / 4.0, 10.0 * taken);
+        every_kind(
+            |m| {
+                let p = crate::fixtures::cuboid(m, [-5.0, -4.0, 0.0], [5.0, 0.0, 2.0]);
+                let rod = axis_cylinder(m, [0.0, -0.5, 0.0], [0.0, 0.0, 1.0], 1.0, 2.0);
+                let p = boolean(m, BoolKind::Fuse, p, rod).expect("the plate and its rod")[0];
+                let g = axis_cylinder(m, [-6.0, -3.0, z0], [1.0, 0.0, 0.0], 0.5, 12.0);
+                (p, g)
+            },
+            [
+                [
+                    Want::Built(1, plate + groove - taken),
+                    Want::Built(1, plate - taken),
+                    Want::Built(1, taken),
+                ],
+                [
+                    Want::Built(1, plate + groove - taken),
+                    Want::Built(1, groove - taken),
+                    Want::Built(1, taken),
+                ],
+            ],
+        );
+    }
+    let rod = 2.0 * (PI - (PI / 3.0 - rt3 / 4.0));
+    let drill = PI;
+    let n = 64;
+    let taken: f64 = (0..n)
+        .map(|k| {
+            let (s, c) = (f64::from(k) / f64::from(n) * PI).sin_cos();
+            0.25 * c * c * (0.5 + (1.0 - 0.25 * s * s).sqrt()) * PI / f64::from(n)
+        })
+        .sum();
+    every_kind(
+        |m| {
+            let rod = axis_cylinder(m, [0.0; 3], [0.0, 0.0, 1.0], 1.0, 2.0);
+            let off = crate::fixtures::cuboid(m, [0.5, -2.0, -1.0], [2.0, 2.0, 3.0]);
+            let rod = boolean(m, BoolKind::Cut, rod, off).expect("the flat")[0];
+            let drill = axis_cylinder(m, [-2.0, 0.0, 2.0], [1.0, 0.0, 0.0], 0.5, 4.0);
+            (rod, drill)
+        },
+        [
+            [
+                Want::Built(1, rod + drill - taken),
+                Want::Built(1, rod - taken),
+                Want::Built(1, taken),
+            ],
+            [
+                Want::Built(1, rod + drill - taken),
+                Want::Built(1, drill - taken),
+                Want::Built(1, taken),
+            ],
+        ],
+    );
+}
+
+/// **A plane within the radius is cut where a face of it has a piece nothing stands for** — the slab
+/// `[1, 2] × [−4, 4] × [−3, 5]` whose face `x = 1` an ellipse's arc bounds ([`slanting_bore`]), and a
+/// drill `r = ½` along `z` about `(1, −2)`, clear of the bite: it takes half its disk, eight deep.
+/// Asked of a plane that only touches a cylinder, that face is refused
+/// ([`an_unread_wall_face_refuses_through_its_tangency_row`]).
+#[test]
+fn a_plane_within_the_radius_cuts_where_its_face_cannot_be_read() {
+    use std::f64::consts::PI;
+    let pair = |m: &mut Model| {
+        let slab = crate::fixtures::cuboid(m, [1.0, -4.0, -3.0], [2.0, 4.0, 5.0]);
+        let bore = slanting_bore(m, 1.0);
+        let slab = boolean(m, BoolKind::Cut, slab, bore).expect("the bite")[0];
+        let drill = axis_cylinder(m, [1.0, -2.0, -4.0], [0.0, 0.0, 1.0], 0.5, 10.0);
+        (slab, drill)
+    };
+    let slab = {
+        let mut m = Model::new();
+        let (slab, _) = pair(&mut m);
+        nacre_props::mass_props(&m, slab).expect("props").volume
+    };
+    let (drill, taken) = (2.5 * PI, PI);
+    every_kind(
+        pair,
+        [
+            [
+                Want::Built(1, slab + drill - taken),
+                Want::Built(1, slab - taken),
+                Want::Built(1, taken),
+            ],
+            [
+                Want::Built(1, slab + drill - taken),
+                Want::Built(1, drill - taken),
+                Want::Built(1, taken),
+            ],
+        ],
+    );
 }
 
 /// The block `[0, 6] × [−6, 6] × [0, top]` with a slot cut along `x` right through it — `8` wide

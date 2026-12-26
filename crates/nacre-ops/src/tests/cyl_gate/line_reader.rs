@@ -407,9 +407,10 @@ fn a_tangent_line_meets_a_filleted_face_where_each_piece_crosses() {
 /// **The line reader names what stopped it.** On the bitten slab's face `x = 1` the corner reader
 /// cannot spell the bite's irrational arc ends, so the arc stands as its circle's disk (`z ∈ [0, 2]`
 /// about `y = 9/2`, `r = 1`): a line through that disk (`y = 19/5`) cannot be read over the rod's
-/// span, and the line reader refuses by the very name the footprint reader gives that face
-/// (`CurvedOperandBoundary`, its boundary running along a cylinder), while past the disk it reads;
-/// the rod's own line `y = 0` passes clear of the disk and reads. On the rod's own flat, readable, an axis direction whose
+/// span, and the line reader refuses by the name its boundary gives (`CurvedOperandBoundary`, it
+/// runs along a cylinder), while past the disk it reads; the rod's own line `y = 0` passes clear of
+/// the disk and reads. The footprint reader stands the arc as the same disk and answers: the face
+/// is not clear of the rod. On the rod's own flat, readable, an axis direction whose
 /// squared length leaves `Rat` stops it for its width.
 #[test]
 fn the_line_reader_names_what_stopped_it() {
@@ -442,7 +443,7 @@ fn the_line_reader_names_what_stopped_it() {
         "the corner reader cannot spell the bitten face"
     );
     let spans = lateral_spans(&setup.planes, &setup.plane_ix, ci);
-    assert!(matches!(
+    assert_eq!(
         face_clears_footprint(
             &PaidVertices::default(),
             &m,
@@ -453,11 +454,8 @@ fn the_line_reader_names_what_stopped_it() {
             def.r2(),
             &spans
         ),
-        Err(BoolError::Rejected {
-            reason: RejectReason::CurvedOperandBoundary,
-            at: None,
-        })
-    ));
+        Ok(false)
+    );
     let read_at = |y: Rat, span: [Rat; 2]| {
         line_runs_through_face(
             &PaidVertices::default(),

@@ -1107,7 +1107,7 @@ fn measure_census() {
             let out = boolean(&mut m, k, bored, boss);
             record(&format!("arc bored straddle {kn}"), &m, &inputs, &out);
         }
-        // ── **The rulings road** (the gate's record-and-pass arm): a boss whose axis
+        // ── **The rulings road** (a plane the gate records as cutting the cylinder): a boss whose axis
         // lies exactly on the plate's wall plane builds (through, the corner's two walls, an
         // asymmetric station); offset (`0 < d < r`)
         // and tangent (`d = r`) both pass the gate too, and the tangent row's
