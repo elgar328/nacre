@@ -463,33 +463,27 @@ pub enum RejectReason {
     /// - a plane touching a curve of a side face's boundary (a rim, or the arc of a hole in it — a
     ///   circle, or an ellipse a slanted cut left) at a single point — a slanted plane, or one
     ///   across the axis at a slanted rim's highest or lowest point — or touching a corner of a
-    ///   side face's boundary from inside the face, or a section in a shape the kernel does not
-    ///   read ([`DeclineKind::ObliqueSection`]);
-    /// - the plane sectioning two cylinders whose axes are not parallel, or sectioning one while it
-    ///   lies across the axis of another — however far that other cylinder stands.
+    ///   side face's boundary from inside the face;
+    /// - a section in a shape the kernel does not read ([`DeclineKind::ObliqueSection`]).
     ObliqueCylinderCut,
     // `Self::ObliqueCylinderCut` says *the kernel's coverage ends here* and judges nothing about
     // the input; this says something stronger and different — the gate promised that no class
     // carries a closed trace it did not name (a circle across the axis, see
     // `crate::planes::class_carries_circle`, or an oblique section,
-    // `crate::planes::CylRecord::Sections`) and that one class carries the traces of parallel axes
-    // only, and the promise did not hold. The vessel-guard precedent is `Self::PartialCircleUncut`,
-    // and it takes the same class.
+    // `crate::planes::CylRecord::Sections`), and the promise did not hold. The vessel-guard
+    // precedent is `Self::PartialCircleUncut`, and it takes the same class.
     //
     // Nothing raises it today, and that is the point: the alternative at each of its sites in the
     // arrangement is not a refusal but a **silently wrong answer** — a wall meeting the class along
-    // a line parallel to the axis read as «no crossing», two sections of cylinders whose axes are
-    // not parallel nested as if the cylinders were.
+    // a line parallel to the axis read as «no crossing».
     //
     // The result assembly raises it too, at an edge: a rim, an arc or a ruling whose plane and
     // cylinder the truth cannot place in one frame (`nacre_topo::EdgeDecline::Unstated`), which the
     // gate admits not at all — a broken promise.
     /// **A cylinder's curve reached a step that an earlier check should have kept it from** — on a
-    /// plane, a closed curve on a plane that runs along its axis, or the sections of two cylinders
-    /// whose axes are not parallel; in the result, an edge whose plane and cylinder cannot be
-    /// stated in one frame.
-    /// A rule that reads such a section as a circle, or nests it against the other by the distance
-    /// between the axes, is wrong there.
+    /// plane, a closed curve on a plane that runs along its axis; in the result, an edge whose plane
+    /// and cylinder cannot be stated in one frame. A rule that reads such a section as a circle is
+    /// wrong there.
     ///
     /// **A backstop**, classified `SuspectedDefect`.
     ObliqueCircleClass,
@@ -913,7 +907,8 @@ pub enum RejectReason {
     // circle–ruling net's class coefficients (a ruling on a class not parallel to its axis, an
     // ellipse on a class no record says sections its cylinder obliquely), the points the pair rule put
     // on a class and that class's edges (a circle and a ruling that meet where the table names no
-    // point, an edge at such a point with no direction there, a ruling cut past its ends), and the stage that put a
+    // point, an edge at such a point with no direction there, a ruling cut past its ends, two whole
+    // rims that share a point), and the stage that put a
     // circle on a class and that class's coefficients (a circle on a class its axis runs along —
     // the disk nesting, the witness supply, an arc's direction, the circle–ruling net, a
     // whole-circle cap's probes).

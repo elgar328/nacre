@@ -18,6 +18,7 @@ use super::*;
 use crate::combinatorics::{self, NodeId, Said, WitnessTally, name_planes};
 use crate::planes::*;
 use crate::tolerant::Judge;
+use nacre_geom::intersect::RingSide;
 
 /// **The circle a ring *is***, when every one of its edges is an arc of one cylinder and they
 /// chain the whole way round — `None` otherwise.
@@ -61,14 +62,15 @@ fn ring_own_circle<'a>(ring: &'a [combinatorics::RingEdge]) -> Option<&'a nacre_
     Some(&first.def)
 }
 
-/// **Whether the disk cylinder `a` cuts on class `wc` lies inside the disk `b` cuts there** — for
-/// parallel axes, whether cylinder `a` lies strictly inside cylinder `b`: `r_a < r_b` and the
-/// distance between the axes below `r_b − r_a`. A section lies inside another iff its rim does,
-/// and two whole rims of two classes never meet (where two traces of two cylinders meet, both are cut
-/// at the point, and neither is whole);
-/// on a class across parallel axes one section is inside the other exactly where one cylinder is
-/// inside the other, whether the class is perpendicular to them (two circles) or oblique (two
-/// ellipses) — concentric or not.
+/// **Whether the disk cylinder `a` cuts on class `wc` lies inside the disk `b` cuts there.** A
+/// section lies inside another iff its rim does, and two whole rims never meet (where two traces of
+/// two cylinders meet, both are cut at the point, and neither is whole). So one point of `a`'s rim
+/// answers ([`rim_point`]): it is inside cylinder `b` or outside it.
+///
+/// For parallel axes the two cylinders answer with no point formed: one section is inside the other
+/// exactly where one cylinder is strictly inside the other — `r_a < r_b` and the distance between the
+/// axes below `r_b − r_a` — whether the class is perpendicular to them (two circles) or oblique (two
+/// ellipses), concentric or not.
 ///
 /// **Asked from the arrangement's nesting** ([`cell_in_cell`], a pin's trace under a boss's cap)
 /// **and the coplanar merge** (a region whose outer bound is a circle asking which circle holes it
@@ -83,16 +85,15 @@ pub(crate) fn disk_in_disk(
         combinatorics::circle_centre_rat(jd, wc, def).map_err(|f| reject(f.reason()))
     };
     let (pa, pb) = (centre(a)?, centre(b)?);
-    // **The axes must be parallel.** Across two axes that are not parallel the sections are
-    // ellipses of different shapes on the class (or an ellipse and a circle), and neither the radii
-    // nor the axis distance says whether one holds the other; the gate refuses a class that would
-    // carry both (`ObliqueCylinderCut`), so this is the backstop's name.
-    // Asked **before** the `ra >= rb` return below: that return is sound for any section (its
-    // semi-minor axis is exactly `r`, so `ra < rb` is necessary for nesting), so putting the guard
-    // after it would leave half the population unguarded. And asked **after** the two centres, so
-    // the class is known to meet both axes — no unreachable "what if it has none" arm.
+    // Asked after the two centres, so the class is known to meet both axes.
     if !nacre_exact::parallel_rat(&a.dir(), &b.dir()) {
-        return Err(reject(RejectReason::ObliqueCircleClass));
+        let at = rim_point(jd, wc, a).ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
+        return match combinatorics::stated_point_in_disk(&at, b) {
+            RingSide::Inside => Ok(true),
+            RingSide::Outside => Ok(false),
+            // The two rims share a point, and a rim is cut at every point it shares.
+            RingSide::OnBoundary => Err(reject(RejectReason::CylinderStagesDisagree)),
+        };
     }
     let (ra2, rb2) = (a.r2(), b.r2());
     if ra2 >= rb2 {
@@ -105,6 +106,24 @@ pub(crate) fn disk_in_disk(
         nacre_exact::cylinders_nested(&pa, &a.dir(), ra2, &pb, rb2)
             == nacre_exact::Orient::Negative,
     )
+}
+
+/// A point of the section class `wc` cuts of cylinder `def`: one of the two on the plane through the
+/// axis and the cylinder's angular origin. `None` where its arithmetic leaves `Rat`, or the class has
+/// no world statement.
+fn rim_point(
+    jd: &Judge<'_, WorkingPlane>,
+    wc: usize,
+    def: &nacre_topo::CylinderRat,
+) -> Option<[nacre_exact::NumDef; 3]> {
+    use nacre_exact::quad::{CylinderMeet, plane_plane_cylinder};
+    let (origin, dir) = (def.origin(), def.dir());
+    let through = nacre_exact::cross3_rat(&dir, &def.ref_dir())?;
+    let through = nacre_exact::plane_from_point_normal(through, origin)?;
+    match plane_plane_cylinder(&jd.world_rat(wc)?, &through, &origin, &dir, def.r2())? {
+        CylinderMeet::Pair { line, s } => Some(line.stated_at(&s[1])),
+        _ => None,
+    }
 }
 
 /// **Which cell a question is about** — a loop of the class's arrangement, or a whole disk.
@@ -131,7 +150,7 @@ pub(crate) enum Cell<'a> {
 enum Where {
     Named(NodeId),
     Coord([nacre_exact::Rat; 3]),
-    /// A point of two cylinders' curve.
+    /// A point of two cylinders' curve, or of a section whose rational points are not at hand.
     Stated(Box<[nacre_exact::NumDef; 3]>),
 }
 
@@ -222,8 +241,8 @@ impl Said {
 /// class with no world statement, and width), and `û ⊥ m` does not give `û ⊥ n` unless `m ∥ n`.
 /// So the rim is offered only to a class that carries the circle ([`class_carries_circle`]). On an
 /// oblique class `ask`'s radial arm is **right** (it reads the solid cylinder, and an elliptical
-/// section is exactly the plane's points within `r` of the axis), and so is `disk_in_disk` for
-/// parallel axes, which measures the distance between the axes rather than anything in the plane.
+/// section is exactly the plane's points within `r` of the axis), and so is `disk_in_disk`, which
+/// measures the distance between parallel axes, or asks the other cylinder about [`rim_point`].
 ///
 /// A centre that cannot be formed keeps its own cause ([`Witness::centre`]: a class along the
 /// axis is a [`Witness::Fault`], geometry and width are [`Witness::Unformed`] saying which); a
@@ -241,15 +260,14 @@ fn rim_and_centre<'a>(
     };
     let mut out = Vec::with_capacity(5);
     // The rim's guard (`class_carries_circle`) is total and fires on a class sectioning the
-    // cylinder obliquely (`CylRecord::Sections`), whose ellipse is offered its centre alone (the
-    // centre is the ellipse's either way).
+    // cylinder obliquely (`CylRecord::Sections`), whose ellipse has none of these four (the centre is
+    // the ellipse's either way).
     // The centre formed, so the class has a narrow world statement and `is_some_and` reads it.
     let carries = jd
         .world_rat(wc)
         .is_some_and(|c| class_carries_circle(&[c[0], c[1], c[2]], &def.dir()));
     // Rim witnesses at `centre + r·u` need the radius itself; a cell whose squared radius has no
-    // rational root is not offered them and keeps its centre, as when a witness's arithmetic
-    // leaves `i128` below.
+    // rational root is not offered them, as when a witness's arithmetic leaves `i128` below.
     if carries
         && let Some((u1, u2)) = nacre_exact::cyl_unit_frame(&def.dir(), &def.ref_dir())
         && let Some(r) = def.radius_rat()
@@ -280,6 +298,12 @@ fn rim_and_centre<'a>(
             );
             out.push(Witness::On(Where::Coord(p)));
         }
+    }
+    // A boundary point answers by itself, where the centre may need the other cell's.
+    if out.is_empty()
+        && let Some(p) = rim_point(jd, wc, def)
+    {
+        out.push(Witness::On(Where::Stated(Box::new(p))));
     }
     out.push(Witness::In(Where::Coord(centre)));
     out
@@ -316,8 +340,9 @@ pub(crate) fn rim_witness_count(
 /// **A circle has no corner, yet it has boundary points that can be named.** Every supply above
 /// reads the *arrangement* — names, nodes, chords, edge interiors — and an uncut circle carries
 /// none of those: it arrives here as a `CylinderRat` and nothing else, and the contributions
-/// merged onto it upstream state no `NodeId`. Its boundary points are **geometric**, and exactly
-/// rational: [`rim_and_centre`].
+/// merged onto it upstream state no `NodeId`. Its boundary points are **geometric**: four exactly
+/// rational ones where the class is across the axis and the radius is rational, else one that need not
+/// be ([`rim_and_centre`], [`rim_point`]).
 ///
 /// **Lazy on purpose.** The corpus asks this question 33,781 times in one census pass, and every
 /// kind after the first is a `pierce_meet` solve. The name that decides is almost always the first
@@ -379,12 +404,12 @@ fn ask(
     w: &Where,
     target: Cell<'_>,
 ) -> Result<Said, BoolError> {
-    let disk = |side: nacre_geom::intersect::RingSide| match side {
-        nacre_geom::intersect::RingSide::Inside => Said::In,
-        nacre_geom::intersect::RingSide::Outside => Said::Out,
+    let disk = |side: RingSide| match side {
+        RingSide::Inside => Said::In,
+        RingSide::Outside => Said::Out,
         // On the rim: this witness says nothing, the next may — one reading for the ring and
         // the disk alike.
-        nacre_geom::intersect::RingSide::OnBoundary => Said::Abstain,
+        RingSide::OnBoundary => Said::Abstain,
     };
     Ok(match (w, target) {
         (Where::Named(n), Cell::Ring(rb)) => {

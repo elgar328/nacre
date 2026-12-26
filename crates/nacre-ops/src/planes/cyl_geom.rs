@@ -130,7 +130,7 @@ pub(crate) fn trace_band(
 /// [`nacre_exact::quad::ccw_tangent_side`]), its box over the band the section sweeps
 /// ([`trace_band`]), its order about the axis. The sites that read a **circle** ask this: the circle
 /// crossings' `segment_meets_cylinder` filter (its precondition `(p1 − p0)·m = 0` holds only across the
-/// axis), [`crate::nesting`]'s rim witnesses, a planar face's own circle for
+/// axis), [`crate::nesting`]'s rational rim witnesses, a planar face's own circle for
 /// interior witnesses (`face_circle`), and the alias folds of a line along the axis, which a class
 /// across it meets at its station.
 ///

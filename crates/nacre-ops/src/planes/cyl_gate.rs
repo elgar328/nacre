@@ -13,11 +13,11 @@ use super::*;
 /// Per (plane class, cylinder) pair, [`class_meet`] answers what the class receives
 /// ([`ClassMeet`]), and every pair is answered before anything reads the answers. The gate is
 /// then what can and cannot be drawn: it settles the sectioned candidates against the cylinder's
-/// other records, refuses an oblique section the class cannot draw and a class carrying the
-/// traces of axes that are not parallel ([`RejectReason::ObliqueCylinderCut`]), and hands the
-/// arrangement the records it reads — the cuts, oblique sections, touchings and silences
-/// ([`WorkingCyl::records`]), the [`Tangency`] rows and the lines two classes share on a lateral
-/// face ([`SharedRuling`]) — refusing a tangency row it could not state.
+/// other records, refuses an oblique section the class cannot draw
+/// ([`RejectReason::ObliqueCylinderCut`]), and hands the arrangement the records it reads — the
+/// cuts, oblique sections, touchings and silences ([`WorkingCyl::records`]), the [`Tangency`] rows
+/// and the lines two classes share on a lateral face ([`SharedRuling`]) — refusing a tangency row it
+/// could not state.
 ///
 /// Per cylinder pair, over the faces **of different solids** (two faces of one valid solid keep
 /// apart by construction and are not asked): axes clear of each other (`dist > r₁+r₂`, whatever
@@ -302,18 +302,6 @@ pub(crate) fn cylinder_gate(
         .flatten()
         .any(|meet| *meet == ClassMeet::Undrawable)
     {
-        return Err(reject(RejectReason::ObliqueCylinderCut));
-    }
-    // **A class's sections of two cylinders nest only across parallel axes** ([`carries_unnested`]).
-    let mixed = (0..geom.len()).any(|c| {
-        let row: Vec<([nacre_exact::Rat; 3], &ClassMeet)> = cyls
-            .iter()
-            .zip(&meets)
-            .map(|(cy, meets)| (cy.def.dir(), &meets[c]))
-            .collect();
-        carries_unnested(&row)
-    });
-    if mixed {
         return Err(reject(RejectReason::ObliqueCylinderCut));
     }
 
@@ -3182,26 +3170,6 @@ fn laterals_clear_plane(
         lateral_reach(def, fp, &n).and_then(|reach| reach_clears(&reach, station, station))
             == Some(true)
     })
-}
-
-/// **Does one class carry closed traces of cylinders no road nests?** — `row` is the class's
-/// answer about each cylinder ([`class_meet`]) beside that cylinder's axis. Two closed traces on
-/// one class are nested by [`crate::nesting::disk_in_disk`], which answers for parallel axes
-/// alone. On a perpendicular class every circle is of a cylinder whose axis is the class's normal,
-/// so they are all parallel; an oblique section beside a circle, or beside the section of another
-/// axis, is a pair no road nests. A class across a cylinder's axis is counted by that relation
-/// alone, whether or not the cylinder reaches the class — wider than the pairs that meet, never
-/// narrower. Parallelism is transitive, so neighbours in the row suffice.
-fn carries_unnested(row: &[([nacre_exact::Rat; 3], &ClassMeet)]) -> bool {
-    let carried: Vec<&[nacre_exact::Rat; 3]> = row
-        .iter()
-        .filter(|(_, meet)| matches!(meet, ClassMeet::Sections | ClassMeet::Across))
-        .map(|(dir, _)| dir)
-        .collect();
-    row.iter().any(|(_, meet)| **meet == ClassMeet::Sections)
-        && carried
-            .windows(2)
-            .any(|w| !nacre_exact::parallel_rat(w[0], w[1]))
 }
 
 /// **How a plane's section stands to a lateral face's boundary** — [`boundary_stand`]'s answer.

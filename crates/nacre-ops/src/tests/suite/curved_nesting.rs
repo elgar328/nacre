@@ -1341,9 +1341,12 @@ fn an_oblique_class_carries_no_circle_and_so_offers_no_rim() {
 /// makes the two readings differ: a concentric or minor-axis offset agrees under both.
 ///
 /// Its other half: a section of a cylinder whose axis is not parallel — a circle of an `x` axis —
-/// is refused by the backstop's name.
+/// is nested by a point of its rim. The big ellipse reaches `10/3` along `ŷ` and `2` along `ẑ`, so a
+/// circle of radius `1/2` centred `5/2` along `ŷ` from its centre lies inside it, where the radii
+/// alone (`5/2 > 2 − 1/2`) would say «not inside»; one as far along `ẑ` lies beside it; and one of
+/// radius `√12` about its centre holds it, a rim with no rational point.
 #[test]
-fn an_oblique_class_nests_sections_of_parallel_cylinders_by_their_axes() {
+fn an_oblique_class_nests_sections_whatever_their_axes() {
     let q = nacre_exact::Rat::from_int;
     let zero = q(0);
     let mut m = Model::new();
@@ -1391,24 +1394,41 @@ fn an_oblique_class_nests_sections_of_parallel_cylinders_by_their_axes() {
         !crate::nesting::disk_in_disk(&jd, wall, &big, &small).expect("parallel axes decide"),
         "and not the other way round"
     );
-    let across = nacre_topo::CylinderRat::new(
-        [zero; 3],
-        [q(1), zero, zero],
-        seam,
-        nacre_exact::BigRat::from(q(1)),
-    )
-    .expect("across");
-    let err = crate::nesting::disk_in_disk(&jd, wall, &across, &big)
-        .expect_err("axes that are not parallel decide nothing");
-    assert!(
-        matches!(
-            err,
-            BoolError::Rejected {
-                reason: crate::RejectReason::ObliqueCircleClass,
-                ..
-            }
+    let across = |dy: nacre_exact::Rat, dz: nacre_exact::Rat, r2: nacre_exact::Rat| {
+        let at = [zero, cb[1].checked_add(dy).unwrap(), dz];
+        let r2 = nacre_exact::BigRat::from(r2);
+        nacre_topo::CylinderRat::new(at, [q(1), zero, zero], seam, r2).expect("a circle's cylinder")
+    };
+    let [quarter, step] = [(1, 4), (5, 2)].map(|(n, d)| nacre_exact::Rat::new(n, d).unwrap());
+    let inside = |a: &nacre_topo::CylinderRat, b: &nacre_topo::CylinderRat| {
+        crate::nesting::disk_in_disk(&jd, wall, a, b).expect("a point decides")
+    };
+    for (what, round, holds) in [
+        (
+            "inside, along the major axis",
+            across(step, zero, quarter),
+            [true, false],
         ),
-        "{err:?}"
+        (
+            "beside, along the minor axis",
+            across(zero, step, quarter),
+            [false, false],
+        ),
+        ("round it", across(zero, zero, q(12)), [false, true]),
+    ] {
+        assert_eq!(
+            [inside(&round, &big), inside(&big, &round)],
+            holds,
+            "{what}"
+        );
+    }
+    // The ellipse's rim is on the circle at both ends of its minor axis, where the circle's own point
+    // is: two whole rims that share a point are an earlier stage's fault, never «outside».
+    assert_eq!(
+        crate::nesting::disk_in_disk(&jd, wall, &across(zero, zero, q(4)), &big),
+        Err(crate::error::reject(
+            crate::RejectReason::CylinderStagesDisagree
+        ))
     );
 }
 

@@ -240,33 +240,3 @@ fn a_plane_stands_clear_of_reaching_or_touching_a_faces_boundary() {
     // The circle's own plane, with no other boundary to stand between: reached by being it.
     assert_eq!(at(z(0), z(0)), Some(Sections), "the circle z = 0 itself");
 }
-
-/// **A class carries closed traces no road nests** when an oblique section stands beside a circle
-/// or a section of an axis that is not parallel — and not when the axes agree, nor beside rulings,
-/// nor with no section at all.
-#[test]
-fn a_section_beside_another_axis_carries_traces_no_road_nests() {
-    let z = |v: i128| Rat::from_int(v);
-    let (up, up_long, along) = ([z(0), z(0), z(1)], [z(0), z(0), z(3)], [z(1), z(0), z(0)]);
-    let (sec, across, cuts) = (ClassMeet::Sections, ClassMeet::Across, ClassMeet::Cuts);
-    assert!(
-        carries_unnested(&[(up, &sec), (along, &across)]),
-        "a section beside a circle"
-    );
-    assert!(
-        carries_unnested(&[(up, &sec), (along, &sec)]),
-        "two sections of crossing axes"
-    );
-    assert!(
-        !carries_unnested(&[(up, &sec), (up_long, &sec)]),
-        "two sections of parallel axes"
-    );
-    assert!(
-        !carries_unnested(&[(up, &sec), (along, &cuts)]),
-        "a section beside rulings"
-    );
-    assert!(
-        !carries_unnested(&[(up, &across), (along, &across)]),
-        "no section: the class is not asked"
-    );
-}

@@ -8,8 +8,7 @@
 //! ([`every_kind`]). Volumes are derived, not copied. The section is a whole ellipse or arcs of one
 //! — cut by a rim, by a fillet's rulings, by another face of the class — and either way it closes
 //! the class's own arrangement, and a result face bounded along it keeps an elliptical edge; what
-//! stays refused is a plane touching a circle of a lateral's boundary at one point (the gate) and a
-//! class sectioning two cylinders whose axes are not parallel.
+//! stays refused is a plane touching a circle of a lateral's boundary at one point (the gate).
 //!
 //! The geometry, shared by the families: the bored plate of [`plate_with_bore`] (`[0,40]²×[0,10]`,
 //! a bore of radius 2 about `(10, 10)`), and a gusset — a triangle in the `yz` plane extruded one
@@ -733,10 +732,10 @@ fn a_gusset_whose_other_faces_cut_the_bore() {
 }
 
 /// The bored plate with a second bore along `y` — radius 1 about `x = 20, z = 5` — which the
-/// slanted plane meets at `y ∈ [6, 14]`, between the plate's walls: the class would carry sections
-/// of two cylinders whose axes are not parallel.
+/// slanted plane meets at `y ∈ [6, 14]`, between the plate's walls: the class carries the sections
+/// of two cylinders whose axes are not parallel, side by side. The second bore takes `40π`.
 #[test]
-fn a_gusset_whose_plane_sections_two_crossing_bores_is_refused() {
+fn a_gusset_whose_plane_sections_two_crossing_bores_builds() {
     let build = |m: &mut Model| {
         let p = plate_with_bore(m);
         let across = cylinder(
@@ -749,8 +748,8 @@ fn a_gusset_whose_plane_sections_two_crossing_bores_is_refused() {
         );
         (op(m, BoolKind::Cut, p, across), gusset(m, SUNK, 30.0))
     };
-    gate(build, Err(RejectReason::ObliqueCylinderCut));
-    every_kind(build, REFUSED);
+    gate(build, Ok(2));
+    every_kind(build, sunk(bored() - 40.0 * pi()));
 }
 
 /// What an operand `a` and a gusset of volume 8 sharing `shared` of it make — the gusset split in

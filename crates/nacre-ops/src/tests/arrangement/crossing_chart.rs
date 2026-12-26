@@ -1267,6 +1267,8 @@ fn cut_rows() -> Vec<(&'static str, Body, Body)> {
     let bar = |r, y, z| rod([-3.5, y, z], X, Z, r, 7.0);
     let flat = |x| Prim::Box([x, -2.0, -4.0], [2.0, 2.0, 4.0]);
     let slot = |x| Prim::Box([x, -0.25, -4.0], [2.0, 0.25, 4.0]);
+    let slant = [0.0, 0.6, 0.8];
+    let lean = |x, y, r| rod([x, y, -3.2], slant, X, r, 8.0);
     let stadium = || {
         fused(
             Prim::Box([-1.0, -0.7, -1.0], [1.0, 0.7, 1.0]),
@@ -1443,15 +1445,69 @@ fn cut_rows() -> Vec<(&'static str, Body, Body)> {
             one(low(3.7)),
             one(bar(0.7, 0.0, 0.0)),
         ),
+        (
+            "a square bar through a slanted end",
+            cut(post(), &[Prim::Roof(0.5, 1.5)]),
+            one(Prim::Box([-2.7, -0.463, -0.2], [3.3, 0.637, 0.5])),
+        ),
+        (
+            "a flat across a leaning drill",
+            cut(post(), &[flat(0.6)]),
+            one(lean(0.2, -2.4, 0.5)),
+        ),
+        // The bar's section touches the slanted end's rim, and a hole's section lies in it.
+        (
+            "a slanted end, a bar with a void along it",
+            cut(post(), &[Prim::Roof(0.0, 0.5)]),
+            cut(
+                bar(0.6, 0.4, 0.0),
+                &[rod([-0.125, 0.4, 0.15], X, Z, 0.15, 0.15)],
+            ),
+        ),
+        (
+            "a slanted end, a bar with a void across it",
+            cut(post(), &[Prim::Roof(0.0, 1.0)]),
+            cut(
+                bar(0.6, 0.4, 0.0),
+                &[rod([0.0, 0.45, -0.1], Z, X, 0.075, 0.4)],
+            ),
+        ),
+        // Of the post less the drill, one piece has corners on the curve alone.
+        (
+            "a slanted end, a wide leaning drill",
+            cut(post(), &[Prim::Roof(0.5, 0.75)]),
+            one(rod([0.0, -3.5, -4.8], slant, X, 1.3, 10.0)),
+        ),
+        // The cap holds its post's circle and the drill's section, each about an axis of its own.
+        (
+            "a leaning drill across the cap's rim",
+            one(low(3.2)),
+            one(lean(0.7, -2.4, 0.4)),
+        ),
+        (
+            "a leaning drill inside the cap",
+            one(low(3.2)),
+            one(lean(0.0, -2.4, 0.3)),
+        ),
+        (
+            "a leaning drill round the cap",
+            one(low(3.2)),
+            one(lean(0.0, -2.4, 2.0)),
+        ),
     ]
 }
 
 /// **A plane through the curve cuts it there**: what a boolean builds is what the solids say.
 #[test]
 fn a_curve_a_plane_cuts_is_built() {
-    use RejectReason::{NonManifoldVertex, SelfTouchingResult};
-    // What is left meets itself at a point, or along the line the drill touches the cap on.
-    let touching = &[
+    use RejectReason::{NonManifoldVertex, RingHasNoWitness, SelfTouchingResult};
+    // What is left meets itself at a point, or along the line the drill touches the cap on; or a piece
+    // of it offers no point to ask whether it lies in the other.
+    let refusals = &[
+        (
+            "a slanted end, a wide leaning drill, Cut, swapped false",
+            RingHasNoWitness,
+        ),
         ("a flat on an eight, Cut, swapped false", NonManifoldVertex),
         (
             "a half post, an equal drill along, Cut, swapped true",
@@ -1463,13 +1519,17 @@ fn a_curve_a_plane_cuts_is_built() {
         ),
         ("a half post, a pipe, Cut, swapped false", NonManifoldVertex),
         (
+            "a slanted end, a bar with a void across it, Cut, swapped false",
+            NonManifoldVertex,
+        ),
+        (
             "a cap touching a drill, Cut, swapped false",
             SelfTouchingResult,
         ),
     ];
     let row = |(name, a, b): &(&'static str, Body, Body)| {
         for (at, answer) in answers(name, a, b) {
-            let refused = touching.iter().find(|(row, _)| *row == at);
+            let refused = refusals.iter().find(|(row, _)| *row == at);
             if let Some((_, want)) = refused {
                 let got = answer.map_err(|e| match e {
                     BoolError::Rejected { reason, .. } => Some(reason),

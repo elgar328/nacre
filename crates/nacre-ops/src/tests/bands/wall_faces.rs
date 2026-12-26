@@ -502,20 +502,20 @@ fn a_cross_above_a_stud_is_two_solids() {
 }
 
 /// **An oblique cross above the stud** — the same, with the upper axis `(0, 3, 4)`. The pair
-/// rule would clear it too (`lateral_reach`'s `d·m ≠ 0` arm), but the upper cylinder's caps are
+/// rule clears it too (`lateral_reach`'s `d·m ≠ 0` arm), but the upper cylinder's caps are
 /// planes oblique to the lower axis, so the plane–cylinder gate asks first — of the *faces*
 /// (`laterals_clear_plane`): does every lateral face of the stud miss that infinite plane?
 ///
-/// Both answers, one axis apart in height. At `z = 3` the lower cap's plane `3y + 4z = 9` stands
-/// past the stud's whole reach along its normal (`3·0.2 + 4·2 = 8.6`): cleared, and the fuse is two
-/// bodies. At `z = 2.4` the plane `3y + 4z = 6.6` runs through the stud's slab, the face question
-/// cannot show a miss, and the pair is refused by its caps — today's name, locked, for the refusal
-/// the ellipse road would lift. (A 3-4-5 axis, so the upper cylinder is stated in the world: an
-/// axis like `(0, 1, 1)` has no rational unit frame, rides a frame node, and the gate refuses it
-/// earlier, as having no world statement.)
+/// Both answers, one axis apart in height, and two bodies either way. At `z = 3` the lower cap's
+/// plane `3y + 4z = 9` stands past the stud's whole reach along its normal
+/// (`3·0.2 + 4·2 = 8.6`): cleared. At `z = 2.4` the plane `3y + 4z = 6.6` runs through the stud
+/// below the cap, and the class holds the cap's circle and the stud's section apart from it — two
+/// closed traces about axes that are not parallel. (A 3-4-5 axis, so the upper cylinder is stated
+/// in the world: an axis like `(0, 1, 1)` has no rational unit frame, rides a frame node, and the
+/// gate refuses it, as having no world statement.)
 #[test]
-fn an_oblique_cross_above_the_stud_is_decided_by_its_caps_planes() {
-    for (z, clears) in [(3.0, true), (2.4, false)] {
+fn an_oblique_cross_above_the_stud_is_two_bodies_whether_its_caps_planes_miss_it_or_not() {
+    for (z, sections) in [(3.0, 0), (2.4, 1)] {
         let mut m = Model::new();
         let low = crate::fixtures::cylinder_with_seam(
             &mut m,
@@ -534,27 +534,21 @@ fn an_oblique_cross_above_the_stud_is_decided_by_its_caps_planes() {
             2.0,
         )
         .solid;
-        let out = crate::boolean(&mut m, BoolKind::Fuse, low, high);
-        if clears {
-            let out = out.unwrap_or_else(|e| panic!("z = {z}: {e:?}"));
-            assert_eq!(out.len(), 2, "z = {z}: two bodies that never touch");
-            assert!(nacre_validate::validate(&m).is_empty());
-            for s in &out {
-                let v = nacre_props::mass_props(&m, *s).unwrap().volume;
-                assert!((v - 0.08 * std::f64::consts::PI).abs() < 1e-9, "{v}");
-            }
-        } else {
-            let err = out.expect_err("oblique caps across the stud");
-            assert!(
-                matches!(
-                    err,
-                    BoolError::Rejected {
-                        reason: RejectReason::ObliqueCylinderCut,
-                        ..
-                    }
-                ),
-                "z = {z}: {err:?}"
-            );
+        let recorded = plane_index_setup(&m, low, high)
+            .unwrap_or_else(|e| panic!("z = {z}: {e:?}"))
+            .cyls
+            .iter()
+            .flat_map(|cy| &cy.records)
+            .filter(|(_, r)| *r == crate::planes::CylRecord::Sections)
+            .count();
+        assert_eq!(recorded, sections, "z = {z}: the classes across a lateral");
+        let out = crate::boolean(&mut m, BoolKind::Fuse, low, high)
+            .unwrap_or_else(|e| panic!("z = {z}: {e:?}"));
+        assert_eq!(out.len(), 2, "z = {z}: two bodies that never touch");
+        assert!(nacre_validate::validate(&m).is_empty());
+        for s in &out {
+            let v = nacre_props::mass_props(&m, *s).unwrap().volume;
+            assert!((v - 0.08 * std::f64::consts::PI).abs() < 1e-9, "{v}");
         }
     }
 }

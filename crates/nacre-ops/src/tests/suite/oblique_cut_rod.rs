@@ -649,15 +649,14 @@ fn a_cut_rod_fed_back_builds_but_where_a_plane_touches_its_slanted_rim() {
 ///   the lateral's whole rims `z = 0` and `z = 10`, each still read as below or above the face by the
 ///   rest of its boundary (`arrangement`'s `rim_side`). With `S = 4·acos(3/4) − (3/4)√7` the area of the disk past
 ///   `|x| = 3/2` and `7√7/12` its first moment, the notches take `(4S − 7√7/12) + (7S/2 + 7√7/12)`,
-///   so the body is `40π − 15S/2`. The pin is refused in every cell by the nesting of a class's rings,
-///   which finds no witness (`RingHasNoWitness`, `nesting`'s `inside`): the notch floors' planes
-///   section the pin's cylinder clear of the floors — the first notch's prism against the pin builds
-///   in every cell;
+///   so the body is `40π − 15S/2`. The notch floors' planes section the pin's cylinder clear of the
+///   floors, an ellipse whose centre the floor's ring does not settle by itself, so a point of its
+///   rim does;
 /// - the rod notched by the wedge between `z = 4 + x` and `z = 6 − x` over `x ≤ 1` — two slanted
 ///   notch faces meeting on an edge `x = 1, z = 5` that crosses the lateral — of volume
 ///   `104π/3 − 6√3` (the wedge's height `2 − 2x` over the disk short of `x = 1`). `z = 2` touches
-///   the wedge floor's section at its lowest point (the gate, `ObliqueCylinderCut`), and the pin is
-///   refused as for the two notches. The box `x ≥ 1`, whose ruling runs through the lateral's
+///   the wedge floor's section at its lowest point (the gate, `ObliqueCylinderCut`). The wedge takes
+///   `π/2` of the pin and leaves a piece of it standing across the notch. The box `x ≥ 1`, whose ruling runs through the lateral's
 ///   corner where the notch's two sections meet, builds: both sections arrive at the corner from
 ///   `x < 1`, so the boundary touches the ruling there (`arrangement::rulings`' `cycle_on_wall`), and
 ///   the rod less the box is two bodies, the parts below and above the notch meeting on its edge;
@@ -669,12 +668,10 @@ fn a_cut_rod_fed_back_builds_but_where_a_plane_touches_its_slanted_rim() {
 ///
 /// The tools: a far box, the half-space box `z ≥ 2`, the half-space box `x ≥ 1`, and the pin of
 /// radius ½ about `(0, 3)`. The plate's bore touches `x = 1` along a line, so the plate less that box
-/// touches itself; its bore and the pin are two cylinders whose faces meet, which the pair rule refuses.
+/// touches itself; its bore takes a corner off the pin under the plate's top, where the two rims cross.
 #[test]
 fn other_bodies_with_slanted_rims_fed_back() {
-    use RejectReason::{
-        CylinderPairContact, ObliqueCylinderCut, RingHasNoWitness, SelfTouchingResult,
-    };
+    use RejectReason::{CylinderPairContact, ObliqueCylinderCut, SelfTouchingResult};
     let (s3, pi) = (3f64.sqrt(), PI);
     let plate = |m: &mut Model| {
         let p = crate::fixtures::cuboid(m, [-5.0, -5.0, 0.0], [5.0, 5.0, 4.0]);
@@ -752,6 +749,26 @@ fn other_bodies_with_slanted_rims_fed_back() {
         4.0 * 0.75f64.acos() - 0.75 * 7f64.sqrt(),
         7.0 * 7f64.sqrt() / 12.0,
     );
+    // What the plate's bore takes of the pin: over `(x, y)` of the pin's disk it stands under `z = 4`
+    // down to `4 − (4/3)(e − y)`, `e` the bore's far edge there, so `(2/3)(e − y₀)²` over `x`.
+    let reach = |x: f64| 1.25 * (1.0 - x * x).sqrt() - 1.5 + (0.25 - x * x).sqrt();
+    let (mut lo, mut hi) = (0.0, 0.5);
+    for _ in 0..60 {
+        let mid = 0.5 * (lo + hi);
+        if reach(mid) > 0.0 { lo = mid } else { hi = mid }
+    }
+    let (n, h) = (2000, 2.0 * lo / 2000.0);
+    let bitten: f64 = (0..=n)
+        .map(|i| {
+            let w = if i == 0 || i == n {
+                1.0
+            } else {
+                2.0 + 2.0 * f64::from(i % 2)
+            };
+            w * h / 3.0 * 2.0 / 3.0 * reach(-lo + h * f64::from(i)).powi(2)
+        })
+        .sum();
+    let pin_through = [[1, 1, 1], [1, 2, 1]];
     let bodies: [(Build, f64, [Row; 4]); 5] = [
         (
             plate,
@@ -764,7 +781,7 @@ fn other_bodies_with_slanted_rims_fed_back() {
                     ones,
                     Some((BoolKind::Cut, false, SelfTouchingResult)),
                 ),
-                (Err(ObliqueCylinderCut), ones, None),
+                (Ok(pi - bitten), pin_through, None),
             ],
         ),
         (
@@ -788,7 +805,7 @@ fn other_bodies_with_slanted_rims_fed_back() {
                     ones,
                     None,
                 ),
-                (Err(RingHasNoWitness), ones, None),
+                (Ok(2.5 * pi), pin_through, None),
             ],
         ),
         (
@@ -802,7 +819,7 @@ fn other_bodies_with_slanted_rims_fed_back() {
                     [[1, 2, 1], [1, 1, 1]],
                     None,
                 ),
-                (Err(RingHasNoWitness), ones, None),
+                (Ok(2.0 * pi), [[1, 1, 2], [1, 3, 2]], None),
             ],
         ),
         (
