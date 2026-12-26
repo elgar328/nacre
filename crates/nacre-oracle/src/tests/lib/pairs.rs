@@ -2,7 +2,7 @@
 //! file holds for the curve.
 
 use super::*;
-use nacre_ops::fixtures::{CylinderPairOf, cylinder_common, halved_bite, halved_plug};
+use nacre_ops::fixtures::{CylinderPairOf, cylinder, cylinder_common, halved_bite, halved_plug};
 
 /// **OCCT reads each as a sound solid of the volume the two cylinders share**, which is integrated
 /// apart from either kernel: over the thinner's section, `∫ 4√(r_A² − y²)·√(r_B² − (y − d)²) dy`,
@@ -58,6 +58,95 @@ fn a_solid_two_cylinders_share_matches_occt() {
         match occt_props_of(&m) {
             Ok(p) if approx(p.volume, volume) && p.faces == faces => {}
             other => bad.push(format!("{name}: {volume} {faces}, {other:?}")),
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}
+
+/// **OCCT reads what another boolean leaves of such a solid at the volume we measure**, and two rods on
+/// parallel axes, whose curve is two straight lines.
+#[test]
+fn a_second_boolean_on_two_cylinders_matches_occt() {
+    use BoolKind::{Common, Cut, Fuse};
+    // Base, axis, radius, height.
+    type Rod = ([f64; 3], [f64; 3], f64, f64);
+    type Then = (BoolKind, Rod);
+    let rod = |m: &mut Model, (o, d, r, h): Rod| {
+        cylinder(m, Point3::from_array(o), Vector3::from_array(d), r, h).solid
+    };
+    let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    let post = ([0.0; 3], z, 1.0, 4.0);
+    let beside = ([1.0, 0.0, 2.0], z, 1.0, 4.0);
+    let branch = ([0.0, 0.0, 2.0], x, 0.5, 3.0);
+    let through = ([-3.0, 0.0, 2.0], x, 0.5, 6.0);
+    let equal = ([-3.0, 0.0, 2.0], x, 1.0, 6.0);
+    let leaning = ([0.0, 0.0, 1.0], [0.6, 0.0, 0.8], 0.5, 4.0);
+    let rows: [(&str, BoolKind, Rod, Option<Then>); 10] = [
+        ("beside, fused", Fuse, beside, None),
+        ("beside, cut", Cut, beside, None),
+        (
+            "beside, common",
+            Common,
+            ([1.0, 0.0, 2.0], z, 0.75, 4.0),
+            None,
+        ),
+        (
+            "beside, drilled",
+            Fuse,
+            beside,
+            Some((Cut, ([0.2, -2.0, 1.0], y, 0.25, 4.0))),
+        ),
+        (
+            "a tee, down the post",
+            Fuse,
+            branch,
+            Some((Cut, ([0.0, 0.0, -1.0], z, 0.25, 6.0))),
+        ),
+        (
+            "a tee, across the branch",
+            Fuse,
+            branch,
+            Some((Cut, ([2.0, 0.0, -1.0], z, 0.25, 6.0))),
+        ),
+        (
+            "two holes",
+            Cut,
+            through,
+            Some((Cut, ([0.0, -2.0, 1.0], y, 0.25, 4.0))),
+        ),
+        (
+            "a hole plugged",
+            Cut,
+            through,
+            Some((Fuse, ([-3.0, 0.0, 2.0], x, 0.75, 6.0))),
+        ),
+        (
+            "leaning, drilled",
+            Fuse,
+            leaning,
+            Some((Cut, ([1.5, -2.0, 3.0], y, 0.25, 4.0))),
+        ),
+        (
+            "equal, bitten",
+            Fuse,
+            equal,
+            Some((Cut, ([2.0, 0.25, -1.0], z, 0.5, 6.0))),
+        ),
+    ];
+    let mut bad = Vec::new();
+    for (name, kind, other, more) in rows {
+        let mut m = Model::new();
+        let (a, b) = (rod(&mut m, post), rod(&mut m, other));
+        let mut s = boolean_one(&mut m, kind, a, b).expect("the first");
+        if let Some((kind, tool)) = more {
+            let tool = rod(&mut m, tool);
+            s = boolean_one(&mut m, kind, s, tool).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+        }
+        let ours = mass_props(&m, s).expect("props").volume;
+        match occt_props_of(&m) {
+            // The helper prints six digits.
+            Ok(p) if (p.volume - ours).abs() <= 5e-6 * ours => {}
+            other => bad.push(format!("{name}: {ours}, {other:?}")),
         }
     }
     assert!(bad.is_empty(), "{bad:#?}");

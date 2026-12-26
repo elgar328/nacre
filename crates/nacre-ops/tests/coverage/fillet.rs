@@ -1316,3 +1316,56 @@ fn a_filleted_body_takes_another_fillet() {
         );
     }
 }
+
+/// **A body two of whose own cylinders meet takes a fillet as any other does**: a convex edge of a block
+/// with two crossing bores and of one with two bores side by side, and the concave edge of an L whose arm
+/// two bores cross in. A band over a bore's mouth is off its face; a band ending on the plane that
+/// touches the bore the other ends on is a question the boolean does not answer, refused as the probe's.
+#[test]
+fn a_body_two_cylinders_meet_in_takes_a_fillet() {
+    let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+    // Bores through a 10-cube, each by a point of its axis on the cube, its section's axes and radius.
+    type Bore = ([f64; 3], [f64; 3], [f64; 3], f64);
+    let bored = |m: &mut Model, body: Handle<Solid>, bores: [Bore; 2]| {
+        bores.into_iter().fold(body, |s, (o, u, v, r)| {
+            let t = cylinder(m, o, u, v, r, 10.0);
+            cut(m, s, t)
+        })
+    };
+    let crossing = [([5.0, 5.0, 0.0], x, y, 2.0), ([0.0, 5.0, 5.0], y, z, 1.0)];
+    let beside = [([4.0, 5.0, 0.0], x, y, 1.5), ([6.0, 5.0, 0.0], x, y, 1.0)];
+    let top = [[0.0, 10.0, 10.0], [10.0, 10.0, 10.0]];
+    for (c, bores, faces) in [("crossing", crossing, 10), ("side by side", beside, 9)] {
+        let mut m = Model::new();
+        let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
+        let s = bored(&mut m, bx, bores);
+        let e = edge(&m, s, top[0], top[1]);
+        let want = volume(&m, s) - 10.0 * quarter(2.0);
+        built(c, &mut m, s, vec![e], 2.0, want, faces);
+    }
+
+    let mut m = Model::new();
+    let l = prism_z(&mut m, &L, 10.0);
+    let arm = [([6.0, 0.0, 5.0], z, x, 1.0), ([0.0, 1.0, 5.0], y, z, 0.5)];
+    let s = bored(&mut m, l, arm);
+    let e = edge(&m, s, [2.0, 2.0, 0.0], [2.0, 2.0, 10.0]);
+    let want = volume(&m, s) + 10.0 * quarter(1.0);
+    built("an L", &mut m, s, vec![e], 1.0, want, 12);
+
+    let mut m = Model::new();
+    let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
+    let s = bored(&mut m, bx, crossing);
+    let e = edge(&m, s, top[0], top[1]);
+    refuses("over the mouth", &mut m, s, vec![e], 4.0, |e| {
+        matches!(e, OpError::Fillet(FilletRefusal::StripNotOnFace { .. }))
+    });
+    refuses("up to the bore", &mut m, s, vec![e], 3.0, |e| {
+        matches!(
+            e,
+            OpError::Fillet(FilletRefusal::ProbeUndecided(BoolError::Rejected {
+                reason: RejectReason::CylinderGateUndecided,
+                ..
+            }))
+        )
+    });
+}

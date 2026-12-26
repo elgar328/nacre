@@ -31,6 +31,8 @@ mod points_coverage;
 mod realize_vertex;
 #[path = "invariants/replay.rs"]
 mod replay;
+#[path = "invariants/second_operation.rs"]
+mod second_operation;
 #[path = "invariants/sketch_frame.rs"]
 mod sketch_frame;
 #[path = "invariants/sketch_frame_contract.rs"]

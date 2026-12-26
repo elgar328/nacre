@@ -1,14 +1,14 @@
 //! Edges on the curve two cylinders share: what they say survives a motion and is what `validate`
 //! reads, and every reader that has no answer for such a curve says so by name.
 
+use crate::second_operation::Prim;
 use nacre_exact::{Angle, Axis, Isometry, Rat, Rotation};
 use nacre_geom::Curve;
-use nacre_math::{Point3, Vector3};
+use nacre_math::Point3;
 use nacre_ops::fixtures::{
-    CylinderPairOf, cuboid, cylinder, cylinder_common, cylinder_pair_points, halved_bite,
-    halved_plug,
+    CylinderPairOf, cylinder_common, cylinder_pair_points, halved_bite, halved_plug,
 };
-use nacre_ops::{BoolError, BoolKind, OpError, OpOutput, Operation, RejectReason, apply, boolean};
+use nacre_ops::{BoolKind, OpError, OpOutput, Operation, apply, boolean};
 use nacre_store::Handle;
 use nacre_topo::{
     Edge, EdgeDecline, EdgeGiven, EdgePiece, Face, HalfEdge, Loop, Model, Shell, Solid, Surface,
@@ -41,6 +41,29 @@ impl Row {
         };
         let s = build(&mut m, self.of);
         (m, s)
+    }
+
+    /// The solid as it is stated: what it is inside all of, and the box across `z` it is in.
+    pub fn stated(&self) -> (Vec<Prim>, [[f64; 2]; 2]) {
+        let [r0, r1] = self.of.radii.map(|r| r as f64);
+        let offset = self.of.offset as f64;
+        let d = self.of.dir.map(|x| x as f64);
+        let size = d.iter().map(|x| x * x).sum::<f64>().sqrt();
+        let d = d.map(|x| x / size);
+        let far = |o: [f64; 3], d: [f64; 3], r| {
+            let o = core::array::from_fn(|i| o[i] - 50.0 * d[i]);
+            Prim::Rod(o, d, r, 100.0)
+        };
+        let mut all = vec![
+            far([0.0; 3], [0.0, 0.0, 1.0], r0),
+            far([0.0, offset, 0.0], d, r1),
+        ];
+        match self.cut {
+            Cut::Whole => {}
+            Cut::Halved => all.push(Prim::Box([-50.0, -50.0, 0.0], [50.0; 3])),
+            Cut::Bite => all.push(Prim::Box([0.0, -50.0, -50.0], [50.0; 3])),
+        }
+        (all, [[-r0, r0], [-r0, r0]])
     }
 }
 
@@ -500,82 +523,31 @@ fn a_piece_that_does_not_run_between_the_ends_is_refused_and_told_of() {
     assert_eq!(other_edges, expected);
 }
 
-/// **A boolean says it does not trace such an edge**, whatever the other solid is.
-#[test]
-fn a_boolean_names_the_edge_it_does_not_trace() {
-    for row in rows() {
-        for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
-            let (mut m, s) = row.built();
-            let block = cuboid(&mut m, [0.0, -20.0, -20.0], [20.0; 3]);
-            assert!(
-                matches!(
-                    boolean(&mut m, kind, s, block),
-                    Err(BoolError::Rejected {
-                        reason: RejectReason::CylinderPairEdge,
-                        ..
-                    })
-                ),
-                "{}: {kind:?}",
-                row.name
-            );
-        }
-    }
-}
-
-fn rod(m: &mut Model, o: [f64; 3], d: [f64; 3], r: f64, len: f64) -> Handle<Solid> {
-    cylinder(m, Point3::from_array(o), Vector3::from_array(d), r, len).solid
-}
-
 fn one(m: &mut Model, kind: BoolKind, a: Handle<Solid>, b: Handle<Solid>) -> Handle<Solid> {
     let out = boolean(m, kind, a, b).expect("the fixture builds");
     assert_eq!(out.len(), 1, "the fixture is one body");
     out[0]
 }
 
-/// **A vertex where two of its cylinders meet makes a solid no operand either**, with no edge on
-/// both. A disk with a block through its rim, and a leaning rod that enters the block's cut in the
-/// disk's side: the two side faces share one point, on the block's face `y = −1/2`, and it is a
-/// vertex of the union and of the disk less the rod. The rod less the disk and what the two share
-/// end elsewhere, and are operands.
-#[test]
-fn a_boolean_names_the_vertex_two_cylinders_share() {
-    for (kind, swap, taken) in [
-        (BoolKind::Fuse, false, false),
-        (BoolKind::Cut, false, false),
-        (BoolKind::Cut, true, true),
-        (BoolKind::Common, false, true),
-    ] {
-        let mut m = Model::new();
-        let disk = rod(&mut m, [0.0, 0.0, -1.5], [0.0, 0.0, 1.0], 2.5, 1.5);
-        let block = cuboid(&mut m, [-1.0, -0.5, -3.0], [1.5, 2.5, -0.5]);
-        let a = one(&mut m, BoolKind::Fuse, disk, block);
-        let b = rod(
-            &mut m,
-            [3.128, -0.6, 0.704],
-            [-0.768, 0.6, -0.224],
-            0.5,
-            3.0,
-        );
-        let (a, b) = if swap { (b, a) } else { (a, b) };
-        let s = one(&mut m, kind, a, b);
-        assert_eq!(on_a_pair(&m, s), [], "{kind:?}, swap {swap}");
-        let away = cuboid(&mut m, [20.0; 3], [21.0; 3]);
-        let got = boolean(&mut m, BoolKind::Fuse, s, away);
-        if taken {
-            assert_eq!(got.expect("no such vertex").len(), 2);
-        } else {
-            assert!(
-                matches!(
-                    got,
-                    Err(BoolError::Rejected {
-                        reason: RejectReason::CylinderPairEdge,
-                        ..
-                    })
-                ),
-                "{kind:?}, swap {swap}: {got:?}"
-            );
-        }
-    }
+/// A disk with a block through its rim, and a leaning rod that enters the block's cut in the disk's
+/// side: the two side faces share one point, on the block's face `y = −1/2`, and it is a vertex of the
+/// union and of the disk less the rod, with no edge on both. The disk, the block and the rod.
+pub const SHARING_A_VERTEX: [Prim; 3] = [
+    Prim::Rod([0.0, 0.0, -1.5], [0.0, 0.0, 1.0], 2.5, 1.5),
+    Prim::Box([-1.0, -0.5, -3.0], [1.5, 2.5, -0.5]),
+    Prim::Rod([3.128, -0.6, 0.704], [-0.768, 0.6, -0.224], 0.5, 3.0),
+];
+
+/// `kind` of the disk with its block and the rod of [`SHARING_A_VERTEX`].
+pub fn sharing_a_vertex(m: &mut Model, kind: BoolKind) -> Handle<Solid> {
+    let [disk, block, rod] = SHARING_A_VERTEX.map(|p| p.build(m));
+    let a = one(m, BoolKind::Fuse, disk, block);
+    let s = one(m, kind, a, rod);
+    assert_eq!(on_a_pair(m, s), [], "{kind:?}");
+    let shared = |v: &Handle<Vertex>| matches!(m.vertex(*v), Vertex::CylinderPair { .. });
+    let vertices = m.reachable_from(&[s]).vertices;
+    assert_eq!(vertices.iter().filter(|v| shared(v)).count(), 1, "{kind:?}");
+    s
 }
 
 /// **What such a solid measures is what its two cylinders share**: its volume, its area and its

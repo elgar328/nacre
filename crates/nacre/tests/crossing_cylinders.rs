@@ -80,9 +80,56 @@ fn mesh_volume(m: &Model, solids: &[Handle<Solid>]) -> f64 {
         .sum()
 }
 
+/// The solids `out`, of volume `want` in all, are valid, measure and mesh to it, move by `[7, −3, 5]`
+/// and export — with a spline where `curved` says they have a curve of two cylinders. Returns them moved.
+fn stands(
+    row: &str,
+    m: &mut Model,
+    out: Vec<Handle<Solid>>,
+    want: f64,
+    size: f64,
+    curved: bool,
+) -> Vec<Handle<Solid>> {
+    let near = |got: f64| (got - want).abs() < 1e-3 * want;
+    assert!(near(mesh_volume(m, &out)), "{row}: want {want}");
+
+    let out: Vec<_> = out.into_iter().map(|s| moved(m, s, [7, -3, 5])).collect();
+    assert!(near(mesh_volume(m, &out)), "{row}, moved: want {want}");
+    assert!(validate(m).is_empty(), "{row}: {:?}", validate(m));
+    let step = nacre::step::to_step(m, "").expect("the export");
+    assert_eq!(
+        step.contains("B_SPLINE_CURVE"),
+        curved,
+        "{row}: the curve is written"
+    );
+
+    let volume: f64 = out.iter().map(|&s| mass_props(m, s).unwrap().volume).sum();
+    assert!(
+        (volume - want).abs() < 1e-14 * (1.0 + size),
+        "{row}: {volume}, want {want}"
+    );
+    let mesh = tessellate(m, &TessConfig::default()).expect("the mesh");
+    for &s in &out {
+        let (lo, hi) = bounds(m, s).unwrap_or_else(|e| panic!("{row}: {e:?}"));
+        for f in m.reachable_from(&[s]).faces {
+            for v in mesh.by_face[&f]
+                .iter()
+                .flat_map(|&t| mesh.triangles.get(t).vertices)
+            {
+                let p = mesh.vertices.get(v).pos;
+                assert!(
+                    (0..3).all(|i| lo[i] - 1e-12 <= p[i] && p[i] <= hi[i] + 1e-12),
+                    "{row}: {p:?} is out of {lo:?} {hi:?}"
+                );
+            }
+        }
+    }
+    out
+}
+
 /// **A branch on a pipe, a drill across a bore and two rods side by side, in all three operations.** Each result is valid,
-/// measures and meshes to the volume the closed integral gives, moves and exports. What it does not
-/// take yet is said by name: another boolean.
+/// measures and meshes to the volume the closed integral gives, moves and exports — and so is what is left
+/// of it past the plane `y = 0`, which every one of them is alike on both sides of.
 #[test]
 fn a_solid_two_cylinders_cross_on_meshes_moves_and_exports() {
     let r = 0.5;
@@ -134,55 +181,49 @@ fn a_solid_two_cylinders_cross_on_meshes_moves_and_exports() {
             let [x, y] = build(&mut m);
             let out = boolean(&mut m, kind, x, y).unwrap_or_else(|e| panic!("{row}: {e}"));
             assert_eq!(out.len(), bodies, "{row}");
-            let near = |got: f64| (got - want).abs() < 1e-3 * want;
-            assert!(near(mesh_volume(&m, &out)), "{row}: want {want}");
-
-            let out: Vec<_> = out
-                .into_iter()
-                .map(|s| moved(&mut m, s, [7, -3, 5]))
-                .collect();
-            assert!(near(mesh_volume(&m, &out)), "{row}, moved: want {want}");
-            assert!(validate(&m).is_empty(), "{row}: {:?}", validate(&m));
-            let step = nacre::step::to_step(&m, "").expect("the export");
             // Parallel axes share straight lines.
-            assert_eq!(
-                step.contains("B_SPLINE_CURVE"),
-                name != "two rods side by side",
-                "{row}: the curve is written"
-            );
-
-            let volume: f64 = out.iter().map(|&s| mass_props(&m, s).unwrap().volume).sum();
-            assert!(
-                (volume - want).abs() < 1e-14 * (1.0 + a + b),
-                "{row}: {volume}, want {want}"
-            );
-            let mesh = tessellate(&m, &TessConfig::default()).expect("the mesh");
-            for &s in &out {
-                let (lo, hi) = bounds(&m, s).unwrap_or_else(|e| panic!("{row}: {e:?}"));
-                for f in m.reachable_from(&[s]).faces {
-                    for v in mesh.by_face[&f]
-                        .iter()
-                        .flat_map(|&t| mesh.triangles.get(t).vertices)
-                    {
-                        let p = mesh.vertices.get(v).pos;
-                        assert!(
-                            (0..3).all(|i| lo[i] - 1e-12 <= p[i] && p[i] <= hi[i] + 1e-12),
-                            "{row}: {p:?} is out of {lo:?} {hi:?}"
-                        );
-                    }
-                }
+            let curved = name != "two rods side by side";
+            let out = stands(&row, &mut m, out, want, a + b, curved);
+            let mut half = Vec::new();
+            for solid in out {
+                let square = [[-20.0, 0.0], [20.0, 0.0], [20.0, 20.0], [-20.0, 20.0]];
+                let square = Profile2d::polygon(square.map(Point2::from_array).to_vec()).unwrap();
+                // `stands` moved the solid by `[7, −3, 5]`.
+                let block = swept(&mut m, Axis::Z, square, 40.0, [7, -3, -20]);
+                half.extend(boolean(&mut m, BoolKind::Common, solid, block).expect("the half"));
             }
-            let other = rod(&mut m, Axis::Z, 1.0, 1.0, [40, 0, 0]);
-            assert!(
-                matches!(
-                    boolean(&mut m, BoolKind::Fuse, out[0], other),
-                    Err(BoolError::Rejected {
-                        reason: RejectReason::CylinderPairEdge,
-                        ..
-                    })
-                ),
-                "{row}: an operand of another boolean"
+            stands(
+                &format!("{row}, half"),
+                &mut m,
+                half,
+                want / 2.0,
+                a + b,
+                curved,
             );
         }
     }
+}
+
+/// **Three bores that meet in one place are refused by name**: the solid with two is an operand, and the
+/// third's side face passes through the points where the two meet, on both.
+#[test]
+fn a_third_bore_through_the_curve_of_two_is_refused_by_name() {
+    let mut m = Model::new();
+    let block = bored_block(&mut m);
+    let across = rod(&mut m, Axis::X, 1.0, 6.0, [-3, 0, 2]);
+    let two = boolean(&mut m, BoolKind::Cut, block, across).expect("two bores")[0];
+    let third = rod(&mut m, Axis::Y, 1.0, 6.0, [0, -3, 2]);
+    let refused = boolean(&mut m, BoolKind::Cut, two, third);
+    assert!(
+        matches!(
+            refused,
+            Err(BoolError::Rejected {
+                reason: RejectReason::CylinderPairEdge,
+                ..
+            })
+        ),
+        "{refused:?}"
+    );
+    let short = rod(&mut m, Axis::Y, 1.0, 1.5, [0, -3, 2]);
+    boolean(&mut m, BoolKind::Cut, two, short).expect("a third that stops short of them");
 }

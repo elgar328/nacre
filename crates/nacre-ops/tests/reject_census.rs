@@ -331,49 +331,19 @@ fn cylinder_pair(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
     boolean(m, BoolKind::Fuse, a, b)
 }
 
-/// A leaf — two quarter arcs of radius 5 between `(0, 0)` and `(5, 5)`, about `(5, 0)` and
-/// `(0, 5)` — fused with a box over one corner: the leaf's risers are edges between two of its own
-/// cylinders, refused at the entry before anything reads them.
+/// A block with a bore along `x` and one along `y`, cut by a third of the radius along `z`: the three
+/// share the points at equal distances from the axes, and each is on a side face of all three.
 fn cylinder_pair_edge(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
-    let r = Rat::from_int;
-    let ring = nacre_ops::Ring2d::new(
-        vec![[r(0), r(0)], [r(5), r(5)]],
-        vec![
-            nacre_ops::Edge2d::Arc {
-                center: [r(5), r(0)].map(Into::into),
-                r2: r(25).into(),
-                ccw: false,
-            },
-            nacre_ops::Edge2d::Arc {
-                center: [r(0), r(5)].map(Into::into),
-                r2: r(25).into(),
-                ccw: false,
-            },
-        ],
-    )
-    .expect("a leaf");
-    let profile = nacre_ops::from_paths(vec![ring])
-        .expect("one profile")
-        .remove(0);
-    let frame = SketchFrame::world(m, Axis::Z);
-    let OpOutput::Extrude { solid: leaf, .. } = apply(
-        m,
-        &Operation::Extrude {
-            frame,
-            profile,
-            dist: 2.0,
-        },
-    )
-    .expect("the leaf extrudes") else {
-        unreachable!()
+    let mut block = cuboid(m, [-2.0; 3], [2.0; 3]);
+    let bore = |m: &mut Model, d: [f64; 3], block| {
+        let o = Point3::from_array(d.map(|x| -3.0 * x));
+        let bore = cylinder(m, o, Vector3::from_array(d), 0.5, 6.0);
+        boolean(m, BoolKind::Cut, block, bore)
     };
-    let block = prism_z(
-        m,
-        &[[2.0, 2.0], [8.0, 2.0], [8.0, 8.0], [2.0, 8.0]],
-        -1.0,
-        2.0,
-    );
-    boolean(m, BoolKind::Fuse, leaf, block)
+    for d in [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]] {
+        block = bore(m, d, block).expect("a bore, and one across it")[0];
+    }
+    bore(m, [0.0, 0.0, 1.0], block)
 }
 
 /// ⑥ **The target.** A part fused with a 45°-rotated copy of itself: one arm lands coplanar on
@@ -551,7 +521,7 @@ const CORPUS: [Fixture; 14] = [
         raised: &[(
             "cylinder_pair_edge",
             None,
-            "crates/nacre-ops/src/boolean.rs",
+            "crates/nacre-ops/src/arrangement/own_pairs.rs",
         )],
         surfaced: &[("cylinder_pair_edge", None)],
     },

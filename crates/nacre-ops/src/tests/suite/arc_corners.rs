@@ -383,34 +383,45 @@ fn a_leaf_stands_on_every_face_of_a_turned_box() {
     );
 }
 
-/// **A boolean refuses an operand with an arc–arc corner by that name**, whatever the other
-/// operand is: one crossing the leaf's corner, one far away — the name is the operand's, and the
-/// operands stay live.
+/// **A solid with an arc–arc corner is an operand** — with a box over the leaf's far corner and with one
+/// far away, in both orders.
 #[test]
-fn a_boolean_refuses_a_two_cylinder_edge_at_the_entry() {
-    for (lo, hi) in [
-        ([2.0, 2.0, -1.0], [8.0, 8.0, 1.0]),
-        ([20.0, 20.0, 0.0], [21.0, 21.0, 1.0]),
+fn a_leaf_is_an_operand() {
+    // The part of the leaf past `x = 2` and `y = 2`: under the arc about `(5, 0)`, over the line and
+    // from `x = 4` over the arc about `(0, 5)`.
+    let under = |u: f64| (u * (25.0 - u * u).sqrt() + 25.0 * (u / 5.0).asin()) / 2.0;
+    let corner = under(3.0) - 9.0 + under(5.0) - under(4.0);
+    let leaf_area = 25.0 * (std::f64::consts::FRAC_PI_2 - 1.0);
+    for (lo, hi, both, bodies) in [
+        ([2.0, 2.0, -1.0], [8.0, 8.0, 1.0], corner, 1),
+        ([20.0, 20.0, 0.0], [21.0, 21.0, 1.0], 0.0, 2),
     ] {
-        for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
+        let (a, b) = (
+            2.0 * leaf_area,
+            (0..3).map(|i| hi[i] - lo[i]).product::<f64>(),
+        );
+        for (kind, swap, want, bodies) in [
+            (BoolKind::Fuse, false, a + b - both, bodies),
+            (BoolKind::Fuse, true, a + b - both, bodies),
+            (BoolKind::Cut, false, a - both, 1),
+            (BoolKind::Cut, true, b - both, 1),
+            (BoolKind::Common, false, both, 2 - bodies),
+            (BoolKind::Common, true, both, 2 - bodies),
+        ] {
             let mut m = Model::new();
             let l = leaf(&mut m, 2.0, false);
             let b = crate::fixtures::cuboid(&mut m, lo, hi);
-            let live = m.live_solids().to_vec();
-            for (x, y) in [(l, b), (b, l)] {
-                let out = crate::boolean(&mut m, kind, x, y);
-                assert!(
-                    matches!(
-                        out,
-                        Err(BoolError::Rejected {
-                            reason: RejectReason::CylinderPairEdge,
-                            at: None
-                        })
-                    ),
-                    "{kind:?}: {out:?}"
-                );
-                assert_eq!(m.live_solids(), live.as_slice(), "the operands stay");
-            }
+            let (x, y) = if swap { (b, l) } else { (l, b) };
+            let out = crate::boolean(&mut m, kind, x, y).expect("the leaf is an operand");
+            let got: f64 = (out.iter())
+                .map(|&s| nacre_props::mass_props(&m, s).expect("props").volume)
+                .sum();
+            assert!(
+                (got - want).abs() < 1e-10,
+                "{kind:?}, {swap}: {got}, {want}"
+            );
+            assert_eq!(out.len(), bodies, "{kind:?}, {swap}");
+            assert_eq!(nacre_validate::validate(&m), [], "{kind:?}, {swap}");
         }
     }
 }

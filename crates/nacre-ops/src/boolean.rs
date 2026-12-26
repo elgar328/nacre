@@ -9,7 +9,7 @@ use crate::assembly::check_result_topology;
 #[cfg(test)]
 use crate::assembly::tess_census;
 use crate::draft::BoolKind;
-use crate::{BoolError, RejectReason, reject};
+use crate::{BoolError, reject};
 use nacre_exact::Mag;
 use nacre_judge::Decision;
 use nacre_judge::predicate::{Evidence, Notes, Site};
@@ -49,12 +49,6 @@ pub fn boolean_with_report(
     if !model.is_live(a) || !model.is_live(b) {
         return Err(BoolError::InputNotLive);
     }
-    if [a, b]
-        .into_iter()
-        .any(|s| meets_itself_on_two_cylinders(model, s))
-    {
-        return Err(surfacing(reject(RejectReason::CylinderPairEdge)));
-    }
     // The arrangement engine (`arrangement`) is the sole boolean path: one per-plane-class 2D
     // arrangement handles transverse, coplanar-contact, coincident, contained and disjoint cases,
     // and cleans its own output (coplanar-face merge) so results are chainable.
@@ -90,49 +84,13 @@ pub fn boolean_with_report(
     Ok((result, BoolReport::of(&notes)))
 }
 
-/// Does `solid` have an edge or a vertex where two of its cylinders meet
-/// ([`RejectReason::CylinderPairEdge`])? A vertex says so by its definition: two side faces may share
-/// a point and no edge there. An edge of two cylinders ends at such vertices, so it is told twice.
-fn meets_itself_on_two_cylinders(model: &Model, solid: Handle<Solid>) -> bool {
-    let cylinder = |h| matches!(model.surface(h), nacre_topo::Surface::Cylinder { .. });
-    let of_two = |v| {
-        matches!(
-            model.vertex(v),
-            nacre_topo::Vertex::CylinderPair { .. } | nacre_topo::Vertex::PairCurve { .. }
-        )
-    };
-    any_edge(model, solid, |e| {
-        let edge = model.edge(e);
-        let [p, q] = edge.surfaces;
-        (p != q && cylinder(p) && cylinder(q)) || edge.vertices.into_iter().any(of_two)
-    })
-}
-
-/// Whether any edge of `solid` — every face of every shell, every loop — answers `hit`.
-fn any_edge(
-    model: &Model,
-    solid: Handle<Solid>,
-    hit: impl Fn(Handle<nacre_topo::Edge>) -> bool,
-) -> bool {
-    let sol = model.solid(solid);
-    std::iter::once(&sol.outer)
-        .chain(sol.cavities.iter())
-        .flat_map(|&sh| model.shell(sh).faces.iter())
-        .flat_map(|&fh| {
-            let f = model.face(fh);
-            std::iter::once(&f.outer).chain(f.inner.iter())
-        })
-        .flat_map(|lp| lp.half_edges.iter())
-        .any(|he| hit(he.edge))
-}
-
 /// Record that `e` is leaving the kernel — the *surfaced* column of a test build's
 /// `crate::reject_census`; a product build passes `e` through untouched.
 ///
 /// Sits at the public entry points rather than at [`reject`] because those are two different
 /// populations: guards are raised and swallowed (a retry tries the ring's next node), and only what
 /// comes back here is something a caller ever sees. `InputNotLive` is not a
-/// [`RejectReason`] — it is a caller mistake, not a guard — so it stays out of
+/// [`RejectReason`](crate::RejectReason) — it is a caller mistake, not a guard — so it stays out of
 /// the census.
 fn surfacing(e: BoolError) -> BoolError {
     #[cfg(any(test, feature = "test-util"))]

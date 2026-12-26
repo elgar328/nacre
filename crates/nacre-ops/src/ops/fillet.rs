@@ -54,7 +54,6 @@ pub enum FilletRefusal {
     /// The boolean engine refused a question the fillet asks of it: whether a band beside an edge
     /// lies on its face, or whether two edges' radius neighbourhoods meet. The refusal is the
     /// [`source`](std::error::Error::source).
-    // Unreached in the suite.
     ProbeUndecided(BoolError),
     /// Rounding an edge left other than one solid — the rounding cuts a part off the body, as a
     /// boss standing on the rounded corner.
@@ -74,7 +73,11 @@ impl std::fmt::Display for FilletRefusal {
             }
             Self::EdgeNotOfSolid { edge } => write!(f, "edge {edge} is not an edge of the solid"),
             Self::NotStraightBetweenPlanes { edge } => {
-                write!(f, "edge {edge} is not a straight edge between two planes")
+                write!(
+                    f,
+                    "edge {edge} is not a straight edge of two planes with a corner of three planes at \
+                     each end"
+                )
             }
             Self::PlaneUnstated { edge } => {
                 write!(f, "a plane at edge {edge} has no narrow world name")

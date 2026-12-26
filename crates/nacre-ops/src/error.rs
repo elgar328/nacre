@@ -492,8 +492,7 @@ pub enum RejectReason {
     // `assembly::reconstruct` hands on), `nacre_topo::EdgeDecline::NoPiece` (a piece that is none
     // of the curve's) and `nacre_topo::EdgeDecline::Degenerate` (a rim the truth states and the
     // cache cannot build; two cylinders' curve it cannot build is `Self::CylinderPairContact`),
-    // mapped by `assembly::reconstruct::edge_refused`. An operand with an edge or a vertex of two of
-    // its own cylinders is refused at the entry as `Self::CylinderPairEdge`. Nothing raises it.
+    // mapped by `assembly::reconstruct::edge_refused`. Nothing raises it.
     /// **The curve of a result edge could not be computed**, for a reason no earlier check names —
     /// for example two cylinders that do not meet on a line, one cylinder on both sides of the
     /// edge, or a rim (a circle or an ellipse) stated exactly whose `f64` curve cannot be built. A
@@ -516,8 +515,9 @@ pub enum RejectReason {
     /// - a point of a flat face's plane where the curves of two such pairs meet;
     /// - side faces that touch where the two cylinders themselves only touch: at a point, whether or not
     ///   the faces share a stretch elsewhere, or along a stretch of a line, as two tangent rods side by
-    ///   side do; and a curve so near a touch that the cylinders' `f64` numbers cannot tell the two
-    ///   apart;
+    ///   side do (a line that is already an edge of an operand is refused only where both faces of the
+    ///   result run through it); and a curve so near a touch that the cylinders' `f64` numbers cannot
+    ///   tell the two apart;
     /// - parallel cylinders that are one in their `f64` numbers, one radius on one axis: what stands
     ///   between them has no width there;
     /// - a round flat face, parallel to the other cylinder's axis, whose circle just reaches that
@@ -554,11 +554,15 @@ pub enum RejectReason {
     /// surfaces, or a straight edge to run along a line of both: the two surfaces meet there, though
     /// the faces need not reach it.
     CylinderPairContact,
-    /// **An operand has an edge or a vertex where two of its own cylinders meet** — the ruling between
-    /// two arc walls of a prism whose profile joins two arcs of different circles, the curve a boolean
-    /// left where one cylinder passed through another, or the point a boolean left where two side faces
-    /// share no more than that. The kernel does not build booleans on such a solid; the operand is
-    /// refused before anything reads it, whatever the other operand is.
+    // Raised by `arrangement::own_pairs::no_three` alone; its doc says what leans on it.
+    /// **A side face of one operand passes through an edge or a vertex where two cylinders of the other
+    /// meet** — so three cylinders share a point there, on a side face of each: three bores of a block
+    /// that meet in one place, a drill through the curve where a branch leaves its pipe. The kernel has
+    /// no name for such a point. Where one of the three side faces does not reach the point there is no
+    /// such refusal.
+    ///
+    /// A side face along a straight edge of the two that reaches neither of its ends is refused as
+    /// [`Self::CylinderPairContact`].
     CylinderPairEdge,
     // The gate's own name, and past the gate only where its record reaches: a class with no world
     // name that the gate passed as silent about the cylinders (`WorkingCyl::is_silent`) and that a
@@ -830,7 +834,7 @@ pub enum RejectReason {
     //   **That second site is a deliberate backstop.** The ring naming restates an operand's pierce
     //   corner (`combinatorics::pierce_name_from_def`) and writes a curved carrier, so the curved
     //   rings of the corpus are **described** rather than declined. What can reach it: a corner
-    //   whose def is not `Pierce`, a plane with no *narrow* world description (a wide or rotated
+    //   whose def names no cylinder, a plane with no *narrow* world description (a wide or rotated
     //   chain), a definition plane that is none of the corner's incident classes, a lateral of a
     //   cylinder other than the corner's own, and an arc two laterals of one cylinder share.
     //   Measured with the restatement switched off: the ring **declines by this name** and nothing
