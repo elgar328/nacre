@@ -103,7 +103,7 @@ moved, and a version number published to crates.io can never be reused.
    ```
 
 2. **Run every gate** listed in `overview.md` 「관문」 (gates), including both `cargo doc`
-   lines. If nacre-kit is being released as well, run its gates too. From `0.1.0` on, also
+   lines. They include nacre-kit's. From `0.1.0` on, also
    compare the facade's API with `vA.B.C` using `cargo semver-checks`; how it is run on this
    workspace is todo's 「`cargo semver-checks` 가 파사드를 읽는가」.
 
@@ -165,7 +165,8 @@ moved, and a version number published to crates.io can never be reused.
    )
    ```
 
-10. **Release nacre-kit** if it is part of this release, following [nacre-kit](#nacre-kit).
+10. **Release nacre-kit**, following [nacre-kit](#nacre-kit) — with every release: nacre's docs
+    name the kit of the same version as the writer of mesh files.
     **Kit's next-cycle commit must land before step 11.**
 
 11. **Start the next development cycle.** Change `X.Y.Z` to `X.Y.(Z+1)-dev` the same way, then:

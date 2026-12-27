@@ -138,22 +138,69 @@ fn the_sketch_front_door_and_face_queries_are_reachable() {
     ));
 }
 
-/// Mass properties, tessellation and OBJ text are reached through the facade, on one fixture box.
+/// Mass properties and tessellation are reached through the facade, on one fixture box.
 #[test]
-fn props_tess_and_obj_are_reached_through_the_facade() {
+fn props_and_tess_are_reached_through_the_facade() {
     let mut model = Model::new();
     let cube = nacre_ops::fixtures::cuboid(&mut model, [0.0; 3], [2.0, 3.0, 4.0]);
     assert!((mass_props(&model, cube).unwrap().volume - 24.0).abs() < 1e-12);
 
-    // Tessellation and OBJ live one module away; check they are wired at all.
     let mesh = tessellate(&model, &TessConfig::default()).unwrap();
     assert!(!mesh.triangles.is_empty());
     let _: Tessellation = mesh;
-    assert!(mesh.to_obj(&model).contains("v "));
     let (first, _) = mesh.triangles.iter().next().unwrap();
     for normal in mesh.corner_normals(&model, first) {
         assert!((normal.norm() - 1.0).abs() < 1e-12, "{normal:?}");
     }
+}
+
+#[allow(dead_code)]
+#[path = "../examples/plate_with_bore.rs"]
+mod plate_with_bore;
+
+/// **The example's OBJ is its mesh**: a `v` per vertex and an `f` per triangle, each corner with the
+/// position and the normal the mesh gives it. Read back here because nothing runs an example. On a
+/// bored plate: on a box a triangle's three normals are one, and a corner paired with its
+/// neighbour's would pass.
+#[test]
+fn the_examples_obj_is_its_mesh() {
+    let mut model = Model::new();
+    let plate = extrude(&mut model, square(0.0, 4.0), 1.0);
+    let circle = Ring2d::circle(Point2::from_array([2.0, 2.0]), 0.7).unwrap();
+    let disk = from_paths(vec![circle]).unwrap().remove(0);
+    let bore = extrude(&mut model, disk, 1.0);
+    boolean(&mut model, BoolKind::Cut, plate, bore).unwrap();
+    let mesh = tessellate(&model, &TessConfig::default()).unwrap();
+
+    let (mut v, mut vn, mut corners) = (Vec::new(), Vec::new(), Vec::new());
+    for line in plate_with_bore::obj(&model, &mesh).lines() {
+        let (tag, rest) = line.split_once(' ').unwrap();
+        let three = || -> Vec<f64> { rest.split(' ').map(|x| x.parse().unwrap()).collect() };
+        match tag {
+            "v" => v.push(three()),
+            "vn" => vn.push(three()),
+            "f" => {
+                let corner = |corner: &str| {
+                    let (at, normal) = corner.split_once("//").unwrap();
+                    let place = |n: &str| n.parse::<usize>().unwrap() - 1;
+                    (v[place(at)].clone(), vn[place(normal)].clone())
+                };
+                corners.push(rest.split(' ').map(corner).collect::<Vec<_>>());
+            }
+            _ => panic!("{line}"),
+        }
+    }
+    let drawn: Vec<Vec<(Vec<f64>, Vec<f64>)>> = (mesh.triangles.iter())
+        .map(|(th, triangle)| {
+            let normals = mesh.corner_normals(&model, th);
+            let at = triangle.vertices.map(|v| mesh.vertices.get(v).pos);
+            std::iter::zip(at, normals)
+                .map(|(p, n)| (p.as_array().to_vec(), n.as_array().to_vec()))
+                .collect()
+        })
+        .collect();
+    assert_eq!(corners, drawn);
+    assert_eq!(v.len(), mesh.vertices.len());
 }
 
 /// **A manifest invariant, guarded where it can actually be checked.**

@@ -21,113 +21,13 @@ fn cylinder(base: [f64; 3], axis: [f64; 3], r: f64, h: f64) -> Model {
     m
 }
 
-fn v_lines(obj: &str) -> Vec<&str> {
-    obj.lines().filter(|l| l.starts_with("v ")).collect()
-}
-fn f_lines(obj: &str) -> Vec<&str> {
-    obj.lines().filter(|l| l.starts_with("f ")).collect()
-}
-fn parse3(rest: &str) -> Vec<f64> {
-    rest.split_whitespace()
-        .map(|t| t.parse().unwrap())
-        .collect()
-}
-/// The vertex numbers of an `f` line — each corner is `v//vn`.
-fn f_vertices(f: &str) -> Vec<f64> {
-    f[2..]
-        .split_whitespace()
-        .map(|c| c.split("//").next().unwrap().parse().unwrap())
-        .collect()
-}
-
-/// An OBJ text read back: positions, normals, and each corner as 0-based `(v, vn)`.
-struct ObjText {
-    v: Vec<[f64; 3]>,
-    vn: Vec<[f64; 3]>,
-    corners: Vec<(usize, usize)>,
-}
-
-fn read_obj(text: &str) -> ObjText {
-    let three = |rest: &str| -> [f64; 3] {
-        let c = parse3(rest);
-        assert_eq!(c.len(), 3, "{rest}");
-        [c[0], c[1], c[2]]
-    };
-    let mut out = ObjText {
-        v: Vec::new(),
-        vn: Vec::new(),
-        corners: Vec::new(),
-    };
-    for l in text.lines() {
-        if let Some(rest) = l.strip_prefix("v ") {
-            out.v.push(three(rest));
-        } else if let Some(rest) = l.strip_prefix("vn ") {
-            out.vn.push(three(rest));
-        } else if let Some(rest) = l.strip_prefix("f ") {
-            let corners: Vec<(usize, usize)> = rest
-                .split_whitespace()
-                .map(|c| {
-                    let (v, n) = c.split_once("//").expect("every corner carries a normal");
-                    (
-                        v.parse::<usize>().unwrap() - 1,
-                        n.parse::<usize>().unwrap() - 1,
-                    )
-                })
-                .collect();
-            assert_eq!(corners.len(), 3, "{l}");
-            out.corners.extend(corners);
-        }
-    }
-    out
-}
-
-/// **What the OBJ writer owes.**
-///
-/// An OBJ index is a **mesh** vertex's place, not a model vertex's, and a mesh vertex says far more
-/// than a place ([`TessOrigin`] names the vertex, edge or face it came from). What is checked here
-/// is the text: one `v` per mesh vertex, one `f` per triangle, 1-based, and nothing referenced that
-/// was not written.
+/// The mesh's vertices are the box's eight corners — **as a set**: in what order the
+/// mesh holds them is promised nowhere.
 #[test]
-fn unit_cube_obj_shape() {
-    let m = cube([0.0, 0.0, 0.0], [1.0, 1.0, 1.0]);
-    let t = tessellate(&m, &TessConfig::default()).unwrap();
-    let obj = t.to_obj(&m);
-    assert_eq!(v_lines(&obj).len(), t.vertices.len());
-    assert_eq!(f_lines(&obj).len(), t.triangles.len());
-    assert!(obj.lines().next().unwrap().starts_with('#'));
-    assert_eq!(v_lines(&obj).len(), 8);
-
-    let faces = f_lines(&obj);
-    assert_eq!(faces.len(), 12); // 6 quads × 2 triangles
-    let mut used = HashSet::new();
-    for f in faces {
-        let idx = f_vertices(f);
-        assert_eq!(idx.len(), 3);
-        for &i in &idx {
-            assert!((1.0..=8.0).contains(&i));
-            used.insert(i as u32);
-        }
-    }
-    assert_eq!(used.len(), 8); // every vertex referenced
-}
-
-/// The eight corners come back as text — **as a set**.
-///
-/// Ordered comparison passes too (measured: the mesh's vertices come out in the model's order for
-/// a cuboid, because `sample_edges` walks the edge store and dedups on first sight). It is not a contract, though — nothing promises that traversal — so asserting it
-/// would pin an artifact.
-#[test]
-fn vertices_round_trip() {
+fn a_boxs_mesh_has_its_corners_for_vertices() {
     let m = cube([-2.0, 1.0, 0.0], [3.0, 4.0, 10.0]);
-    let obj = tessellate(&m, &TessConfig::default()).unwrap().to_obj(&m);
-    let got: Vec<[f64; 3]> = v_lines(&obj)
-        .into_iter()
-        .map(|l| {
-            let c = parse3(&l[2..]);
-            [c[0], c[1], c[2]]
-        })
-        .collect();
-    let mut got = got;
+    let t = tessellate(&m, &TessConfig::default()).unwrap();
+    let mut got: Vec<[f64; 3]> = t.vertices.iter().map(|(_, v)| v.pos.as_array()).collect();
     got.sort_by(|a, b| a.partial_cmp(b).unwrap());
     let mut expected = vec![
         [-2.0, 1.0, 0.0],
@@ -584,24 +484,19 @@ proptest! {
         proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions")
     ))]
     #[test]
-    fn arbitrary_box_obj_shape(
+    fn an_arbitrary_box_has_eight_vertices_and_twelve_triangles(
         min in prop::array::uniform3(-1e3f64..1e3),
         ext in prop::array::uniform3(1e-2f64..1e3),
     ) {
         // Floor and height, as drawn: two random corners differ by no decimal an f64 carries.
         let mut m = Model::new();
         nacre_ops::fixtures::cuboid_on(&mut m, [min[0], min[1]], [min[0] + ext[0], min[1] + ext[1]], min[2], ext[2]);
-        let obj = tessellate(&m, &TessConfig::default()).unwrap().to_obj(&m);
-        prop_assert_eq!(v_lines(&obj).len(), 8);
-        let faces = f_lines(&obj);
-        prop_assert_eq!(faces.len(), 12);
-        for f in faces {
-            let idx = f_vertices(f);
-            prop_assert_eq!(idx.len(), 3);
-            for &i in &idx {
-                prop_assert!((1.0..=8.0).contains(&i));
-            }
-        }
+        let t = tessellate(&m, &TessConfig::default()).unwrap();
+        prop_assert_eq!(t.vertices.len(), 8);
+        prop_assert_eq!(t.triangles.len(), 12);
+        let used: HashSet<_> = t.triangles.iter().flat_map(|(_, tri)| tri.vertices).collect();
+        prop_assert_eq!(used.len(), 8);
+        prop_assert_eq!(crate::unopposed_sides(&t), 0);
     }
 
     #[test]
@@ -1430,7 +1325,7 @@ fn a_band_generator_crosses_the_fewest_holes_and_never_one_four_times() {
 /// exactly as the whole mesh does.** An application's model holds solids it does not show, and
 /// meshing them is paid on every run. A box and a cylinder: meshing the cylinder alone gives
 /// the cylinder's faces only, each with the same triangles (count and corner coordinates) as in
-/// the mesh of everything; meshing both is the whole mesh; and its OBJ writes only what it holds.
+/// the mesh of everything, and no vertex of the box; meshing both is the whole mesh.
 #[test]
 fn a_mesh_of_chosen_solids_holds_theirs_as_the_whole_mesh_does() {
     let mut m = Model::new();
@@ -1473,11 +1368,9 @@ fn a_mesh_of_chosen_solids_holds_theirs_as_the_whole_mesh_does() {
     let both = tessellate_solids(&m, &[boxed, cyl], &cfg).unwrap();
     assert_eq!(both.triangles.len(), whole.triangles.len());
 
-    let obj = read_obj(&alone.to_obj(&m));
-    assert_eq!(obj.corners.len(), 3 * alone.triangles.len());
     assert!(
-        obj.v.iter().all(|p| p.iter().all(|&c| c <= 2.0)),
-        "a corner of the box was written"
+        (alone.vertices.iter()).all(|(_, v)| v.pos.as_array().iter().all(|&c| c <= 2.0)),
+        "a corner of the box is in the mesh"
     );
 }
 
@@ -1595,8 +1488,8 @@ fn a_face_no_round_moves_is_asked_once() {
     assert_eq!(asks(&both) - theirs, faces(&disk), "the bored disk beside");
 }
 
-/// **Every corner carries its face's outward normal, and the OBJ writes that one — so a cylinder is
-/// round and its rims are sharp** ([`Tessellation::corner_normals`]). Without normals a viewer shades
+/// **Every corner carries its face's outward normal — so a cylinder is round and its rims are
+/// sharp** ([`Tessellation::corner_normals`]). Without normals a viewer shades
 /// each facet flat (a cylinder reads as bands) or averages a shared vertex's — and the mesh shares
 /// every rim point between cap and side, so the rim would be rounded off. Checked at every corner of
 /// a boss and of a bored plate, against what the triangle's face says:
@@ -1605,8 +1498,7 @@ fn a_face_no_round_moves_is_asked_once() {
 ///   in the bore, where the material is outside the wall);
 /// * on a plane face, the world axis that leaves the material there (the caps, and the plate's four
 ///   sides);
-/// * the `vn` the OBJ pairs with the corner is the same bits;
-/// * some rim vertex is written once and paired with two normals — the cap's and the side's.
+/// * some rim vertex is one vertex with two normals — the cap's and the side's.
 ///
 /// A triangle's own plane is not enough: at a vertex it is off the radius by half a segment.
 #[test]
@@ -1636,11 +1528,9 @@ fn corner_normals_round_a_cylinder_and_keep_its_rims_sharp() {
     ];
     for (model, outward, plane_faces) in [(&boss, 1.0, 2), (&plate, -1.0, 6)] {
         let t = tessellate(model, &TessConfig::default()).unwrap();
-        let obj = read_obj(&t.to_obj(model));
-        let mut pairs: std::collections::HashMap<usize, HashSet<usize>> =
-            std::collections::HashMap::new();
+        let mut at_vertex: HashMap<Handle<TessVertex>, Vec<Vector3>> = HashMap::new();
         let (mut laterals, mut flats) = (HashSet::new(), HashSet::new());
-        for (i, (th, tri)) in t.triangles.iter().enumerate() {
+        for (th, tri) in t.triangles.iter() {
             let p = tri.vertices.map(|vh| t.vertices.get(vh).pos.as_array());
             let on_lateral = model
                 .surface_cache(model.face(tri.face).surface)
@@ -1670,25 +1560,22 @@ fn corner_normals_round_a_cylinder_and_keep_its_rims_sharp() {
                     "corner {k} at {:?}: {normal:?}, want {want:?}",
                     p[k]
                 );
-
-                let (v, n) = obj.corners[3 * i + k];
-                assert_eq!(obj.v[v], p[k], "the OBJ's corner {k} of triangle {i}");
-                assert_eq!(
-                    obj.vn[n].map(f64::to_bits),
-                    normal.as_array().map(f64::to_bits),
-                    "the OBJ's normal at corner {k} of triangle {i}"
-                );
-                pairs.entry(v).or_default().insert(n);
+                at_vertex.entry(tri.vertices[k]).or_default().push(normal);
             }
         }
         assert_eq!((laterals.len(), flats.len()), (1, plane_faces));
-        let sharp = pairs.iter().any(|(&v, ns)| {
-            let p = obj.v[v];
-            (p[0] * p[0] + p[1] * p[1] - 1.0).abs() < 1e-9
-                && ns.iter().any(|&n| obj.vn[n][2].abs() > 1.0 - 1e-12)
-                && ns.iter().any(|&n| obj.vn[n][2].abs() < 1e-9)
+        // On the circle: a corner of the plate has an upright normal and a level one too.
+        let sharp = at_vertex.iter().any(|(&v, normals)| {
+            let [x, y, _] = t.vertices.get(v).pos.as_array();
+            let upright = |n: &Vector3| n.as_array()[2].abs();
+            (x * x + y * y - 1.0).abs() < 1e-9
+                && normals.iter().any(|n| upright(n) > 1.0 - 1e-12)
+                && normals.iter().any(|n| upright(n) < 1e-9)
         });
-        assert!(sharp, "no rim vertex carries both a cap and a side normal");
+        assert!(
+            sharp,
+            "no rim vertex has both the cap's normal and the side's"
+        );
     }
 }
 

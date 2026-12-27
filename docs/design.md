@@ -64,7 +64,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
   `SEEDED_HITS`·`surface_derive_counts` — 제품 빌드는 아무것도 세지 않는다)은 `nacre-topo/Cargo.toml` 의 주석. 소비자가 rayon 을 끌 수 있으려면 파사드는 `nacre-ops` 를 **`default-features = false` 로** 매단다; 이 속성은 매니페스트에 살아 시험이 `Cargo.toml` 을 직접 읽는다(`crates/nacre/tests/facade.rs` 의 `the_ops_dependency_stays_default_free_so_consumers_can_drop_rayon`). **순차 조합은 `-p nacre-ops --no-default-features` 로 확인한다** — 워크스페이스를 통째로 지으면 형제 크레이트(`nacre-oracle`·`-props`·`-step`·`-tess`·`-validate`)의 dev-dependency 와 파사드의 기본이 기본 피처를 도로 켜서 아무것도 안 재게 된다. 그 명령이 순차인 것은 **크레이트가 제 자신에 거는 dev-dependency**(통합 시험이 제 `test-util` 을 쓰려고 거는 한 줄 — `nacre-ops`·`nacre-topo`)**가 `default-features = false` 이고 `default`·`parallel` 을 이름으로도 고르지 않기** 때문이다. 기본을 켜 두면 `--no-default-features` 아래에서도 기본이 도로 켜져 순차 빌드 대신 병렬 빌드가 초록으로 돈다. 자기 dev-dependency 를 새로 거는 크레이트도 이렇게 적는다(`crates/nacre-ops/tests/instruments/manifest.rs` 가 모든 매니페스트에 건다).
 - **`Document`(op 로그 + Model + tess 캐시) 번들은 두지 않는다** — 「저장소와 동일성」 절이 이 상위 번들을 지목하지만 의미론을 정하는 새 타입이라, kit 이 무엇을 원하는지 보이기 전에 정하지 않는다(「회전 지원의 확정 결정」 4).
 
-**편의 레이어 `nacre-kit` (워크스페이스 밖, 별도 리포).** 코드-CAD 스크립트와 커널 사이의 층: 다중 솔리드 값(compound), 값 의미론(재사용 시 `Copy` 자동 삽입), 다인수 fuse/cut/common(fold), 프로파일 헬퍼와 섬-분해 호출, 패턴·미러, 에러의 사람용 매핑, 표시 메타데이터(색·투명도 — 커널 비목표라 여기가 제자리). 경계 규칙은 overview 「범위」의 «설탕 vs 커널 판별 기준»이다. **Rust 로 두는 이유:** 헤드리스 `cargo test` 가 되고, 술어 인접 로직이 exactness 도구가 있는 쪽에 남고, 프론트엔드를 바꿔도 살아남고, wasm 경계가 함수 하나로 유지된다. 스크립트 문법은 `nacre-playground` 가 구현하고, 의미론과 그 이유는 `nacre-kit` 의 코드와 주석에 있다(여기에 옮겨 적지 않는다).
+**편의 레이어 `nacre-kit` (워크스페이스 밖, 별도 리포).** 코드-CAD 스크립트와 커널 사이의 층: 다중 솔리드 값(compound), 값 의미론(재사용 시 `Copy` 자동 삽입), 다인수 fuse/cut/common(fold), 프로파일 헬퍼와 섬-분해 호출, 패턴·미러, 에러의 사람용 매핑, 메시 파일, 표시 메타데이터(색·투명도 — 커널 비목표라 여기가 제자리). 경계 규칙은 overview 「범위」의 «설탕 vs 커널 판별 기준»이다. **Rust 로 두는 이유:** 헤드리스 `cargo test` 가 되고, 술어 인접 로직이 exactness 도구가 있는 쪽에 남고, 프론트엔드를 바꿔도 살아남고, wasm 경계가 함수 하나로 유지된다. 스크립트 문법은 `nacre-playground` 가 구현하고, 의미론과 그 이유는 `nacre-kit` 의 코드와 주석에 있다(여기에 옮겨 적지 않는다).
 
 **공개 표면 — 밖에서 무엇이 되는가.**
 - **`Model` 의 저장소는 비공개이고 문(accessor)으로 읽는다.** 공개 필드가 없고, 전량 순회 문은 두지 않는다 — 아레나는 supersede 된 항목도 들므로 소비자는 live 면을 걷는다.
@@ -633,7 +633,7 @@ pub struct Tessellation {
 
 계획: 증분 갱신. 면/엣지별 버킷은 연산이 바꾼 면의 버킷만 무효화·재생성하기 위한 모양이다(Fornjot 의 "함께 쌓기").
 
-이 층의 용도는 셋이다. 뷰어가 이걸 그대로 그린다(별도 tessellation 경로 없음). 메시 포맷은 이걸 읽어 옮긴다 — 커널이 쓰는 것은 확인용 OBJ뿐이다(모듈 doc). 그리고 계획: 강건 메시 불리언의 입력이 되어 "조합적 결정 → 출처 태그로 정확 기하 스냅백" 파이프라인의 앞단이 된다. uv/t 파라미터를 들고 있으므로 스냅백 시 Newton 초기값이 공짜로 나온다.
+이 층의 용도는 셋이다. 뷰어가 이걸 그대로 그린다(별도 tessellation 경로 없음). 메시 파일은 kit 이 이걸 읽어 쓴다. 그리고 계획: 강건 메시 불리언의 입력이 되어 "조합적 결정 → 출처 태그로 정확 기하 스냅백" 파이프라인의 앞단이 된다. uv/t 파라미터를 들고 있으므로 스냅백 시 Newton 초기값이 공짜로 나온다.
 
 참고(성능): 불리언·교차 전에 면쌍 후보를 AABB/BVH로 컬링하는 공간 인덱스가 필수 과제다 — tess의 면별 버킷에서 AABB가 거의 공짜로 나온다.
 

@@ -22,7 +22,7 @@
 //! | [`ops`] | `Operation` / `apply` / `replay`, sketch profiles, extrude, boolean |
 //! | [`props`] | volume, area, centroid, bounding box, per-face facts |
 //! | [`validate`] | b-rep invariant checking |
-//! | [`tess`] | triangle meshes, and their text as OBJ |
+//! | [`tess`] | triangle meshes |
 //! | [`step`] | STEP (AP242) export |
 //!
 //! Two names need care:
@@ -78,13 +78,15 @@
 //! `Send + Sync`, so `?` carries it into a `Box<dyn std::error::Error>`; its `Display`
 //! is one line for a log.
 //!
-//! ## Writing a mesh in another format
+//! ## Writing a mesh file
 //!
-//! A [`tess::Tessellation`] holds what a mesh file is written from — points, triangles as three
-//! vertex numbers, the face each came from — and its docs say which way a triangle runs. Here is
-//! binary STL, which numbers no vertices and has one normal to a triangle; a format with a normal
-//! at each corner takes them from [`tess::Tessellation::corner_normals`]. STL's coordinates are
-//! `f32`, so move a part that lies far from the origin near it first, or close points merge.
+//! Nacre writes STEP and no mesh file. The `nacre-kit` crate of the same version writes a mesh as
+//! OBJ, and an application writes any other format itself: a [`tess::Tessellation`] holds what a
+//! mesh file is written from — points, triangles as three vertex numbers, the face each came from —
+//! and its docs say which way a triangle runs. Here is binary STL, which numbers no vertices and has
+//! one normal to a triangle; a format with a normal at each corner takes them from
+//! [`tess::Tessellation::corner_normals`]. STL's coordinates are `f32`, so move a part that lies far
+//! from the origin near it first, or close points merge.
 //!
 //! ```
 //! use nacre::prelude::*;

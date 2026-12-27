@@ -4,9 +4,33 @@
 //! `<prefix>.step` and `<prefix>.obj` (default prefix `target/plate_with_bore`, relative to the
 //! current directory). Open the STEP in a STEP viewer and the OBJ in a mesh viewer (Quick Look
 //! on macOS).
+//!
+//! The kernel writes STEP. A mesh file is the application's to write from the mesh, and [`obj`] is
+//! what that takes for an OBJ.
 
 use nacre::prelude::*;
 use std::error::Error;
+use std::fmt::Write;
+
+/// The mesh as OBJ text: a `v` line per vertex, and per triangle its three corners' normals and an
+/// `f` line that pairs them with its vertices. OBJ numbers from 1.
+pub fn obj(model: &Model, mesh: &Tessellation) -> String {
+    let mut out = String::new();
+    for (_, vertex) in mesh.vertices.iter() {
+        let [x, y, z] = vertex.pos.as_array();
+        writeln!(out, "v {x} {y} {z}").unwrap();
+    }
+    for (i, (handle, triangle)) in mesh.triangles.iter().enumerate() {
+        for normal in mesh.corner_normals(model, handle) {
+            let [x, y, z] = normal.as_array();
+            writeln!(out, "vn {x} {y} {z}").unwrap();
+        }
+        let [a, b, c] = triangle.vertices.map(|v| v.index() + 1);
+        let n = 3 * i;
+        writeln!(out, "f {a}//{} {b}//{} {c}//{}", n + 1, n + 2, n + 3).unwrap();
+    }
+    out
+}
 
 fn main() -> Result<(), Box<dyn Error>> {
     let mut model = Model::new();
@@ -76,10 +100,9 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     let step_path = format!("{prefix}.step");
     std::fs::write(&step_path, step)?;
-    let obj =
-        nacre::tess::tessellate_solids(&model, &[bored], &TessConfig::default())?.to_obj(&model);
+    let mesh = nacre::tess::tessellate_solids(&model, &[bored], &TessConfig::default())?;
     let obj_path = format!("{prefix}.obj");
-    std::fs::write(&obj_path, obj)?;
+    std::fs::write(&obj_path, obj(&model, &mesh))?;
     println!("volume {volume:.3}; wrote {step_path} ({uncertainty}) and {obj_path}");
     Ok(())
 }

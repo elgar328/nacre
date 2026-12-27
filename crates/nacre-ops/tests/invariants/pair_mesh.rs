@@ -449,7 +449,22 @@ fn a_solid_listed_twice_is_drawn_once() {
     let [once, twice] = [&[s][..], &[s, s]].map(|list| {
         let t = tessellate_solids(&m, list, &cfg).expect("drawn");
         assert_eq!(drawing_faults(&m, &t, &cfg), Vec::<String>::new());
-        t.to_obj(&m)
+        t
     });
-    assert!(once == twice);
+    let held = |t: &Tessellation| {
+        let at: Vec<_> = (t.vertices.iter())
+            .map(|(_, v)| {
+                (
+                    v.pos.as_array().map(f64::to_bits),
+                    format!("{:?}", v.origin),
+                )
+            })
+            .collect();
+        let triangles: Vec<_> = (t.triangles.iter())
+            .map(|(_, x)| (x.vertices, x.face))
+            .collect();
+        (at, triangles)
+    };
+    assert!(held(&once) == held(&twice));
+    assert!(once.by_face == twice.by_face && once.by_edge == twice.by_edge);
 }

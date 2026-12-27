@@ -48,6 +48,10 @@ While the version is `0.0.z`, every release may break anything.
 - **Breaking:** `geom::Curve` and `topo::EdgeCache` have a variant `PairArc`, and `validate::Violation` a variant `EdgePieceMismatch`. An exhaustive `match` on any of them needs the new arm, and `geom::Curve` holds its curve in a `Box` there.
 - **Breaking:** `ops::Operation`, `ops::OpOutput` and `ops::OpError` have a variant `Fillet`, and `ops::LogCell` a variant `Edge` (a log naming an edge this model does not have). An exhaustive `match` on any of them needs the new arm.
 
+### Removed
+
+- **Breaking:** `tess::Tessellation::to_obj` is gone: the kernel writes no mesh file. `mesh::to_obj` of the `nacre-kit` crate of the same version writes the same OBJ, but for its first comment line, from the model and the mesh, and `cargo run -p nacre --example plate_with_bore` writes one from the mesh itself.
+
 ### Fixed
 
 - A boolean whose result touches itself along a line where a flat wall is tangent to a cylinder is refused with `ops::RejectReason::SelfTouchingResult` also where both operands have the wall and the side face end on that line, half of each apiece — a block less the two halves of a tunnel round a column that touches both its walls, one after the other. It built one body, wrong and `validate`-clean, and exported it.

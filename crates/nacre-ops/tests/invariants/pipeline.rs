@@ -1,9 +1,9 @@
-//! Cross-crate composition: ops (replay) → validate → step/tess export.
+//! Cross-crate composition: ops (replay) → validate → STEP and mesh.
 //!
 //! The per-crate unit tests each cover one layer; this guards that the layers
 //! compose. STEP format details (schema token, entity list, step_io round-trip)
 //! stay owned by `nacre-step`'s own tests — here we only prove the pipeline hands
-//! a valid model through to real STEP/OBJ output.
+//! a valid model through to a real STEP file and a mesh.
 
 use nacre_exact::Axis;
 use nacre_math::{Point2, Point3, Vector3};
@@ -30,7 +30,7 @@ fn hex_extrude(frame: SketchFrame) -> Operation {
 }
 
 #[test]
-fn hexagon_extrude_exports_to_step_and_obj() {
+fn hexagon_extrude_exports_to_step_and_meshes() {
     let model = replay(&[hex_extrude(SketchFrame::world(&Model::new(), Axis::Z))]).unwrap();
 
     // The pipeline yields a valid closed b-rep.
@@ -40,14 +40,9 @@ fn hexagon_extrude_exports_to_step_and_obj() {
     let step = nacre_step::to_step(&model, crate::fixtures::STAMP).expect("export to STEP");
     assert!(step.contains("MANIFOLD_SOLID_BREP"));
 
-    // ops model → an OBJ mesh: 12 vertices (2n for a hexagon prism) plus faces.
-    let obj = tessellate(&model, &TessConfig::default())
-        .expect("the model meshes")
-        .to_obj(&model);
-    let v_lines = obj.lines().filter(|l| l.starts_with("v ")).count();
-    let f_lines = obj.lines().filter(|l| l.starts_with("f ")).count();
-    assert_eq!(v_lines, 12);
-    assert!(f_lines > 0);
+    // ops model → a mesh: 2n vertices, two caps of n − 2 triangles and n walls of two.
+    let mesh = tessellate(&model, &TessConfig::default()).expect("the model meshes");
+    assert_eq!((mesh.vertices.len(), mesh.triangles.len()), (12, 20));
 }
 
 #[test]

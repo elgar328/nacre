@@ -1359,35 +1359,6 @@ fn a_cut_rim_boolean_builds_a_complete_solid() {
     }
 }
 
-#[test]
-#[ignore = "scratch OBJ dump for eyeballing — run on demand"]
-fn measure_dump_straddling_boss_obj() {
-    let mut m = Model::new();
-    let plate = crate::fixtures::cuboid(&mut m, [0.0; 3], [4.0, 4.0, 2.0]);
-    let boss = crate::fixtures::cylinder_with_seam(
-        &mut m,
-        Point3::from_array([4.0, 2.0, 2.0]),
-        Vector3::from_array([0.0, 0.0, 1.0]),
-        Vector3::from_array([0.0, -1.0, 0.0]),
-        0.5,
-        1.0,
-    )
-    .solid;
-    crate::boolean(&mut m, BoolKind::Fuse, plate, boss).expect("builds");
-    let obj = nacre_tess::tessellate(&m, &nacre_tess::TessConfig::default())
-        .expect("tessellates")
-        .to_obj(&m);
-    // Written only on request — the `--ignored` sweep runs this test too, and a test that
-    // writes outside the workspace on every sweep is a side effect nobody asked for.
-    match std::env::var("OBJ_OUT") {
-        Ok(path) => {
-            std::fs::write(&path, obj).expect("write");
-            println!("wrote {path}");
-        }
-        Err(_) => println!("set OBJ_OUT=<path> to write the OBJ ({} bytes)", obj.len()),
-    }
-}
-
 /// The chained bore-then-boss body: `cut` a through-bore at `(12,12)`, then `fuse` a boss whose rim
 /// the plate's edge cuts. The chain asks what a single boolean cannot: nesting must place the
 /// bore's rim circle inside a **bitten** top ring — two pierce corners and an arc step — where a

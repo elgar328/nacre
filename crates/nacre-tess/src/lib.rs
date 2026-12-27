@@ -6,7 +6,7 @@
 //! adjacent faces meet crack-free and every mesh vertex carries its origin ([`TessOrigin`]).
 //!
 //! A [`Tessellation`] is what a mesh file is written from, in whatever format the application
-//! wants. The one text written here, [`Tessellation::to_obj`], is for looking at a mesh.
+//! wants. No mesh file is written here.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 mod pair;
@@ -17,7 +17,6 @@ use nacre_math::{Point3, Vector3};
 use nacre_store::{Handle, Store};
 use nacre_topo::{Edge, Face, Loop, Model, Solid, SurfaceCache, Vertex};
 use std::collections::{HashMap, HashSet};
-use std::fmt::Write;
 
 /// A face or a curve this tessellator cannot mesh. Returned rather than approximated: the
 /// mesh is a cache, but a *wrong* cache is worse than none — silently fanning a
@@ -250,8 +249,9 @@ impl Tessellation {
     /// for each. A corner where the face names no direction gets the triangle's own, and `+z` if the
     /// triangle has no area.
     ///
-    /// `triangle` must be one of this tessellation's, and `model` must be the model this tessellation was built from — the mesh holds only face
-    /// handles, so another model would answer for other faces (or none, and panic).
+    /// `triangle` must be one of this tessellation's, and `model` the model it was built from — the
+    /// mesh holds only face handles, so another model would answer for other faces (or none, and
+    /// panic).
     // The fallback is inside rather than an `Option`, which would have every caller write one of
     // its own. A face names no direction only at a point on a cylinder's axis, which no mesh of the
     // suite has. Such a mesh is not refused either: its points are where they should be, and a
@@ -262,38 +262,6 @@ impl Tessellation {
         p.map(|corner| {
             nacre_props::face_normal_at(model, tri.face, corner).unwrap_or_else(|| facet_normal(p))
         })
-    }
-
-    /// Wavefront OBJ text of the tessellation, for looking at it in a mesh viewer: vertices in
-    /// store order, triangles in store order, and at every corner its face's normal
-    /// ([`corner_normals`](Self::corner_normals); `vn`, `f a//na b//nb c//nc`).
-    /// What it holds is decided when it is built — every live solid ([`tessellate`]) or the ones
-    /// given ([`tessellate_solids`]).
-    ///
-    /// `model` must be the model this tessellation was built from.
-    pub fn to_obj(&self, model: &Model) -> String {
-        let mut out = String::new();
-        writeln!(out, "# nacre OBJ export (provenance tessellation)").unwrap();
-        for (_, v) in self.vertices.iter() {
-            let [x, y, z] = v.pos.as_array();
-            writeln!(out, "v {} {} {}", x, y, z).unwrap();
-        }
-        // One `vn` line per normal not written before (equal bits), just ahead of its first use.
-        let mut normals: HashMap<[u64; 3], usize> = HashMap::new();
-        for (th, tri) in self.triangles.iter() {
-            let [na, nb, nc] = self.corner_normals(model, th).map(|n| {
-                let n = n.as_array();
-                let next = normals.len() + 1;
-                *normals.entry(n.map(f64::to_bits)).or_insert_with(|| {
-                    writeln!(out, "vn {} {} {}", n[0], n[1], n[2]).unwrap();
-                    next
-                })
-            });
-            // OBJ numbers from 1.
-            let [a, b, c] = tri.vertices.map(|vh| vh.index() + 1);
-            writeln!(out, "f {a}//{na} {b}//{nb} {c}//{nc}").unwrap();
-        }
-        out
     }
 }
 
@@ -452,7 +420,7 @@ fn segment(a: Handle<TessVertex>, b: Handle<TessVertex>) -> [u32; 2] {
 ///
 /// A round in which no set grew is the last: its polylines are the ones shipped. A round that grew
 /// a set is thrown away whole: the store is append-only, so sampling a curve again into the same
-/// tessellation would leave its old samples in it, and an OBJ writes every vertex the mesh holds.
+/// tessellation would leave its old samples in it, and a mesh file holds every vertex the mesh does.
 /// Measured, that resampling and the band cut cost about 1.4 ms a round next to 100 bored disks.
 ///
 /// **Every planar face's chart is built again each round, not only that of the one that asked**: a
