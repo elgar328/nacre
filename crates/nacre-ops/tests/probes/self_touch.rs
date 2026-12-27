@@ -1934,18 +1934,17 @@ fn two_rims_touching_on_two_planes_are_refused() {
     }
 }
 
-/// **A part on a plane tangent to the boss is asked where it meets the side** — the tangent
-/// hand-off: a point of the lateral a tangency row's stretch holds is the tangency verdict's, and
-/// any other point the part meets the side at is a touch.
+/// **A part on a plane tangent to the boss is asked where it meets the side** — any point it meets
+/// the side at is a touch, on the tangent line's stretch or off it.
 ///
 /// The plate and boss of [`a_body_touching_its_own_lateral_at_a_point_is_refused`] (radius 5 about
 /// `z`, up to `z = 4`), and a triangular prism with its face on the tangent plane `x = 5`, extruded
 /// outward to `x = 6`, carried to the plate by a column or standing apart. Four ways its face meets
 /// the tangent line `x = 5, y = 0`:
 /// - **a corner on the line** at `(5, 0, 2)`, the face beside it: the face meets the line at that
-///   point only, so no row speaks, and the joined body touches its own side there;
-/// - **a face along the line** over `2 ≤ z ≤ 3.5`: a line contact inside the lateral's span, which
-///   the tangency verdict judges, and the joined body pinches along it;
+///   point only, and the joined body touches its own side there;
+/// - **a face along the line** over `2 ≤ z ≤ 3.5`: a line contact inside the lateral's span, whose
+///   ends are the face's corner and edge on the side: the joined body touches along it;
 /// - **a corner on the top rim** at `(5, 0, 4)`, the face above it: the lateral ends there, so the
 ///   face meets no stretch of it — and the part's edge in the cap's plane ends on the rim, which is
 ///   cut there, so the joined body's two fans share that vertex: the pinch, `NonManifoldVertex`;

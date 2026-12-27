@@ -48,17 +48,6 @@ fn a_face_with_one_half_in_the_result_ends() {
     );
 }
 
-/// **The kept sectors fall into runs round the line** — none kept, all kept, and two runs apart.
-#[test]
-fn the_kept_sectors_fall_into_runs() {
-    let faces = [0, 1, 1, 0];
-    assert_eq!(star(&faces, &[false; 4]).kept_runs(), 0);
-    assert_eq!(star(&faces, &[true; 4]).kept_runs(), 1);
-    assert_eq!(star(&faces, &[true, false, true, false]).kept_runs(), 2);
-    assert_eq!(star(&faces, &[true, true, false, false]).kept_runs(), 1);
-    assert_eq!(star(&faces, &[false, true, true, true]).kept_runs(), 1);
-}
-
 /// **A sector lies in a solid as the nearest of its spokes clockwise says** — and a solid that
 /// does not bring two spokes with their material facing each other is no valid solid about a
 /// line.
@@ -95,7 +84,6 @@ fn the_sectors_are_walked_from_each_solids_two_halves() {
     // `A − B` keeps A above outside B's wedge: A's face ends on the line.
     let cut = under(BoolKind::Cut);
     assert_eq!(cut.continues(LineStar::KNIFE_PLANE), Some(false));
-    assert_eq!(cut.kept_runs(), 2);
     assert_eq!(
         under(BoolKind::Fuse).continues(LineStar::KNIFE_PLANE),
         Some(true)

@@ -411,8 +411,8 @@ fn sweep_ruling(
 /// halves (`cyl_chart::Station::tangent_rulings`).
 ///
 /// A face the gate wrote nothing for, or could not read, declines (`Ruling`): every face on a
-/// cylinder whose pair writes a row is read, and `parting` comes from those rows. No face declines
-/// so in the suite, the ignored sweep, the census or the kit.
+/// cylinder whose pair writes a row is read, and `parting` comes from the stretches of those rows.
+/// No face declines so in the suite, the ignored sweep, the census or the kit.
 #[allow(clippy::too_many_arguments)]
 fn tangent_knife(
     jd: &Judge<'_, WorkingPlane>,

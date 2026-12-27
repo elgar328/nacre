@@ -664,7 +664,7 @@ fn half_bored_box() -> Profile2d {
 /// `(1, 0)`, and `B`'s wall `x = 1` is tangent to the bore there. `B` stands below the face beside
 /// the bore, on it away from the bore, or on it over the bore, or its wall runs across the line —
 /// away from the bore or over it, the bore's lateral and `A`'s face ending on the line, which the
-/// structure judges (`planes::TangentReading::through` is empty). Away from the bore, on `B`'s
+/// structure judges (no `assembly::TangentStretch`). Away from the bore, on `B`'s
 /// cross-section the wall's line runs on through the corner where the bore's arc and `A`'s flat
 /// end, the arc leaving tangent to the line: with the line's one way as the reference, its other
 /// way and the arc are both a half turn off it, and only the arc's bending orders the two
@@ -1523,7 +1523,7 @@ fn a_body_touching_itself_along_a_laterals_own_edge_is_refused() {
 /// Each twin stands on both sides of the axis — [`mirrored_notched_block`] and the boxes mirrored
 /// in `x = 0`, the line at `(−1, 0)`: the tangent side `x = 1` has the axis on its negative side
 /// and `x = −1` on its positive one, the two arms of the gate's `±w → ±τ`
-/// (`planes::TangentReading`'s halves), so a sign right on one side alone fails the other. Every
+/// (`planes::TangentReading::wall`), so a sign right on one side alone fails the other. Every
 /// cell's bodies are pinned: the union and the common part are one, `B − A` the parts of `B` past
 /// `A` — none within the notched block's height, one past its top, two past both caps; one where
 /// `B`'s section reaches past `A`'s, as beside the bored plate.

@@ -468,8 +468,6 @@ pub(crate) fn keep(kind: BoolKind, in_a: bool, in_b: bool) -> bool {
 /// - **A face runs on across the line exactly when every sector between its two spokes, on the
 ///   side it keeps, is kept** ([`Self::continues`]) — the material it bounds passes round the line
 ///   from one half to the other. A face with one spoke — the line is its edge — ends there.
-/// - **The kept material meets itself only along the line when its sectors fall into two runs or
-///   more** ([`Self::kept_runs`]).
 /// - **Two result faces belong to one body across the line when they bound one kept sector**
 ///   ([`Self::bounding_pairs`]) — the component join's rule, at a straight edge and round a
 ///   circle alike (`assembly::face_components`).
@@ -485,7 +483,7 @@ pub(crate) struct LineStar {
 
 /// One half-face leaving a line, for [`LineStar::sectors_of`]: its solid, and whether that solid's
 /// material lies counter-clockwise after it.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Spoke {
     pub(crate) solid: crate::planes::SolidSide,
     pub(crate) material_ccw: bool,
@@ -603,17 +601,6 @@ impl LineStar {
                 .map(|i| (self.faces[i], self.faces[(i + 1) % n]))
                 .collect(),
         )
-    }
-
-    /// How many runs the kept sectors fall into round the line — `0` with none kept, `1` with all.
-    pub(crate) fn kept_runs(&self) -> usize {
-        let n = self.kept.len();
-        if self.kept.iter().all(|&k| k) {
-            return usize::from(n > 0);
-        }
-        (0..n)
-            .filter(|&i| self.kept[i] && !self.kept[(i + n - 1) % n])
-            .count()
     }
 }
 

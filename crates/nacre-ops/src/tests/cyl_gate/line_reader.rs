@@ -508,37 +508,32 @@ fn the_line_reader_names_what_stopped_it() {
 }
 
 /// **Pieces of a line are covered by a union exactly where one of its joined pieces holds each** —
-/// and an end that cannot be compared covers nothing ([`pieces_cover`]). Two pieces touching at an
+/// and where the answer hangs on an end that cannot be compared there is none ([`pieces_cover`]). Two pieces touching at an
 /// end join; a gap between them leaves the piece across it uncovered. The last row is a union
 /// whose lower end lies just above the piece's, `1/p` against `1/q` with `p = 2¹⁰⁰ + 1` and
 /// `q = 2¹⁰⁰ + 3`: their difference's denominator `p·q` overflows `i128`, so the order cannot be
-/// read, and the piece is not covered — a walk that reads «cannot compare» as «starts below» would
-/// call it covered.
+/// read, and the piece is neither covered nor left open — a walk that reads «cannot compare» as
+/// «starts below» would call it covered. Another piece the union leaves open answers all the same.
 #[test]
 fn pieces_are_covered_only_where_every_end_is_placed() {
     use nacre_exact::quad::QuadVal;
     let q = |n: i128, d: i128| QuadVal::from_rat(Rat::new(n, d).expect("a rational"));
     let v = |n: i128, d: i128| crate::planes::AxisParam::Quad(q(n, d));
     let piece = [q(0, 1), q(2, 1)];
-    assert!(pieces_cover(
-        vec![[v(1, 1), v(2, 1)], [v(0, 1), v(1, 1)]],
-        &[piece]
-    ));
-    assert!(!pieces_cover(
-        vec![[v(0, 1), v(1, 2)], [v(1, 1), v(2, 1)]],
-        &[piece]
-    ));
-    assert!(!pieces_cover(Vec::new(), &[piece]));
+    let joined = vec![[v(1, 1), v(2, 1)], [v(0, 1), v(1, 1)]];
+    assert_eq!(pieces_cover(joined, &[piece]), Some(true));
+    let gap = vec![[v(0, 1), v(1, 2)], [v(1, 1), v(2, 1)]];
+    assert_eq!(pieces_cover(gap, &[piece]), Some(false));
+    assert_eq!(pieces_cover(Vec::new(), &[piece]), Some(false));
     let (p, r) = ((1i128 << 100) + 1, (1i128 << 100) + 3);
     assert_eq!(
         q(1, p).cmp_value(&q(1, r)),
         None,
         "the two ends cannot be compared"
     );
-    assert!(!pieces_cover(
-        vec![[v(1, p), v(1, 1)]],
-        &[[q(1, r), q(1, 1)]]
-    ));
+    let (union, near) = (vec![[v(1, p), v(1, 1)]], [q(1, r), q(1, 1)]);
+    assert_eq!(pieces_cover(union.clone(), &[near]), None);
+    assert_eq!(pieces_cover(union, &[near, piece]), Some(false));
 }
 
 /// The face of `solid` on the coordinate plane through the origin normal to axis `k`, with its

@@ -4,6 +4,7 @@
 //! (`tests/suite/cylinder_gate.rs` drives the gate end to end through booleans.)
 
 use super::*;
+use crate::assembly::tangent_stretches;
 use nacre_exact::Rat;
 
 mod lateral_faces;

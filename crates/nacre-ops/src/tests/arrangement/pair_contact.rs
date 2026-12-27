@@ -509,8 +509,9 @@ fn an_unread_pair_refuses_the_boolean() {
 /// touches the window's arcs from inside, at one point each, and those are all the two side faces
 /// share. From `x0 = 0.7` the pin stands clear past the window's floor `x = 0.5`, so nothing is joined
 /// and nothing is cut away; from `x0 = 0.2` it is let `0.3` into the floor, and the union is one body
-/// that touches itself where the pin passes the window's edges. The block with the same window has no
-/// second cylinder, and answers the same.
+/// that touches itself where the pin passes the window's edges — refused at such a point. The block
+/// with the same window has no second cylinder and is refused for the same reason, at the window's
+/// edge that holds the point.
 #[test]
 fn a_pin_that_touches_a_windows_edges_is_answered_as_in_a_flat_wall() {
     let r = 0.5;
@@ -536,16 +537,30 @@ fn a_pin_that_touches_a_windows_edges_is_answered_as_in_a_flat_wall() {
                     let whole = [a, b].map(|s| volume(&m, s));
                     let got = boolean(&mut m, kind, a, b);
                     if x0 == 0.2 && matches!(kind, BoolKind::Fuse) {
-                        assert!(
-                            matches!(
-                                got,
-                                Err(BoolError::Rejected {
-                                    reason: RejectReason::SelfTouchingResult,
-                                    at: Some(crate::RejectWhere::Point(p)),
-                                }) if p.as_array()[1] == 0.0 && (p.as_array()[2] - 2.0).abs() == r
-                            ),
-                            "{name}: {got:?}"
-                        );
+                        let Err(BoolError::Rejected {
+                            reason: RejectReason::SelfTouchingResult,
+                            at: Some(at),
+                        }) = got
+                        else {
+                            panic!("{name}: {got:?}");
+                        };
+                        // The named point of the two cylinders' curve, or the flat window's edge.
+                        let on: Vec<[f64; 3]> = match at {
+                            crate::RejectWhere::Point(p) => vec![p.as_array()],
+                            crate::RejectWhere::Segment(ends) => {
+                                let mut ends = ends.map(|p| p.as_array());
+                                ends.sort_by(|a, b| a[1].total_cmp(&b[1]));
+                                ends.to_vec()
+                            }
+                        };
+                        let z = on[0][2];
+                        let want = if round {
+                            vec![[1.0, 0.0, z]]
+                        } else {
+                            vec![[0.8, -0.6, z], [0.8, 0.6, z]]
+                        };
+                        assert_eq!(on, want, "{name}");
+                        assert_eq!((z - 2.0).abs(), r, "{name}");
                         continue;
                     }
                     let shared = if x0 == 0.2 { 0.3 * PI * r * r } else { 0.0 };

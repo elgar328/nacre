@@ -218,7 +218,7 @@ pub(crate) struct Station {
     /// ruling ([`Station::tangent_rulings`]), and where it ends on the line, a plane segment beside
     /// the lateral's own edge, which the fold leaves a segment (`crossings::fold_onto_rulings`);
     /// without one the gate states the contact and the operation judges it
-    /// (`planes::TangentReading::through`). Both entries are set where each of the two solids'
+    /// (`assembly::TangentStretch`). Both entries are set where each of the two solids'
     /// walls ends on one side.
     pub(crate) tangent: [bool; 2],
     /// **The tangent rulings on the line over the station's stretch** — a tangent class's ruling

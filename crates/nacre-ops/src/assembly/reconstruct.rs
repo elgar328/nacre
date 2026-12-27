@@ -27,12 +27,12 @@ pub(crate) fn reconstruct(
         group_of,
         per_solid,
         defs: def_triple,
-    } = name_result_vertices(jd, seam, faces, cyls, rims, &tangencies)?;
+    } = name_result_vertices(jd, seam, faces, cyls, rims)?;
     let faces: &[LocalFace] = per_solid.as_deref().unwrap_or(faces);
     // **The tangency verdict stands beside the self-touch sieve, and for the same reason** —
     // both are whole-result judgements that need the grouping and must speak *before* a handle is
     // minted, so a refusal leaves the arena as it found it.
-    tangency_reject(&tangencies, &grouping, jd, cyls, faces)?;
+    tangency_reject(&tangencies, &group_of, jd, cyls, faces)?;
 
     // Vertices (deterministic: first appearance across faces in order).
     let mut vh: HashMap<(usize, NodeId), Handle<Vertex>> = HashMap::new();

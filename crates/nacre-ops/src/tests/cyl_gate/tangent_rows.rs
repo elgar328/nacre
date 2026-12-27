@@ -76,12 +76,29 @@ fn the_tangent_wall_states_itself_exactly() {
     // The face `x = 0` runs from `y = 0` to `y = 2` across the tangent line `y = 1`, and its
     // corners sit at `t = 1` and `t = 3` inside the lateral's span `[0, 4]`, which runs on either
     // side of the line: both solids run through it over `[1, 3]`.
-    let through: Vec<[Option<Rat>; 2]> =
-        read.through.iter().map(|p| p.map(|q| q.as_rat())).collect();
+    let through: Vec<[Option<Rat>; 2]> = tangent_stretches(&[t.clone().stated().expect("read")])
+        .expect("rational")
+        .iter()
+        .map(|s| s.span.map(|q| q.as_rat()))
+        .collect();
     assert_eq!(
         through,
         vec![[Some(Rat::from_int(1)), Some(Rat::from_int(3))]],
         "{t:?}"
+    );
+    // Half-faces that are no two valid solids' star — the wall's material said on both sides of it —
+    // make no stretch and are refused.
+    let mut rows = [0, 1].map(|_| t.clone().stated().expect("read"));
+    rows[1].reading.lens_in_wall_solid = false;
+    assert!(
+        matches!(
+            tangent_stretches(&rows),
+            Err(BoolError::Rejected {
+                reason: RejectReason::CylinderGateUndecided,
+                ..
+            })
+        ),
+        "{rows:?}"
     );
     // The foot of the perpendicular is `(0, 1, −1)`; the span's middle carries it to `t = 2`.
     let w = read.witness.as_array();
@@ -124,6 +141,11 @@ fn half_cylinder_and_box(lo: [f64; 2], hi: [f64; 2]) -> Result<Vec<Tangency>, Bo
     crate::arrangement::plane_index_setup(&m, a, b).map(|s| s.tangencies)
 }
 
+/// Whether the rows make a stretch of the line the verdict reads.
+fn make_a_stretch(rows: &[Tangency]) -> bool {
+    !tangent_stretches(rows).expect("rational").is_empty()
+}
+
 /// **A tangency row is about the lateral face, not its surface.** The half cylinder's surface
 /// is tangent to three box walls; the gate writes a row only where the face is:
 ///
@@ -139,10 +161,10 @@ fn a_tangency_row_is_written_only_where_the_lateral_face_is() {
     assert!(missing.is_empty(), "{missing:?}");
     let present = half_cylinder_and_box([-0.5, 1.0], [0.5, 2.0]).expect("setup");
     assert_eq!(present.len(), 1, "{present:?}");
-    assert!(!present[0].reading.through.is_empty(), "{present:?}");
+    assert!(make_a_stretch(&present), "{present:?}");
     let end = half_cylinder_and_box([1.0, -1.0], [2.0, 2.0]).expect("setup");
     assert_eq!(end.len(), 1, "{end:?}");
-    assert!(end[0].reading.through.is_empty(), "{end:?}");
+    assert!(!make_a_stretch(&end), "{end:?}");
 }
 
 /// **The same U face, read over two spans.** The block `[0, 6] × [−3, 3] × [0, 2]` with the slot
@@ -178,7 +200,7 @@ fn a_u_face_writes_a_row_only_over_the_span_it_crosses() {
     assert!(in_the_gap.is_empty(), "{in_the_gap:?}");
     let across = rows(0.5, 1.3);
     assert_eq!(across.len(), 1, "{across:?}");
-    assert!(!across[0].reading.through.is_empty(), "{across:?}");
+    assert!(make_a_stretch(&across), "{across:?}");
     let w = across[0].reading.witness.as_array();
     assert!(
         w[0].abs() < 1e-12 && w[1].abs() < 1e-12 && (w[2] - 0.75).abs() < 1e-12,
@@ -214,10 +236,7 @@ fn a_lateral_window_writes_a_row_only_where_the_lateral_is() {
             assert!(inside.is_empty(), "w {w} seam {seam}: {inside:?}");
             let longer = rows(w, seam, [1.0, 3.0]);
             assert_eq!(longer.len(), 1, "w {w} seam {seam}: {longer:?}");
-            assert!(
-                !longer[0].reading.through.is_empty(),
-                "w {w} seam {seam}: {longer:?}"
-            );
+            assert!(make_a_stretch(&longer), "w {w} seam {seam}: {longer:?}");
         }
     }
 }
@@ -530,8 +549,8 @@ fn fillet_against_block(
 /// as [`the_tangent_wall_states_itself_exactly`] says), and they are stacked from the last cause to
 /// the first, so every step moves the answer to the earlier cause's name and place:
 ///
-/// 1. the fillet's lateral row without its face — its sides of the line cannot be read, so the
-///    stretches through the line cannot either: `CylinderGateUndecided` at the witness;
+/// 1. the fillet's lateral row without its face — its sides of the line cannot be read:
+///    `CylinderGateUndecided` at the witness;
 /// 2. and the lateral's stretch `[1/p, 12 − 1/q]` (`p`, `q` coprime near `2⁶⁴`), whose middle
 ///    leaves `Rat`: no witness, `WitnessNotRational` with no place;
 /// 3. and the wall face on another handle with no world name and a degenerate witness triangle —
@@ -541,8 +560,8 @@ fn fillet_against_block(
 /// Each is raised in the gate's own file, as `raise_probe` reads it — the third arrives as a
 /// `Result`'s reason, raised by `or_reject` at the gate's line.
 ///
-/// Alone: the axis direction scaled by `2⁴⁰` stops the lateral's reading for its width, which the
-/// stretches through the line carry to the witness; by `2⁶⁴ + 1` it stops the reading of whether
+/// Alone: the axis direction scaled by `2⁴⁰` stops the lateral's reading for its width, placed at
+/// the witness; by `2⁶⁴ + 1` it stops the reading of whether
 /// the line lies on the lateral at all. And the D rod's bitten slab face, which the footprint
 /// reader cannot spell, carries its own refusal under the stack's last edit.
 #[test]
@@ -805,8 +824,8 @@ fn a_shared_line_gathers_its_rows_halves() {
     let q = |v: Rat| nacre_exact::QuadVal::from_rat(v);
     let two_rows = |a: [Rat; 2], b: [Rat; 2]| {
         let mut rows = vec![row.clone(), row.clone()];
-        rows[0].reading.halves[0] = vec![a.map(q)];
-        rows[1].reading.halves[0] = vec![b.map(q)];
+        rows[0].reading.wall[0] = vec![a.map(q)];
+        rows[1].reading.wall[0] = vec![b.map(q)];
         records(&rows)
     };
     let joined = two_rows([z(0), z(1)], [z(1), z(2)]).expect("rational");
@@ -828,8 +847,8 @@ fn a_shared_line_gathers_its_rows_halves() {
     rows[0].cyl_solid = SolidSide::B;
     rows[1].wall_solid = SolidSide::B;
     rows[1].cyl_solid = SolidSide::A;
-    rows[0].reading.halves = [vec![[z(0), z(2)].map(q)], vec![]];
-    rows[1].reading.halves = [vec![], vec![[z(0), z(2)].map(q)]];
+    rows[0].reading.wall = [vec![[z(0), z(2)].map(q)], vec![]];
+    rows[1].reading.wall = [vec![], vec![[z(0), z(2)].map(q)]];
     let apart = records(&rows).expect("rational");
     let halves = apart[0].tangent_halves.as_ref().expect("a tangent partner");
     assert_eq!(halves.len(), 2, "two wall solids: {halves:?}");
@@ -938,14 +957,13 @@ fn a_lateral_read_stops_for_its_width() {
     );
 }
 
-/// **A wall face read through a sibling refuses by the sibling's own refusal.** The split bitten
+/// **A wall face that could not be read refuses by its own row, and only by it.** The split bitten
 /// slab's two faces on `x = 1`: the lower runs through the rod's line and reads; the upper carries
-/// the bite, stands above the lateral, and cannot be read. The lower face's row reads the upper
-/// to place the slab's sides of the line, and it carries the upper face's footprint refusal — the
-/// very value the upper face's own row carries — so whichever row the gate reaches first, the
-/// refusal is one.
+/// the bite, stands above the lateral, and cannot be read. A row reads its own two faces, so the
+/// lower face's row is stated and the upper's carries the face's own footprint refusal — which
+/// refuses the boolean: what the rows of a line make together is read only when all of them are.
 #[test]
-fn a_sibling_wall_face_refuses_a_row_by_its_own_refusal() {
+fn a_wall_face_that_could_not_be_read_refuses_by_its_own_row() {
     let mut m = Model::new();
     let (rod, slab) = crate::tests::d_rod_on_a_split_slab_bitten_aslant(&mut m);
     let (setup, c, ci, _, def) = rod_against(&m, rod, slab);
@@ -994,7 +1012,13 @@ fn a_sibling_wall_face_refuses_a_row_by_its_own_refusal() {
         &mut Vec::new(),
     );
     assert_eq!(rows.len(), 2, "one row per slab face: {rows:?}");
-    for t in &rows {
-        assert_eq!(t.reading.as_ref().err(), Some(&unread), "{t:?}");
-    }
+    let refusals: Vec<_> = rows.iter().map(|t| t.reading.as_ref().err()).collect();
+    assert!(
+        refusals.contains(&None) && refusals.contains(&Some(&unread)),
+        "{refusals:?}"
+    );
+    assert_eq!(
+        crate::arrangement::plane_index_setup(&m, rod, slab).err(),
+        Some(unread)
+    );
 }

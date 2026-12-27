@@ -477,11 +477,12 @@ pub(crate) fn boolean(
     } = timed!(SETUP, plane_index_setup(model, a, b))?;
     // **The tangent lines this operation parts the material at** — the gate states each row's
     // geometry and the operation reads it, once, for this and for the verdict
-    // ([`Tangencies::pinches`], [`WorkingCyl::parting`]): on the stretch where both solids run
-    // through the line, the wedges alone are kept.
+    // ([`Tangencies::pinches`], [`WorkingCyl::parting`]): on a stretch where the wedges alone are
+    // kept.
+    let stretches = crate::assembly::tangent_stretches(&tangencies)?;
     let tg = Tangencies {
         kind,
-        rows: &tangencies,
+        stretches: &stretches,
     };
     for (t, shape) in tg.pinches() {
         if shape == Pinch::Wedges && !cyls[t.cyl].parting.contains(&t.wall) {

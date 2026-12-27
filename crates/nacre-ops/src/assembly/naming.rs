@@ -23,7 +23,6 @@ pub(crate) fn name_result_vertices(
     faces: &[LocalFace],
     cyls: &[crate::planes::WorkingCyl],
     rims: &HeldRims,
-    tg: &super::Tangencies<'_>,
 ) -> Result<Named, BoolError> {
     // **The split-twin subdivision — every pierce node is cut into every edge it lies on.**
     // The arrangement cannot do this: a pierce point needs the cylinder, and the neighbouring
@@ -162,7 +161,7 @@ pub(crate) fn name_result_vertices(
         for (i, lf) in faces.iter().enumerate() {
             by_comp_lf[g.labels[i]].push(lf);
         }
-        self_touch_reject(jd, cyls, &reach, &body_comps, &by_comp_lf, tg)?;
+        self_touch_reject(jd, cyls, &reach, &body_comps, &by_comp_lf)?;
     }
     // The per-solid pass above decides per solid, so a rim can be whole for one body and cut for
     // another it touches: the rims are asked as these faces hold them, with the group.

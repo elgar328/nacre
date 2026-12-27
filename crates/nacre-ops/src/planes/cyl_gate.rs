@@ -369,8 +369,8 @@ pub(crate) fn cylinder_gate(
     }
     // **A row that could not be read does not pass** — refused here, by the row's own name
     // ([`RowDraft`]), before the first reader of a row's reading: the records of the lines two
-    // classes share, then the verdict, which on the stretches where both solids run through the
-    // line is the only reader. The questions above read a row's classes alone.
+    // classes share, then the verdict, which is the only judge of a line no result face ends on.
+    // The questions above read a row's classes alone.
     let tangencies = tangencies
         .into_iter()
         .map(RowDraft::stated)
@@ -410,7 +410,7 @@ enum ClassMeet {
     /// The plane runs within the radius and cuts a lateral face: two rulings, drawn on the class.
     Cuts,
     /// The plane stands exactly `r` from the axis: one grazing line. `at` is a point of that line
-    /// ([`tangent_point`]), built once for the pair — [`shared_rulings`] and [`tangency_rows`] read
+    /// ([`tangent_point`]), built once for the gate — [`shared_rulings`] and [`tangency_rows`] read
     /// it (`a_tangent_point_leaving_rat_is_refused_by_the_gate`). `holders` are the classes holding
     /// that line ([`classes_holding_the_line`]); with a cutting holder the line is half of
     /// [`SharedRuling`]'s population.
@@ -671,7 +671,7 @@ fn class_meet(
                 // volumes exact. Its record is its own (`CylRecord::Touches`): the line divides
                 // no cell of this plane, nor the chart where the wall's face runs through it — but
                 // where the operation parts the material along it (`WorkingCyl::parting`, read off
-                // the rows below), where the wall's class draws it as a knife — and is the plane's
+                // the stretches the rows below make), where the wall's class draws it as a knife — and is the plane's
                 // one station on the cylinder, or, where a secant wall's ruling holds the line, two
                 // halves of that ruling's station. A face of the wall **ending** on the line
                 // is an edge there, which the chart's station on a secant wall's ruling reads off the
@@ -813,7 +813,7 @@ pub(crate) struct GrazeLine {
 /// tangent arm of [`class_meet`]); the point is **rational**, because nothing in
 /// `o − ((n·o + d)/(n·n))·n` leaves the field, and the line is that point plus `t·m`. `None` is a
 /// coordinate leaving `i128`.
-fn tangent_point(
+pub(crate) fn tangent_point(
     coeffs: &[nacre_exact::Rat; 4],
     def: &nacre_topo::CylinderRat,
 ) -> Option<[nacre_exact::Rat; 3]> {
@@ -897,11 +897,10 @@ fn shared_rulings(
             if !ruling_on_a_face(&cyl.def, &fps, at)? {
                 continue;
             }
-            // Every row of this class on this cylinder — one per wall face and lateral face that
-            // touch — reads its wall solid's faces of the class over its lateral's stretches, so
-            // the rows are gathered **per wall solid**: whether a wall ends on the line is a fact
-            // about one solid's faces (`cyl_chart::tangent_ends`). Gathered once, for the first
-            // line it records.
+            // A row reads its own wall face alone, so every row of this class on this cylinder —
+            // one per wall face and lateral face that touch — is gathered, **per wall solid**:
+            // whether a wall ends on the line is a fact about one solid's faces
+            // (`cyl_chart::tangent_ends`). Gathered once, for the first line it records.
             let mut halves = None;
             for &s in holders {
                 if secants.binary_search(&s).is_ok() {
@@ -913,7 +912,7 @@ fn shared_rulings(
                         {
                             let to = acc[row.wall_solid.ix()]
                                 .get_or_insert_with(|| [Vec::new(), Vec::new()]);
-                            for (to, from) in to.iter_mut().zip(&row.reading.halves) {
+                            for (to, from) in to.iter_mut().zip(&row.reading.wall) {
                                 to.extend(from.iter().copied());
                             }
                         }
@@ -1053,9 +1052,9 @@ fn wall_faces_clear(
 /// either: it grazes (`Silence::Grazes`).
 ///
 /// What such a plane can still do is **pinch the result**: near the tangent line the material
-/// splits into three regions — the lens inside the cylinder, the **two** wedges between the
-/// parabola and the plane, and the far half-space — and whether the kept ones hang together is a
-/// question only [`crate::draft::keep`] can answer. So this is a *record*, not a verdict: the
+/// splits into four regions — the lens inside the cylinder, a wedge between the parabola and the
+/// plane on each side of the line, and the far half-space — and whether the kept ones hang together
+/// is a question only [`crate::draft::keep`] can answer. So this is a *record*, not a verdict: the
 /// gate states the geometry, the operation decides, and the gate refuses a row it could not read
 /// ([`RowDraft`]) — the verdict and the chart receive only [`TangentReading`]s.
 ///
@@ -1092,11 +1091,11 @@ pub(crate) struct Tangency<R = TangentReading> {
 /// **A tangency row as [`tangency_rows`] writes it: read, or refused by the first cause that
 /// stopped it** — a wall face the footprint reader could not read (the very refusal
 /// [`wall_faces_clear`] raises for it), width ([`RejectReason::WitnessNotRational`]), a facing the
-/// judge could not separate (its own name), or the stretches through the line (placed at the
-/// witness). The gate refuses the first such row before anything reads a row's reading
-/// ([`RowDraft::stated`] in [`cylinder_gate`]): no default is safe — reading a solid that ends on
-/// the line as running through convicts it of three regions it does not have, and reading one
-/// that runs through as ending passes a pinch nothing else sees.
+/// judge could not separate (its own name), or the sides of the line its faces lie on (placed at
+/// the witness). The gate refuses the first such row before anything reads a row's reading
+/// ([`RowDraft::stated`] in [`cylinder_gate`]): no default is safe — a face read on a side of the
+/// line it does not lie on convicts a touch that is not there, and one left out passes a pinch
+/// nothing else sees.
 type RowDraft = Tangency<Result<TangentReading, BoolError>>;
 
 impl RowDraft {
@@ -1129,37 +1128,13 @@ pub(crate) struct TangentReading {
     /// face's own facing against the class ([`face_facing`]), not from the class frame alone — one
     /// class can carry faces of both operands with opposite material sides.
     pub(crate) lens_in_wall_solid: bool,
-    /// **Where both solids run through the tangent line, on this row's ground** — closed pieces
-    /// `[lo, hi]` in the axis parameter ([`axis_param_of_plane`]'s scale), within those where the
-    /// closed wall face meets the line inside the lateral face's open stretches in positive length
-    /// ([`line_runs_through_face`]), and where the wall's solid lies on both sides of the line in the wall's plane
-    /// and the cylinder's solid on both sides of it on the cylinder (a seam is no boundary). This
-    /// is the verdict's ground — and the self-touch check's tangent hand-off's: a point of the lateral
-    /// it finds on the line is this verdict's question exactly there, and anywhere else on the line
-    /// the contact is the check's own. A valid solid meets a line with one face running through it or two
-    /// faces ending on it, so here no third face reaches the line — the three regions are the whole
-    /// picture, and the arrangement draws the line only where the operation parts them
-    /// (`WorkingCyl::parting`) — and elsewhere on the contact one of the solids has an edge on the
-    /// line, which the arrangement draws and the structure judges.
-    ///
-    /// **Interior, holes and span included** ([`line_runs_through_face`]). Corners on both
-    /// sides of the line say this only of a convex face without holes: a U-shaped face or one with
-    /// a hole has them while the line runs through the gap alone, and a face can cross the line
-    /// below the lateral and not beside it. Read as that, a row convicts `block − boss` of a pinch
-    /// where the boss stands in a wall's slot and cuts the material beside it (measured). The span is
-    /// open, and a face flush with the cap planes still has its interior inside it (the frozen
-    /// `bore-slab` shape). A face meeting the line at a corner meets it in no length and so in no
-    /// piece — a point tangency is a valid solid, and [`nacre_exact::cylinder_strip_side`]'s
-    /// `StripSide::Inside` for `U = 0` (*"merely conservative"* on a tangent plane's empty strip)
-    /// says nothing on its own here.
-    pub(crate) through: Pieces,
-    /// **Where the wall's solid has a face on the line's `+τ` side and on its `−τ` side** — `τ = m × r`
-    /// the lateral's `+θ` tangent at the line, `r` from the axis out to it; closed pieces in the axis
-    /// parameter, over this row's lateral's stretches, from every face of the wall's solid on the
-    /// class. [`Self::through`] is the stretch where both sides hold one, met with the lateral's own;
-    /// the record of the line ([`SharedRuling::tangent_halves`]) gathers these for the chart, where
-    /// one side alone is a face that **ends** on the line — its edge, a spoke of the line's star.
-    halves: [Pieces; 2],
+    /// **Where this wall face lies on the line's `+τ` side and on its `−τ` side** — `τ = m × r` the
+    /// lateral's `+θ` tangent at the line, `r` from the axis out to it; closed pieces in the axis
+    /// parameter, over this row's lateral's stretches ([`line_runs_through_face`]).
+    pub(crate) wall: [Pieces; 2],
+    /// **Where this lateral face lies on the line's `+τ` side and on its `−τ` side**
+    /// ([`lateral_sides_on_ruling`]).
+    pub(crate) lateral: [Pieces; 2],
     /// The tangency point — `RejectWhere`'s doc asks for a witness that is actually there: the
     /// piece [`row_witness`] picks, at its middle, or at its stretch's middle where its ends are
     /// irrational.
@@ -1170,7 +1145,7 @@ pub(crate) struct TangentReading {
 type Stretches = Vec<[nacre_exact::Rat; 2]>;
 
 /// Closed pieces of the tangent line, in the axis parameter.
-type Pieces = Vec<[nacre_exact::QuadVal; 2]>;
+pub(crate) type Pieces = Vec<[nacre_exact::QuadVal; 2]>;
 
 /// **Why part of a tangency row could not be read** — a wall face the footprint reading could not
 /// read, by that very refusal (the same value whichever row reaches it), or a cause this row's own
@@ -1213,10 +1188,9 @@ struct LateralOnLine<'a> {
 /// becomes the row's refusal instead ([`RowDraft`]), by its cause's name (the module's rule: width,
 /// a statement the world does not hold, a shape the road cannot spell, a judgement that did not
 /// separate), and the gate raises the first such row's after its other questions, before the first
-/// reader of a row's reading. Each wall face's footprint is read once, and a row that reads a
-/// sibling face carries that face's own refusal — the same refusal for an unreadable face wherever
-/// it stands. Measured: of every row the suite, the census, the ignored sweep and kit write, none
-/// carries a cause but an unread face. Each cause's name, its place and their order are locked on
+/// reader of a row's reading. A row reads its own wall face and its own lateral face, so a face that
+/// could not be read refuses by its own row. Measured: of every row the suite, the census, the
+/// ignored sweep and kit write, none carries a cause but an unread face. Each cause's name, its place and their order are locked on
 /// edited tables (`a_tangency_row_refuses_by_its_first_cause`), the producers' names where they are
 /// produced; the width of the joins and of the witness's point is not.
 #[allow(clippy::too_many_arguments)]
@@ -1253,8 +1227,8 @@ fn tangency_rows(
     // Built **once**, not once per face (the rule `wall_faces_clear`'s doc gives).
     let spans = lateral_spans(faces, plane_ix, ci);
     // The lateral faces of this cylinder (`LateralOnLine`), read once per pair: where each lies
-    // on the tangent line depends on the line and the lateral, not on the wall face. A cover that could not be read keeps the face's bounding
-    // rectangle.
+    // on the tangent line depends on the line and the lateral, not on the wall face. A cover that
+    // could not be read keeps the face's bounding rectangle.
     let laterals: Vec<LateralOnLine<'_>> = lateral_rows(faces, plane_ix, ci)
         .map(|(i, cf)| {
             let cover = cf
@@ -1273,16 +1247,11 @@ fn tangency_rows(
             }
         })
         .collect();
-    // **Where a row's cylinder solid runs through the line** — that solid's lateral faces on this
-    // cylinder holding the generators on both sides of the line (a seam is no boundary); `Err`
-    // where a face could not be read, by its cause. The other solid's lateral faces here, if any,
-    // are not its material. Read once per solid, and only for a pair that writes a row: most
-    // tangent pairs' wall faces clear the footprint, and reading every lateral here cost the census
-    // 1.1% of its instructions.
-    //
-    // Each lateral face's two sides are read once (`face_sides`, by `laterals`' index) — the
-    // solid's reading here and the faces' own through-stretches the knife reads
-    // ([`WorkingCyl::through`]) are that one reading.
+    // **Where each lateral face lies on the line's two sides**, by `laterals`' index; `Err` where a
+    // face could not be read, by its cause. Read once — the row's reading and the face's own
+    // through-stretches the knife reads ([`WorkingCyl::through`]) are that one reading — and only
+    // for a pair that writes a row: most tangent pairs' wall faces clear the footprint, and reading
+    // every lateral here cost the census 1.1% of its instructions.
     let mut face_sides: Vec<Option<Result<FaceSides, RejectReason>>> = vec![None; laterals.len()];
     let read_face = |l: &LateralOnLine<'_>| -> Result<FaceSides, RejectReason> {
         let fh = l.cf.face.ok_or(RejectReason::CylinderGateUndecided)?;
@@ -1292,27 +1261,9 @@ fn tangency_rows(
                 .ok_or(RejectReason::CylinderGateUndecided)?;
         lateral_sides_on_ruling(model, model.face(fh), def, own, at)
     };
-    let read_lateral_through = |solid: SolidSide,
-                                face_sides: &mut Vec<Option<Result<FaceSides, RejectReason>>>|
-     -> Result<Pieces, RejectReason> {
-        let mut sides: [Pieces; 2] = [Vec::new(), Vec::new()];
-        for (li, l) in laterals.iter().enumerate() {
-            if side_of(l.ix) != solid {
-                continue;
-            }
-            let read = face_sides[li].get_or_insert_with(|| read_face(l)).clone()?;
-            for (to, from) in sides.iter_mut().zip(&read) {
-                to.extend(station_pieces(from));
-            }
-        }
-        meet_unions(&sides[0], &sides[1]).ok_or(RejectReason::WitnessNotRational)
-    };
-    let mut lateral_through: [Option<Result<Pieces, RejectReason>>; 2] = [None, None];
-    // **Every wall face's footprint reading, once** — read by the face's own row (`unread` below)
-    // and, for a sibling, by `read_wall_sides`, so a face that could not be read is refused by
-    // **one** refusal whichever row reaches it first. Indexed by face row; `Some` exactly on the
-    // faces the row loop below walks — the class's wall faces that can meet a lateral face of
-    // another solid here (`across`).
+    // **Every wall face's footprint reading, once** — read by the face's own rows (`unread` below).
+    // Indexed by face row; `Some` exactly on the faces the row loop below walks — the class's wall
+    // faces that can meet a lateral face of another solid here (`across`).
     let footprint: Vec<Option<Result<bool, BoolError>>> = faces
         .iter()
         .enumerate()
@@ -1322,10 +1273,10 @@ fn tangency_rows(
             };
             // **Same-solid pairs write no row** (a valid solid's faces do not meet — the pair
             // loop's premise). A wall tangent to its own solid's cylinder is that solid's smooth
-            // edge — a fillet — not a contact between operands. The judge would skip such a row
-            // anyway (the face ends on the line, so no piece runs through), but a row it could not
-            // decide would refuse the boolean by a name that is about nothing. So a wall face is
-            // read only where the cylinder carries a lateral face of the other solid.
+            // edge — a fillet — not a contact between operands, and where the solid's two halves
+            // are half of a stretch the verdict reads, the other solid holds the other two, so the
+            // rows across the solids say all four. So a wall face is read only where the cylinder
+            // carries a lateral face of the other solid.
             if kj != c || !across(side_of(j).bit(), cyl_solids) {
                 return None;
             }
@@ -1357,48 +1308,6 @@ fn tangency_rows(
             Some(got)
         })
         .collect();
-    // **The wall's solid's faces on the class, by the side of the line they lie on (`±w`)**, over
-    // one lateral's stretches — read once per lateral: every row's wall solid is the one the
-    // lateral face is not of (same-solid pairs write no row, below), and only that solid's faces
-    // are its material. `Err` where a face could not be read: a face the footprint reading could
-    // not read fails by **that** refusal, as its own row does.
-    let read_wall_sides =
-        |stretches: &Option<Stretches>, wall_solid: SolidSide| -> Result<[Pieces; 2], RowFail> {
-            let stretches = stretches
-                .as_ref()
-                .ok_or(RowFail::At(RejectReason::CylinderGateUndecided))?;
-            let mut wall: [Pieces; 2] = [Vec::new(), Vec::new()];
-            for (j, row) in faces.iter().enumerate() {
-                let (Some(read), FaceRow::Plane(fj)) = (&footprint[j], row) else {
-                    continue;
-                };
-                if side_of(j) != wall_solid {
-                    continue;
-                }
-                if let Err(e) = read {
-                    return Err(RowFail::Unread(*e));
-                }
-                let face = model.face(fj.face.expect("collect_planes yields real faces"));
-                for &sp in stretches {
-                    let read = line_runs_through_face(paid, model, face, coeffs, at, &m, sp)
-                        .map_err(RowFail::At)?;
-                    for (piece, on) in read.contact.iter().zip(&read.sides) {
-                        for (to, &here) in wall.iter_mut().zip(on) {
-                            if here {
-                                to.push(*piece);
-                            }
-                        }
-                    }
-                }
-            }
-            let [plus, minus] = wall;
-            let width = || RowFail::At(RejectReason::WitnessNotRational);
-            Ok([
-                joined(plus).ok_or_else(width)?,
-                joined(minus).ok_or_else(width)?,
-            ])
-        };
-    let mut wall_sides_of = vec![None; laterals.len()];
     let mut out = Vec::new();
     for (fi_ix, row) in faces.iter().enumerate() {
         let (Some(read), FaceRow::Plane(fi)) = (footprint[fi_ix], row) else {
@@ -1406,8 +1315,8 @@ fn tangency_rows(
         };
         let fh = fi.face.expect("collect_planes yields real faces");
         // **A face this could not read is «unknown», not «innocent».** Folded to «did not clear»,
-        // it would write a row whose stretches through the line were **never computed**, and an
-        // empty answer acquits. So the row carries the face's own refusal — the name
+        // it would write a row whose pieces beside the line were **never computed**, and a row
+        // without them leaves its stretch unasked. So the row carries the face's own refusal — the name
         // `wall_faces_clear` raises for such a face (this function's doc says why the order of
         // the class's faces does not change it).
         let (cleared, unread) = match read {
@@ -1451,11 +1360,9 @@ fn tangency_rows(
             },
         ) in laterals.iter().enumerate()
         {
-            // A tangency of a solid with **itself** is not this operation's business: for one
-            // solid to own both the wall face and a lateral tangent to it along that line, its own
-            // material would have to be the two wedges alone or the lens and the far side alone —
-            // and both of those *are* the pinch. Such an operand is invalid before any boolean
-            // runs, so skipping the pair discards no information about a valid input.
+            // A wall and a lateral of one solid that both run through the line are that operand's
+            // own pinch, no valid input; that both end on it are its edge there, and the rows across
+            // the solids read both halves (above).
             if !across(side_of(fi_ix).bit(), side_of(*cy_ix).bit()) {
                 continue;
             }
@@ -1515,31 +1422,29 @@ fn tangency_rows(
                 },
                 Err(fail) => Err(*fail),
             };
-            // **The wall's sides of the line, and where both solids run through it on this row's
-            // ground** — this wall face's contact, where the wall's solid lies on both sides of the
-            // line in the class's plane (over all its faces there) and the cylinder's solid on both
-            // sides of it on the cylinder. One result, its first cause the wall's sides: the
-            // stretches through the line rest on them. `Err` where a face could not be read.
+            // The two faces' own pieces on each side of the line. A sibling face's pieces are its
+            // own row's: what the faces make together is read off the rows
+            // (`assembly::tangent_stretches`).
             let cyl_solid = side_of(*cy_ix);
-            let lateral_through = lateral_through[cyl_solid.ix()]
-                .get_or_insert_with(|| read_lateral_through(cyl_solid, &mut face_sides));
-            let wall_sides = wall_sides_of[li]
-                .get_or_insert_with(|| read_wall_sides(stretches, side_of(fi_ix)))
+            let lateral = face_sides[li]
+                .get_or_insert_with(|| read_face(&laterals[li]))
                 .clone();
-            let sides = (|| -> Result<([Pieces; 2], Pieces), RowFail> {
-                let width = || RowFail::At(RejectReason::WitnessNotRational);
-                let wall = wall_sides?;
-                let lateral = lateral_through.as_ref().map_err(|&r| RowFail::At(r))?;
-                let both = meet_unions(&wall[0], &wall[1])
-                    .and_then(|w| meet_unions(&w, lateral))
-                    .ok_or_else(width)?;
-                let own: Pieces = per_stretch
-                    .as_ref()
-                    .map_err(|e| *e)?
-                    .iter()
-                    .flat_map(|(_, c)| c.contact.iter().copied())
-                    .collect();
-                Ok((wall, meet_unions(&own, &both).ok_or_else(width)?))
+            let sides = (|| -> Result<([Pieces; 2], [Pieces; 2]), RowFail> {
+                let mut wall: [Pieces; 2] = [Vec::new(), Vec::new()];
+                for (_, c) in per_stretch.as_ref().map_err(|e| *e)? {
+                    for (piece, on) in c.contact.iter().zip(&c.sides) {
+                        for (to, &here) in wall.iter_mut().zip(on) {
+                            if here {
+                                to.push(*piece);
+                            }
+                        }
+                    }
+                }
+                let lateral = lateral.map_err(RowFail::At)?;
+                Ok((
+                    wall,
+                    [station_pieces(&lateral[0]), station_pieces(&lateral[1])],
+                ))
             })();
             // The witness: its piece's middle, else its stretch's. With no piece the line's contact
             // was not read, and with no stretch either, that failure is why there is no witness.
@@ -1565,18 +1470,21 @@ fn tangency_rows(
             #[allow(clippy::print_stderr)]
             {
                 eprintln!(
-                    "TROW runs_through={} through={:?}",
+                    "TROW runs_through={} wall_pieces={:?}",
                     per_stretch
                         .as_ref()
                         .map_or(true, |v| v.iter().any(|(_, c)| c.runs_through())),
-                    sides.as_ref().ok().map(|(_, through)| through.len()),
+                    sides
+                        .as_ref()
+                        .ok()
+                        .map(|(wall, _)| wall.each_ref().map(Vec::len)),
                 );
             }
             // **The row's reading, or its refusal — the first thing that stopped it, by its own
-            // name**, in this order: the face unread, the line on the lateral (width — with the line's own direction the reach reads no span:
-            // `lateral_reach`), the lens' side, the material side, the witness, and the stretches
-            // through the line with the wall's sides they rest on — placed at the witness, as every
-            // refusal of a stated row is.
+            // name**, in this order: the face unread, the line on the lateral (width — with the line's
+            // own direction the reach reads no span: `lateral_reach`), the lens' side, the material
+            // side, the witness, and the sides of the line the two faces lie on — placed at the
+            // witness, as every refusal of a stated row is.
             let reading = (|| -> Result<TangentReading, BoolError> {
                 if let Some(e) = unread {
                     return Err(e);
@@ -1587,20 +1495,20 @@ fn tangency_rows(
                 let lens = lens_side.ok_or_else(|| reject(RejectReason::CylinderGateUndecided))?;
                 let mat = mat_side.or_reject()?;
                 let witness = witness.map_err(|fail| fail.raise(None))?;
-                let ([plus_w, minus_w], through) =
+                let ([plus_w, minus_w], lateral) =
                     sides.map_err(|fail| fail.raise(Some(witness)))?;
                 // `w = n × m` and `τ = m × r`; the line's foot is `o − q·n` with
                 // `q = (n·o + d)/|n|²`, so `r = −q·n` and `τ = q·w`: `+w` is `+τ` exactly where the
                 // axis lies on the plane's positive side — the lens' side.
-                let halves = if lens > 0 {
+                let wall = if lens > 0 {
                     [plus_w, minus_w]
                 } else {
                     [minus_w, plus_w]
                 };
                 Ok(TangentReading {
                     lens_in_wall_solid: lens == mat,
-                    through,
-                    halves,
+                    wall,
+                    lateral,
                     witness,
                 })
             })();
@@ -1637,38 +1545,6 @@ fn tangency_rows(
                 face: l.ix,
                 read,
             });
-        }
-        // A solid runs through the line where one of its faces does: two lateral faces of one
-        // solid on one cylinder never share an edge (`push_edge` refuses an edge whose two
-        // carriers are one cylinder), so no stretch holds one side by one face and the other
-        // side by another.
-        #[cfg(debug_assertions)]
-        for (solid, whole) in [SolidSide::A, SolidSide::B]
-            .into_iter()
-            .zip(&lateral_through)
-        {
-            let Some(Ok(whole)) = whole else { continue };
-            let mut each: Pieces = Vec::new();
-            for (li, l) in laterals.iter().enumerate() {
-                if side_of(l.ix) == solid
-                    && let Some(Ok(sides)) = &face_sides[li]
-                {
-                    each.extend(
-                        meet_unions(&station_pieces(&sides[0]), &station_pieces(&sides[1]))
-                            .unwrap_or_default(),
-                    );
-                }
-            }
-            let same = joined(each).is_some_and(|each| {
-                each.len() == whole.len()
-                    && each.iter().zip(whole).all(|(x, y)| {
-                        (0..2).all(|i| x[i].cmp_value(&y[i]) == Some(core::cmp::Ordering::Equal))
-                    })
-            });
-            debug_assert!(
-                same,
-                "a solid runs through the line where one of its faces does"
-            );
         }
     }
     out
@@ -1827,26 +1703,34 @@ fn joined_by<T: Clone>(
 }
 
 /// **Does the union of `union` cover every piece of `pieces`?** — closed pieces of one line, the
-/// union [`joined`] and each piece inside one of its pieces. `false` where two ends cannot be
-/// compared: an end that cannot be placed covers nothing.
+/// union [`joined`] and each piece inside one of its pieces. `None` where two ends cannot be
+/// compared and the answer hangs on them.
 pub(crate) fn pieces_cover(
     union: Vec<[crate::planes::AxisParam; 2]>,
     pieces: &[[nacre_exact::QuadVal; 2]],
-) -> bool {
+) -> Option<bool> {
     use crate::planes::AxisParam;
     use core::cmp::Ordering;
-    let Some(union) = joined_by(union, AxisParam::cmp_value) else {
-        return false;
-    };
-    let at_most = |a: &AxisParam, b: &AxisParam| {
-        matches!(a.cmp_value(b), Some(Ordering::Less | Ordering::Equal))
-    };
-    pieces.iter().all(|&[lo, hi]| {
+    let union = joined_by(union, AxisParam::cmp_value)?;
+    let at_most = |a: &AxisParam, b: &AxisParam| a.cmp_value(b).map(Ordering::is_le);
+    let mut open = false;
+    for &[lo, hi] in pieces {
         let (lo, hi) = (lo.into(), hi.into());
-        union
-            .iter()
-            .any(|[a, b]| at_most(a, &lo) && at_most(&hi, b))
-    })
+        let inside = |[a, b]: &[AxisParam; 2]| match (at_most(a, &lo), at_most(&hi, b)) {
+            (Some(true), Some(true)) => Some(true),
+            (Some(false), _) | (_, Some(false)) => Some(false),
+            _ => None,
+        };
+        let answers: Vec<Option<bool>> = union.iter().map(inside).collect();
+        if answers.contains(&Some(true)) {
+            continue;
+        }
+        if !answers.contains(&None) {
+            return Some(false);
+        }
+        open = true;
+    }
+    (!open).then_some(true)
 }
 
 /// How one loop of the wall face meets the tangent line.
@@ -1882,9 +1766,8 @@ impl SideChange {
 }
 
 /// **Where does the tangent line run through a face whose plane holds it, over one stretch of the
-/// line a lateral face covers?** — of the wall face, where a row's contact is; of every face of the
-/// wall's solid on its class, where that solid lies on each side of the line
-/// ([`TangentReading::through`]).
+/// line a lateral face covers, and on which side of it does the face lie?** — of the wall face, a
+/// row's contact ([`TangentReading::wall`]).
 ///
 /// The line is `foot + v·m` (`foot` is the perpendicular foot from the axis origin onto the wall,
 /// so `v` is the axis parameter itself — the scale the span is in), and the question is about the

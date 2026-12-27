@@ -1357,6 +1357,7 @@ mod sketch_models;
 mod stated_circle;
 mod tangent_junction;
 mod tangent_lumps;
+mod tangent_stars;
 mod tangent_walls;
 mod unstated_classes;
 mod user_models;

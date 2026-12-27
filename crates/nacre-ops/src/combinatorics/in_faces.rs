@@ -1822,3 +1822,15 @@ pub(crate) fn point_in_component(
     }
     Ok(why.strongest().unwrap_or(Said::Abstain))
 }
+
+/// Where the ruling's point at axis parameter `t` is against the lateral face `loops` bound.
+pub(crate) fn ruling_point_side(
+    jd: &Judge<'_, WorkingPlane>,
+    def: &nacre_topo::CylinderRat,
+    loops: &[LateralLoop],
+    at: &[nacre_exact::Rat; 3],
+    t: nacre_exact::Rat,
+) -> Result<RingSide, RejectReason> {
+    let (rim, line, s) = ruling_point_at(def, at, t).ok_or(RejectReason::WitnessNotRational)?;
+    loop_parity(jd, def, loops, &ChartPoint::realized(rim, line, s))
+}

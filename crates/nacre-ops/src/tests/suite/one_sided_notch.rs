@@ -342,11 +342,10 @@ fn a_window_on_the_line_builds() {
 /// on its side, and the strip's two rulings lie in the box's walls `x = ±1`, which touch the rod
 /// there. The wedges stand on the line `(1, 0)` away from the box, or beside it past its wall.
 ///
-/// The six refused reach past the box along the line, and each is named at the wedge's corner where
-/// it rests on the rod beyond the box — not at the wedge's apex edge, which runs along that line on
-/// the box's wall `x = 1`, a tangency row's wall: whose question a contact along that stretch is,
-/// the row's line contact or a touch, is not read off the edge's ends, so the edge is held and the
-/// corner proves the touch.
+/// The six refused reach past the box along the line, and each is named at the part of the wedge's
+/// apex edge that lies on the rod beyond the box: no stretch of the line has a face on each side of
+/// it both in the wall's plane and on the rod, so none is the tangency verdict's, and the edge
+/// along it is a touch.
 #[test]
 fn a_window_held_by_the_tangent_walls_builds() {
     let va = 6.0 + FRAC_PI_2 + PI;
@@ -386,14 +385,16 @@ fn a_window_held_by_the_tangent_walls_builds() {
     match run(&mut m, Op::Fuse, u[0], b) {
         Err(BoolError::Rejected {
             reason: RejectReason::SelfTouchingResult,
-            at: Some(crate::RejectWhere::Point(p)),
+            at: Some(crate::RejectWhere::Segment(ends)),
         }) => {
-            let d = p.as_array();
-            assert!(
-                (d[0] - 1.0).abs() + d[1].abs() + (d[2] + 0.25).abs() < 1e-9,
-                "the wedge's corner on the rod, got {d:?}"
-            );
+            let ends = ends.map(|p| p.as_array());
+            for (end, z) in ends.iter().zip([0.0, -0.25]) {
+                assert!(
+                    (end[0] - 1.0).abs() + end[1].abs() + (end[2] - z).abs() < 1e-9,
+                    "the wedge's edge on the rod below the box, got {ends:?}"
+                );
+            }
         }
-        other => panic!("refused at the wedge's corner, got {other:?}"),
+        other => panic!("refused on the wedge's edge, got {other:?}"),
     }
 }

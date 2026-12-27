@@ -140,12 +140,13 @@ pub enum RejectReason {
     NonManifoldResultEdge,
     // A curved contact splits nothing where the material does not part along it, so there is no
     // edge to count and no vertex to link — the topology sees a perfectly ordinary solid — and it
-    // is caught instead by asking what the material near the line is: three regions (the lens inside the cylinder, the **two** wedges
-    // beside it, the far half-space), adjacent only `L–W2` and `F–W2`, so the kept ones fall
-    // apart exactly when `(W2 ∧ ¬L ∧ ¬F)` or `(L ∧ F ∧ ¬W2)` — and the pieces land in one body.
-    // See `assembly::tangency_reject`. The second disjunct is *not* a defect on its own; under the
-    // first the line is an edge wherever the arrangement can draw it (`WorkingCyl::parting`), and
-    // the verdict asks only where it is not.
+    // is caught instead by asking what the material near the line is: four regions (the lens inside
+    // the cylinder, a wedge on each side of it, the far half-space), the lens and the far side each
+    // beside both wedges and no other two beside each other, so the kept ones fall apart exactly
+    // when they are the two wedges alone or the lens and the far side alone — and the pieces land
+    // in one body. See `assembly::tangency_reject`. The second is *not* a defect on its own; under
+    // the first the line is an edge wherever the arrangement can draw it (`WorkingCyl::parting`),
+    // and the verdict asks only where it is not.
     //
     // Measured: on a tangent `Cut` the count alone returns `Ok` with `validate` clean and every
     // net silent, which is why the curved witness has a rule of its own. Both stay because each
@@ -575,17 +576,15 @@ pub enum RejectReason {
     //
     // The placements are a class with no world name (a rotated one) the gate could not prove clear
     // of the cylinder, a cylinder its chain does not carry to the rationals (its def is
-    // pre-motion), a
-    // tangent line where the gate could not read whether both solids run through it
-    // (`planes::TangentReading::through` — none in the suite, the ignored sweep, the census or
-    // kit), and an edge the self-touch check finds along a ruling on a tangency row's wall, held
-    // because whether that stretch is the row's line contact is not read (`self_touch_reject`).
+    // pre-motion), and a tangent line where the gate could not read which side of it a face lies on
+    // (`planes::TangentReading`), or where the four half-faces on it are no two valid solids'
+    // (`assembly::tangent_stretches`), or where which body's wall face lies on it hangs on a face
+    // with such a class on its boundary (`assembly::one_body`) — none in the suite, the ignored sweep, the census or kit.
     /// The kernel could not decide where a plane and a cylinder stand relative to each other
     /// **exactly** because one of them is placed by motions it cannot resolve into one frame (a
     /// plane or cylinder turned by an angle other than a quarter turn, or placed by a frame),
     /// because a plane's coefficients miss its own face, or because along a line where a plane
-    /// touches a cylinder it could not read which faces run on across the line, or whether an edge
-    /// of the result lying along that line is that touch.
+    /// touches a cylinder it could not read which side of the line a face lies on.
     ///
     /// **Geometry, not width**: a description the world holds and `Rat` does not is
     /// [`Self::WitnessNotRational`].
@@ -719,6 +718,9 @@ pub enum RejectReason {
     // lies on a line where it touches another body (a prism past both caps, tangent to it along a
     // ruling): its caps are each a closed arc from that corner back to itself, and the ring parity
     // reads a closed arc's span as the whole turn (`combinatorics::arc_span`).
+    //
+    // The tangency verdict asks one point a stretch (`assembly::one_body`), of faces only where
+    // the bodies of the two classes' faces do not answer already; no input raised it there.
     /// **A point's position against a boundary could not be decided: every point tried
     /// abstained** — for example its ray met the boundary in a way the kernel could not count (the
     /// boundary lying along the ray's line, a point of the boundary on it the kernel could not
@@ -784,7 +786,10 @@ pub enum RejectReason {
     // abstains. So `Self::CylinderGateUndecided` means the geometry and this one the arithmetic: the
     // gate raises this where its descriptions are wider than `Rat` — a class whose world name is
     // `Wide`, a cylinder statement or a face corner that overflows on its way to the world, a meet
-    // with another class that overflows, a tangency row's reading of the line that leaves `Rat`.
+    // with another class that overflows, a tangency row's reading of the line that leaves `Rat` —
+    // and the tangency verdict where two ends on that line do not compare, or a stretch of it holds
+    // no point in `Rat` (`assembly::tangent_stretches`, `one_body`), or an edge on it has an end
+    // with no height read (`assembly::line_is_an_edge`).
     //
     // Sharing one name with `Self::CylinderGateUndecided` would tell the user that the placement is
     // in doubt when the digits are. One reader is wider: `assembly::face_bounds_meet` names a
@@ -921,7 +926,9 @@ pub enum RejectReason {
     // crossing of its wall, two chart lines on one rim node), a stored pierce definition and its
     // own re-solved meet, the face reading and the self-touch check's lateral readers (a
     // lateral loop's curve along the axis or a plane carrier on it, an edge whose two planes are
-    // parallel, a lateral face read with no lateral loops), the gate's section records and the
+    // parallel, a lateral face read with no lateral loops), the gate's half-faces on a tangent line
+    // and the result's faces there (none on the stretch), the gate's
+    // section records and the
     // circle–ruling net's class coefficients (a ruling on a class not parallel to its axis, an
     // ellipse on a class no record says sections its cylinder obliquely), the points the pair rule put
     // on a class and that class's edges (a circle and a ruling that meet where the table names no

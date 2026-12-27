@@ -1006,7 +1006,8 @@ fn a_tangency_through_a_wall_faces_gap_beside_material_builds() {
 /// The third row's `Common` is the one that says this is not "a rule about `Cut`": a bore
 /// intersected with the wall's solid leaves the two wedges alone. The lens and the far side
 /// come apart in one cell only — the union with a boss touching the wall from outside, in either
-/// owner order — which is what lets the verdict read that shape as the two operands' own.
+/// owner order. Here one operand's wall runs through the line and the other's lateral does; the
+/// stars where each operand ends on it are run whole (`tangent_stars`).
 #[test]
 fn the_pinch_formula_is_a_truth_table() {
     use crate::assembly::{Pinch, pinch};
@@ -1024,8 +1025,20 @@ fn the_pinch_formula_is_a_truth_table() {
             .enumerate()
         {
             for (side, cyl_side, want) in [(A, B, on_a[i]), (B, A, on_b[i])] {
+                let boss = orient > 0;
+                let spokes = [
+                    (side, lens),
+                    (cyl_side, boss),
+                    (cyl_side, !boss),
+                    (side, !lens),
+                ]
+                .map(|(solid, material_ccw)| crate::draft::Spoke {
+                    solid,
+                    material_ccw,
+                });
+                let sectors = crate::draft::LineStar::sectors_of(&spokes).expect("two solids");
                 assert_eq!(
-                    pinch(kind, side, cyl_side, lens, orient),
+                    pinch(kind, &sectors.try_into().expect("four")),
                     want,
                     "wall on {side:?}, lens {lens}, orient {orient}, {kind:?}"
                 );
@@ -1140,11 +1153,12 @@ fn a_wide_boss_in_a_wall_gap_common_builds() {
     }
 }
 
-/// **A hole whose edge lies on the tangent line hands the line to the structure.** The slot
+/// **A hole whose edge lies on the tangent line leaves the line to the structure.** The slot
 /// `y ∈ [0, 2]` leaves the face `x = 0` a hole whose edge `y = 0` is the tangent line over the
 /// boss's height, and the slot's own wall `y = 0` holds the line too. The face ends on the line
-/// there rather than crossing it, so no piece of the row runs through (`through` empty): the line
-/// is an edge the wall face and the slot's wall both end on, and the structure judges the contact.
+/// there rather than crossing it, so the row's wall has no half on that side and makes no stretch:
+/// the line is an edge the wall face and the slot's wall both end on, and the structure judges the
+/// contact.
 /// The face has corners on both sides of the line, so a row read off the outer loop alone would
 /// have it crossing.
 ///
@@ -1157,7 +1171,12 @@ fn a_hole_edge_on_the_tangent_line_hands_the_line_to_the_structure() {
         .expect("the gate passes")
         .tangencies;
     assert_eq!(rows.len(), 1, "{rows:?}");
-    assert!(rows[0].reading.through.is_empty(), "{rows:?}");
+    assert!(
+        crate::assembly::tangent_stretches(&rows)
+            .expect("rational")
+            .is_empty(),
+        "{rows:?}"
+    );
     let (r, d, h): (f64, f64, f64) = (2.5, 2.0, 1.0);
     let overlap = h
         * (std::f64::consts::PI * r * r / 2.0 + r * r * (d / r).acos()

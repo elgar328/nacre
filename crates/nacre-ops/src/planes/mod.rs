@@ -694,8 +694,9 @@ pub(crate) struct WorkingCyl {
     pub(crate) boxes: Vec<LateralBox>,
     /// **The wall classes this boolean parts the material at along their tangent line** — not the
     /// gate's: the gate states a tangency's geometry ([`Tangency`]) and knows no operation; the
-    /// boolean reads each row under its own `kind` ([`crate::assembly::pinch`]) and lists here the
-    /// walls whose row leaves the two wedges alone. That line is an edge of the result where it can
+    /// boolean reads each stretch the rows make ([`crate::assembly::TangentStretch`]) under its own
+    /// `kind` ([`crate::assembly::pinch`]) and lists here the walls with one that leaves the two
+    /// wedges alone. That line is an edge of the result where it can
     /// be one: the wall's class draws it as a knife (`arrangement::rulings_on_class`).
     pub(crate) parting: Vec<usize>,
     /// **Where each lateral face runs through a tangent line** — the gate's record, one entry per
@@ -1055,6 +1056,10 @@ impl LateralCrossing {
 /// that height on the line — every one names the point, with the wall, by the pair's tangent root;
 /// a station where an arc ends on the line is on one side only, so an end can carry a plane from
 /// either side.
+///
+/// Read face by face: two lateral faces of one solid on one cylinder share no edge (`push_edge`
+/// refuses an edge whose two surfaces are one), so where the solid's side runs through the line, one
+/// face of it does.
 #[derive(Clone, Debug)]
 pub(crate) struct LateralThrough {
     /// The tangent wall's plane class.
