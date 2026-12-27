@@ -5,8 +5,7 @@
 //! cannot be triangulated yields [`TessError`], never a silent fan.
 //!
 //! Nothing here knows `Model` or `Tessellation`. It takes points and index rings,
-//! which is why it can be tested on hand-built polygons, and why both the
-//! provenance tessellator and the bootstrap OBJ writer can share it.
+//! which is why it can be tested on hand-built polygons.
 
 mod delaunay;
 mod monotone;

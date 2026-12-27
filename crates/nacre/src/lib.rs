@@ -22,7 +22,7 @@
 //! | [`ops`] | `Operation` / `apply` / `replay`, sketch profiles, extrude, boolean |
 //! | [`props`] | volume, area, centroid, bounding box, per-face facts |
 //! | [`validate`] | b-rep invariant checking |
-//! | [`tess`] | triangulation and OBJ export |
+//! | [`tess`] | triangle meshes, and their text as OBJ |
 //! | [`step`] | STEP (AP242) export |
 //!
 //! Two names need care:
@@ -77,6 +77,62 @@
 //! a plausible-looking wrong answer. Every error type is a `std::error::Error` and
 //! `Send + Sync`, so `?` carries it into a `Box<dyn std::error::Error>`; its `Display`
 //! is one line for a log.
+//!
+//! ## Writing a mesh in another format
+//!
+//! A [`tess::Tessellation`] holds what a mesh file is written from — points, triangles as three
+//! vertex numbers, the face each came from — and its docs say which way a triangle runs. Here is
+//! binary STL, which numbers no vertices and has one normal to a triangle; a format with a normal
+//! at each corner takes them from [`tess::Tessellation::corner_normals`]. STL's coordinates are
+//! `f32`, so move a part that lies far from the origin near it first, or close points merge.
+//!
+//! ```
+//! use nacre::prelude::*;
+//!
+//! fn stl(mesh: &Tessellation) -> Vec<u8> {
+//!     let mut out = vec![0; 80]; // a header: free text that must not begin with `solid`
+//!     out.extend((mesh.triangles.len() as u32).to_le_bytes());
+//!     for (_, triangle) in mesh.triangles.iter() {
+//!         let [a, b, c] = triangle.vertices.map(|v| mesh.vertices.get(v).pos);
+//!         let normal = (b - a).cross(c - a).normalize().unwrap_or(Vector3::zero());
+//!         for row in [normal.as_array(), a.as_array(), b.as_array(), c.as_array()] {
+//!             for x in row {
+//!                 out.extend((x as f32).to_le_bytes());
+//!             }
+//!         }
+//!         out.extend([0; 2]); // no attribute bytes
+//!     }
+//!     out
+//! }
+//!
+//! // A disk of radius 3, 2 thick.
+//! let mut model = Model::new();
+//! let circle = Ring2d::circle(Point2::from_array([0.0, 0.0]), 3.0)?;
+//! let profile = from_paths(vec![circle])?.remove(0);
+//! let frame = SketchFrame::world(&mut model, Axis::Z);
+//! apply(&mut model, &Operation::Extrude { frame, profile, dist: 2.0 })?;
+//!
+//! let mesh = tessellate(&model, &TessConfig::default())?;
+//! let file = stl(&mesh);
+//! assert_eq!(file.len(), 84 + 50 * mesh.triangles.len());
+//! # // Read back: the count, each normal along its triangle, and the volume the triangles enclose.
+//! # let n = u32::from_le_bytes(file[80..84].try_into()?) as usize;
+//! # assert_eq!(n, mesh.triangles.len());
+//! # let mut volume = 0.0;
+//! # for record in file[84..].chunks_exact(50) {
+//! #     let x: Vec<f64> = record[..48]
+//! #         .chunks_exact(4)
+//! #         .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]) as f64)
+//! #         .collect();
+//! #     let [n, a, b, c] = [0, 3, 6, 9].map(|i| Vector3::from_array([x[i], x[i + 1], x[i + 2]]));
+//! #     let across = (b - a).cross(c - a);
+//! #     assert!((n.dot(across) - across.norm()).abs() < 1e-5);
+//! #     volume += a.dot(b.cross(c)) / 6.0;
+//! # }
+//! # let exact = 18.0 * std::f64::consts::PI;
+//! # assert!(volume < exact && volume > 0.99 * exact, "{volume}");
+//! # Ok::<(), Box<dyn std::error::Error>>(())
+//! ```
 //!
 //! ## Features
 //!

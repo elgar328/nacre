@@ -83,8 +83,8 @@ fn read_obj(text: &str) -> ObjText {
 
 /// **What the OBJ writer owes.**
 ///
-/// An OBJ index is a **mesh** vertex, not a vertex handle's index, and a mesh vertex says far more
-/// than a handle ([`TessOrigin`] names the vertex, edge or face it came from). What is checked here
+/// An OBJ index is a **mesh** vertex's place, not a model vertex's, and a mesh vertex says far more
+/// than a place ([`TessOrigin`] names the vertex, edge or face it came from). What is checked here
 /// is the text: one `v` per mesh vertex, one `f` per triangle, 1-based, and nothing referenced that
 /// was not written.
 #[test]
@@ -1595,20 +1595,22 @@ fn a_face_no_round_moves_is_asked_once() {
     assert_eq!(asks(&both) - theirs, faces(&disk), "the bored disk beside");
 }
 
-/// **Each OBJ corner carries its face's outward normal — so a cylinder is round and its rims
-/// are sharp.** Without `vn` a viewer shades each facet flat (a cylinder reads as bands) or
-/// averages a shared vertex's normals — and the mesh shares every rim point between cap and side,
-/// so the rim would be rounded off. Checked on a boss and on a bore:
+/// **Every corner carries its face's outward normal, and the OBJ writes that one — so a cylinder is
+/// round and its rims are sharp** ([`Tessellation::corner_normals`]). Without normals a viewer shades
+/// each facet flat (a cylinder reads as bands) or averages a shared vertex's — and the mesh shares
+/// every rim point between cap and side, so the rim would be rounded off. Checked at every corner of
+/// a boss and of a bored plate, against what the triangle's face says:
 ///
-/// * a side corner's normal is the radial direction at that point exactly (away from the axis on
-///   the boss, toward it in the bore, where the material is outside the wall);
-/// * a cap corner's normal is the axis, facing out of the material (`−z` at the bottom of the boss,
-///   `+z` at its top; the plate's faces likewise);
+/// * on the lateral, the radial direction at that point (away from the axis on the boss, toward it
+///   in the bore, where the material is outside the wall);
+/// * on a plane face, the world axis that leaves the material there (the caps, and the plate's four
+///   sides);
+/// * the `vn` the OBJ pairs with the corner is the same bits;
 /// * some rim vertex is written once and paired with two normals — the cap's and the side's.
 ///
 /// A triangle's own plane is not enough: at a vertex it is off the radius by half a segment.
 #[test]
-fn obj_normals_round_a_cylinder_and_keep_its_rims_sharp() {
+fn corner_normals_round_a_cylinder_and_keep_its_rims_sharp() {
     use nacre_ops::{BoolKind, boolean, fixtures};
     let boss = cylinder([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0, 2.0);
     let mut plate = Model::new();
@@ -1623,37 +1625,63 @@ fn obj_normals_round_a_cylinder_and_keep_its_rims_sharp() {
     .solid;
     boolean(&mut plate, BoolKind::Cut, block, pin).expect("the bore");
 
-    for (model, outward) in [(&boss, 1.0), (&plate, -1.0)] {
+    // The planes a triangle can lie in: the coordinate it holds, its value, the way out.
+    let planes = [
+        (0, -2.0, -1.0),
+        (0, 2.0, 1.0),
+        (1, -2.0, -1.0),
+        (1, 2.0, 1.0),
+        (2, 0.0, -1.0),
+        (2, 2.0, 1.0),
+    ];
+    for (model, outward, plane_faces) in [(&boss, 1.0, 2), (&plate, -1.0, 6)] {
         let t = tessellate(model, &TessConfig::default()).unwrap();
         let obj = read_obj(&t.to_obj(model));
         let mut pairs: std::collections::HashMap<usize, HashSet<usize>> =
             std::collections::HashMap::new();
-        let (mut sides, mut caps) = (0, 0);
-        for &(v, n) in &obj.corners {
-            let p = obj.v[v];
-            let nv = obj.vn[n];
-            pairs.entry(v).or_default().insert(n);
-            let on_side = (p[0] * p[0] + p[1] * p[1] - 1.0).abs() < 1e-9 && nv[2].abs() < 1e-9;
-            if on_side {
-                sides += 1;
-                let r = (p[0] * p[0] + p[1] * p[1]).sqrt();
-                let radial = nv[0] * p[0] / r + nv[1] * p[1] / r;
+        let (mut laterals, mut flats) = (HashSet::new(), HashSet::new());
+        for (i, (th, tri)) in t.triangles.iter().enumerate() {
+            let p = tri.vertices.map(|vh| t.vertices.get(vh).pos.as_array());
+            let on_lateral = model
+                .surface_cache(model.face(tri.face).surface)
+                .cylinder()
+                .is_some();
+            let flat = planes
+                .iter()
+                .find(|&&(axis, at, _)| p.iter().all(|c| c[axis] == at));
+            if on_lateral {
+                laterals.insert(tri.face);
+            } else {
+                flats.insert(tri.face);
+            }
+            for (k, normal) in t.corner_normals(model, th).into_iter().enumerate() {
+                let want = if on_lateral {
+                    let r = (p[k][0] * p[k][0] + p[k][1] * p[k][1]).sqrt();
+                    [outward * p[k][0] / r, outward * p[k][1] / r, 0.0]
+                } else {
+                    let &(axis, _, out) = flat.expect("a plane triangle lies in a known plane");
+                    let mut want = [0.0; 3];
+                    want[axis] = out;
+                    want
+                };
+                let off = (normal - Vector3::from_array(want)).norm();
                 assert!(
-                    (radial - outward).abs() < 1e-12,
-                    "a side corner at {p:?} has normal {nv:?}"
+                    off < 1e-12,
+                    "corner {k} at {:?}: {normal:?}, want {want:?}",
+                    p[k]
                 );
-            } else if nv[2].abs() > 1.0 - 1e-12 {
-                caps += 1;
-                let want = if p[2] == 0.0 { -1.0 } else { 1.0 };
-                if p[2] == 0.0 || p[2] == 2.0 {
-                    assert_eq!(nv[2], want, "a cap corner at {p:?} faces {nv:?}");
-                }
+
+                let (v, n) = obj.corners[3 * i + k];
+                assert_eq!(obj.v[v], p[k], "the OBJ's corner {k} of triangle {i}");
+                assert_eq!(
+                    obj.vn[n].map(f64::to_bits),
+                    normal.as_array().map(f64::to_bits),
+                    "the OBJ's normal at corner {k} of triangle {i}"
+                );
+                pairs.entry(v).or_default().insert(n);
             }
         }
-        assert!(
-            sides > 0 && caps > 0,
-            "both kinds were read: {sides} {caps}"
-        );
+        assert_eq!((laterals.len(), flats.len()), (1, plane_faces));
         let sharp = pairs.iter().any(|(&v, ns)| {
             let p = obj.v[v];
             (p[0] * p[0] + p[1] * p[1] - 1.0).abs() < 1e-9
@@ -1662,6 +1690,73 @@ fn obj_normals_round_a_cylinder_and_keep_its_rims_sharp() {
         });
         assert!(sharp, "no rim vertex carries both a cap and a side normal");
     }
+}
+
+/// **A triangle turned over, or missing, leaves its three sides unopposed.** Turned over, they are
+/// run twice one way and never the other, and the undirected count stays at two each.
+#[test]
+fn a_triangle_turned_over_or_missing_leaves_its_sides_unopposed() {
+    let m = cylinder([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0, 2.0);
+    let mesh = || tessellate(&m, &TessConfig::default()).unwrap();
+    let with_first = |first: fn(TessTriangle) -> Option<TessTriangle>| {
+        let mut t = mesh();
+        t.triangles = Store::new();
+        for (i, (_, &tri)) in mesh().triangles.iter().enumerate() {
+            if let Some(tri) = if i == 0 { first(tri) } else { Some(tri) } {
+                t.triangles.push(tri);
+            }
+        }
+        (crate::non_watertight(&t), crate::unopposed_sides(&t))
+    };
+    let over = |tri: TessTriangle| {
+        let [a, b, c] = tri.vertices;
+        Some(TessTriangle {
+            vertices: [a, c, b],
+            ..tri
+        })
+    };
+    assert_eq!(with_first(Some), (0, 0));
+    assert_eq!(with_first(over), (0, 3));
+    assert_eq!(with_first(|_| None), (3, 3));
+}
+
+/// **A corner where its face names no direction takes the triangle's own** — a point on a cylinder's
+/// axis, which no mesh here has, so one is planted: two points of the bottom rim and the axis
+/// two above it, a triangle whose plane is neither level nor upright. The other two corners keep
+/// the radius. A triangle of no area has no plane, and that corner looks along `+z`.
+#[test]
+fn a_corner_on_the_axis_takes_the_triangles_own_normal() {
+    let m = cylinder([0.0, 0.0, 0.0], [0.0, 0.0, 1.0], 1.0, 2.0);
+    let mut t = tessellate(&m, &TessConfig::default()).unwrap();
+    let lateral = *t
+        .by_face
+        .keys()
+        .find(|&&f| m.surface_cache(m.face(f).surface).cylinder().is_some())
+        .expect("a lateral");
+    let mut vertex = |p: [f64; 3]| {
+        t.vertices.push(TessVertex {
+            pos: Point3::from_array(p),
+            origin: TessOrigin::OnFace {
+                face: lateral,
+                uv: [0.0; 2],
+            },
+        })
+    };
+    let [x, y, axis] = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 2.0]].map(&mut vertex);
+    let mut normals = |vertices| {
+        let th = t.triangles.push(TessTriangle {
+            vertices,
+            face: lateral,
+        });
+        t.corner_normals(&m, th).map(|n| n.as_array())
+    };
+    let [at_x, at_y, on_axis] = normals([x, y, axis]);
+    assert_eq!((at_x, at_y), ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0]));
+    assert!(
+        (0..3).all(|i| (on_axis[i] - [2.0, 2.0, 1.0][i] / 3.0).abs() < 1e-15),
+        "{on_axis:?}"
+    );
+    assert_eq!(normals([x, x, axis])[2], [0.0, 0.0, 1.0]);
 }
 
 /// `s` turned by `deg` degrees about the world `axis` through the origin.

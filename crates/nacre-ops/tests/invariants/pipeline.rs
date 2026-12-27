@@ -70,8 +70,7 @@ fn multi_op_log_composes_through_export() {
 // Mesh gate: watertight structure + area and volume against an independent
 // computation.
 //
-// These live here because `nacre-tess` cannot reach `extrude` (ops sits above it)
-// and cannot reach `nacre-props` at all. Four checks, four faults, none of them
+// These live here because the solids are built by `extrude` and `boolean`. Four checks, four faults, none of them
 // interchangeable:
 //
 //   * triangle count — pins how many the triangulator should emit.
@@ -84,7 +83,7 @@ fn multi_op_log_composes_through_export() {
 //   * `mesh_volume` vs `props.volume` — the *signed* sum. This one is worth stating
 //     precisely, because it looks circular and is not. `props` takes each face's
 //     normal from `Face.orientation` and its area from `|A_vec|`; it never reads a
-//     loop's winding. `tess` reads only the ring's Newell normal and never reads
+//     loop's winding. `tess` winds a triangle by the ring's Newell normal and never by
 //     `orientation`. So the two volumes agreeing says exactly:
 //
 //         on every face, `Face.orientation` agrees with its ring's winding.

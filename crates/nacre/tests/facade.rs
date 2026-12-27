@@ -150,6 +150,10 @@ fn props_tess_and_obj_are_reached_through_the_facade() {
     assert!(!mesh.triangles.is_empty());
     let _: Tessellation = mesh;
     assert!(mesh.to_obj(&model).contains("v "));
+    let (first, _) = mesh.triangles.iter().next().unwrap();
+    for normal in mesh.corner_normals(&model, first) {
+        assert!((normal.norm() - 1.0).abs() < 1e-12, "{normal:?}");
+    }
 }
 
 /// **A manifest invariant, guarded where it can actually be checked.**

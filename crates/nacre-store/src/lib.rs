@@ -36,8 +36,8 @@ pub struct Handle<T> {
 }
 
 impl<T> Handle<T> {
-    /// The raw index. Exposed for debugging and OBJ/diagnostic dumps; identity
-    /// should still go through `==`, not this.
+    /// The item's place in its store, from 0, in the order [`Store::iter`] gives. Two handles
+    /// are compared with `==`, not through this.
     #[inline]
     pub fn index(&self) -> u32 {
         self.index

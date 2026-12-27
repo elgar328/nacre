@@ -15,7 +15,7 @@ nacre-topo = { workspace = true }
 nacre-geom = { workspace = true }
 nacre-math = { workspace = true }
 nacre-predicates = { workspace = true }
-# The outward normal at a mesh corner (`face_normal_at`) for OBJ's `vn` — the rule lives there once.
+# The outward normal at a mesh corner (`face_normal_at`, read by `Tessellation::corner_normals`).
 nacre-props = { workspace = true }
 
 [features]

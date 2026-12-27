@@ -1,5 +1,6 @@
 enum tess::TessError
 enum tess::TessOrigin
+function tess::Tessellation::corner_normals
 function tess::Tessellation::to_obj
 function tess::tessellate
 function tess::tessellate_solids

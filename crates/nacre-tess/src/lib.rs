@@ -1,17 +1,19 @@
-//! Mesh export for the nacre kernel.
+//! Tessellation for the nacre kernel: triangle meshes of its solids.
 //!
 //! **One path**: [`tessellate`] (every live solid) or [`tessellate_solids`] (the solids given) →
 //! [`Tessellation`]. Edges are sampled once into shared polylines and every face is triangulated
 //! in a chart of its own surface — a plane drops an axis, a cylinder unrolls to `(z, r·θ)` — so
-//! adjacent faces meet crack-free and every mesh vertex carries its origin ([`TessOrigin`]). OBJ
-//! text comes from [`Tessellation::to_obj`].
+//! adjacent faces meet crack-free and every mesh vertex carries its origin ([`TessOrigin`]).
+//!
+//! A [`Tessellation`] is what a mesh file is written from, in whatever format the application
+//! wants. The one text written here, [`Tessellation::to_obj`], is for looking at a mesh.
 
 #![cfg_attr(not(test), deny(clippy::print_stdout, clippy::print_stderr))]
 mod pair;
 mod polygon;
 
 use nacre_geom::{Curve, Cylinder, Ellipse, Surface};
-use nacre_math::Point3;
+use nacre_math::{Point3, Vector3};
 use nacre_store::{Handle, Store};
 use nacre_topo::{Edge, Face, Loop, Model, Solid, SurfaceCache, Vertex};
 use std::collections::{HashMap, HashSet};
@@ -151,6 +153,18 @@ pub struct TessTriangle {
 /// consume these, never re-sample), `by_face` the triangles per face. It is
 /// built from scratch each time.
 ///
+/// **What a mesh file is written from**:
+///
+/// - a vertex handle's [`index`](Handle::index) is the vertex's place in `vertices`, from 0, so a
+///   triangle's handles are its three vertex numbers;
+/// - on a solid the kernel's operations built, a triangle's vertices run counter-clockwise seen from
+///   outside the material (a cavity's wall, seen from inside the cavity), except that one flat to
+///   rounding has no way round to read;
+/// - the triangles of such a solid close: each side of one is a side of exactly one other, run the
+///   opposite way;
+/// - [`corner_normals`](Self::corner_normals) gives the normals to shade with;
+/// - [`tessellate_solids`] on one solid at a time gives each its own mesh.
+///
 /// **A closed edge's polyline does not repeat its first point — the closure is
 /// implicit.** A rim is sampled once round from its vertex, stopping short of it, and a face's
 /// boundary ring drops the wrap-around duplicate for the same reason: these are mesh
@@ -159,6 +173,10 @@ pub struct TessTriangle {
 /// closing step itself; `edge.vertices[0] == edge.vertices[1]` is the fact to branch on — the
 /// very test the sampler uses. A consumer that does not know it draws every uncut rim with a gap
 /// in it.
+// `drawing_faults` locks the winding and the closing (`unopposed_sides`) where the suite asks it: at
+// every boolean of the library's tests, the census rows and the front-door fixtures. They are
+// promised of what operations build, not of what `validate` passes: a shell with a cylinder face
+// turned inside out whole passes it (`ShellMisoriented` reads planar shells only).
 // The sampler is `sample_curve`; a face's ring, `boundary_ring`. The gap was measured in the
 // playground's viewport. A violation planted here can go unseen twice over: a "no degree-1
 // vertex" check is structurally blind to a spurious closing step — an extra segment raises a
@@ -222,70 +240,69 @@ impl Default for TessConfig {
 }
 
 impl Tessellation {
-    /// Wavefront OBJ text of the tessellation: vertices in store order, triangles in store order.
+    /// **The outward unit normal at each corner of a triangle**, in the order of its
+    /// [`vertices`](TessTriangle::vertices): the direction its face has there
+    /// ([`nacre::props::face_normal_at`](nacre_props::face_normal_at)), not the triangle's own.
+    ///
+    /// What is drawn with them shows a cylinder round and its rims sharp. A rim's vertices are
+    /// shared by the cap and the side, and each face gives them its own normal — the cap's axis,
+    /// the side's radius — so a format that holds one normal per vertex writes such a vertex once
+    /// for each. A corner where the face names no direction gets the triangle's own, and `+z` if the
+    /// triangle has no area.
+    ///
+    /// `triangle` must be one of this tessellation's, and `model` must be the model this tessellation was built from — the mesh holds only face
+    /// handles, so another model would answer for other faces (or none, and panic).
+    // The fallback is inside rather than an `Option`, which would have every caller write one of
+    // its own. A face names no direction only at a point on a cylinder's axis, which no mesh of the
+    // suite has. Such a mesh is not refused either: its points are where they should be, and a
+    // surface may have a point with no normal (a cone's apex).
+    pub fn corner_normals(&self, model: &Model, triangle: Handle<TessTriangle>) -> [Vector3; 3] {
+        let tri = self.triangles.get(triangle);
+        let p = tri.vertices.map(|vh| self.vertices.get(vh).pos);
+        p.map(|corner| {
+            nacre_props::face_normal_at(model, tri.face, corner).unwrap_or_else(|| facet_normal(p))
+        })
+    }
+
+    /// Wavefront OBJ text of the tessellation, for looking at it in a mesh viewer: vertices in
+    /// store order, triangles in store order, and at every corner its face's normal
+    /// ([`corner_normals`](Self::corner_normals); `vn`, `f a//na b//nb c//nc`).
     /// What it holds is decided when it is built — every live solid ([`tessellate`]) or the ones
     /// given ([`tessellate_solids`]).
     ///
-    /// **Each corner carries its face's outward normal** (`vn`, `f a//na b//nb c//nc`) —
-    /// [`nacre::props::face_normal_at`](nacre_props::face_normal_at). Without it a
-    /// viewer either shades each triangle flat, and a cylinder reads as bands, or averages the
-    /// normals of a shared vertex — and a rim's points *are* shared, cap and side meeting on the
-    /// one polyline the edge was sampled into, so the sharp rim would be rounded off. With it a
-    /// rim point is written once and paired with two normals: the cap's axis and the side's radius.
-    ///
-    /// `model` must be the model this tessellation was built from — the mesh holds only face
-    /// handles, so another model would answer for other faces (or none, and panic).
+    /// `model` must be the model this tessellation was built from.
     pub fn to_obj(&self, model: &Model) -> String {
-        let vertices: Vec<Handle<TessVertex>> = self.vertices.iter().map(|(h, _)| h).collect();
-        let triangles: Vec<Handle<TessTriangle>> = self.triangles.iter().map(|(h, _)| h).collect();
-        self.write_obj(model, &vertices, &triangles)
-    }
-
-    /// The one OBJ writer: `v` lines for `vertices` (numbered 1.. in that order), then for each
-    /// triangle one `vn` per corner not written before (equal bits, one line) and its `f` line.
-    /// Every triangle's corners must be among `vertices`.
-    fn write_obj(
-        &self,
-        model: &Model,
-        vertices: &[Handle<TessVertex>],
-        triangles: &[Handle<TessTriangle>],
-    ) -> String {
         let mut out = String::new();
         writeln!(out, "# nacre OBJ export (provenance tessellation)").unwrap();
-        let mut number: HashMap<Handle<TessVertex>, usize> = HashMap::new();
-        for (i, &vh) in vertices.iter().enumerate() {
-            let [x, y, z] = self.vertices.get(vh).pos.as_array();
+        for (_, v) in self.vertices.iter() {
+            let [x, y, z] = v.pos.as_array();
             writeln!(out, "v {} {} {}", x, y, z).unwrap();
-            number.insert(vh, i + 1);
         }
+        // One `vn` line per normal not written before (equal bits), just ahead of its first use.
         let mut normals: HashMap<[u64; 3], usize> = HashMap::new();
-        for &th in triangles {
-            let tri = self.triangles.get(th);
-            let p = tri.vertices.map(|vh| self.vertices.get(vh).pos);
-            let mut corners = [(0, 0); 3];
-            for (k, &vh) in tri.vertices.iter().enumerate() {
-                let n = nacre_props::face_normal_at(model, tri.face, p[k])
-                    .map(|v| v.as_array())
-                    .unwrap_or_else(|| facet_normal(p));
+        for (th, tri) in self.triangles.iter() {
+            let [na, nb, nc] = self.corner_normals(model, th).map(|n| {
+                let n = n.as_array();
                 let next = normals.len() + 1;
-                let ni = *normals.entry(n.map(f64::to_bits)).or_insert_with(|| {
+                *normals.entry(n.map(f64::to_bits)).or_insert_with(|| {
                     writeln!(out, "vn {} {} {}", n[0], n[1], n[2]).unwrap();
                     next
-                });
-                corners[k] = (number[&vh], ni);
-            }
-            let [(a, na), (b, nb), (c, nc)] = corners;
+                })
+            });
+            // OBJ numbers from 1.
+            let [a, b, c] = tri.vertices.map(|vh| vh.index() + 1);
             writeln!(out, "f {a}//{na} {b}//{nb} {c}//{nc}").unwrap();
         }
         out
     }
 }
 
-/// The plane of a triangle, unit — the normal for a corner whose face names no direction there (a
-/// point on a cylinder's own axis, which the mesh does not produce); `+z` for a degenerate one.
-fn facet_normal(p: [Point3; 3]) -> [f64; 3] {
-    let n = (p[1] - p[0]).cross(p[2] - p[0]);
-    n.normalize().map_or([0.0, 0.0, 1.0], |u| u.as_array())
+/// The plane of a triangle, unit — `+z` for a triangle of no area.
+fn facet_normal(p: [Point3; 3]) -> Vector3 {
+    (p[1] - p[0])
+        .cross(p[2] - p[0])
+        .normalize()
+        .unwrap_or(Vector3::from_array([0.0, 0.0, 1.0]))
 }
 
 /// Tessellate a model into a provenance-tagged, crack-free triangle mesh.
@@ -293,7 +310,7 @@ fn facet_normal(p: [Point3; 3]) -> [f64; 3] {
 /// **One road for every face**: each is laid flat in a chart of its own surface and
 /// triangulated by the same sweep. Edge polylines are sampled — finished before any face reads
 /// them — and shared, so adjacent faces meet watertight. Reads the loop winding, not the
-/// `Orientation` flag; `validate` holds the two in agreement.
+/// `Orientation` flag; `validate` holds the two in agreement on plane faces.
 ///
 /// Only cells **reachable from the live solids** are meshed: an operation supersedes its operands
 /// rather than deleting them, so walking the stores would mesh the operands alongside the result.
@@ -1624,11 +1641,28 @@ pub fn non_watertight(t: &Tessellation) -> usize {
     counts.values().filter(|&&n| n != 2).count()
 }
 
+/// **Triangle sides without exactly one other triangle running them the opposite way** — `0` for a
+/// watertight mesh wound one way throughout. [`non_watertight`] does not read the way.
+#[cfg(any(test, feature = "test-util"))]
+fn unopposed_sides(t: &Tessellation) -> usize {
+    let mut counts: HashMap<(u32, u32), usize> = HashMap::new();
+    for (_, tri) in t.triangles.iter() {
+        let [a, b, c] = tri.vertices.map(|h| h.index());
+        for side in [(a, b), (b, c), (c, a)] {
+            *counts.entry(side).or_default() += 1;
+        }
+    }
+    counts
+        .keys()
+        .filter(|&&(x, y)| x == y || counts.get(&(y, x)) != Some(&1))
+        .count()
+}
+
 /// **What keeps a mesh from being the drawing of its b-rep** — the one proposition the mesh locks
 /// assert of every solid a boolean returns (the lib's boolean exit, the census rows, the front-door
 /// fixtures), empty when it holds. Test-only (`test-util`). Its clauses:
 ///
-/// - watertight ([`non_watertight`]);
+/// - watertight, and wound one way throughout (`unopposed_sides`);
 /// - no lateral triangle leaning off its cylinder past `cfg.max_angle_deg` ([`leaning_laterals`],
 ///   measured without the mesher's own facet judgement) — a lattice point placed a few ulps off the
 ///   boundary makes a sliver leaning up to 90° off;
@@ -1647,9 +1681,11 @@ pub fn non_watertight(t: &Tessellation) -> usize {
 #[cfg(any(test, feature = "test-util"))]
 pub fn drawing_faults(model: &Model, t: &Tessellation, cfg: &TessConfig) -> Vec<String> {
     let mut out = Vec::new();
-    let leaks = non_watertight(t);
+    let leaks = unopposed_sides(t);
     if leaks > 0 {
-        out.push(format!("the mesh leaks at {leaks} triangle edges"));
+        out.push(format!(
+            "{leaks} triangle sides are not run once each way by two triangles"
+        ));
     }
     let leaning = leaning_laterals(model, t, cfg.max_angle_deg);
     if !leaning.is_empty() {
