@@ -1194,7 +1194,8 @@ fn lateral_lattice(staircase: bool) {
         &curved,
         &rows,
     )
-    .unwrap();
+    .unwrap()
+    .0;
     assert_eq!(fuse.len(), 1);
     let cf = crate::assembly::comp_face(&jd, &setup.cyls, &fuse[0]).unwrap();
     let combinatorics::CompSurf::Cylinder(def) = &cf.surf else {
@@ -1465,7 +1466,9 @@ fn a_cut_circle_bounds_the_bands() {
     // `Ring` face. Which sector is the outer one is the assembly's and the volume oracle's to
     // measure (the gate-opening cell), not this harness's to re-derive.
     let faces_for = |kind: BoolKind| -> Vec<LocalFace> {
-        crate::arrangement::cyl_chart::emit_lateral(kind, &jd, &setup.cyls, &curved, &rows).unwrap()
+        crate::arrangement::cyl_chart::emit_lateral(kind, &jd, &setup.cyls, &curved, &rows)
+            .unwrap()
+            .0
     };
     let (fuse, cut) = (faces_for(BoolKind::Fuse), faces_for(BoolKind::Cut));
     assert_eq!(fuse.len(), 1, "fuse: one lateral face, a band with a hole");
@@ -1614,7 +1617,7 @@ fn armed_assembled_through_boss() -> (Model, crate::arrangement::PlaneSetup, usi
         split_rims: cut_rims,
         rulings,
     };
-    let (faces, rims) = crate::arrangement::whole_result_faces(
+    let (faces, rims, _) = crate::arrangement::whole_result_faces(
         BoolKind::Fuse,
         &jd,
         &setup.cyls,

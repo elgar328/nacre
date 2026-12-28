@@ -215,7 +215,9 @@ fn read_edge(
     // Whether each face is its cylinder's sheet `inside` the other cylinder. A face lies to the left of
     // its walk, seen from its outward; seen from outside the cylinder, a piece that runs along `n × n′`
     // (this normal crossed with the other) has the other's inside to its left:
-    // `n × (n × n′) = n (n·n′) − n′ |n|²`.
+    // `n × (n × n′) = n (n·n′) − n′ |n|²`. Two cylinders that touch along the ruling part no sheet, and
+    // the bit is which half of its own the face is: on `+θ` ([`Sheets`]), the left of a walk down
+    // the axis seen from outside.
     let inside = |reading: &Reading, local: usize, same: bool, f: usize| -> Option<bool> {
         let row = &setup.planes[f];
         let FaceRow::Cylinder(cyl) = row else {
@@ -226,10 +228,12 @@ fn read_edge(
             .chain(&face.inner)
             .flat_map(|l| &l.half_edges)
             .find(|h| h.edge == e)?;
-        // Two cylinders that touch along the ruling part no sheet, and no reader asks which side is
-        // the inside there: a sheet that is there is all the pair of bits says.
-        let along = reading.pair.runs(&reading.curve, local)? == Orient::Positive;
-        Some((along == (walk.forward == same)) == (cyl.orient_sign > 0))
+        let up = walk.forward == same;
+        let left_seen_from_outside = match reading.pair.runs(&reading.curve, local)? {
+            Orient::Positive => up,
+            Orient::Negative | Orient::Zero => !up,
+        };
+        Some(left_seen_from_outside == (cyl.orient_sign > 0))
     };
     let there = exchanged((&low.pair, &low.curve), (&high.pair, &high.curve))?;
     let &(across, alike) = there.pieces.get(local)?;

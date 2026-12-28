@@ -792,6 +792,60 @@ fn a_half_disk_in_a_window_matches_occt() {
     );
 }
 
+/// The rod of radius `r` about the axis `(x, 0)` along `z`, over `[z0, z1]`.
+fn rod_z(m: &mut Model, x: f64, r: f64, [z0, z1]: [f64; 2]) -> Handle<Solid> {
+    let foot = Point3::from_array([x, 0.0, z0]);
+    let up = Vector3::from_array([0.0, 0.0, 1.0]);
+    nacre_ops::fixtures::cylinder(m, foot, up, r, z1 - z0).solid
+}
+
+/// **Two rods side by side, touching along a line** over the heights they share — their union is two
+/// bodies, and neither has an edge there.
+#[test]
+#[ignore = "requires OCCT DRAWEXE (run with --ignored)"]
+fn two_rods_touching_along_a_line_match_occt() {
+    all_booleans_match_occt(
+        |m| {
+            (
+                rod_z(m, -1.0, 1.0, [0.0, 2.0]),
+                rod_z(m, 1.0, 1.0, [1.0, 3.0]),
+            )
+        },
+        [2, 1, 1, 0],
+    );
+}
+
+/// **A rod touching the wall of a bore wider than it** along a line.
+#[test]
+#[ignore = "requires OCCT DRAWEXE (run with --ignored)"]
+fn a_rod_touching_its_bore_along_a_line_matches_occt() {
+    all_booleans_match_occt(
+        |m| {
+            let block = nacre_ops::fixtures::cuboid(m, [-7.0, -4.0, 0.0], [1.0, 4.0, 2.0]);
+            let tool = rod_z(m, -3.0, 3.0, [-1.0, 3.0]);
+            let bored = boolean(m, BoolKind::Cut, block, tool).unwrap()[0];
+            (bored, rod_z(m, -1.0, 1.0, [0.5, 1.5]))
+        },
+        [2, 1, 1, 0],
+    );
+}
+
+/// **A block hollowed by a round, less the round beside it** — the two wedges between the cylinders are
+/// two bodies, each with its own edge on the line they touch along.
+#[test]
+#[ignore = "requires OCCT DRAWEXE (run with --ignored)"]
+fn the_wedges_between_two_cylinders_match_occt() {
+    all_booleans_match_occt(
+        |m| {
+            let block = nacre_ops::fixtures::cuboid(m, [-1.0, -1.0, 0.0], [1.0, 1.0, 2.0]);
+            let round = rod_z(m, -1.0, 1.0, [-1.0, 3.0]);
+            let hollowed = boolean(m, BoolKind::Cut, block, round).unwrap()[0];
+            (hollowed, rod_z(m, 1.0, 1.0, [0.0, 2.0]))
+        },
+        [1, 2, 1, 1],
+    );
+}
+
 /// **A cube and a triangular prism touching along one line** that the planes `x = 1`, `y = 1`
 /// and `x = y` hold.
 #[test]

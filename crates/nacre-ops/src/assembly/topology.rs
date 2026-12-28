@@ -657,17 +657,41 @@ fn ruling_spokes(
 /// each chamber of a body is bounded by a sheet of each. So the two faces of one chamber are of one
 /// body: a face bounds its cylinder's inside where it is not flipped, and is itself inside the other
 /// cylinder where that is on the left of a walk along `n × n′` ([`crate::planes::LateralCrossing::runs_along`]).
-/// Two cylinders that only touch along the piece leave two faces on it at most: with all four sheets the
-/// boolean is refused before ([`crate::arrangement::cyl_chart::emit_lateral`]).
-fn piece_star(
+///
+/// **Two cylinders that touch along the piece** part it otherwise, and four faces on it are the four
+/// sheets round the two wedges between the cylinders
+/// ([`crate::arrangement::cyl_chart::Chart::touch_pinch`]). A wedge has one sheet of each cylinder, and
+/// the faces of one body walk an edge they share opposite ways about their outward normals; so do the
+/// two faces of one cylinder, one on each wedge. A face's ring is stated about its cylinder's normal,
+/// so `forward != flip` is its walk about its outward one: with which cylinder the face is on, that is
+/// the wedge.
+pub(super) fn piece_star(
     cyls: &[crate::planes::WorkingCyl],
     faces: &[LocalFace],
     name: PieceName,
     on: &[(usize, bool)],
 ) -> Result<Vec<(usize, usize)>, BoolError> {
     let stages = || reject(RejectReason::CylinderStagesDisagree);
-    let [low, _] = name.cyls();
+    let [low, high] = name.cyls();
     let (x, piece) = cyls[low].piece_named(name).ok_or_else(stages)?;
+    if crate::planes::touch_along_a_line(&x.curve) {
+        // The faces of each wedge: the lower cylinder's, the higher's.
+        let mut wedges = [[None; 2]; 2];
+        for &(f, forward) in on {
+            let of = [low, high]
+                .iter()
+                .position(|&k| faces[f].surf == ClassIx::Cyl(k))
+                .ok_or_else(stages)?;
+            let wedge = (forward != faces[f].flip) == (of == 0);
+            if wedges[usize::from(wedge)][of].replace(f).is_some() {
+                return Err(stages());
+            }
+        }
+        return wedges
+            .into_iter()
+            .map(|[a, b]| a.zip(b).ok_or_else(stages))
+            .collect();
+    }
     let along = x.runs_along(piece.local).ok_or_else(stages)?;
     // The faces of each chamber: in the lower cylinder, in the higher.
     let mut chambers: BTreeMap<[bool; 2], Vec<usize>> = BTreeMap::new();

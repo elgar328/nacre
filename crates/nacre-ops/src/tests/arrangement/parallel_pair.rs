@@ -4,6 +4,7 @@
 use super::crossing_chart::{
     Body, Prim, V, WAYS, X, Y, Z, answers, built_as_the_solids_say, check, result_faces,
 };
+use super::second_operation::said_of;
 use super::*;
 use crate::combinatorics::{
     BoundEdges, ChartPoint, CompFace, CompSurf, LateralLoop, StatedPoint, loop_parity,
@@ -549,14 +550,115 @@ fn tangent_rods_stacked_are_built() {
     }
 }
 
-/// **What is still refused of two parallel cylinders, by the pair rule's name**: rods that touch along
-/// a line at heights they share, inside or out; a flat face on a plane that holds the line two sides
-/// cross on, though the face is ten above both rods — and the same arm half a unit longer builds.
+/// **Rods that touch along a line are built, apart and one in the other** — beside each other they share
+/// nothing and are two bodies; one inside the other is all they share, and is not taken out: what is left
+/// would touch itself along the line. At heights that differ, about a line on a 3-4-5 triangle, their
+/// axes stated opposite ways or leaning, with an end cut by a slant, and with a line on each side.
 #[test]
-fn rods_that_touch_or_a_plane_that_holds_the_line_are_refused() {
+fn rods_that_touch_along_a_line_are_built() {
+    use BoolKind::{Cut, Fuse};
+    let whole = [0.0, 10.0];
+    let post = || one(rod([0.0; 2], 3.0, whole));
+    let within = [2.0, 8.0];
+    let (axis, u, v) = ([0.6, 0.0, 0.8], [0.8, 0.0, -0.6], [0.0, 1.0, 0.0]);
+    let leaning = |x: f64, r, [z0, z1]: [f64; 2]| {
+        let foot = core::array::from_fn(|k| {
+            let at = 0.1 + x * u[k] + z0 * axis[k];
+            (at * 1e6).round() / 1e6
+        });
+        one(Prim::Rod(foot, axis, v, r, z1 - z0))
+    };
+    let slant = |c, r| with(rod(c, r, [-2.0, 4.0]), &[(Cut, Prim::Roof(1.0, 0.5))]);
+    let rows = [
+        (
+            "beside",
+            post(),
+            one(rod([4.0, 0.0], 1.0, [2.0, 12.0])),
+            0.0,
+        ),
+        (
+            "within",
+            post(),
+            one(rod([2.0, 0.0], 1.0, within)),
+            6.0 * PI,
+        ),
+        (
+            "3-4-5, beside",
+            post(),
+            one(rod([-3.0, 4.0], 2.0, whole)),
+            0.0,
+        ),
+        (
+            "3-4-5, within",
+            post(),
+            one(rod([1.2, 1.6], 1.0, within)),
+            6.0 * PI,
+        ),
+        (
+            "opposite ways, beside",
+            post(),
+            one(rod_down([4.0, 0.0], 1.0, within, Y)),
+            0.0,
+        ),
+        (
+            "opposite ways, within",
+            post(),
+            one(rod_down([2.0, 0.0], 1.0, whole, Y)),
+            10.0 * PI,
+        ),
+        (
+            "leaning, beside",
+            leaning(0.0, 3.0, whole),
+            leaning(4.0, 1.0, [2.0, 12.0]),
+            0.0,
+        ),
+        (
+            "leaning, within",
+            leaning(0.0, 3.0, whole),
+            leaning(2.0, 1.0, within),
+            6.0 * PI,
+        ),
+        ("a slant", slant([0.0; 2], 1.0), slant([1.5, 0.0], 0.5), 0.0),
+        // Under the slant over the small disk: its height over the centre, `1 + 0.5 · 0.5`.
+        (
+            "a slant, within",
+            slant([0.0; 2], 1.0),
+            one(rod([0.5, 0.0], 0.5, [-3.0, 5.0])),
+            3.25 * PI / 4.0,
+        ),
+        (
+            "between two",
+            with(
+                rod([-3.0, 0.0], 2.0, whole),
+                &[
+                    (Fuse, Prim::Box([-3.0, -5.0, 0.0], [3.0, -1.5, 10.0])),
+                    (Fuse, rod([3.0, 0.0], 2.0, whole)),
+                ],
+            ),
+            one(rod([0.0; 2], 1.0, [2.0, 12.0])),
+            0.0,
+        ),
+    ];
+    let pinched = Some(RejectReason::NonManifoldResultEdge);
+    for (name, a, b, both) in rows {
+        let got = said_of(name, both, pinched, |m| (a.build(m), b.build(m)));
+        let want = match name {
+            "a slant, within" => "1-21",
+            _ if both == 0.0 => "2110",
+            _ => "1-01",
+        };
+        assert_eq!(got, want, "{name}");
+    }
+}
+
+/// **What is still refused of two parallel cylinders, by the pair rule's name**: a flat face on a plane
+/// that holds the line two sides
+/// cross on, though the face is ten above both rods, or the line they touch along — and the same arm half
+/// a unit longer builds.
+#[test]
+fn a_plane_that_holds_the_line_is_refused() {
     use BoolKind::Fuse;
     let post = |r| rod([0.0; 2], r, [0.0, 10.0]);
-    let beside = |x, r| one(rod([x, 0.0], r, [2.0, 12.0]));
     let arm = |x: f64| {
         with(
             post(5.0),
@@ -567,12 +669,15 @@ fn rods_that_touch_or_a_plane_that_holds_the_line_are_refused() {
         )
     };
     for (name, a, b) in [
-        ("touching inside", one(post(3.0)), beside(2.0, 1.0)),
-        ("touching outside", one(post(3.0)), beside(4.0, 1.0)),
         (
             "a face on the lines' plane",
             arm(3.0),
             one(rod([6.0, 0.0], 5.0, [0.0, 10.0])),
+        ),
+        (
+            "a face on the plane that touches both",
+            arm(5.0),
+            one(rod([8.0, 0.0], 3.0, [0.0, 10.0])),
         ),
     ] {
         for (kind, swap, _) in WAYS {

@@ -1055,14 +1055,20 @@ fn a_tool_reaching_past_what_it_rounds_refuses() {
     let e = edge(&m, s, [0.0, 10.0, 10.0], [10.0, 10.0, 10.0]);
     refuses("void across the arc", &mut m, s, vec![e], 2.0, through);
 
-    // A bore along the edge, across the arc: the same with the two cylinders' axes parallel.
-    let mut m = Model::new();
-    let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
-    let (along, up) = ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
-    let bore = cylinder(&mut m, [0.0, 9.5, 9.5], along, up, 0.2, 10.0);
-    let s = cut(&mut m, bx, bore);
-    let e = edge(&m, s, [0.0, 10.0, 10.0], [10.0, 10.0, 10.0]);
-    refuses("bore across the arc", &mut m, s, vec![e], 2.0, through);
+    // A bore along the edge, across the arc: the same with the two cylinders' axes parallel. And one the
+    // arc touches along a line, `1.32² + 1.76² = (2 + 0.2)²` from its centre (8, 8).
+    for (c, y, z) in [
+        ("bore across the arc", 9.5, 9.5),
+        ("bore along it", 9.32, 9.76),
+    ] {
+        let mut m = Model::new();
+        let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
+        let (along, up) = ([0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
+        let bore = cylinder(&mut m, [0.0, y, z], along, up, 0.2, 10.0);
+        let s = cut(&mut m, bx, bore);
+        let e = edge(&m, s, [0.0, 10.0, 10.0], [10.0, 10.0, 10.0]);
+        refuses(c, &mut m, s, vec![e], 2.0, through);
+    }
 }
 
 /// A cylinder of radius `r` about the normal `u × v` of the frame at `origin`, swept `dist` along
@@ -1099,8 +1105,8 @@ fn cylinder(
 }
 
 /// The tool probe's refusal is the boolean's ([`OpError::Boolean`]), and it leaves the live set as
-/// it was. Each body here is refused there, before the boolean that places the tool: a bore along
-/// the edge that touches the tool's arc along a line, and an
+/// it was. Each body here is refused there, before the boolean that places the tool: a void whose
+/// round side touches the tool's arc at a point, and an
 /// oblique cylinder beside the tool — a bore through the corner square on the Pythagorean frame's
 /// normal, a boss leaning over the band from beyond it — which the gate leaves undecided. The probe and the placing boolean pair
 /// the same two solids in different operations, so the probe need not refuse first (next test).
@@ -1108,21 +1114,22 @@ fn cylinder(
 fn the_tool_probes_refusal_is_the_booleans() {
     let refused_by = |want: RejectReason| move |e: &OpError| matches!(e, OpError::Boolean(BoolError::Rejected { reason, .. }) if *reason == want);
 
+    // The arc is about (8, 8) in this plane and the void's axis runs across it, square to the radius at
+    // (9.26, 9.68): `1.26² + 1.68² = (2 + 0.1)²`.
     let mut m = Model::new();
     let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
-    let bore = cylinder(
+    let void = cylinder(
         &mut m,
-        // The arc is about (8, 8) in this plane, and `1.32² + 1.76² = (2 + 0.2)²`.
-        [0.0, 9.32, 9.76],
-        [0.0, 1.0, 0.0],
-        [0.0, 0.0, 1.0],
-        0.2,
-        10.0,
+        [5.0, 9.1, 9.8],
+        [1.0, 0.0, 0.0],
+        [0.0, -0.6, -0.8],
+        0.1,
+        0.4,
     );
-    let s = cut(&mut m, bx, bore);
+    let s = cut(&mut m, bx, void);
     let e = edge(&m, s, [0.0, 10.0, 10.0], [10.0, 10.0, 10.0]);
     refuses(
-        "bore",
+        "void",
         &mut m,
         s,
         vec![e],
@@ -1177,7 +1184,8 @@ fn the_tool_probes_refusal_is_the_booleans() {
 /// gone in. One edge: a tunnel whose top corner line lies on the tool's arc (`1.2² + 1.6² = 2²`)
 /// passes the bands and the tool probe, and the cut touches the tunnel along that line — a result
 /// edge four faces use. Two edges: a ledge `2r` wide, its concave and its convex edge, whose
-/// neighbourhoods only touch; the first tool goes in, and the second touches it along a line.
+/// neighbourhoods only touch; the first tool goes in, and the second touches it along a line the
+/// ledge's plane holds.
 #[test]
 fn the_placing_booleans_refusal_keeps_the_live_set() {
     let mut m = Model::new();

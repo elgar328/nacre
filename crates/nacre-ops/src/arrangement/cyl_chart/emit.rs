@@ -7,12 +7,13 @@ use super::*;
 /// chamber could not be read** — two speaking sides disagreed (`LabelConflict`) or no side spoke
 /// (`CylinderStagesDisagree`); the walk names its own.
 ///
-/// **Two laterals that touch along a line and both run through it** are refused here
-/// (`CylinderPairContact`): the material about the line is then two lobes that meet on it alone, of two
-/// bodies or of one that touches itself there, and neither face has an edge to say so. One chart cannot
-/// tell — a lateral runs through a line where the other cylinder has no face left just the same — so
-/// it is asked once both have been walked. Two sheets of the four are an ordinary edge or one lateral
-/// running on, and three there cannot be.
+/// **With the faces come the stretches where two of them touch and both run on**
+/// ([`crate::assembly::Pinch::LensAndFar`]): the result has no edge there, and whether the two are of
+/// one body, which would then touch itself, is the assembly's to say
+/// ([`crate::assembly::Tangencies::sides`]). Each of the two charts reads the regions round the line
+/// from its own cells, so a stretch one chart names and the other does not is the two readings
+/// disagreeing (`CylinderStagesDisagree`) — a check of the kernel on itself, which no input is
+/// refused by.
 ///
 /// No sign is derived here: chambers come from [`Chart::read_cell`], the keep rule is
 /// `draft::keep` on them, the ruling identity is [`Chart::ruling_name`], the rim's nodes are the
@@ -25,10 +26,11 @@ pub(crate) fn emit_lateral(
     cyls: &[WorkingCyl],
     curved: &Curved,
     rows: &[crate::bands::CylRow],
-) -> Result<Vec<LocalFace>, BoolError> {
+) -> Result<(Vec<LocalFace>, Vec<PieceName>), BoolError> {
     let mut out: Vec<LocalFace> = Vec::new();
-    // The lines two cylinders touch along that a lateral of the result runs through.
-    let mut through = std::collections::BTreeSet::new();
+    // The stretches one chart has named, and those both have.
+    let mut once = std::collections::BTreeSet::new();
+    let mut touching = Vec::new();
     for k in 0..cyls.len() {
         let def = &cyls[k].def;
         // A class carries a row (`cyl_rows` refuses a class with none) — stated as the refusal
@@ -51,15 +53,14 @@ pub(crate) fn emit_lateral(
                     .expect("a cell with no chamber says why it has none"),
             ));
         }
-        let found = regions::regions(jd, def, kind, &chart, &cells, &reads)?;
-        for &j in &found.kept_across {
-            if let Vertical::Stretch { crossing, piece } = chart.theta[j].by {
-                let x = &cyls[k].crossings[crossing];
-                if crate::planes::touch_along_a_line(&x.curve)
-                    && !through.insert(x.pieces[piece].name([k, x.other]))
-                {
-                    return Err(reject(RejectReason::CylinderPairContact));
-                }
+        let found = regions::regions(jd, cyls, k, kind, &chart, &cells, &reads)?;
+        for &(crossing, piece) in &found.lens_and_far {
+            let x = &cyls[k].crossings[crossing];
+            let name = x.pieces[piece].name([k, x.other]);
+            if once.remove(&name) {
+                touching.push(name);
+            } else {
+                once.insert(name);
             }
         }
         out.extend(regions::faces(
@@ -74,5 +75,8 @@ pub(crate) fn emit_lateral(
             &found,
         )?);
     }
-    Ok(out)
+    if !once.is_empty() {
+        return Err(reject(RejectReason::CylinderStagesDisagree));
+    }
+    Ok((out, touching))
 }

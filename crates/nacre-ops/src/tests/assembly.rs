@@ -748,3 +748,64 @@ fn a_piece_held_whole_by_one_face_and_in_a_ring_by_the_other_is_an_open_shell() 
     assert_eq!(said(whole(true), whole(false)), Ok(()));
     assert_eq!(said(whole(true), ringed(false)), open);
 }
+
+/// **On the line two cylinders touch along, a wedge has one face of each** — four faces are paired by the way
+/// each walks the line and the side its material is on; two faces of one cylinder on one wedge, and a wedge
+/// with one face, are the stages disagreeing.
+#[test]
+fn a_wedge_on_a_line_of_touch_has_a_face_of_each_cylinder() {
+    use crate::RejectReason;
+    use crate::draft::{Bound, LocalFace, Ring};
+    use crate::planes::ClassIx;
+    use nacre_math::{Point3, Vector3};
+    let mut m = nacre_topo::Model::new();
+    let mut rod = |x: f64| {
+        let (foot, up) = ([x, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let (foot, up) = (Point3::from_array(foot), Vector3::from_array(up));
+        crate::fixtures::cylinder(&mut m, foot, up, 1.0, 2.0).solid
+    };
+    let (a, b) = (rod(-1.0), rod(1.0));
+    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the setup");
+    let [touch] = &setup.cyls[0].crossings[0].pieces[..] else {
+        panic!("one stretch")
+    };
+    let name = touch.name([0, 1]);
+    let said = |uses: &[(usize, bool, bool)]| {
+        let faces: Vec<LocalFace> = uses
+            .iter()
+            .map(|&(k, _, flip)| LocalFace {
+                surf: ClassIx::Cyl(k),
+                outer: Bound::Ring(Ring::new(Vec::new(), Vec::new())),
+                inner: Vec::new(),
+                flip,
+            })
+            .collect();
+        let on: Vec<(usize, bool)> = uses.iter().enumerate().map(|(i, u)| (i, u.1)).collect();
+        super::topology::piece_star(&setup.cyls, &faces, name, &on)
+    };
+    // The cylinder, the way the face walks, and whether its material is outside the cylinder.
+    for flips in [[false; 4], [true; 4], [true, false, true, false]] {
+        let ways = [(0, true), (0, false), (1, false), (1, true)];
+        let uses: Vec<_> = ways
+            .into_iter()
+            .zip(flips)
+            .map(|((k, way), flip)| (k, way != flip, flip))
+            .collect();
+        let mut pairs = said(&uses).expect("two wedges");
+        pairs.sort_unstable();
+        assert_eq!(pairs, [(0, 2), (1, 3)], "{flips:?}");
+    }
+    let stages = RejectReason::CylinderStagesDisagree;
+    for uses in [
+        &[(0, true, false), (0, true, false)][..],
+        &[(1, true, false), (1, true, false), (0, false, false)],
+        &[(0, true, false), (1, true, false)],
+        &[(0, true, false)],
+    ] {
+        let got = said(uses);
+        assert!(
+            matches!(got, Err(crate::BoolError::Rejected { reason, .. }) if reason == stages),
+            "{uses:?}: {got:?}"
+        );
+    }
+}

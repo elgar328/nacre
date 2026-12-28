@@ -394,7 +394,8 @@ pub(crate) fn node_figure(
 /// laterals counted among the faces on each edge ([`crate::assembly::unify_coplanar_faces`]), the
 /// laterals appended, then one straight-angle pass over the whole list
 /// ([`crate::assembly::dissolve_straight_angles`]), and the result's rims read off what that pass
-/// left ([`crate::draft::held_rims`]).
+/// left ([`crate::draft::held_rims`]). With them, the stretches the charts name for the tangency
+/// verdict ([`cyl_chart::emit_lateral`]).
 ///
 /// **The laterals come first because the merge's rule is a sentence about every face**: it joins
 /// two coplanar faces only across an edge no other face uses. Counted over the plane faces alone,
@@ -422,7 +423,7 @@ pub(crate) fn whole_result_faces(
     curved: &Curved,
     faces_tab: &[FaceRow],
     plane_ix: &[ClassIx],
-) -> Result<(Vec<LocalFace>, HeldRims), BoolError> {
+) -> Result<(Vec<LocalFace>, HeldRims, Vec<PieceName>), BoolError> {
     // **The lateral faces come from the chart**: every cylinder class's cells, read off the plane
     // arrangement's own labels and emitted as `LocalFace`s, the type the plane side emits.
     let chart = (!cyls.is_empty()).then(|| {
@@ -432,7 +433,7 @@ pub(crate) fn whole_result_faces(
         })
     });
     let counted: &[LocalFace] = match &chart {
-        Some(Ok((_, Ok(lateral)))) => lateral,
+        Some(Ok((_, Ok((lateral, _))))) => lateral,
         _ => &[],
     };
     // Merge coplanar, same-normal faces that share a full edge (e.g. the split side walls a fused
@@ -442,6 +443,7 @@ pub(crate) fn whole_result_faces(
         UNIFY,
         crate::assembly::unify_coplanar_faces(faces, counted, jd, cyls)
     )?;
+    let mut touching = Vec::new();
     if let Some(chart) = chart {
         // The census sits *before* the cleaning pass on purpose: the cleaning dissolves nodes,
         // which would blur the face-by-face question being asked. The census holds the chart
@@ -456,7 +458,9 @@ pub(crate) fn whole_result_faces(
         // Merged, they would not be: each lateral face is a region of its chart already, so there
         // is no phantom seam to erase (measured: a merging pass over them merges nothing over the
         // suite).
-        faces.extend(lateral?);
+        let (lateral, named) = lateral?;
+        faces.extend(lateral);
+        touching = named;
     }
     timed!(DISSOLVE, {
         let all: Vec<usize> = (0..faces.len()).collect();
@@ -467,7 +471,7 @@ pub(crate) fn whole_result_faces(
         );
     });
     let rims = crate::draft::held_rims(&faces, &curved.split_rims);
-    Ok((faces, rims))
+    Ok((faces, rims, touching))
 }
 
 /// One class's segments, circles and ruling pieces, before the circles and rulings are split.

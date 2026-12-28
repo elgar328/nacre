@@ -328,10 +328,21 @@ fn every_error_type_is_a_std_error() {
     is_error::<nacre::topo::WorldFail>();
 }
 
-/// A unit disk about `(x, 0)`, extruded 1.
-fn disk(m: &mut Model, x: f64) -> Handle<Solid> {
-    let circle = Ring2d::circle(Point2::from_array([x, 0.0]), 1.0).unwrap();
-    extrude(m, from_paths(vec![circle]).unwrap().remove(0), 1.0)
+/// Two rods square to each other, their sides touching at a point — a boolean the kernel refuses by name.
+fn touching_rods(m: &mut Model) -> [Handle<Solid>; 2] {
+    let mut rod = |axis, circle: [f64; 2]| {
+        let circle = Ring2d::circle(Point2::from_array(circle), 1.0).unwrap();
+        let op = Operation::Extrude {
+            frame: SketchFrame::world(m, axis),
+            profile: from_paths(vec![circle]).unwrap().remove(0),
+            dist: 4.0,
+        };
+        match apply(m, &op) {
+            Ok(OpOutput::Extrude { solid, .. }) => solid,
+            other => panic!("{other:?}"),
+        }
+    };
+    [rod(Axis::Z, [2.0, 0.0]), rod(Axis::X, [2.0, 2.0])]
 }
 
 /// What the doors actually return, read as text: a refused boolean says its class and reason,
@@ -341,9 +352,8 @@ fn disk(m: &mut Model, x: f64) -> Handle<Solid> {
 fn errors_from_the_doors_say_one_line_and_chain_their_cause() {
     use std::error::Error;
 
-    // Two parallel cylinders that touch along a line — a boolean the kernel refuses by name.
     let mut m = Model::new();
-    let (a, b) = (disk(&mut m, 0.0), disk(&mut m, 2.0));
+    let [a, b] = touching_rods(&mut m);
     let refused = boolean(&mut m, BoolKind::Fuse, a, b).unwrap_err();
     let BoolError::Rejected { reason, .. } = refused else {
         panic!("{refused:?}")
@@ -358,7 +368,7 @@ fn errors_from_the_doors_say_one_line_and_chain_their_cause() {
         "{line}"
     );
 
-    let (c, d) = (disk(&mut m, 0.0), disk(&mut m, 2.0));
+    let [c, d] = touching_rods(&mut m);
     let wrapped = apply(
         &mut m,
         &Operation::Boolean {
@@ -423,7 +433,7 @@ fn question_mark_carries_kernel_errors_into_a_box() {
     );
 
     fn fused(m: &mut Model) -> Result<(), Box<dyn std::error::Error>> {
-        let (a, b) = (disk(m, 0.0), disk(m, 2.0));
+        let [a, b] = touching_rods(m);
         boolean(m, BoolKind::Fuse, a, b)?;
         Ok(())
     }

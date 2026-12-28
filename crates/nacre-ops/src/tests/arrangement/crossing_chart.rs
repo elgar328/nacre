@@ -197,7 +197,7 @@ fn a_chart_with_one_ruling_is_cut_at_its_slit() {
         let reads: Vec<_> = (cells.iter().map(read))
             .collect::<Result<_, _>>()
             .expect("the cells read");
-        let found = regions::regions(&jd, &cyls[0].def, kind, &chart, &cells, &reads)
+        let found = regions::regions(&jd, cyls, 0, kind, &chart, &cells, &reads)
             .unwrap_or_else(|e| panic!("{kind:?}: {e:?}"));
         let faces: Vec<String> = found.windings(&chart).iter().map(|w| word(w)).collect();
         assert_eq!(faces, [want], "{kind:?}");
@@ -260,7 +260,7 @@ pub(super) fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape
                     .unwrap_or_else(|e| panic!("{name}: {e:?}"))
             })
             .collect();
-        let found = regions::regions(&jd, def, kind, &chart, &cells, &reads)
+        let found = regions::regions(&jd, cyls, k, kind, &chart, &cells, &reads)
             .unwrap_or_else(|e| panic!("{name}, {kind:?}, class {k}: {e:?}"));
         let seen = against_the_solids(name, kind, a, b, &chart, &jd, def, &cells, &reads, cyls, k);
         assert_eq!(
@@ -2023,8 +2023,9 @@ fn of_a_broken_cross<T>(
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (faces, curved) = traced(&m, kind, [post, bar], &setup, &jd).expect("traces");
     let (planes, ix) = (&setup.planes, &setup.plane_ix);
-    let (mut faces, rims) = whole_result_faces(kind, &jd, &setup.cyls, faces, &curved, planes, ix)
-        .expect("the result's faces");
+    let (mut faces, rims, _) =
+        whole_result_faces(kind, &jd, &setup.cyls, faces, &curved, planes, ix)
+            .expect("the result's faces");
     break_it(&mut faces);
     ask(&mut m, &setup, &jd, &faces, &rims)
 }

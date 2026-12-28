@@ -33,6 +33,7 @@
 
 use super::{Cell, CellRead, Chart, Vertical};
 use crate::arrangement::Curved;
+use crate::assembly::Pinch;
 use crate::combinatorics::Wall;
 use crate::combinatorics::{ChartWay, NodeId, chart_way_out};
 use crate::draft::{Bound, LocalFace, Ring};
@@ -75,8 +76,9 @@ pub(crate) struct Regions {
     cycles: Vec<Vec<Vec<Edge>>>,
     #[cfg_attr(not(test), allow(dead_code))]
     pub(crate) neighbours: Vec<Vec<usize>>,
-    /// The chart's rulings the lateral is kept on both sides of ([`Chart::theta`]'s indices).
-    pub(crate) kept_across: Vec<usize>,
+    /// The stretches, `(crossing, piece)`, where another cylinder touches this one and what is kept
+    /// is the regions beyond the two surfaces alone ([`Chart::touch_pinch`]).
+    pub(crate) lens_and_far: Vec<(usize, usize)>,
 }
 
 /// **An edge of the chart as a way out of the corner it leaves** — along a line over slab `unit`,
@@ -206,12 +208,14 @@ pub(crate) fn by_slab(chart: &Chart, cells: &[Cell]) -> Vec<Vec<usize>> {
 #[allow(clippy::too_many_lines)]
 pub(crate) fn regions(
     jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+    cyls: &[crate::planes::WorkingCyl],
+    k: usize,
     kind: crate::BoolKind,
     chart: &Chart,
     cells: &[Cell],
     reads: &[CellRead<'_>],
 ) -> Result<Regions, BoolError> {
+    let def = &cyls[k].def;
     // ── 1. Events: the chart's, in θ order; a cell is a slab crossed with a gap. ──
     let ns = chart.events.len();
     let in_slab = by_slab(chart, cells);
@@ -224,10 +228,9 @@ pub(crate) fn regions(
     // component — so the line becomes an edge the walls' faces round it use too, and the
     // assembly sees the touch: four uses of one edge in one solid, or two solids apart. Run
     // through as one face, the lateral hides it under a shell every count calls closed.
-    let slits: Vec<bool> = (0..chart.theta.len())
+    let mut slits: Vec<bool> = (0..chart.theta.len())
         .map(|j| chart.slit_at(jd, def, j, kind).or_reject())
         .collect::<Result<_, BoolError>>()?;
-    let slit = |j: usize| slits.get(j).copied().unwrap_or(false);
 
     // ── 2. Emitted cells and their components (4-adjacency, θ-periodic). ──
     let emitted: Vec<bool> = reads.iter().map(|r| r.emit == Some(true)).collect();
@@ -244,15 +247,41 @@ pub(crate) fn regions(
     // rather than walked through. A cell whose two walls are this one station (the circle opened there
     // alone) lies on both its sides.
     let mut kept = vec![false; chart.theta.len()];
+    // **At a line another cylinder touches this one along** the wedges kept alone are parted by the
+    // same slit, and the regions beyond the two surfaces are named for the assembly
+    // ([`Chart::touch_pinch`]). A stretch has one answer over all its cells: no plane crosses both
+    // faces inside it.
+    let mut touch: Vec<Option<Option<Pinch>>> = vec![None; chart.theta.len()];
     for ci in (0..cells.len()).filter(|&ci| emitted[ci]) {
         for x in &across[ci][1] {
-            if let (Some(j), Some(y)) = (x.wall, x.cell) {
-                kept[j] |= emitted[y];
+            let (Some(j), Some(y)) = (x.wall, x.cell) else {
+                continue;
+            };
+            if !emitted[y] {
+                continue;
+            }
+            kept[j] = true;
+            if let Vertical::Stretch { crossing, piece } = chart.theta[j].by {
+                let how = chart
+                    .touch_pinch(cyls, k, (crossing, piece), kind, [&reads[ci], &reads[y]])
+                    .or_reject()?;
+                if touch[j].replace(how).is_some_and(|other| other != how) {
+                    return Err(reject(RejectReason::LabelConflict));
+                }
             }
         }
     }
-    let kept_across: Vec<usize> = (0..kept.len()).filter(|&j| kept[j]).collect();
-    for &j in &kept_across {
+    let mut lens_and_far = Vec::new();
+    for (j, how) in touch.into_iter().enumerate() {
+        match (how.flatten(), &chart.theta[j].by) {
+            (Some(Pinch::LensAndFar), &Vertical::Stretch { crossing, piece }) => {
+                lens_and_far.push((crossing, piece));
+            }
+            (how, _) => slits[j] |= how == Some(Pinch::Wedges),
+        }
+    }
+    let slit = |j: usize| slits.get(j).copied().unwrap_or(false);
+    for j in (0..kept.len()).filter(|&j| kept[j]) {
         let one_sided = chart.theta[j].wall().is_some_and(|w| {
             w.station.as_ref().is_some_and(|st| {
                 st.chords
@@ -400,7 +429,7 @@ pub(crate) fn regions(
         cells_of: components,
         cycles: cycles_of,
         neighbours,
-        kept_across,
+        lens_and_far,
     })
 }
 

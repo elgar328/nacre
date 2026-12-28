@@ -81,9 +81,69 @@ pub(crate) struct CellRead<'a> {
     /// cylinder's inside and outside — the outside being the inside with each solid that has a
     /// lateral face here flipped. `None` when the chamber is unknown.
     pub(crate) emit: Option<bool>,
+    /// The solids the cylinder's inside is in here, `(in_a, in_b)`; `None` as `inside_kept` is.
+    pub(crate) chamber: Option<(bool, bool)>,
+    /// The solids with a lateral face here.
+    pub(crate) here: [bool; 2],
 }
 
 impl Chart {
+    /// **How the material falls apart at a line another cylinder touches this one along** — the
+    /// stretch `(crossing, piece)`, with the cells on its two sides at one height, both in the
+    /// lateral's face: `[west, east]`, the one the line is `+θ` of first. `None` where it does not,
+    /// and where the two cylinders cross.
+    ///
+    /// Two cylinders that touch part the space round the line into four regions: the one beyond each
+    /// surface, away from the other, and the two wedges between them. Each cell says who fills the
+    /// region beyond this surface (its chamber, or that with the solids of its side face flipped) and
+    /// the wedge on its own side; the stretch says which solids have the other's sheet there
+    /// ([`crate::planes::Sheets`]), and across it lies the region beyond the other. So each cell
+    /// states the two regions both sides share, and two that differ are labels disagreeing
+    /// (`LabelConflict`).
+    pub(super) fn touch_pinch(
+        &self,
+        cyls: &[WorkingCyl],
+        k: usize,
+        (crossing, piece): (usize, usize),
+        kind: BoolKind,
+        [west, east]: [&CellRead<'_>; 2],
+    ) -> Result<Option<Pinch>, RejectReason> {
+        let x = &cyls[k].crossings[crossing];
+        if !crate::planes::touch_along_a_line(&x.curve) {
+            return Ok(None);
+        }
+        let (me, other) = (&cyls[k].def, &cyls[x.other].def);
+        let wider = me.r2() > other.r2();
+        let (big, small) = if wider { (me, other) } else { (other, me) };
+        // From inside, the narrower one's axis is in the wider one; from outside it is not.
+        let axis = small.origin().map(NumDef::from);
+        let nested = cylinder_radial_side_stated(&axis, &big.origin(), &big.dir(), big.r2())
+            == Orient::Negative;
+        // Whether `+θ` about the one axis is `+θ` about the other at the line.
+        let codirected = dot_sign_rat(&me.dir(), &other.dir()) == Orient::Positive;
+        let same = codirected == nested;
+        // `(beyond this surface, the wedge, beyond the other)`, each solid by solid.
+        type Regions = [(bool, bool); 3];
+        let of = |cell: &CellRead<'_>, plus: bool| -> Result<Regions, RejectReason> {
+            let (a, b) = cell.chamber.ok_or(RejectReason::CylinderStagesDisagree)?;
+            let (inside, outside) = ([a, b], [a ^ cell.here[0], b ^ cell.here[1]]);
+            // The side of this surface the other is not on.
+            let (own, wedge) = if nested && wider {
+                (outside, inside)
+            } else {
+                (inside, outside)
+            };
+            let sheets = x.sheets[piece].map(|s| s.there[usize::from(plus != same)]);
+            let past = [wedge[0] ^ sheets[0], wedge[1] ^ sheets[1]];
+            Ok([own, wedge, past].map(|r| (r[0], r[1])))
+        };
+        let ([own, minus, past], [own_east, plus, past_east]) = (of(west, false)?, of(east, true)?);
+        if (own, past) != (own_east, past_east) {
+            return Err(RejectReason::LabelConflict);
+        }
+        Ok(crate::assembly::pinch(kind, &[plus, own, minus, past]))
+    }
+
     /// **Whether the lateral ends at ruling `i` on both sides** — where the material the lateral
     /// bounds does not run round the line: a sector between two neighbouring spokes of the line's
     /// star — the secant walls' chords ([`Station::chords`]), the tangent walls of a solid other
@@ -175,12 +235,11 @@ impl Chart {
     /// the result's self-touch verdict asks it once the solids are known — the walls' edge inside
     /// the solid's own lateral (`assembly::self_touch`).
     ///
-    /// **Another cylinder's stretch** ([`Vertical::Stretch`]) cuts no two cells that are one face.
+    /// **Another cylinder's stretch** ([`Vertical::Stretch`]) answers `false`.
     /// Where the two cross, they part the space about it into four chambers, and the lateral kept on
     /// both sides with the same side kept puts the two inside this cylinder on one side of the result:
     /// then no sheet of the other cylinder is a face there, and the lateral runs on. Where they touch,
-    /// the other's two sheets may both be faces with this lateral running on, and that is refused
-    /// ([`emit_lateral`]).
+    /// the regions round the line are read off the cells beside it ([`Self::touch_pinch`]).
     ///
     /// `Err` when a label, a side or a station could not be read: the labels are formed for every
     /// ruling piece, a tangent one's two cells too, and every secant piece is a station, so their
@@ -527,6 +586,8 @@ impl Chart {
             unread,
             present,
             emit,
+            chamber,
+            here,
         })
     }
 }

@@ -18,8 +18,8 @@
 //! A curve on the lateral is a ruling (θ fixed) or a graph over θ: a plane not along the axis
 //! meets the cylinder in `z(θ) = a + b·cosθ + c·sinθ`, a circle at one height when it is across
 //! the axis. A branch of the curve another cylinder shares with this one is a graph over the θ of
-//! its arc, and where the two axes are parallel the curve is two rulings, drawn by no plane
-//! ([`Vertical::Stretch`]). The chart's **lines** are the graphs, sections and branches ([`Line`]),
+//! its arc, and where the two axes are parallel the curve is two rulings, or the one they touch along,
+//! drawn by no plane ([`Vertical::Stretch`]). The chart's **lines** are the graphs, sections and branches ([`Line`]),
 //! and all it asks of two of them is which is higher on a generator ([`combinatorics::line_order`]
 //! for two sections, [`branches`] where one is a branch); a slab's order and a generator's heights
 //! hold the answers ([`Chart::slabs`], [`Event::height`]). The population gate
@@ -87,12 +87,14 @@
 //! and the emitter's faces against the reads they came from (`census`).
 
 use crate::arrangement::{ArcLabel, Curved, DiskLabel, Label, SegKind};
+use crate::assembly::Pinch;
 use crate::draft::LocalFace;
-use crate::planes::{LateralCrossing, SolidSide, WorkingCyl, WorkingPlane};
+use crate::planes::{LateralCrossing, PieceName, SolidSide, WorkingCyl, WorkingPlane};
 use crate::tolerant::Judge;
 use crate::{BoolError, BoolKind, OrReject, RejectReason, combinatorics, reject};
 use core::cmp::Ordering;
 use nacre_exact::quad::Toward;
+use nacre_exact::{NumDef, Orient, cylinder_radial_side_stated, dot_sign_rat};
 
 mod ask_cell;
 pub(crate) mod branches;

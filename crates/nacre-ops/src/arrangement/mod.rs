@@ -483,6 +483,7 @@ pub(crate) fn boolean(
     let tg = Tangencies {
         kind,
         stretches: &stretches,
+        sides: &[],
     };
     for (t, shape) in tg.pinches() {
         if shape == Pinch::Wedges && !cyls[t.cyl].parting.contains(&t.wall) {
@@ -594,8 +595,12 @@ pub(crate) fn boolean(
         // the bands are a separate pass over the same operands and belong to neither route. From
         // here on there is one face list — the grouping, the closed-shell guard and the assembly
         // all read it.
-        let (faces, rims) =
+        let (faces, rims, sides) =
             whole_result_faces(kind, &jd, &cyls, faces, &curved, &faces_tab, &plane_ix)?;
+        let tg = Tangencies {
+            sides: &sides,
+            ..tg
+        };
         let seam = seam_table(model, &faces, &cyls, &jd, &mut memo)?;
 
         timed!(

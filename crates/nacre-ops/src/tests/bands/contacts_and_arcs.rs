@@ -563,7 +563,7 @@ fn the_seam_realizes_a_pierce_vertex_from_its_definition() {
             &trace_in,
         )
         .expect("the arc population traces");
-        let (faces, _) = crate::arrangement::whole_result_faces(
+        let (faces, ..) = crate::arrangement::whole_result_faces(
             BoolKind::Fuse,
             &jd,
             cyls,
@@ -670,7 +670,7 @@ fn every_result_vertex_of_the_arc_population_is_named() {
             &trace_in,
         )
         .expect("the arc population traces");
-        let (faces, rims) = crate::arrangement::whole_result_faces(
+        let (faces, rims, _) = crate::arrangement::whole_result_faces(
             BoolKind::Fuse,
             &jd,
             cyls,
@@ -810,7 +810,7 @@ fn a_subdivided_twin_matches_its_neighbour_edge_for_edge() {
             &trace_in,
         )
         .expect("the arc population traces");
-        let (faces, rims) = crate::arrangement::whole_result_faces(
+        let (faces, rims, _) = crate::arrangement::whole_result_faces(
             BoolKind::Fuse,
             &jd,
             cyls,
@@ -1233,7 +1233,7 @@ fn the_grouping_joins_across_a_cut_rim() {
             &trace_in,
         )
         .expect("the arc population traces");
-        let (faces, rims) = crate::arrangement::whole_result_faces(
+        let (faces, rims, _) = crate::arrangement::whole_result_faces(
             BoolKind::Fuse,
             &jd,
             cyls,

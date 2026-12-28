@@ -82,7 +82,7 @@ fn said(name: &str, a: &Body, b: &Body, refusal: Option<RejectReason>) -> String
 }
 
 /// [`said`] of two solids whose common part holds `both`.
-fn said_of(
+pub(super) fn said_of(
     name: &str,
     both: f64,
     refusal: Option<RejectReason>,
@@ -676,15 +676,16 @@ fn prism(m: &mut Model, sides: &[Side], h: f64) -> Handle<Solid> {
     }
 }
 
-/// **Two bodies that meet on the line two cylinders touch along are refused by it**, whichever side of the
-/// cylinders the material is on and whether it is one body elsewhere: the operands' own edges are on the line,
-/// so it is not known before the result is. A solid with such an edge is an operand like another.
+/// **Material that meets on the line two cylinders touch along is two bodies or none**, whichever side of the
+/// cylinders it is on: bodies apart elsewhere are built, and one that comes to the line twice is refused, its
+/// edge there used four times. The operands' own edges are on the line, and a solid with such an edge is an
+/// operand like another.
 #[test]
-fn material_that_meets_on_a_line_of_touch_is_refused() {
+fn material_that_meets_on_a_line_of_touch_is_two_bodies_or_none() {
     use BoolKind::{Cut, Fuse};
     use Side::{Arc, Straight};
     use std::f64::consts::PI;
-    let contact = Some(RejectReason::CylinderPairContact);
+    let pinched = Some(RejectReason::NonManifoldResultEdge);
     let one = |m: &mut Model, kind, x, y| match boolean(m, kind, x, y).expect("builds")[..] {
         [s] => s,
         ref more => panic!("{} solids", more.len()),
@@ -710,11 +711,11 @@ fn material_that_meets_on_a_line_of_touch_is_refused() {
         if on { one(m, Fuse, s, foot) } else { s }
     };
     for (on, both, want) in [
-        ([false, false], 0.0, "-110"),
+        ([false, false], 0.0, "2110"),
         ([true, false], 0.04, "-111"),
         ([true, true], 2.88, "-111"),
     ] {
-        let got = said_of("what each has alone", both, contact, |m| {
+        let got = said_of("what each has alone", both, pinched, |m| {
             let (a, b) = (prism(m, &CAM, 2.0), prism(m, &mac, 2.0));
             let right = one(m, Cut, a, b);
             let (a, b) = (prism(m, &CAM, 2.0), prism(m, &mac, 2.0));
@@ -746,9 +747,9 @@ fn material_that_meets_on_a_line_of_touch_is_refused() {
         crate::transform::transform(m, up, &by).expect("moves")
     };
     let block = |m: &mut Model| cuboid(m, [-3.0, -3.0, 0.0], [4.0, 4.0, 2.0]);
-    let got = said_of("up, down", PI, contact, |m| (up(m), down(m)));
-    assert_eq!(got, "111-");
-    let got = said_of("block less each", 86.0 + PI / 2.0, contact, |m| {
+    let got = said_of("up, down", PI, None, |m| (up(m), down(m)));
+    assert_eq!(got, "1112");
+    let got = said_of("block less each", 86.0 + PI / 2.0, pinched, |m| {
         let (a, b) = (up(m), down(m));
         let (x, y) = (block(m), block(m));
         (one(m, Cut, x, a), one(m, Cut, y, b))

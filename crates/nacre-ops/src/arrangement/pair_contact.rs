@@ -529,16 +529,9 @@ fn parts_of_rulings(low: &Reading, feet: &[[NumDef; 3]], named: &[NamedPoint]) -
 }
 
 /// **The faces of `both` on the stretches `all`** — whether each runs through the two. None of them
-/// where the faces share named points alone. `None` where the two cylinders only touch at what the
-/// faces share — a point, which no plane names, or a part of the one ruling two parallel cylinders
-/// have — or what cannot be read. But a part of that ruling an operand has an edge on is one it says
-/// the sheets of (`edged`).
-fn on_stretches(
-    both: &Both<'_>,
-    low: &Reading,
-    all: &[Stretch],
-    edged: &[[bool; 2]],
-) -> Option<Vec<bool>> {
+/// where the faces share named points alone. `None` where the two cylinders only touch at a point the
+/// faces share, which no plane names, or what cannot be read.
+fn on_stretches(both: &Both<'_>, low: &Reading, all: &[Stretch]) -> Option<Vec<bool>> {
     if let PairCurve::Curve { points, .. } = &low.curve
         && points
             .iter()
@@ -546,14 +539,7 @@ fn on_stretches(
     {
         return None;
     }
-    let touch = crate::planes::touch_along_a_line(&low.curve);
-    all.iter()
-        .zip(edged)
-        .map(|(s, edged)| {
-            let on = both.hold(&s.inside).ok()?;
-            (!(on && touch) || edged.contains(&true)).then_some(on)
-        })
-        .collect()
+    all.iter().map(|s| both.hold(&s.inside).ok()).collect()
 }
 
 /// `pieces` of the reading `low` as the reading `high` has them. `None` where the two readings are not
@@ -738,7 +724,7 @@ fn crossings(
         // cylinder.
         let edged: Vec<[bool; 2]> = sheets.iter().map(|s| s.map(Sheets::any)).collect();
         for (both, [side_a, side_b]) in asked.iter().zip(meeting) {
-            let on = on_stretches(both, &low, &all, &edged).ok_or_else(contact)?;
+            let on = on_stretches(both, &low, &all).ok_or_else(contact)?;
             for (s, _) in on.iter().enumerate().filter(|(_, on)| **on) {
                 if !edged[s][side_a.ix()] {
                     sheets[s][side_a.ix()].here = [true; 2];

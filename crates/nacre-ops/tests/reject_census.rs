@@ -335,10 +335,10 @@ fn cylinder_pair(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
     );
     let b = cylinder(
         m,
-        Point3::from_array([1.0, 0.0, 0.5]),
-        Vector3::from_array([0.0, 0.0, 1.0]),
+        Point3::from_array([-1.0, 1.0, 1.0]),
+        Vector3::from_array([1.0, 0.0, 0.0]),
         0.5,
-        3.0,
+        2.0,
     );
     boolean(m, BoolKind::Fuse, a, b)
 }
@@ -523,7 +523,7 @@ const CORPUS: [Fixture; 15] = [
     },
     Fixture {
         name: "cylinder-pair",
-        // Two parallel cylinders that touch along a line: axis distance 1 = r₁+r₂.
+        // Two cylinders square to each other that touch at a point: their axes pass 1 = r₁+r₂ apart.
         expect: Some(RejectReason::CylinderPairContact),
         run: cylinder_pair,
         raised: &[(

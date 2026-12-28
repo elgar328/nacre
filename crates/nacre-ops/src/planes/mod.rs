@@ -769,8 +769,9 @@ pub(crate) fn own_point(
 }
 
 /// **Which of the four sheets about a stretch of two cylinders' curve a solid's lateral faces are** —
-/// each cylinder's surface, parted by the other: `[inside it, outside it]`. A face the stretch runs
-/// through the inside of is both of its cylinder's.
+/// each cylinder's surface, parted by the other: `[inside it, outside it]`. Two that touch along the
+/// stretch do not part each other, and the halves are the ones on `+θ` and on `−θ` of it about that
+/// cylinder's own axis. A face the stretch runs through the inside of is both of its cylinder's.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Sheets {
     /// This cylinder's, inside the other and outside it.

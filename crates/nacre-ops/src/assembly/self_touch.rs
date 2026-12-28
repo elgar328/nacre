@@ -2,13 +2,18 @@ use super::*;
 use crate::combinatorics::RingRead;
 use nacre_geom::intersect::RingSide;
 /// **What the tangency verdict needs, carried as one parameter** — the operation (the only thing
-/// that decides `keep`) and the stretches of tangent lines the gate's rows make
-/// ([`tangent_stretches`]). Empty for every boolean without a tangent wall, which is almost all of
+/// that decides `keep`), the stretches of tangent lines the gate's rows make
+/// ([`tangent_stretches`]), and those of two cylinders the charts name. Empty for every boolean
+/// without a tangency, which is almost all of
 /// them.
 #[derive(Clone, Copy)]
 pub(crate) struct Tangencies<'a> {
     pub(crate) kind: BoolKind,
     pub(crate) stretches: &'a [TangentStretch],
+    /// The stretches two cylinders touch along where the result is the regions beyond the two
+    /// surfaces alone, each side face running on ([`Pinch::LensAndFar`]). Known once the charts are
+    /// walked, so empty before.
+    pub(crate) sides: &'a [PieceName],
 }
 
 impl<'a> Tangencies<'a> {
@@ -30,6 +35,7 @@ impl<'a> Tangencies<'a> {
         Self {
             kind: BoolKind::Fuse,
             stretches: &[],
+            sides: &[],
         }
     }
 }
@@ -165,20 +171,24 @@ pub(crate) fn tangent_stretches(
 }
 
 /// **The shape the material near a tangent line falls into, when it falls apart** — [`pinch`]'s
-/// answer, one variant per pair of opposite regions kept alone.
+/// answer, one variant per pair of opposite regions kept alone. Two surfaces touch along the line: a
+/// wall and a cylinder, or two cylinders.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Pinch {
-    /// The two wedges between the lateral and the plane, which cannot reach each other.
+    /// The two wedges between the surfaces, which cannot reach each other.
     Wedges,
-    /// The lens inside the cylinder and the far side, which meet only on the line.
+    /// The region beyond each surface, away from the other — of a wall and a cylinder the lens inside
+    /// the cylinder and the far side of the wall — which meet only on the line.
     LensAndFar,
 }
 
 /// **Does the material near a tangent line fall into more than one piece, and which?** — the four
-/// regions and their four adjacencies, of the sectors a stretch holds ([`TangentStretch::sectors`]).
+/// regions and their four adjacencies, of the sectors a stretch holds ([`TangentStretch::sectors`]) or
+/// a chart reads beside another cylinder (`Chart::touch_pinch`): a wedge, the region beyond one
+/// surface, the other wedge, the region beyond the other.
 ///
-/// **The operation enters here and only here.** The wedges each touch the lens across the lateral
-/// and the far side across the plane; the wedges meet each other, and the lens the far side, along
+/// **The operation enters here and only here.** The wedges each touch the region beyond a surface
+/// across that surface; the wedges meet each other, and the two regions beyond, along
 /// the line itself and nowhere else. So the kept regions fall apart exactly as the two [`Pinch`]
 /// variants say.
 ///
@@ -186,7 +196,8 @@ pub(crate) enum Pinch {
 /// other's lateral does, both wedges are the same material; where each operand ends on the line —
 /// a wall half and a lateral half apiece — they need not be.
 pub(crate) fn pinch(kind: BoolKind, sectors: &[(bool, bool); 4]) -> Option<Pinch> {
-    // The wedge on the wall's `+τ` side, the lens, the other wedge, the far side.
+    // Of a wall and a cylinder: the wedge on the wall's `+τ` side, the lens, the other wedge, the far
+    // side.
     match sectors.map(|(a, b)| crate::draft::keep(kind, a, b)) {
         [true, false, true, false] => Some(Pinch::Wedges),
         [false, true, false, true] => Some(Pinch::LensAndFar),
@@ -220,6 +231,11 @@ pub(crate) fn pinch(kind: BoolKind, sectors: &[(bool, bool); 4]) -> Option<Pinch
 ///   face on its material side.)
 ///
 /// The ground is every stretch round which there is no other surface ([`TangentStretch`]).
+///
+/// **Two cylinders that touch along a line** come with the regions read already: the charts cut both
+/// side faces where the wedges are kept alone — the line is then an edge over the whole stretch, and
+/// the shell guard counts its uses — and name the stretches of the other shape
+/// ([`Tangencies::sides`]), which have no edge either and are asked the same question.
 pub(super) fn tangency_reject(
     tg: &Tangencies<'_>,
     group_of: &[usize],
@@ -227,21 +243,51 @@ pub(super) fn tangency_reject(
     cyls: &[crate::planes::WorkingCyl],
     faces: &[LocalFace],
 ) -> Result<(), BoolError> {
+    let touch = RejectReason::SelfTouchingResult;
     for (t, shape) in tg.pinches() {
         let together = match shape {
             Pinch::Wedges => !line_is_an_edge(jd, cyls, faces, t)?,
-            Pinch::LensAndFar => one_body(jd, cyls, faces, group_of, t)?,
+            Pinch::LensAndFar => {
+                let classes = [ClassIx::Plane(t.wall), ClassIx::Cyl(t.cyl)];
+                let at = || StretchPoint::of(jd, cyls, t);
+                one_body(jd, cyls, faces, group_of, classes, at)?
+            }
         };
         if together {
-            let touch = RejectReason::SelfTouchingResult;
-            return Err(StretchPoint::of(jd, cyls, t).map_or(reject(touch), |at| at.refuse(touch)));
+            return Err(refused_at(StretchPoint::of(jd, cyls, t), touch));
+        }
+    }
+    for &name in tg.sides {
+        let classes = name.cyls().map(ClassIx::Cyl);
+        if one_body(jd, cyls, faces, group_of, classes, || {
+            SidesPoint::of(cyls, name)
+        })? {
+            return Err(refused_at(SidesPoint::of(cyls, name), touch));
         }
     }
     Ok(())
 }
 
-/// **A rational point inside a stretch of a tangent line** — where the verdict asks which faces lie
-/// on the stretch, and the witness of its refusals. `None` where it does not fit `Rat`.
+/// **A point inside a stretch two faces touch along** — asked which faces of the two surfaces lie on
+/// the stretch, and the witness of the refusals there.
+trait TouchPoint {
+    fn refuse(&self, reason: RejectReason) -> BoolError;
+
+    /// Does the face, one of the two surfaces', hold the point inside it?
+    fn in_face(
+        &self,
+        jd: &Judge<'_, WorkingPlane>,
+        cyls: &[crate::planes::WorkingCyl],
+        lf: &LocalFace,
+    ) -> Result<bool, BoolError>;
+}
+
+/// The refusal `reason`, at the point where there is one.
+fn refused_at(at: Option<impl TouchPoint>, reason: RejectReason) -> BoolError {
+    at.map_or_else(|| reject(reason), |at| at.refuse(reason))
+}
+
+/// A rational point inside a stretch of a wall's tangent line. `None` where it does not fit `Rat`.
 struct StretchPoint {
     /// The line's point at axis parameter `0`.
     foot: [nacre_exact::Rat; 3],
@@ -263,13 +309,14 @@ impl StretchPoint {
         let at = nacre_exact::vec_add_rat(&foot, &step)?;
         Some(Self { foot, height, at })
     }
+}
 
+impl TouchPoint for StretchPoint {
     fn refuse(&self, reason: RejectReason) -> BoolError {
         let at = Point3::from_array(self.at.map(|x| x.to_f64()));
         crate::reject_at(reason, crate::RejectWhere::Point(at))
     }
 
-    /// Does the face hold the point inside it?
     fn in_face(
         &self,
         jd: &Judge<'_, WorkingPlane>,
@@ -305,40 +352,89 @@ impl StretchPoint {
     }
 }
 
-/// **Are the wall's face and the lateral on the stretch faces of one body?** — the result has one
-/// face of each there, since [`Pinch::LensAndFar`] keeps the material on one side of the wall and
-/// of the lateral all along it.
+/// **A point inside a stretch two cylinders touch along**: the line's own, which may stand on
+/// irrational coordinates, at a rational height. `None` where no `Rat` lies between the ends.
+struct SidesPoint([nacre_exact::NumDef; 3]);
+
+impl SidesPoint {
+    fn of(cyls: &[crate::planes::WorkingCyl], name: PieceName) -> Option<Self> {
+        let [low, _] = name.cyls();
+        let (_, piece) = cyls[low].piece_named(name)?;
+        let up = piece.run.upright()?;
+        let [lo, hi] = &up.heights;
+        let height = nacre_exact::NumDef::rational_between(lo, hi)?;
+        let frame = nacre_exact::cylinder_pair::Frame::new(&cyls[low].def);
+        Some(Self(frame.point(&up.at, &height.into())))
+    }
+}
+
+impl TouchPoint for SidesPoint {
+    fn refuse(&self, reason: RejectReason) -> BoolError {
+        match self.0.each_ref().map(nacre_exact::NumDef::nearest_f64) {
+            [Some(x), Some(y), Some(z)] => {
+                let at = Point3::from_array([x, y, z]);
+                crate::reject_at(reason, crate::RejectWhere::Point(at))
+            }
+            _ => reject(reason),
+        }
+    }
+
+    fn in_face(
+        &self,
+        jd: &Judge<'_, WorkingPlane>,
+        cyls: &[crate::planes::WorkingCyl],
+        lf: &LocalFace,
+    ) -> Result<bool, BoolError> {
+        use combinatorics::{BoundEdges, Said, StatedPoint};
+        let cf = super::grouping::comp_face(jd, cyls, lf)?;
+        let (ClassIx::Cyl(k), BoundEdges::Lateral(loops)) = (lf.surf, &cf.outer) else {
+            return Err(self.refuse(RejectReason::CylinderStagesDisagree));
+        };
+        let def = &cyls[k].def;
+        let frame = nacre_exact::cylinder_pair::Frame::new(def);
+        let at = StatedPoint::new(def, &frame, &self.0);
+        match combinatorics::loop_parity(jd, def, loops, &at).map_err(|r| self.refuse(r))? {
+            RingSide::Inside => Ok(true),
+            RingSide::Outside => Ok(false),
+            // A bound that comes to the line inside the stretch is a third surface's, and the pair rule
+            // refuses it before: a net over that.
+            RingSide::OnBoundary => Err(self.refuse(Said::Abstain.reason())),
+        }
+    }
+}
+
+/// **Are the faces of the two surfaces on the stretch faces of one body?** — the result has one
+/// face of each there, since [`Pinch::LensAndFar`] keeps the material on one side of each
+/// surface all along it.
 ///
 /// Which faces of the two classes they are matters only where the classes' faces are of several
-/// bodies, some of them shared: only then is the point asked of the faces. A face that cannot be
+/// bodies, some of them shared: only then is the point made and asked of the faces, since where it
+/// cannot be made the answer may not need it. A face that cannot be
 /// read stays a candidate, and refuses by its own name where the answer hangs on it.
-fn one_body(
+fn one_body<P: TouchPoint>(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
     faces: &[LocalFace],
     group_of: &[usize],
-    t: &TangentStretch,
+    classes: [ClassIx; 2],
+    point: impl FnOnce() -> Option<P>,
 ) -> Result<bool, BoolError> {
-    let of_class = |surf: ClassIx| -> Vec<usize> {
+    let mut on = classes.map(|surf| -> Vec<usize> {
         (0..faces.len())
             .filter(|&i| faces[i].surf == surf)
             .collect()
-    };
-    let mut on = [
-        of_class(ClassIx::Plane(t.wall)),
-        of_class(ClassIx::Cyl(t.cyl)),
-    ];
-    let settled = |[walls, laterals]: &[Vec<usize>; 2]| -> Option<bool> {
-        let mut same = walls
+    });
+    let settled = |[one, two]: &[Vec<usize>; 2]| -> Option<bool> {
+        let mut same = one
             .iter()
-            .flat_map(|&w| laterals.iter().map(move |&l| group_of[w] == group_of[l]));
+            .flat_map(|&f| two.iter().map(move |&g| group_of[f] == group_of[g]));
         let first = same.next()?;
         same.all(|s| s == first).then_some(first)
     };
     if let Some(one) = settled(&on) {
         return Ok(one);
     }
-    let at = StretchPoint::of(jd, cyls, t).ok_or(reject(RejectReason::WitnessNotRational))?;
+    let at = point().ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
     let mut unread = [None; 2];
     for (side, unread) in on.iter_mut().zip(&mut unread) {
         let mut left = Vec::new();
@@ -359,9 +455,8 @@ fn one_body(
     }
     settled(&on).ok_or_else(|| {
         // Every face read and none on the stretch: the result lost a face its operands put there.
-        let [walls, laterals] = unread;
-        walls
-            .or(laterals)
+        let [one, two] = unread;
+        one.or(two)
             .unwrap_or_else(|| at.refuse(RejectReason::CylinderStagesDisagree))
     })
 }
@@ -397,7 +492,7 @@ fn line_is_an_edge(
         Some(false) if !unread => Ok(false),
         _ => {
             let width = RejectReason::WitnessNotRational;
-            Err(StretchPoint::of(jd, cyls, t).map_or(reject(width), |at| at.refuse(width)))
+            Err(refused_at(StretchPoint::of(jd, cyls, t), width))
         }
     }
 }
@@ -528,8 +623,8 @@ pub(crate) fn assemble_fuse_cut(
 /// line is a touch like any other: whether the tangency verdict ([`tangency_reject`]) also speaks
 /// there depends on what the operation keeps beside the line, and a point it passes over would go
 /// unasked. Two bodies touching there are two groups and are not asked; an edge of a lateral's own
-/// rings bounds it and is not asked either — the line a lateral's own slit cut is such an edge,
-/// three faces use it, and the edge-use guard names that shape (`closed_shell_reject`).
+/// rings bounds it and is not asked either — the line a lateral's own slit cut is such an edge, used
+/// four times, and the edge-use guard names that shape (`closed_shell_reject`).
 pub(super) fn self_touch_reject(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],

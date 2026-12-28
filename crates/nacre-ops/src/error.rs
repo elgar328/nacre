@@ -163,13 +163,14 @@ pub enum RejectReason {
     /// bound.** An edge or a vertex of the solid meets the closed region — inside or on its boundary
     /// — of one of the solid's own faces, a plane face or a cylinder's side face (a wedge's apex
     /// edge along the solid's own bore wall, a corner pressed onto a far wall); or, with no edge
-    /// at all, a **cylinder's side face is tangent to one of the solid's own plane faces along a
-    /// line**. Two bodies touching along a line are two valid solids, and the kernel returns them.
+    /// at all, a **cylinder's side face touches another of the solid's own faces along a
+    /// line**, a plane face or another cylinder's side. Two bodies touching along a line are two valid
+    /// solids, and the kernel returns them.
     ///
     /// Some touches carry names of their own. Where an edge runs across a plane face from one side
-    /// of its boundary to the other, the face is cut along it; where a flat wall and a side face
-    /// touch along a line and what is kept beside it is the two wedges between them, both faces are
-    /// cut along it. The touch is then an edge the solid uses four times:
+    /// of its boundary to the other, the face is cut along it; where a side face touches a flat wall
+    /// or another side face along a line and what is kept beside it is the two wedges between them,
+    /// both faces are cut along it. The touch is then an edge the solid uses four times:
     /// [`Self::NonManifoldResultEdge`], whose proposition ("uses an edge more than twice") is
     /// **false** here. A vertex resting on a cylinder's rim becomes a vertex of
     /// both faces there, a pinch: [`Self::NonManifoldVertex`]. A face whose own boundary meets
@@ -510,17 +511,21 @@ pub enum RejectReason {
     /// passes through it beside), and where the plane of a flat face cuts it (a drill across a key seat
     /// or a fillet, a branch cut short by a wall). Two parallel cylinders share two straight lines, and
     /// the edges are the parts of them on both side faces: two rods side by side, a bore into another.
+    /// Where they only touch along one — a rod just beside another, or against the wall of its bore —
+    /// what is left is built, the line an edge of it where a side face ends there; one body that comes to
+    /// the line from both sides is refused, by [`Self::NonManifoldResultEdge`] where the line is its edge
+    /// and by [`Self::SelfTouchingResult`] where it is none.
     /// What is refused:
     ///
     /// - a curve with a point, on both side faces, that the planes of two flat faces hold, wherever on
     ///   its plane each flat face lies: a drill whose side meets the shaft's just where a flat ends at
     ///   its cap;
     /// - a point of a flat face's plane where the curves of two such pairs meet;
-    /// - side faces that touch where the two cylinders themselves only touch: at a point, whether or not
-    ///   the faces share a stretch elsewhere, or along a stretch of a line, as two tangent rods side by
-    ///   side do (a line that is already an edge of an operand is refused only where both faces of the
-    ///   result run through it); and a curve so near a touch that the cylinders' `f64` numbers cannot
-    ///   tell the two apart;
+    /// - side faces that touch at a point where the two cylinders themselves only touch, whether or not
+    ///   the faces share a stretch elsewhere; and a curve so near a touch that the cylinders' `f64`
+    ///   numbers cannot tell the two apart;
+    /// - a side face along an edge where two cylinders of the other operand meet, reaching neither end
+    ///   of it;
     /// - parallel cylinders that are one in their `f64` numbers, one radius on one axis: what stands
     ///   between them has no width there;
     /// - a round flat face, parallel to the other cylinder's axis, whose circle just reaches that
@@ -549,9 +554,9 @@ pub enum RejectReason {
     /// against each other.
     ///
     /// Also the refusal of a pair the question cannot answer: a flat face whose plane holds a whole curve
-    /// the two cylinders share, or a line of parallel ones, wherever on its plane the face lies; or a
-    /// flat face whose plane the kernel has no exact statement of in the world and cannot show apart
-    /// from either cylinder.
+    /// the two cylinders share, or a line parallel ones cross or touch along, wherever on its plane the
+    /// face lies; or a flat face whose plane the kernel has no exact statement of in the world and
+    /// cannot show apart from either cylinder.
     ///
     /// Also raised where a point the boolean computes is proved to stand on two cylinders'
     /// surfaces, or a straight edge to run along a line of both: the two surfaces meet there, though

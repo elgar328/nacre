@@ -27,8 +27,8 @@ enum Weld {
 /// never share an edge), so it is exact and coordinate-free, and asked **before** a handle is
 /// minted, like every whole-result judgement: a refusal leaves the arena as it found it, and the
 /// face-bounds arm ([`face_bounds_meet`]) asks only a shell this passes. A lateral's slit — a
-/// ruling piece its face walks out and back, the line the walls round it use too — is four uses of
-/// one edge here (`cyl_chart::regions` spells it so).
+/// ruling piece its face walks out and back, the line the other faces round it use too — is four uses
+/// of one edge here (`cyl_chart::regions` spells it so).
 ///
 /// The witness is the offending weld the minting would make first, not a hash map's first hit:
 /// the rims and the closed pieces (in face order), then each face's holes and then its outer bound,

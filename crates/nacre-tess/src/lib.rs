@@ -3016,11 +3016,9 @@ fn curve_place(cyl: &Cylinder, curve: &Ellipse, pos: Point3) -> f64 {
 /// and 230 triangles leaning off the lateral. Read from the plane, both breaks and the plane's
 /// circle on the face are one `f64`.
 ///
-/// `None` where the point is not a [`Vertex::Pierce`] of this face's cylinder (measured: never,
-/// over the workspace suite, the ignored sweep, the census and the kit) — the caller then reads the
-/// point's own coordinate and lays a row there too. A [`Vertex::CylinderPair`] on a ruling two
-/// cylinders share would be one; nothing mints it part way along that ruling, because `boolean`
-/// refuses a solid with such an edge.
+/// `None` where the point is not a [`Vertex::Pierce`] of this face's cylinder — the caller then reads
+/// the point's own coordinate and lays a row there too. A [`Vertex::CylinderPair`] is one, on a ruling
+/// two cylinders share.
 fn ruling_break_place(
     model: &Model,
     face: &Face,

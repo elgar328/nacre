@@ -20,7 +20,7 @@ pub(crate) fn census(
     plane_faces: &[LocalFace],
     curved: &Curved,
     rows: &[crate::bands::CylRow],
-    emission: &Result<Vec<LocalFace>, BoolError>,
+    emission: &Result<(Vec<LocalFace>, Vec<PieceName>), BoolError>,
 ) {
     for (k, _) in cyls.iter().enumerate() {
         // A chart that cannot be formed is skipped, not recorded: `emit_lateral`
@@ -241,7 +241,7 @@ pub(crate) fn census(
             let faces_of = |w: &regions::Regions| {
                 regions::faces(jd, k, def, &chart, &cells, &reads, curved, across, w)
             };
-            match regions::regions(jd, def, kind, &chart, &cells, &reads)
+            match regions::regions(jd, cyls, k, kind, &chart, &cells, &reads)
                 .and_then(|w| faces_of(&w).map(|f| (w, f)))
             {
                 Ok((w, faces)) => {
@@ -489,15 +489,23 @@ pub(crate) fn census(
             // line, so none lies inside a band a ruling crosses. A cylinder on a parallel axis that
             // crosses this one is asked like a wall, for both of its rulings: each changes its solid's
             // side of the material, so the two cancel on the walk and it counts neither. One that
-            // only touches this one along a line changes the material where a solid's own side face
-            // ends on that line, and nothing cancels it: the line is recorded there, and only there.
+            // only touches this one along a line is on neither side of it there, unless it stands
+            // inside: then the material changes across the line where a side face of it ends on
+            // the line, with nothing to cancel it and, where this cylinder has no face, no record.
+            // Such an interval is counted, not asserted.
             let rods = (0..cyls.len()).filter(|&j| j != k).all(|j| {
                 use nacre_exact::cylinder_pair::{PairCurve, pair_curve};
                 let PairCurve::Lines(feet) = pair_curve(def, &cyls[j].def) else {
                     return true;
                 };
-                let here = crossed.iter().filter(|x| x.other == j).count();
-                here == if feet.len() == 2 { 2 } else { 0 }
+                let other = &cyls[j].def;
+                if feet.len() == 1 {
+                    let axis = other.origin().map(NumDef::from);
+                    let side =
+                        cylinder_radial_side_stated(&axis, &def.origin(), &def.dir(), def.r2());
+                    return side != Orient::Negative || def.r2() < other.r2();
+                }
+                crossed.iter().filter(|x| x.other == j).count() == 2
             });
             let paired = rods
                 && (0..jd.planes.len()).all(|j| {
