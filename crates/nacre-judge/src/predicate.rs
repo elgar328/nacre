@@ -394,7 +394,26 @@ pub struct Judge<'a, W> {
     /// what that trait already hands over (the world name, the witness chain, the name integers),
     /// so an implementor owes nothing new.
     zeros: Vec<ZerosCell>,
+    /// **The pierce names whose two roads have been compared**, each with the cylinder it was asked
+    /// of — [`Judge::pierce`]'s debug check. What it compares is a function of the name, the
+    /// cylinder, the planes and the standard, and the last two do not change while a judge lives
+    /// (`iv` rests on the same), so the answer for a name is the answer every time it is asked;
+    /// the arrangement solves one name over and over.
+    #[cfg(debug_assertions)]
+    compared: ComparedCell,
 }
+
+/// [`Judge::compared`]'s table. The cylinder is held and compared rather than trusted to the
+/// class index beside it.
+#[cfg(debug_assertions)]
+pub(crate) type Compared = std::collections::HashMap<
+    ([usize; 2], usize, nacre_exact::quad::QuadRoot),
+    nacre_exact::CylinderRat,
+>;
+#[cfg(all(debug_assertions, feature = "parallel"))]
+type ComparedCell = std::sync::Mutex<Compared>;
+#[cfg(all(debug_assertions, not(feature = "parallel")))]
+type ComparedCell = std::cell::RefCell<Compared>;
 
 /// Lazily-filled cell for one plane's interval coefficients — `OnceLock` under `parallel` because
 /// the boolean hands every worker the same `&Judge`, `OnceCell` otherwise.
@@ -443,7 +462,18 @@ impl<'a, W> Judge<'a, W> {
             points: None,
             iv: (0..planes.len()).map(|_| BoundedCell::new()).collect(),
             zeros: (0..planes.len()).map(|_| ZerosCell::new()).collect(),
+            #[cfg(debug_assertions)]
+            compared: ComparedCell::default(),
         }
+    }
+
+    /// Run `read` on the names already compared.
+    #[cfg(debug_assertions)]
+    pub(crate) fn with_compared<R>(&self, read: impl FnOnce(&mut Compared) -> R) -> R {
+        #[cfg(feature = "parallel")]
+        return read(&mut self.compared.lock().expect("compared lock"));
+        #[cfg(not(feature = "parallel"))]
+        read(&mut self.compared.borrow_mut())
     }
 
     /// The sign the geometry consumes, **and** a note of what backed it when it was not a proved

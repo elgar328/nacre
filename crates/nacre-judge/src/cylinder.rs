@@ -48,6 +48,12 @@ pub enum PiercePoint {
     },
 }
 
+#[cfg(all(test, debug_assertions))]
+thread_local! {
+    /// How many pierce names this thread compared between the two roads.
+    static COMPARISONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 impl<W: PlaneWitness> Judge<'_, W> {
     /// **Solve the pierce name `(planes, cyl, root)`** on cylinder `def`.
     ///
@@ -93,7 +99,13 @@ impl<W: PlaneWitness> Judge<'_, W> {
             &p1, &p2, &o, &m, r2,
         )?)?;
         #[cfg(debug_assertions)]
-        self.debug_assert_bounded_holds_exact(planes, def, root, &line, &s);
+        {
+            let name = (planes, cyl, root);
+            if self.with_compared(|c| c.get(&name) != Some(def)) {
+                self.debug_assert_bounded_holds_exact(planes, def, root, &line, &s);
+                self.with_compared(|c| c.insert(name, def.clone()));
+            }
+        }
         Some(PiercePoint::Exact(line, s))
     }
 
@@ -124,7 +136,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
     }
 
     /// **The interval road answers for the named population too, where it can be checked.** Every
-    /// exact pierce point is also solved the interval way
+    /// exact pierce point is also solved the interval way, once per name on a judge
     /// ([`nacre_exact::quad::plane_plane_cylinder_hp`] on the same coefficients, the same root by
     /// name), and the two boxes must overlap — both hold the true point. A convention that
     /// differed between the roads (a root order, a line direction) would put the interval point on
@@ -138,6 +150,8 @@ impl<W: PlaneWitness> Judge<'_, W> {
         line: &MeetLine,
         s: &QuadVal,
     ) {
+        #[cfg(test)]
+        COMPARISONS.with(|n| n.set(n.get() + 1));
         let prec = self.standard.prec;
         let Some(at) = self.pierce_box(planes, def, root, prec) else {
             return;

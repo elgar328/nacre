@@ -708,3 +708,34 @@ fn two_plane_pairs_on_one_line_answer_which_way_it_runs() {
         }
     }
 }
+
+/// **A pierce name is compared between the two roads once on a judge** — and a name is its planes,
+/// its root and the cylinder it is asked of, so another root is compared, and so is another cylinder
+/// under the same class index. The count is this thread's, read before and after.
+#[cfg(debug_assertions)]
+#[test]
+fn a_pierce_name_is_compared_once_on_a_judge() {
+    let r = Rat::from_int;
+    let wider = CylinderRat::new(
+        [r(0), r(0), r(0)],
+        [r(0), r(0), r(1)],
+        [r(1), r(0), r(0)],
+        nacre_exact::BigRat::from_rat(r(9)),
+    )
+    .expect("a cylinder");
+    let compared = |names: [(&CylinderRat, QuadRoot); 2]| {
+        let ps = planes(true);
+        let judge = jd(&ps);
+        let before = COMPARISONS.with(|n| n.get());
+        for (def, root) in names {
+            let at = judge.pierce([0, 1], 0, def, root);
+            assert!(at.expect("the line crosses").exact().is_some());
+        }
+        COMPARISONS.with(|n| n.get()) - before
+    };
+    let def = &cylinder();
+    let lo = (def, QuadRoot::Lo);
+    assert_eq!(compared([lo, lo]), 1, "one name asked twice");
+    assert_eq!(compared([lo, (def, QuadRoot::Hi)]), 2, "two roots");
+    assert_eq!(compared([lo, (&wider, QuadRoot::Lo)]), 2, "two cylinders");
+}
