@@ -48,15 +48,12 @@ use std::collections::HashSet;
 /// A point in the plane's projected frame.
 pub(crate) type P2 = [f64; 2];
 
-/// The ring's own normal (Newell): robust for a non-planar-ish polygon and, more
-/// to the point, **independent of the surface**. A `Reversed` face's loop still
-/// winds CCW about its outward normal, so asking the ring rather than the surface
-/// removes the "`Orientation::Forward` only" assumption entirely.
-pub(crate) fn newell(pts: &[Point3], ring: &[usize]) -> Vector3 {
+/// Twice the area vector of the ring through `pts` (Newell) — zero where its samples enclose none.
+pub(crate) fn newell(pts: &[Point3]) -> Vector3 {
     let mut n = [0.0f64; 3];
-    for w in 0..ring.len() {
-        let a = pts[ring[w]].as_array();
-        let b = pts[ring[(w + 1) % ring.len()]].as_array();
+    for (k, a) in pts.iter().enumerate() {
+        let a = a.as_array();
+        let b = pts[(k + 1) % pts.len()].as_array();
         n[0] += (a[1] - b[1]) * (a[2] + b[2]);
         n[1] += (a[2] - b[2]) * (a[0] + b[0]);
         n[2] += (a[0] - b[0]) * (a[1] + b[1]);
@@ -69,9 +66,9 @@ pub(crate) fn newell(pts: &[Point3], ring: &[usize]) -> Vector3 {
 /// **Only the magnitude is read.** Any axis the polygon does not lie edge-on to gives
 /// a non-degenerate projection, and the normal's *sign* — which decides whether that
 /// projection preserves or reverses orientation — is not consulted at all. Consulting it
-/// (`if a[k] >= 0.0 { .. } else { swap }`) would put the whole frame on an `f64` sign
-/// computed by summing `n` cross products. [`ring_orientation`] settles the same
-/// question afterwards with exact predicates at the ring's extreme point, on the ring itself.
+/// (`if a[k] >= 0.0 { .. } else { swap }`) would ask which way the face looks along it — a
+/// `Reversed` face winds about the other one. [`ring_orientation`] settles the same question
+/// afterwards with exact predicates at the ring's extreme point, on the ring itself.
 pub(crate) fn drop_axis(n: Vector3) -> (usize, usize) {
     let a = n.as_array();
     let k = (0..3)

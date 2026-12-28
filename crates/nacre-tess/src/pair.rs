@@ -477,10 +477,12 @@ pub(crate) fn arc_chords(t: &Tessellation, model: &Model, face: &Face) -> Vec<Ar
 /// **Every arc chord of a lateral with a vertex of the face behind it — between the arc and its
 /// chord — and the parameter at the arc's middle**, for the arc to be sampled at.
 ///
-/// [`crate::vertices_behind_chords`]' question on a lateral. There every circle and ellipse stands
-/// at each vertex's column, so no vertex is between one and its chord; a pair arc doubles back in θ,
-/// and a corner two flat faces leave beside it can be. What is drawn then is a face of another
-/// shape, or one inside out, so a face with such a chord is not drawn in this round.
+/// [`crate::samples_behind_chords`]' question on a lateral, of the vertices alone: there every circle
+/// and ellipse stands at each vertex's column, so no vertex is between one and its chord; a pair arc
+/// doubles back in θ, and a corner two flat faces leave beside it can be. What is drawn then is a
+/// face of another shape, or one inside out, so a face with such a chord is not drawn in this round.
+/// The boundary through any other sample behind one goes back out through the chord, where the two
+/// do not touch at the chord's own end: chords that cross, and asked for as that ([`middles_of`]).
 ///
 /// Read on the cylinder unrolled, the height along the axis and the length around it from the
 /// chord's first end: the vertex's place along the chord, and the arc's own point at that place.

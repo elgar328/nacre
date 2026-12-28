@@ -66,7 +66,7 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         2,
         "`Handle`'s `Ord`/`PartialOrd`: its integer index",
     ),
-    ("nacre-tess/src/lib.rs", 6, "`f64::total_cmp`"),
+    ("nacre-tess/src/lib.rs", 7, "`f64::total_cmp`"),
     (
         "nacre-tess/src/polygon/monotone.rs",
         2,

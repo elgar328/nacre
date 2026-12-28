@@ -1436,27 +1436,22 @@ fn a_mesh_of_solids_whose_chords_cross_holds_theirs_as_the_whole_mesh_does() {
     }
 }
 
-/// **A chart is asked once** ([`polygon::Asked`]): a face whose boundary no round moves has its
-/// boundary scanned once in a whole mesh — the rounds' scan and its triangulation are one ask, and
-/// a lateral, which no round scans, is asked by its triangulation alone. So a bored disk is
-/// asked once a face, alone and beside a model whose cap's chords cross (the hole `1e-8` from the
-/// rim, fused with a column just above the disk), which takes nine rounds and asks the faces whose
-/// boundaries those rounds move again.
+/// **A chart is asked once** ([`polygon::Asked`]): a face whose boundary does not move has its
+/// boundary scanned once in a whole mesh, however often the mesh is drawn. So a bored disk is
+/// asked once a face, alone and beside a model drawn twice: a pipe's piece inside a rod, its bore
+/// `1e-3` from its side, whose curves on the rod's lateral come nearer each other than a chord sags
+/// and are cut finer once that lateral is drawn.
 #[test]
 fn a_face_no_round_moves_is_asked_once() {
     use nacre_ops::{BoolKind, boolean, fixtures};
     let z = Vector3::from_array([0.0, 0.0, 1.0]);
-    let crossing = |m: &mut Model| {
-        let disk = fixtures::cylinder(m, Point3::origin(), z, 1.0, 2.0).solid;
-        let column = fixtures::cylinder(
-            m,
-            Point3::from_array([0.3, 0.4, -1.0]),
-            z,
-            0.49999999,
-            3.001,
-        )
-        .solid;
-        boolean(m, BoolKind::Fuse, disk, column).expect("the column fuses");
+    let redrawn = |m: &mut Model| {
+        let pipe = fixtures::cylinder(m, Point3::origin(), z, 2.0, 20.0).solid;
+        let bore = fixtures::cylinder(m, Point3::from_array([0.999, 0.0, -1.0]), z, 1.0, 22.0);
+        let pipe = boolean(m, BoolKind::Cut, pipe, bore.solid).expect("the bore cuts")[0];
+        let x = Vector3::from_array([1.0, 0.0, 0.0]);
+        let rod = fixtures::cylinder(m, Point3::from_array([-15.0, 0.0, 0.0]), x, 5.0, 30.0).solid;
+        boolean(m, BoolKind::Common, pipe, rod).expect("the pipe's piece");
     };
     let bored = |m: &mut Model| {
         let disk = fixtures::cylinder(m, Point3::from_array([100.0, 0.0, 0.0]), z, 10.0, 2.0).solid;
@@ -1474,16 +1469,16 @@ fn a_face_no_round_moves_is_asked_once() {
     let mut disk = Model::new();
     bored(&mut disk);
     assert_eq!(asks(&disk), faces(&disk), "the bored disk alone");
-    let mut cap = Model::new();
-    crossing(&mut cap);
-    let theirs = asks(&cap);
+    let mut pipe = Model::new();
+    redrawn(&mut pipe);
+    let theirs = asks(&pipe);
     assert!(
-        theirs > faces(&cap),
+        theirs > faces(&pipe),
         "no face was asked again: {theirs} asks, {} faces",
-        faces(&cap)
+        faces(&pipe)
     );
     let mut both = Model::new();
-    crossing(&mut both);
+    redrawn(&mut both);
     bored(&mut both);
     assert_eq!(asks(&both) - theirs, faces(&disk), "the bored disk beside");
 }
@@ -1850,7 +1845,11 @@ fn a_lattice_point_on_the_boundary_never_enters_the_mesh() {
 /// ([`crate::drawing_faults`]), and it holds the solids' volume up to what the budget lets sampling
 /// cut off a curved face. Returns it.
 fn drawn_right(m: &Model, name: &str) -> Tessellation {
-    let cfg = TessConfig::default();
+    drawn_right_at(m, TessConfig::default(), name)
+}
+
+/// [`drawn_right`] at a budget.
+fn drawn_right_at(m: &Model, cfg: TessConfig, name: &str) -> Tessellation {
     let t = tessellate(m, &cfg).unwrap_or_else(|e| panic!("{name}: the mesher refuses it: {e:?}"));
     let faults = crate::drawing_faults(m, &t, &cfg);
     assert!(faults.is_empty(), "{name}: {faults:?}");
@@ -1899,7 +1898,7 @@ fn before_cutting(m: &Model) -> usize {
     t.by_edge.values().map(Vec::len).sum()
 }
 
-/// **A boundary nearer another than a chord sags is drawn** ([`crossing_chords`]) — **and the
+/// **A boundary nearer another than a chord sags is drawn** ([`samples_behind_chords`]) — **and the
 /// θ an arc is cut at stands on every curve of its lateral.** Each of [`shapes_whose_chords_cross`]
 /// is a valid solid whose cap the sweep would refuse with the arcs there left uncut.
 ///
@@ -2048,7 +2047,7 @@ fn a_curves_samples_stand_at_their_columns_numbers() {
     for (name, m) in &shapes {
         let reach = m.reachable();
         let (live, mut sets) = theta_sets(m, &cfg, &reach).expect("within the finest");
-        let (t, cuts) = finish_polylines(m, &reach, &live, &mut sets, &mut HashMap::new());
+        let (t, cuts) = finish_polylines(&cfg, m, &reach, &live, &mut sets, &mut HashMap::new());
         let mut cut_at: std::collections::HashMap<Handle<TessVertex>, Handle<Face>> =
             std::collections::HashMap::new();
         for (&fh, cut) in &cuts {
@@ -2102,13 +2101,15 @@ fn a_curves_samples_stand_at_their_columns_numbers() {
     assert!(merged > 0, "no column was merged across θ = 0");
 }
 
-/// **Past the finest sampling it is refused by name.** A hole near-concentric with the unit
-/// disk, its seam turned off the disk's (`(0.6, 0.8)`) so the two circles' samples do not line up:
-/// the chords cross all the way round, and every arc must be cut until its sagitta is under the
-/// gap. At `1e-6` that is about 2,300 samples a circle and the cap is drawn; at `1e-8` it would be
-/// over 20,000, past [`FINEST_CIRCLE`], and the face comes back [`TessError::DegenerateRing`] — in
-/// about 0.6 s (release), where cutting on past the cap, the samples put on the one arc, draws it
-/// in about 20.
+/// **A hole near-concentric with its disk is drawn down to a few ulps, and past the finest sampling
+/// it is refused by name.** The hole's seam is turned off the disk's (`(0.6, 0.8)`) so the two
+/// circles' samples do not line up. Down to a gap of `1e-13` on a unit disk the cap is drawn, with
+/// fewer columns than [`FINEST_CIRCLE`]: where one circle's sample is behind the other's chord, that
+/// chord alone is cut.
+///
+/// The cap on columns is reached where the budget itself takes them all: a `tol` of `2.942e-7`
+/// samples the unit circle at 4,096, and a hole `1e-8` from the rim at one place, which asks for a
+/// column more, is refused; at `2.95e-7`, five columns fewer, it is drawn.
 #[test]
 fn near_contact_past_the_finest_sampling_is_refused_by_name() {
     use nacre_ops::{BoolKind, boolean, fixtures};
@@ -2130,11 +2131,330 @@ fn near_contact_past_the_finest_sampling_is_refused_by_name() {
         m
     };
     drawn_right(&bored([0.0000006, 0.0000008], 0.999998), "a gap of 1e-6");
+    for gap in [1e-8, 1e-10, 1e-13] {
+        drawn_right(&bored([0.0, 0.0], 1.0 - gap), &format!("a gap of {gap:e}"));
+    }
+    let near = bored([0.3, 0.4], 0.49999999);
+    let at = |tol: f64| TessConfig {
+        tol,
+        max_angle_deg: 15.0,
+    };
+    drawn_right_at(&near, at(2.95e-7), "4,091 columns and what the gap asks");
     assert_eq!(
-        tessellate(&bored([0.0, 0.0], 0.99999999), &TessConfig::default()).map(|_| ()),
+        tessellate(&near, &at(2.942e-7)).map(|_| ()),
         Err(TessError::DegenerateRing),
-        "a gap of 1e-8"
+        "4,096 columns"
     );
+}
+
+/// Two rods standing up, the second placed on the first's top or through it, its circle inside the
+/// first's cap: `[x, y, z]` of its base, its seam, radius and height.
+fn rod_on_rod(
+    m: &mut Model,
+    big: Handle<Solid>,
+    at: [f64; 3],
+    seam: [f64; 2],
+    r: f64,
+    h: f64,
+) -> Handle<Solid> {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    let seam = Vector3::from_array([seam[0], seam[1], 0.0]);
+    let rod = fixtures::cylinder_with_seam(m, Point3::from_array(at), z, seam, r, h).solid;
+    boolean(m, BoolKind::Fuse, big, rod).expect("the rods fuse")[0]
+}
+
+/// The direction `deg` degrees round from `x`.
+fn turned(deg: f64) -> [f64; 2] {
+    let (sin, cos) = deg.to_radians().sin_cos();
+    [cos, sin]
+}
+
+/// **A cap whose circles touch from inside is drawn, wherever the circles' seams stand**
+/// ([`samples_behind_chords`]). Beside the touch both circles' first chords leave one point, and
+/// the inner one's end stands behind the outer one's chord, or on it, or a rounding off it, by how
+/// far each turns.
+///
+/// * a rod on a rod: the two seams evenly round, both circles' steps alike, so the touch and both
+///   first samples are on one line. The touch at the cap's farthest point along an axis has them on
+///   a line of the chart exactly, where the chart has no handedness to read;
+/// * two rods on a rod, both touching its rim;
+/// * a leaning rod, its section an ellipse touching the rim at the end of its short axis.
+#[test]
+fn a_cap_whose_circles_touch_from_inside_is_drawn() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    let rod = |m: &mut Model, r: f64, seam: [f64; 2], h: f64| {
+        let seam = Vector3::from_array([seam[0], seam[1], 0.0]);
+        fixtures::cylinder_with_seam(m, Point3::origin(), z, seam, r, h).solid
+    };
+    let ahead = [1.0, 0.0];
+    for (big, r) in [(2.0, 1.0), (5.0, 1.0), (5.0, 4.0), (3.0, 2.5)] {
+        for d in [ahead, [0.6, 0.8], [0.0, -1.0]] {
+            for k in 0..12 {
+                let mut m = Model::new();
+                let below = rod(&mut m, big, ahead, 2.0);
+                let at = [(big - r) * d[0], (big - r) * d[1], 2.0];
+                rod_on_rod(&mut m, below, at, turned(30.0 * k as f64 + 10.0), r, 1.0);
+                drawn_right(&m, &format!("{r} on {big} toward {d:?}, seam {k}"));
+                // How near a chord is too near for a triangle is the budget's to say.
+                if (big, k) == (2.0, 1) {
+                    drawn_right_at(&m, FINE, &format!("{r} on {big} toward {d:?}, finer"));
+                }
+            }
+        }
+    }
+    for (big, [(r, d), (r2, d2)], k) in [
+        (5.0, [(2.5, [0.6, 0.8]), (2.5, [-0.8, 0.6])], 7.0),
+        (5.0, [(2.5, ahead), (2.5, [-0.6, 0.8])], 31.0),
+        (5.0, [(2.5, [0.6, 0.8]), (2.5, [-0.8, 0.6])], 32.0),
+        (5.0, [(1.0, ahead), (2.0, [-1.0, 0.0])], 0.0),
+    ] {
+        let mut m = Model::new();
+        let mut body = rod(&mut m, big, turned(7.0 * k + 3.0), 2.0);
+        for (r, d, seam) in [(r, d, 10.0 * k), (r2, d2, 13.0 * k + 1.0)] {
+            let at = [(big - r) * d[0], (big - r) * d[1], 1.0];
+            body = rod_on_rod(&mut m, body, at, turned(seam), r, 2.0);
+        }
+        drawn_right(&m, &format!("{r} toward {d:?} and {r2} toward {d2:?}, {k}"));
+    }
+    for k in 0..12 {
+        let mut m = Model::new();
+        let below = rod(&mut m, 5.0, turned(30.0 * k as f64 + 1.7), 4.0);
+        let axis = Vector3::from_array([0.0, 0.6, 0.8]);
+        let base = Point3::from_array([2.0, -0.6, 3.2]);
+        let leaning = fixtures::cylinder_with_seam(
+            &mut m,
+            base,
+            axis,
+            Vector3::from_array([1.0, 0.0, 0.0]),
+            3.0,
+            14.0,
+        );
+        boolean(&mut m, BoolKind::Fuse, below, leaning.solid).expect("the rods fuse");
+        drawn_right(&m, &format!("a leaning rod, seam {k}"));
+    }
+}
+
+/// A budget finer than the default.
+const FINE: TessConfig = TessConfig {
+    tol: 1e-3,
+    max_angle_deg: 0.5,
+};
+
+/// **A chord with a corner of the face on it is cut** ([`samples_behind_chords`]). A slice of a rod
+/// thinner than a step, its flat side covered over half its width by a taller box: each cap is a short
+/// arc and a line with a corner on it, and while the arc is one chord all the samples stand on that
+/// line. They have no normal between them, so the axis dropped is the plane's own ([`dropped`]).
+#[test]
+fn a_corner_on_the_only_chord_of_an_arc_is_drawn() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    let seam = Vector3::from_array([0.6, 0.8, 0.0]);
+    for y in [0.0, 0.01, -0.003] {
+        let mut m = Model::new();
+        let rod = fixtures::cylinder_with_seam(&mut m, Point3::origin(), z, seam, 5.0, 2.0).solid;
+        let beyond = fixtures::cuboid(&mut m, [4.9999, -6.0, -1.0], [6.0, 6.0, 3.0]);
+        let slice = boolean(&mut m, BoolKind::Common, rod, beyond).expect("the slice")[0];
+        let half = fixtures::cuboid(&mut m, [2.0, y, -1.0], [4.9999, 6.0, 3.0]);
+        boolean(&mut m, BoolKind::Fuse, slice, half).expect("the box fuses");
+        drawn_right(&m, &format!("a corner at {y}"));
+    }
+}
+
+/// The budget at which a chord sags far enough for a hole of `5e-3` to stand behind it.
+const COARSE: TessConfig = TessConfig {
+    tol: 0.1,
+    max_angle_deg: 15.0,
+};
+
+/// **A hole's chords are asked as the rim's are.** A post stands in a round pocket of a block,
+/// flush with it, a hundredth off the pocket's middle and running into its wall: the pocket is left
+/// a crescent, a hole of the top, bounded inside by an arc of the post. At 15° a step a bore of
+/// radius `0.005` in the post stands whole between that arc and the middle of one chord of it,
+/// crossing nothing.
+#[test]
+fn a_hole_behind_a_chord_of_a_hole_is_drawn() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    let mut m = Model::new();
+    let block = fixtures::cuboid(&mut m, [-9.0, -9.0, -3.0], [9.0, 9.0, 0.0]);
+    let pocket = fixtures::cylinder(&mut m, Point3::from_array([0.0, 0.0, -1.0]), z, 3.0, 5.0);
+    let block = boolean(&mut m, BoolKind::Cut, block, pocket.solid).expect("the pocket cuts")[0];
+    let seam = turned(7.5);
+    let seam = Vector3::from_array([seam[0], seam[1], 0.0]);
+    let at = Point3::from_array([0.01, 0.0, -2.0]);
+    let post = fixtures::cylinder_with_seam(&mut m, at, z, seam, 3.0, 2.0).solid;
+    let body = boolean(&mut m, BoolKind::Fuse, block, post).expect("the post fuses")[0];
+    drawn_right(&m, "a crescent hole");
+    let at = Point3::from_array([0.01 - 2.987, 0.0, -0.5]);
+    let bore = fixtures::cylinder(&mut m, at, z, 0.005, 1.0).solid;
+    boolean(&mut m, BoolKind::Cut, body, bore).expect("the bore cuts");
+    drawn_right_at(&m, COARSE, "a bore beside a crescent hole");
+}
+
+/// **Curves a rounding apart are drawn** ([`crossed_rims`]): a circle touching a rim from inside but
+/// for its centre's rounding, `(R − r)(cos θ, sin θ)` written in `f64`, and a pocket whose corner is
+/// `7.6e-17` inside a rim. The sample behind a chord stands on the curve or outside it by its own
+/// rounding, so two chords cross with nothing read behind either.
+#[test]
+fn curves_a_rounding_apart_are_drawn() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    let ahead = Vector3::from_array([1.0, 0.0, 0.0]);
+    let rod = |m: &mut Model, r: f64, seam: [f64; 2]| {
+        let seam = Vector3::from_array([seam[0], seam[1], 0.0]);
+        fixtures::cylinder_with_seam(m, Point3::origin(), z, seam, r, 2.0).solid
+    };
+    let (cut, fuse) = (BoolKind::Cut, BoolKind::Fuse);
+    let far = [-0.9735820469855047, -0.22833746470414049];
+    let third = [0.32456565265800424, 0.9458631703976447];
+    for (kind, big, seam, [x, y, low], r, h) in [
+        (
+            cut,
+            25.0,
+            [-0.9457230167302078, 0.32497380760103606],
+            [-9.375000000000009, -16.237976320958218, -1.0],
+            6.25,
+            4.0,
+        ),
+        (
+            cut,
+            2.0,
+            [0.8681954606500175, -0.4962223716306067],
+            [1.477211629518312, -0.260472266500396, -1.0],
+            0.5,
+            4.0,
+        ),
+        (
+            fuse,
+            25.0,
+            far,
+            [-12.05226768162261, 14.36333330848084, -1.0],
+            6.25,
+            4.0,
+        ),
+        (
+            fuse,
+            2.0,
+            third,
+            [-0.13084083988821374, 1.3938725460447763, 2.0],
+            0.6,
+            1.0,
+        ),
+        (
+            fuse,
+            1.0,
+            [1.0, 0.0],
+            [0.25651510749425177, -0.7047694655894312, 2.0],
+            0.25,
+            1.0,
+        ),
+        (
+            fuse,
+            25.0,
+            [1.0, 0.0],
+            [1.6069690242163481, -1.9151111077974452, 2.0],
+            22.5,
+            1.0,
+        ),
+    ] {
+        let mut m = Model::new();
+        let disk = rod(&mut m, big, seam);
+        let at = Point3::from_array([x, y, low]);
+        let other = fixtures::cylinder_with_seam(&mut m, at, z, ahead, r, h).solid;
+        boolean(&mut m, kind, disk, other).expect("the rods");
+        drawn_right(&m, &format!("{kind:?} of {r} at ({x}, {y}) in {big}"));
+    }
+    let mut m = Model::new();
+    let disk = rod(&mut m, 5.0, [-0.1856666153855773, -0.9826127965436152]);
+    let low = [-1.120800000000001, 3.4856, 1.0];
+    let pocket = fixtures::cuboid(&mut m, low, [0.379199999999999, 4.9856, 3.0]);
+    boolean(&mut m, cut, disk, pocket).expect("the pocket cuts");
+    drawn_right(&m, "a corner on a rim");
+}
+
+/// **A crossing no cut undoes is refused, not cut at for ever** ([`RimChord::middle`]): once a chord
+/// is the arc, to the nearest `f64`, halving it moves nothing. The bore's circle stands past the rim
+/// by its centre's rounding; its four faces are asked a few dozen times in all, where halving on to
+/// the finest sampling takes thousands of columns and seconds.
+#[test]
+fn a_crossing_no_cut_undoes_is_refused_soon() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    let ahead = Vector3::from_array([1.0, 0.0, 0.0]);
+    let mut m = Model::new();
+    let seam = Vector3::from_array([-0.9735820469855047, -0.22833746470414049, 0.0]);
+    let disk = fixtures::cylinder_with_seam(&mut m, Point3::origin(), z, seam, 25.0, 2.0).solid;
+    let at = Point3::from_array([-12.05226768162261, 14.36333330848084, -1.0]);
+    let bore = fixtures::cylinder_with_seam(&mut m, at, z, ahead, 6.25, 4.0).solid;
+    boolean(&mut m, BoolKind::Cut, disk, bore).expect("the bore cuts");
+    let before = polygon::self_touch_runs();
+    assert_eq!(
+        tessellate(&m, &TessConfig::default()).map(|_| ()),
+        Err(TessError::DegenerateRing)
+    );
+    let asked = polygon::self_touch_runs() - before;
+    assert!((30..300).contains(&asked), "asked {asked} times");
+}
+
+/// **A face whose samples enclose no area is refused, not drawn by their rounding** ([`planar_chart`]).
+/// The rod stands past the rim by its centre's rounding, and what of its foot hangs over is a face
+/// `f64` cannot tell from a line: drawn, its triangle faced into the solid.
+#[test]
+fn a_face_with_no_area_in_f64_is_refused() {
+    let mut m = Model::new();
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    let seam = Vector3::from_array([1.0, 0.0, 0.0]);
+    let below =
+        nacre_ops::fixtures::cylinder_with_seam(&mut m, Point3::origin(), z, seam, 5.0, 2.0);
+    let at = [-1.228728066433488, -0.860364654526569, 2.0];
+    rod_on_rod(&mut m, below.solid, at, [1.0, 0.0], 3.5, 1.0);
+    assert_eq!(
+        tessellate(&m, &TessConfig::default()).map(|_| ()),
+        Err(TessError::DegenerateRing)
+    );
+}
+
+/// **What stands behind a chord is found however far the arc rises over it** ([`RimChord::reach`]).
+/// With no angle asked an ellipse's chord spans 45° of its circle, and at the end of a long axis
+/// twenty times the short one its arc rises twice as far as the chord is long. A pocket stands near
+/// the top of it, farther from the chord's ends than its length.
+#[test]
+fn a_hole_far_behind_a_chord_of_a_steep_ellipse_is_drawn() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let (mut m, out) = rod_sliced_from(20.0, turned(22.5));
+    let hole = fixtures::cuboid(&mut m, [-1.9975, 2.9, -29.75], [-1.0, 3.1, -29.625]);
+    boolean(&mut m, BoolKind::Cut, out[0], hole).expect("the hole cuts");
+    let free = TessConfig {
+        tol: 0.0,
+        max_angle_deg: 0.0,
+    };
+    let mesh = tessellate(&m, &free).expect("the pocketed end meshes");
+    // What holds of a mesh asked nothing: closed, and no triangle facing in.
+    assert_eq!(unopposed_sides(&mesh), 0, "it leaks");
+    assert_eq!(facing_away(&m, &mesh), [], "a face inside out");
+}
+
+/// **What stands behind a chord is found however the chord lies.** At 15° a step a hole of radius
+/// `0.005` stands whole between a rim of 3 and the middle of one chord of it, crossing nothing:
+/// along the way the chord faces, both its ends stand short of the hole ([`samples_behind_chords`]
+/// reads the samples beside a chord along one axis). Toward each axis, so one of the two is that
+/// one.
+#[test]
+fn a_hole_under_the_middle_of_a_chord_is_drawn() {
+    use nacre_ops::{BoolKind, boolean, fixtures};
+    let z = Vector3::from_array([0.0, 0.0, 1.0]);
+    for toward in [[1.0, 0.0], [0.0, 1.0]] {
+        let half = turned(7.5);
+        let seam = Vector3::from_array([half[0], half[1], 0.0]);
+        let mut m = Model::new();
+        let disk = fixtures::cylinder_with_seam(&mut m, Point3::origin(), z, seam, 3.0, 2.0).solid;
+        let centre = Point3::from_array([2.987 * toward[0], 2.987 * toward[1], -1.0]);
+        let bore = fixtures::cylinder(&mut m, centre, z, 0.005, 4.0).solid;
+        boolean(&mut m, BoolKind::Cut, disk, bore).expect("the bore cuts");
+        drawn_right_at(&m, COARSE, &format!("toward {toward:?}"));
+    }
 }
 
 /// **A thin band between an arc and the rim beside it is drawn**, its facets on the
@@ -2682,6 +3002,11 @@ fn a_steep_cut_of_a_large_rod_is_past_the_finest_sampling() {
 /// A rod of radius 2 on the `z` axis at `(0, 3)`, from `z = −50` to `70`, less the wedge above the
 /// plane `z = 10 + k·x` — the whole ellipse lies on its side — and the boolean's solids.
 fn rod_sliced_lengthwise(k: f64) -> (Model, Vec<Handle<nacre_topo::Solid>>) {
+    rod_sliced_from(k, [1.0, 0.0])
+}
+
+/// [`rod_sliced_lengthwise`], the rod's seam toward `seam`.
+fn rod_sliced_from(k: f64, seam: [f64; 2]) -> (Model, Vec<Handle<nacre_topo::Solid>>) {
     use nacre_exact::Axis;
     use nacre_ops::{
         BoolKind, OpOutput, Operation, Ring2d, SketchFrame, apply, boolean, fixtures, from_paths,
@@ -2691,7 +3016,7 @@ fn rod_sliced_lengthwise(k: f64) -> (Model, Vec<Handle<nacre_topo::Solid>>) {
         &mut m,
         Point3::from_array([0.0, 3.0, -50.0]),
         Vector3::from_array([0.0, 0.0, 1.0]),
-        Vector3::from_array([1.0, 0.0, 0.0]),
+        Vector3::from_array([seam[0], seam[1], 0.0]),
         2.0,
         120.0,
     )
@@ -2899,7 +3224,7 @@ fn a_lateral_chart_point_is_its_angle_plus_whole_turns() {
         build(&mut m, &window);
         let reach = m.reachable();
         let (live, mut sets) = theta_sets(&m, &cfg, &reach).expect("θ sets");
-        let (t, cuts) = finish_polylines(&m, &reach, &live, &mut sets, &mut HashMap::new());
+        let (t, cuts) = finish_polylines(&cfg, &m, &reach, &live, &mut sets, &mut HashMap::new());
         for &(fh, face) in &live {
             let Some(cyl) = m.surface_cache(face.surface).cylinder() else {
                 continue;
