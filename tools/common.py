@@ -62,8 +62,9 @@ def calm(cmd, env=None, cores=None, pool=True):
 
     Cargo's jobs take the whole share. A suite's test threads mostly wait on rayon's pool, so two
     numbers that add up to the share leave much of it idle: on 14 cores the library tests of
-    nacre-ops used 5.4 cores for 260 s at 3 + 7 threads, 8.2 for 175 s at 6 + 8, and 11.4 for
-    156 s at 10 + 10. Three fifths and four fifths of the share are the middle one.
+    nacre-ops used 5.0 cores for 115 s at 3 + 7 threads, 8.5 for 68 s at 6 + 8, 9.6 for 62 s
+    at 8 + 8, and 10.8 for 58 s at 10 + 10. Four fifths of the share each is the one that fills
+    the share and stays inside it.
     A build without rayon has no `pool`, and its test threads take the whole share.
 
     A number the caller's environment already sets stays. The priority is the child's: a process
@@ -72,7 +73,7 @@ def calm(cmd, env=None, cores=None, pool=True):
     share = max(1, (cores or os.cpu_count() or 1) - 4)
     env = dict(os.environ if env is None else env)
     env.setdefault("CARGO_BUILD_JOBS", str(share))
-    env.setdefault("RUST_TEST_THREADS", str(max(1, share * 3 // 5) if pool else share))
+    env.setdefault("RUST_TEST_THREADS", str(max(1, share * 4 // 5) if pool else share))
     env.setdefault("RAYON_NUM_THREADS", str(max(1, share * 4 // 5)))
     return ["nice", "-n", "10", *(["/bin/sh", "-c", cmd] if isinstance(cmd, str) else cmd)], env
 

@@ -100,7 +100,7 @@ class Passed(unittest.TestCase):
 
 class Calm(unittest.TestCase):
     def test_the_numbers_follow_the_cores(self):
-        for cores, numbers in ((1, (1, 1, 1)), (4, (1, 1, 1)), (8, (4, 2, 3)), (14, (10, 6, 8))):
+        for cores, numbers in ((1, (1, 1, 1)), (4, (1, 1, 1)), (8, (4, 3, 3)), (14, (10, 8, 8))):
             argv, env = common.calm("true", env={}, cores=cores)
             asked = ("CARGO_BUILD_JOBS", "RUST_TEST_THREADS", "RAYON_NUM_THREADS")
             self.assertEqual(tuple(int(env[k]) for k in asked), numbers, cores)
