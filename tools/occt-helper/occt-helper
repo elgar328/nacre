@@ -25,6 +25,10 @@
 # result as STEP (unused by the props oracle).
 set -uo pipefail
 
+# A string is searched with `[[ $s == *…* ]]`, not `echo "$s" | grep -q …`: `grep -q` leaves at the
+# first match, and an `echo` still writing then fails on the closed pipe, which `pipefail` reads as
+# "no match" -- on a busy machine about one search in sixteen.
+
 # OCCT's STEP read repairs what it reads (`FromSTEP.exec.op : FixShape`), and the repair silently
 # turns a wrongly oriented face, edge, shell or void the right way round: a mis-oriented file
 # would score valid with the right volume. Only the three orientation fixes are turned off. The
@@ -87,9 +91,9 @@ emit_props() {
     for s in $sections; do
         section=$(echo "$clean" | awk -v s="$s" \
             '$0 ~ "^@@check " s " *$" {on=1; next} /^@@end/{on=0} on')
-        if echo "$section" | grep -q "This shape seems to be valid"; then
+        if [[ $section == *"This shape seems to be valid"* ]]; then
             continue
-        elif echo "$section" | grep -q -e "Faulty shapes" -e "has problems"; then
+        elif [[ $section == *"Faulty shapes"* || $section == *"has problems"* ]]; then
             valid=0
             for code in $(echo "$section" | grep -o 'BRepCheck_[A-Za-z0-9]*' | sort -u); do
                 faults="${faults}fault $s $code"$'\n'
@@ -157,7 +161,7 @@ props)
         exit 2
     }
     settings_taken "$out"
-    echo "$out" | grep -q "Shapes produced" || {
+    [[ $out == *"Shapes produced"* ]] || {
         echo "error: stepread produced no shape" >&2
         echo "$out" >&2
         exit 1
