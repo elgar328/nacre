@@ -20,7 +20,7 @@
 
 use super::roots::{Poly, pprim, ptrim};
 use super::tower::{El, Tower, add, neg, same, sub};
-use super::{Node, NumDef};
+use super::{Held, Node, NumDef};
 use crate::Orient;
 use num_bigint::{BigInt, Sign};
 use num_integer::Integer;
@@ -65,7 +65,7 @@ fn scaled(x: &El, k: &BigInt) -> El {
 #[derive(Default)]
 pub(super) struct Compiler {
     pub(super) tower: Tower,
-    memo: HashMap<*const Node, Frac>,
+    memo: HashMap<*const Held, Frac>,
 }
 
 impl Compiler {
@@ -74,11 +74,11 @@ impl Compiler {
         if let Some(f) = self.memo.get(&key) {
             return f.clone();
         }
-        let f = match &*e.0 {
+        let f = match &e.0.node {
             Node::Rat(r) => (vec![r.numer().clone()], vec![r.denom().clone()]),
             Node::Add(a, b) | Node::Sub(a, b) => {
                 let ((an, ad), (bn, bd)) = (self.frac(a), self.frac(b));
-                let op = if matches!(&*e.0, Node::Add(..)) {
+                let op = if matches!(&e.0.node, Node::Add(..)) {
                     add
                 } else {
                     sub

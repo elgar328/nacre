@@ -23,12 +23,14 @@
 //! two spellings — subtracting two of them is the same-radical arithmetic below, and refuses);
 //! structural equality is deliberately not offered until a consumer needs it by name.
 
+use crate::memo::{Memo, recall};
 use crate::num::tower::sign_in;
 use crate::{
     BigRat, HpBounded, MeetPoint, Orient, Rat, big_orient, big_sign, cross3_rat, dot_rat,
     off_axis_scaled_rat, vec_add_rat, vec_scale_rat, vec_sub_rat,
 };
 use num_bigint::BigInt;
+use std::cell::RefCell;
 
 /// A quadratic algebraic scalar `a + b·√c`, exact.
 ///
@@ -1127,6 +1129,25 @@ fn int_scaled_with<const N: usize>(v: &[Rat; N]) -> ([BigInt; N], BigInt) {
 /// `None` means checked-`Rat` overflow — an honest decline, never a wrong variant.
 #[doc(hidden)]
 pub fn plane_plane_cylinder(
+    p1: &[Rat; 4],
+    p2: &[Rat; 4],
+    origin: &V3,
+    dir: &V3,
+    r2: &BigRat,
+) -> Option<CylinderMeet> {
+    /// Two planes, the axis (a point and a direction) and the squared radius.
+    type Question = ([[Rat; 4]; 2], [V3; 2], BigRat);
+    thread_local! {
+        static MEETS: RefCell<Memo<Question, Option<CylinderMeet>>> = RefCell::default();
+    }
+    recall(
+        &MEETS,
+        ([*p1, *p2], [*origin, *dir], r2.clone()),
+        |([p1, p2], [origin, dir], r2)| plane_plane_cylinder_uncached(p1, p2, origin, dir, r2),
+    )
+}
+
+fn plane_plane_cylinder_uncached(
     p1: &[Rat; 4],
     p2: &[Rat; 4],
     origin: &V3,

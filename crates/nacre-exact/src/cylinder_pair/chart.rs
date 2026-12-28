@@ -8,11 +8,14 @@
 //! times.
 
 use super::{Q, V3, comb, cross, dot, q, rat_leaf};
+use crate::memo::{Memo, recall};
+use crate::num::Statement;
 use crate::quad::{SeamClass, seam_class};
 use crate::{CylinderRat, HpBounded, NumDef, Orient, Rat};
 use core::cmp::Ordering;
 use num_bigint::BigInt;
 use num_traits::{One, Zero};
+use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
 
 /// The bits a ruling's place is read to before a sign is asked exactly.
@@ -51,7 +54,7 @@ impl Ruling {
 
     /// Read rulings and a height on each in one walk, and give the heights' readings — `None`
     /// where the list cannot be read. The points of one plane are stated over the roots of one
-    /// polynomial, isolated once here and once a ruling by [`Ruling::near`].
+    /// polynomial, narrowed once here and once a ruling by [`Ruling::near`].
     pub(super) fn read_together(points: &[(Ruling, NumDef)]) -> Option<Vec<HpBounded>> {
         let places: Vec<NumDef> = points
             .iter()
@@ -140,6 +143,21 @@ pub struct Frame {
     pub(super) r2: Q,
 }
 
+/// A stated point of a frame's cylinder — what [`Frame::ruling_of`] is asked of.
+#[derive(PartialEq, Eq)]
+struct PointOn {
+    frame: Frame,
+    at: [Statement; 3],
+}
+
+impl core::hash::Hash for PointOn {
+    /// Of the point alone: one boolean has few cylinders and many points. The equality reads the
+    /// frame too.
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        self.at.hash(state);
+    }
+}
+
 impl Frame {
     pub fn new(c: &CylinderRat) -> Frame {
         let (o, m, f) = (c.origin().map(q), c.dir().map(q), c.ref_dir().map(q));
@@ -181,6 +199,19 @@ impl Frame {
     /// **The ruling a stated point of the cylinder is on, and the point's height along the axis**
     /// — `z` of the frame, in lengths of the stated axis direction. The point is on the cylinder.
     pub fn ruling_of(&self, p: &[NumDef; 3]) -> (Ruling, NumDef) {
+        thread_local! {
+            static RULINGS: RefCell<Memo<PointOn, (Ruling, NumDef)>> = RefCell::default();
+        }
+        let question = PointOn {
+            frame: self.clone(),
+            at: p.clone().map(Statement),
+        };
+        recall(&RULINGS, question, |PointOn { frame, at }| {
+            frame.ruling_of_uncached(&at.each_ref().map(|x| &x.0))
+        })
+    }
+
+    fn ruling_of_uncached(&self, p: &[&NumDef; 3]) -> (Ruling, NumDef) {
         let w: [NumDef; 3] = core::array::from_fn(|k| p[k].sub(&rat_leaf(&self.o[k])));
         let along = |v: &V3, square: &Q| {
             (0..3).fold(rat_leaf(&Q::zero()), |sum, k| {

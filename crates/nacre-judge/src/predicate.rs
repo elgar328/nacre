@@ -398,7 +398,7 @@ pub struct Judge<'a, W> {
     /// of — [`Judge::pierce`]'s debug check. What it compares is a function of the name, the
     /// cylinder, the planes and the standard, and the last two do not change while a judge lives
     /// (`iv` rests on the same), so the answer for a name is the answer every time it is asked;
-    /// the arrangement solves one name over and over.
+    /// the arrangement asks one name over and over.
     #[cfg(debug_assertions)]
     compared: ComparedCell,
 }

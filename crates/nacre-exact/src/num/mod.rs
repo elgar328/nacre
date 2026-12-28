@@ -35,15 +35,19 @@
 //! multiplies that by `d`. The number of generators is set by how deep the modelling operations
 //! nest them, not by how much arithmetic is piled on them. A radical's sign step is a few
 //! products; a root's is a remainder sequence, and a sign that mixes two independent roots of
-//! high degree is slow — the answer stays exact.
+//! high degree is slow — the answer stays exact. A thread remembers the signs and the roots it
+//! worked out last by the statement they were asked of (`memo.rs`), so the price is paid for a
+//! statement and not for each time it is asked.
 
 mod compile;
 mod realize;
 mod roots;
 pub(crate) mod tower;
 
+use crate::memo::{Memo, recall};
 use crate::{BigRat, Orient, QuadVal, Rat};
-use num_traits::One;
+use num_traits::{One, Signed};
+use std::cell::RefCell;
 use std::sync::Arc;
 
 /// **A real number as its definition** — an expression over rationals with `+ − × ÷ √` and
@@ -66,7 +70,79 @@ use std::sync::Arc;
 /// assert_eq!(root.mul(&root).cmp_value(&two), core::cmp::Ordering::Equal);
 /// ```
 #[derive(Clone, Debug)]
-pub struct NumDef(Arc<Node>);
+pub struct NumDef(Arc<Held>);
+
+/// A node, and the digest of the statement it is the head of.
+struct Held {
+    digest: u64,
+    node: Node,
+}
+
+impl std::fmt::Debug for Held {
+    /// The statement: the digest is read off it.
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.node.fmt(f)
+    }
+}
+
+/// **The digest of a statement**, from its operation and its operands' digests: two statements that
+/// are the same have one digest. The converse does not hold, so equality is asked of
+/// [`NumDef::same_statement`]. A root's interval is not in the statement and not in its digest.
+///
+/// One multiplication a word: a digest is made for every node, whether anything asks for it or not.
+fn digest_of(node: &Node) -> u64 {
+    fn over(tag: u64, words: impl IntoIterator<Item = u64>) -> u64 {
+        words.into_iter().fold(tag, |h, word| {
+            (h.rotate_left(5) ^ word).wrapping_mul(0x9e37_79b9_7f4a_7c15)
+        })
+    }
+    let two = |tag, a: &NumDef, b: &NumDef| over(tag, [a.0.digest, b.0.digest]);
+    match node {
+        // A leaf is in lowest terms, so one value has one spelling.
+        Node::Rat(r) => {
+            let (n, d) = (r.numer(), r.denom());
+            let negative = u64::from(n.sign() == num_bigint::Sign::Minus);
+            // Where the numerator ends is one more word: the digits alone run together.
+            let ends = n.iter_u64_digits().len() as u64;
+            let digits = n.iter_u64_digits().chain(d.iter_u64_digits());
+            over(1, [negative, ends].into_iter().chain(digits))
+        }
+        Node::Add(a, b) => two(2, a, b),
+        Node::Sub(a, b) => two(3, a, b),
+        Node::Mul(a, b) => two(4, a, b),
+        Node::Div(a, b) => two(5, a, b),
+        Node::Sqrt(a) => over(6, [a.0.digest]),
+        Node::Root { coeffs, index, .. } => over(
+            7,
+            [*index as u64]
+                .into_iter()
+                .chain(coeffs.iter().map(|c| c.0.digest)),
+        ),
+    }
+}
+
+/// **A statement as a question's key**: equal where [`NumDef::same_statement`] says so. The digest
+/// only turns away what differs.
+#[derive(Clone)]
+pub(crate) struct Statement(pub(crate) NumDef);
+
+impl std::hash::Hash for Statement {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        self.0.hash_statement(state);
+    }
+}
+
+impl PartialEq for Statement {
+    fn eq(&self, o: &Statement) -> bool {
+        self.0.0.digest == o.0.0.digest && self.0.same_statement(&o.0)
+    }
+}
+
+impl Eq for Statement {}
+
+thread_local! {
+    static SIGNS: RefCell<Memo<Statement, Orient>> = RefCell::default();
+}
 
 #[derive(Debug)]
 enum Node {
@@ -108,11 +184,18 @@ impl From<&QuadVal> for NumDef {
 
 impl NumDef {
     fn node(n: Node) -> NumDef {
-        NumDef(Arc::new(n))
+        NumDef(Arc::new(Held {
+            digest: digest_of(&n),
+            node: n,
+        }))
     }
 
     /// The rational `r`.
     pub fn rat(r: BigRat) -> NumDef {
+        debug_assert!(
+            r.denom().is_positive() && num_integer::Integer::gcd(r.numer(), r.denom()).is_one(),
+            "a leaf is in lowest terms"
+        );
         NumDef::node(Node::Rat(r))
     }
 
@@ -120,7 +203,7 @@ impl NumDef {
     /// out (`0·√2`) is not in the statement; an expression with one still in it answers `None` even
     /// where its value is rational (`√2·√2`).
     pub fn as_rat(&self) -> Option<&BigRat> {
-        match &*self.0 {
+        match &self.0.node {
             Node::Rat(r) => Some(r),
             _ => None,
         }
@@ -225,7 +308,7 @@ impl NumDef {
     pub fn sign(&self) -> Orient {
         match self.as_rat() {
             Some(r) => crate::big_orient(r.numer()),
-            None => compile::sign(self),
+            None => recall(&SIGNS, Statement(self.clone()), |s| compile::sign(&s.0)),
         }
     }
 
@@ -250,7 +333,7 @@ impl NumDef {
         fn walk(
             a: &NumDef,
             b: &NumDef,
-            seen: &mut std::collections::HashSet<(*const Node, *const Node)>,
+            seen: &mut std::collections::HashSet<(*const Held, *const Held)>,
         ) -> bool {
             let key = (Arc::as_ptr(&a.0), Arc::as_ptr(&b.0));
             // A shared operand is met once per pair, so a statement that reuses its parts costs
@@ -258,7 +341,7 @@ impl NumDef {
             if key.0 == key.1 || !seen.insert(key) {
                 return true;
             }
-            match (&*a.0, &*b.0) {
+            match (&a.0.node, &b.0.node) {
                 (Node::Rat(x), Node::Rat(y)) => x == y,
                 (Node::Add(a0, a1), Node::Add(b0, b1))
                 | (Node::Sub(a0, a1), Node::Sub(b0, b1))
@@ -293,49 +376,7 @@ impl NumDef {
     /// `state` the same.
     #[doc(hidden)]
     pub fn hash_statement<H: std::hash::Hasher>(&self, state: &mut H) {
-        use std::hash::{Hash, Hasher};
-        fn digest(e: &NumDef, memo: &mut std::collections::HashMap<*const Node, u64>) -> u64 {
-            let key = Arc::as_ptr(&e.0);
-            if let Some(&d) = memo.get(&key) {
-                return d;
-            }
-            let mut h = std::collections::hash_map::DefaultHasher::new();
-            let mut two =
-                |tag: u8,
-                 a: &NumDef,
-                 b: &NumDef,
-                 h: &mut std::collections::hash_map::DefaultHasher| {
-                    tag.hash(h);
-                    digest(a, memo).hash(h);
-                    digest(b, memo).hash(h);
-                };
-            match &*e.0 {
-                Node::Rat(r) => {
-                    0u8.hash(&mut h);
-                    r.hash(&mut h);
-                }
-                Node::Add(a, b) => two(1, a, b, &mut h),
-                Node::Sub(a, b) => two(2, a, b, &mut h),
-                Node::Mul(a, b) => two(3, a, b, &mut h),
-                Node::Div(a, b) => two(4, a, b, &mut h),
-                Node::Sqrt(a) => {
-                    5u8.hash(&mut h);
-                    digest(a, memo).hash(&mut h);
-                }
-                Node::Root { coeffs, index, .. } => {
-                    6u8.hash(&mut h);
-                    index.hash(&mut h);
-                    coeffs.len().hash(&mut h);
-                    for c in coeffs.iter() {
-                        digest(c, memo).hash(&mut h);
-                    }
-                }
-            }
-            let d = h.finish();
-            memo.insert(key, d);
-            d
-        }
-        digest(self, &mut std::collections::HashMap::new()).hash(state);
+        state.write_u64(self.0.digest);
     }
 }
 

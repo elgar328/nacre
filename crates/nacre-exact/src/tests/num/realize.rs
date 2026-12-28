@@ -473,7 +473,7 @@ fn a_small_root_is_as_narrow_as_a_large_one() {
 fn a_small_root_of_a_cubic_is_as_narrow_as_a_large_one() {
     // 2⁹⁰⁰x³ − 2: the root is 2⁻³⁰⁰∛2, stated as a root and narrowed against its own size.
     let cubed_is_two = |x: &NumDef| {
-        assert!(matches!(&*x.0, Node::Root { .. }));
+        assert!(matches!(&x.0.node, Node::Root { .. }));
         let cube = x.mul(x).mul(x).mul(&pow2(900));
         assert_eq!(cube.cmp_value(&int(2)), Ordering::Equal);
     };
@@ -545,7 +545,7 @@ fn a_root_far_below_and_far_above_one_is_realized() {
 fn a_cubics_root_far_below_and_far_above_one_is_realized() {
     // x³ + 2⁴⁰⁹⁶x² − 1: the positive root is just under 2⁻²⁰⁴⁸.
     let small = NumDef::root_of(&[int(-1), int(0), pow2(4096), int(1)], 2).expect("a root");
-    assert!(matches!(&*small.0, Node::Root { .. }));
+    assert!(matches!(&small.0.node, Node::Root { .. }));
     is_relatively_narrow(&small, 128);
     assert_eq!(small.cmp_value(&pow2(-2048)), Ordering::Less);
     assert_eq!(small.cmp_value(&pow2(-2049)), Ordering::Greater);
@@ -556,7 +556,7 @@ fn a_cubics_root_far_below_and_far_above_one_is_realized() {
     );
     // x³ − 2⁴⁰⁹⁶x² − 1: the one real root is just over 2⁴⁰⁹⁶.
     let large = NumDef::root_of(&[int(-1), int(0), pow2(4096).neg(), int(1)], 0).expect("a root");
-    assert!(matches!(&*large.0, Node::Root { .. }));
+    assert!(matches!(&large.0.node, Node::Root { .. }));
     is_relatively_narrow(&large, 128);
     assert_eq!(large.cmp_value(&pow2(4096)), Ordering::Greater);
     assert_eq!(

@@ -23,9 +23,11 @@
 //! ruling the plane holds lying whole in the second cylinder — which parallel axes alone allow.
 
 use super::{Pair, Q, Ruling, at, poly_comb, poly_mul, rat_leaf};
+use crate::memo::{Memo, recall};
 use crate::quad::{SeamClass, seam_class};
 use crate::{CylinderRat, NumDef, Orient, Rat};
 use num_traits::{One, Zero};
+use std::cell::RefCell;
 
 /// What a plane and two cylinders have in common.
 #[derive(Clone, Debug)]
@@ -43,6 +45,17 @@ pub enum PairMeet {
 /// are stated in. Exact and total: the arithmetic is unbounded, and every branch is a sign the
 /// number machine decides.
 pub fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat) -> PairMeet {
+    type Question = ([Rat; 4], [CylinderRat; 2]);
+    thread_local! {
+        static MEETS: RefCell<Memo<Question, PairMeet>> = RefCell::default();
+    }
+    let question = (*plane, [c0.clone(), c1.clone()]);
+    recall(&MEETS, question, |(plane, [c0, c1])| {
+        plane_cylinder_pair_uncached(plane, c0, c1)
+    })
+}
+
+fn plane_cylinder_pair_uncached(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat) -> PairMeet {
     let pair = Pair::new(c0, c1);
     meet_on(&pair, &pair.frame.plane(plane))
 }

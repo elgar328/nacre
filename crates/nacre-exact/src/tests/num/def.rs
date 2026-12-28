@@ -29,7 +29,7 @@ fn is_leaf(x: &NumDef, n: i128, d: i128) -> bool {
 
 /// The expression as an interval at `prec` bits, straight from the definition — the oracle.
 fn realize(e: &NumDef, prec: usize) -> Option<HpBounded> {
-    Some(match &*e.0 {
+    Some(match &e.0.node {
         Node::Rat(r) => HpBounded::of_bigint(r.numer(), prec)
             .div_exact(&HpBounded::of_bigint(r.denom(), prec), prec)?,
         Node::Add(a, b) => realize(a, prec)?.add(&realize(b, prec)?, prec),
@@ -108,12 +108,12 @@ fn rational_operands_fold_to_a_leaf() {
 
 /// No operation in `e` has a rational leaf that makes it the other operand or zero.
 fn idle_free(e: &NumDef) -> bool {
-    fn walk(e: &NumDef, seen: &mut std::collections::HashSet<*const Node>) -> bool {
+    fn walk(e: &NumDef, seen: &mut std::collections::HashSet<*const Held>) -> bool {
         if !seen.insert(std::sync::Arc::as_ptr(&e.0)) {
             return true;
         }
         let (zero, one) = (|x: &NumDef| is_leaf(x, 0, 1), |x: &NumDef| is_leaf(x, 1, 1));
-        let (idle, operands): (bool, Vec<&NumDef>) = match &*e.0 {
+        let (idle, operands): (bool, Vec<&NumDef>) = match &e.0.node {
             Node::Rat(_) => (false, vec![]),
             Node::Add(a, b) => (zero(a) || zero(b), vec![a, b]),
             Node::Sub(a, b) => (zero(b), vec![a, b]),
@@ -325,6 +325,73 @@ fn a_sum_stands_on_the_least_common_multiple() {
     assert!(tower::same(&threes.2, &big(&[6, 12, 0, 18])));
 }
 
+/// Two questions whose digests agree are still two questions.
+#[test]
+fn a_digest_does_not_make_two_statements_one() {
+    let (up, down) = (root(&int(2)), int(0).sub(&root(&int(2))));
+    let as_if = |x: &NumDef, digest| {
+        let Node::Sub(a, b) = &x.0.node else {
+            panic!("a difference");
+        };
+        NumDef(Arc::new(Held {
+            digest,
+            node: Node::Sub(a.clone(), b.clone()),
+        }))
+    };
+    let forged = as_if(&down, up.0.digest);
+    assert_eq!(statement_hash(&up), statement_hash(&forged));
+    assert!(Statement(up.clone()) != Statement(forged.clone()));
+    assert_eq!(up.sign(), Orient::Positive);
+    assert_eq!(forged.sign(), Orient::Negative);
+}
+
+/// The interval beside a root is a function of its statement: whether the coefficients share their
+/// parts, and what intervals their own roots carry, leaves it where it was. So a remembered root
+/// reads the same whoever asked first.
+#[test]
+fn a_roots_interval_follows_from_its_statement() {
+    let inner = || nth(&[-3, 0, 0, 1], 0).add(&root(&int(2)));
+    let coeffs = |a: &NumDef, b: &NumDef| [a.neg(), int(-1), b.clone(), int(0), int(1)];
+    let one = inner();
+    let (shared, apart) = (coeffs(&one, &one), coeffs(&inner(), &inner()));
+    let cbrt = nth(&[-3, 0, 0, 1], 0);
+    let Node::Root {
+        coeffs: c, index, ..
+    } = &cbrt.0.node
+    else {
+        panic!("a root");
+    };
+    let narrow = [(1442, 1000), (1443, 1000)]
+        .map(|(n, d)| BigRat::from_rat(Rat::new(n, d).expect("a rational")));
+    let hand = NumDef::node(Node::Root {
+        coeffs: c.clone(),
+        index: *index,
+        at: narrow.into(),
+    })
+    .add(&root(&int(2)));
+    let intervals = |co: &[NumDef]| -> Vec<String> {
+        let roots = NumDef::real_roots_uncached(co);
+        let read = roots.iter().map(|r| match &r.0.node {
+            Node::Root { at, .. } => format!("{at:?}"),
+            _ => panic!("a root"),
+        });
+        read.collect()
+    };
+    let want = intervals(&shared);
+    assert!(!want.is_empty());
+    assert_eq!(intervals(&apart), want);
+    assert_eq!(intervals(&coeffs(&hand, &hand)), want);
+    // Rational coefficients, whose roots are narrowed further to show the rational ones: the same
+    // on a thread that has asked nothing and on one that has asked of other roots.
+    let quartic = move || intervals(&[-1, -3, 0, 1, 2].map(int));
+    let want = quartic();
+    assert!(!want.is_empty());
+    assert_eq!(intervals(&[-3, 0, 0, 1].map(int)).len(), 1);
+    assert_eq!(quartic(), want);
+    let fresh = std::thread::spawn(quartic).join();
+    assert_eq!(fresh.expect("the roots are read"), want);
+}
+
 fn statement_hash(x: &NumDef) -> u64 {
     use std::hash::Hasher;
     let mut h = std::collections::hash_map::DefaultHasher::new();
@@ -349,6 +416,7 @@ fn a_statement_is_its_spelling() {
     let pairs = [
         (s2.add(&int(1)), s2.add(&int(2))),
         (s2.add(&s3), s3.add(&s2)),
+        (s2.add(&s3), root(&int(5)).add(&s3)),
         (s2.add(&s3), s2.sub(&s3)),
         (s2.add(&s3), s2.mul(&s3)),
         (quot(&s2, &s3), s2.mul(&s3)),
@@ -560,7 +628,7 @@ fn equal(a: &NumDef, b: &NumDef) -> bool {
 }
 
 fn is_root_node(x: &NumDef) -> bool {
-    matches!(&*x.0, Node::Root { .. })
+    matches!(&x.0.node, Node::Root { .. })
 }
 
 /// `Π (x − rᵢ)`, low degree first.
@@ -815,7 +883,7 @@ fn a_roots_statement_is_its_coefficients_and_its_index() {
     assert!(a.same_statement(&b));
     assert_eq!(statement_hash(&a), statement_hash(&b));
     // The interval is a cache: the same statement under a narrower one.
-    let Node::Root { coeffs, index, .. } = &*a.0 else {
+    let Node::Root { coeffs, index, .. } = &a.0.node else {
         panic!("a root");
     };
     let narrow = (

@@ -25,12 +25,14 @@
 
 use super::compile::Compiler;
 use super::tower::{El, Storeys, add, mul_in, neg, sign_of, sub};
-use super::{Node, NumDef};
+use super::{Node, NumDef, Statement};
 use crate::Orient;
+use crate::memo::{Memo, recall};
 use num_bigint::BigInt;
 use num_integer::Integer;
 use num_rational::Ratio;
 use num_traits::{One, Signed, Zero};
+use std::cell::RefCell;
 
 pub(crate) type Q = Ratio<BigInt>;
 
@@ -553,6 +555,16 @@ impl NumDef {
     /// assert_eq!(roots[0].add(&roots[1]).sign(), nacre_exact::Orient::Zero);
     /// ```
     pub fn real_roots(coeffs: &[NumDef]) -> Vec<NumDef> {
+        thread_local! {
+            static ROOTS: RefCell<Memo<Vec<Statement>, Vec<NumDef>>> = RefCell::default();
+        }
+        let question = coeffs.iter().cloned().map(Statement).collect();
+        recall(&ROOTS, question, |coeffs: &Vec<Statement>| {
+            NumDef::real_roots_uncached(&coeffs.iter().map(|c| c.0.clone()).collect::<Vec<_>>())
+        })
+    }
+
+    pub(super) fn real_roots_uncached(coeffs: &[NumDef]) -> Vec<NumDef> {
         let stated = Stated::new(coeffs);
         match stated.degree() {
             None | Some(0) => Vec::new(),

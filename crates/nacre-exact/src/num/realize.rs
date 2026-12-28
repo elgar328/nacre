@@ -16,7 +16,7 @@
 //! the root as a radical's is.
 
 use super::roots::{Place, Q, Stated};
-use super::{Node, NumDef};
+use super::{Held, Node, NumDef};
 use crate::{BigRat, HpBounded, Mag};
 use astro_float::BigFloat;
 use std::collections::HashMap;
@@ -81,13 +81,13 @@ fn hp_root(coeffs: &[NumDef], at: &(BigRat, BigRat), prec: usize) -> Result<HpBo
 fn hp_at(
     e: &NumDef,
     prec: usize,
-    memo: &mut HashMap<*const Node, HpBounded>,
+    memo: &mut HashMap<*const Held, HpBounded>,
 ) -> Result<HpBounded, Miss> {
     let key = Arc::as_ptr(&e.0);
     if let Some(v) = memo.get(&key) {
         return Ok(v.clone());
     }
-    let v = match &*e.0 {
+    let v = match &e.0.node {
         Node::Rat(r) => hp_rat(&r.0, prec)?,
         Node::Add(a, b) => hp_at(a, prec, memo)?.add(&hp_at(b, prec, memo)?, prec),
         Node::Sub(a, b) => hp_at(a, prec, memo)?.sub(&hp_at(b, prec, memo)?, prec),

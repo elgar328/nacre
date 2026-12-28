@@ -49,6 +49,7 @@ mod cylinder;
 mod frame;
 mod isometry;
 mod meet;
+mod memo;
 mod num;
 mod orient;
 mod plane_name;
