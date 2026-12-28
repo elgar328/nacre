@@ -4,6 +4,8 @@
   sample, and a process other than `top` over one core (100%) is a busy machine.
 * `run_logged` runs a command with its output in a file, in its own process group, so an interrupt
   can end the whole tree (cargo, rustc, the test binary) and not only the first process.
+* `calm` makes a command leave part of the machine to its user: it goes behind every ordinary
+  process, and its threads leave four cores.
 * `raise_on_signals` turns SIGTERM, SIGHUP and SIGINT into `Interrupted`, so a tool's cleanup
   runs when it is killed: a `finally` does not run on SIGTERM's default action, and a timed-out
   shell call ends its command with SIGTERM.
@@ -53,6 +55,26 @@ def run_logged(cmd, cwd, out_path, env=None):
         except BaseException:
             end_group(proc)
             raise
+
+
+def calm(cmd, env=None, cores=None, pool=True):
+    """`cmd` at a lower priority and on about `cores - 4` cores: the arguments and environment to run.
+
+    Cargo's jobs take the whole share. A suite's test threads mostly wait on rayon's pool, so two
+    numbers that add up to the share leave much of it idle: on 14 cores the library tests of
+    nacre-ops used 5.4 cores for 260 s at 3 + 7 threads, 8.2 for 175 s at 6 + 8, and 11.4 for
+    156 s at 10 + 10. Three fifths and four fifths of the share are the middle one.
+    A build without rayon has no `pool`, and its test threads take the whole share.
+
+    A number the caller's environment already sets stays. The priority is the child's: a process
+    cannot raise its own again, and the caller may have a timed line to run after this one.
+    """
+    share = max(1, (cores or os.cpu_count() or 1) - 4)
+    env = dict(os.environ if env is None else env)
+    env.setdefault("CARGO_BUILD_JOBS", str(share))
+    env.setdefault("RUST_TEST_THREADS", str(max(1, share * 3 // 5) if pool else share))
+    env.setdefault("RAYON_NUM_THREADS", str(max(1, share * 4 // 5)))
+    return ["nice", "-n", "10", *(["/bin/sh", "-c", cmd] if isinstance(cmd, str) else cmd)], env
 
 
 def end_group(proc):

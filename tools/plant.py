@@ -314,7 +314,8 @@ def plant(root, p, echo=print):
             (root / rel).write_bytes(after)
         echo(common.git(root, "diff", "--stat", "--", *files).rstrip())
         out = j.dir / "run.txt"
-        common.run_logged(p["command"], root, out)
+        command, env = common.calm(p["command"])
+        common.run_logged(command, root, out, env)
         crates = {c for c in (crate_of(root, rel) for rel in files) if c}
         word, detail = verdict(Run(out.read_text(encoding="utf-8", errors="replace"), crates), p["expect"])
     except BaseException:

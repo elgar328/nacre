@@ -18,6 +18,8 @@ the block asks a person to read after a line is read here:
   release `c` rows must equal debug's; and the rows that changed against `prev/` are counted, with
   the commit and diff each was made from.
 * the `cargo tree` line of the serial build: its file must not name `rayon`.
+Every line but release perf runs on part of the machine (`common.calm`), and one that passed is
+written down for the commit hook, which does not run it again on the same content (`passed.py`).
 A check whose line did not run, or did not exit 0, in this call says so -- it reads no older file.
 
 Usage, from anywhere in the repository; a whole gate is minutes (the two suites most of it), so
@@ -38,6 +40,7 @@ from pathlib import Path
 sys.dont_write_bytecode = True
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import common  # noqa: E402
+import passed  # noqa: E402
 
 TEXT_MARK = re.compile(r"\s#\s*\[글\]")
 REDIRECT = re.compile(r"(?<![0-9&])>\s*(\S+)")
@@ -47,8 +50,9 @@ class Line:
     def __init__(self, number, text):
         self.number = number
         self.text = text
+        self.command = text.split(" #", 1)[0].rstrip()
         self.text_only = bool(TEXT_MARK.search(text))
-        targets = REDIRECT.findall(text.split(" #", 1)[0])
+        targets = REDIRECT.findall(self.command)
         self.out = targets[-1] if targets else None
 
     @property
@@ -64,6 +68,10 @@ class Line:
         if "--no-default-features" in self.text:
             return "serial"
         return "debug"
+
+    @property
+    def has_pool(self):
+        return "--no-default-features" not in self.command
 
     @property
     def is_serial_tree(self):
@@ -84,9 +92,10 @@ def gate_lines(overview_text):
         text = raw.strip()
         if not text or text.startswith("#"):
             continue
-        if text.split(" #", 1)[0].rstrip().endswith("\\"):
+        line = Line(len(out) + 1, text)
+        if line.command.endswith("\\"):
             raise ValueError(f"a gate line continues onto the next, which this runner reads as two: {text}")
-        out.append(Line(len(out) + 1, text))
+        out.append(line)
     if not out:
         raise ValueError("the gate block has no command")
     return out
@@ -135,12 +144,17 @@ class Gate:
         with open(self.dir / "summary.txt", "a", encoding="utf-8") as f:
             f.write(message + "\n")
 
-    def run_line(self, line):
+    def run_line(self, line, timed=False):
+        """Run one line. A `timed` one, whose seconds are read, has the machine to itself."""
+        command, env = (line.text, None) if timed else common.calm(line.text, pool=line.has_pool)
+        tree = passed.work_tree(self.root)
         began = time.monotonic()
-        code = common.run_logged(line.text, self.root, self.dir / f"{line.number:02}.txt")
+        code = common.run_logged(command, self.root, self.dir / f"{line.number:02}.txt", env)
         self.log(f"{line.number:02} exit {code:>3} {time.monotonic() - began:7.1f}s  {line.text}")
         if code == 0:
             self.ran_ok.add(line.number)
+            if not passed.note(self.root, tree, line.command):
+                self.log(f"   {passed.MOVED}")
         else:
             self.failed.append(f"{line.number:02} exit {code}")
         return code
@@ -186,6 +200,7 @@ class Gate:
         (self.dir / "summary.txt").write_text("", encoding="utf-8")
         self.log(f"gate at {tree_stamp(self.root)}, {len(chosen)} of {len(lines)} lines")
         blocked = {}
+        timed = {l.number + 1 for l in lines if l.is_top}
         for line in chosen:
             if line.number in blocked:
                 self.log(f"{line.number:02} not run: {blocked[line.number]}  {line.text}")
@@ -193,7 +208,7 @@ class Gate:
                 continue
             if line.census_kind:
                 self.rotate_census(line)
-            self.run_line(line)
+            self.run_line(line, timed=line.number in timed)
             if line.census_kind and line.number in self.ran_ok:
                 (self.dir / f"stamp-{Path(line.out).name}").write_text(tree_stamp(self.root), encoding="utf-8")
             if line.is_top:
