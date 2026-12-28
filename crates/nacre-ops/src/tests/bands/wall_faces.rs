@@ -186,7 +186,7 @@ fn a_wall_face_that_really_crosses_the_bore_builds() {
 /// `r` from the axis, so it touches the bore's lateral along one line. The gate passes
 /// that — what convicts this shape is the *verdict*: cutting the slab away leaves the
 /// material as the **two wedges** between the parabola and the plane, which meet only on the
-/// line, and both are bounded by the same faces so they are one solid. `SelfTouchingResult`.
+/// line, an edge that one solid uses four times: `NonManifoldResultEdge`.
 ///
 /// Its siblings are the control: the same wall with the boss *inside* the plate builds under
 /// `Fuse` and `Common` and only `Cut` pinches, and a boss tangent from **outside** comes back
@@ -216,7 +216,7 @@ fn a_wall_face_tangent_to_the_bore_pinches_under_cut() {
         matches!(
             err,
             BoolError::Rejected {
-                reason: RejectReason::SelfTouchingResult,
+                reason: RejectReason::NonManifoldResultEdge,
                 ..
             }
         ),
@@ -328,14 +328,14 @@ fn the_users_through_stud_gives_three_answers() {
         }
     }
     // Cutting the stud out leaves the two wedges beside the tangent line, meeting only on
-    // it, the whole height of the cube — one solid whose surface touches itself.
+    // it, the whole height of the cube — one solid that uses the line's edge four times.
     let (mut m, a, b) = build();
     let err = crate::boolean(&mut m, BoolKind::Cut, a, b).expect_err("the bore pinches");
     assert!(
         matches!(
             err,
             BoolError::Rejected {
-                reason: RejectReason::SelfTouchingResult,
+                reason: RejectReason::NonManifoldResultEdge,
                 ..
             }
         ),

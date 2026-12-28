@@ -15,7 +15,7 @@
 //! a copy from drifting silently is that **every fixture asserts its own reject reason** — a
 //! drifted fixture then fails loudly instead of quietly re-baselining the table.
 //!
-//! **What this gate does *not* see.** Its population is these fourteen shapes. A guard no fixture
+//! **What this gate does *not* see.** Its population is these fifteen shapes. A guard no fixture
 //! here reaches is not exercised and this stays green — the whole-suite sweep
 //! (`--features reject-trace`, see the module doc) is what covers that, by hand. It also cannot see
 //! a site moving *within* a file, and it does not contain `precision_budget` (a 4200-turn chain) or
@@ -282,7 +282,8 @@ fn cylinder_wall_contact(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError>
 
 /// The tangent wall: the axis sits exactly `r = 0.5` from the `x = 0` wall, so the wall touches
 /// the lateral along one line. The gate passes it; this `Cut` is refused by the
-/// **verdict**, because what it leaves near the line is two wedges of one solid.
+/// **result's edges**: what it leaves near the line is two wedges of one solid, cut from each other
+/// along the line, an edge the solid uses four times.
 fn cylinder_wall_tangent(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
     let a = cuboid(m, [0.0; 3], [2.0; 3]);
     let cyl = cylinder(
@@ -293,6 +294,17 @@ fn cylinder_wall_tangent(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError>
         4.0,
     );
     boolean(m, BoolKind::Cut, a, cyl)
+}
+
+/// A boss on a plate and a block beside it whose wall the boss's side touches along a line, joined by
+/// the plate: near the line the result is the boss and the block alone, no edge on it.
+fn boss_beside_wall(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
+    let plate = cuboid(m, [-3.0, -2.0, -1.0], [3.0, 2.0, 0.0]);
+    let (o, up) = ([-1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+    let boss = cylinder(m, Point3::from_array(o), Vector3::from_array(up), 1.0, 2.0);
+    let a = boolean(m, BoolKind::Fuse, plate, boss)?[0];
+    let block = cuboid(m, [0.0, -1.0, 0.0], [2.0, 1.0, 2.0]);
+    boolean(m, BoolKind::Fuse, a, block)
 }
 
 fn cylinder_oblique(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
@@ -388,7 +400,7 @@ const ENTRY: &str = "crates/nacre-ops/src/boolean.rs";
 const CLOSED_SHELL: &str = "crates/nacre-ops/src/assembly/closed_shell.rs";
 const SELF_TOUCH: &str = "crates/nacre-ops/src/assembly/self_touch.rs";
 
-const CORPUS: [Fixture; 14] = [
+const CORPUS: [Fixture; 15] = [
     Fixture {
         name: "pinched-vertex",
         expect: Some(RejectReason::NonManifoldVertex),
@@ -484,12 +496,19 @@ const CORPUS: [Fixture; 14] = [
     },
     Fixture {
         name: "cylinder-wall-tangent",
-        // The axis exactly r from the wall: a zero-thickness contact along one line, which
-        // `validate` cannot see, which is why the answer is a verdict rather
-        // than a fence. The reason comes from the
-        // assembly, where the grouping can say the two wedges are one body.
-        expect: Some(RejectReason::SelfTouchingResult),
+        // The axis exactly r from the wall: a zero-thickness contact along one line. The reason comes
+        // from the assembly, where the grouping can say the two wedges are one body.
+        expect: Some(RejectReason::NonManifoldResultEdge),
         run: cylinder_wall_tangent,
+        raised: &[("non_manifold_result_edge", None, CLOSED_SHELL)],
+        surfaced: &[("non_manifold_result_edge", None)],
+    },
+    Fixture {
+        name: "boss-beside-wall",
+        // The other pair of regions beside a line of tangency: no edge is on it to count, and
+        // `validate` cannot see it, so a verdict asks whether the two are one body.
+        expect: Some(RejectReason::SelfTouchingResult),
+        run: boss_beside_wall,
         raised: &[("self_touching_result", None, SELF_TOUCH)],
         surfaced: &[("self_touching_result", None)],
     },

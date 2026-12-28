@@ -5,7 +5,7 @@
 //! - a plate less the pin tangent to three of its walls: the material is three lumps, the two
 //!   corners each meeting the rest only along the line where the pin touches a wall;
 //! - the same with a lid fused over the plate, wider than it: the lid joins the three lumps, one
-//!   body whose lines of contact are each an edge four of its faces use;
+//!   body whose lines of contact are each an edge it uses four times;
 //! - the same plate stepped down at its far end, the step's top crossing the lines midway: three
 //!   lumps again;
 //! - a plate less a pin tangent to one wall, the control: the two wedges join round the pin, one
@@ -320,15 +320,16 @@ fn wants(name: &str) -> [Want; 4] {
             none(),
             counted(&[2.0 * PI], &[3]),
         ],
-        // The two wedges beside the line of contact join round the pin: one body touching itself.
+        // The two wedges beside the line of contact join round the pin: one body, the line an edge it
+        // uses four times.
         "a plate and the pin on one of its walls" => [
             counted(&[32.0], &[6]),
-            refused(RejectReason::SelfTouchingResult),
+            refused(RejectReason::NonManifoldResultEdge),
             none(),
             counted(&[2.0 * PI], &[3]),
         ],
         // The lid joins the three lumps over the lines' upper ends: one body whose three lines of
-        // contact are each an edge four of its faces use (OCCT: one solid of twenty faces).
+        // contact are each an edge it uses four times (OCCT: one solid of twenty faces).
         "a lidded plate and the pin on three of its walls" => [
             counted(&[40.0], &[11]),
             refused(RejectReason::NonManifoldResultEdge),
@@ -345,7 +346,7 @@ fn wants(name: &str) -> [Want; 4] {
         ],
         // The block less the slab and the wedge parts along the line, below the slab's top by the
         // knife and above it by the wedge's walls, and joins over the bore: one body touching
-        // itself along the line, which four of its faces use. OCCT 7.9 gives the same volumes for
+        // itself along the line, an edge it uses four times. OCCT 7.9 gives the same volumes for
         // the other three booleans and builds the cut.
         "a bored block and a slab with a wedge beyond its tangent wall" => [
             counted(&[82.0 - 2.0 * PI - 28.0 / 3.0], &[18]),
@@ -354,11 +355,11 @@ fn wants(name: &str) -> [Want; 4] {
             counted(&[28.0 / 3.0], &[10]),
         ],
         // Without the wedge the cusps the slab leaves beside the line join round the bore and above
-        // the slab: one body touching itself along the line. OCCT 7.9 gives the same volumes for
+        // the slab: one body, the line an edge it uses four times. OCCT 7.9 gives the same volumes for
         // the other three booleans and builds the cut.
         "a bored block and a slab beyond its tangent wall" => [
             counted(&[68.0 - 2.0 * PI], &[13]),
-            refused(RejectReason::SelfTouchingResult),
+            refused(RejectReason::NonManifoldResultEdge),
             counted(&[28.0], &[10]),
             counted(&[8.0], &[6]),
         ],

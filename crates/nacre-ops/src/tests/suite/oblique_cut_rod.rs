@@ -607,7 +607,7 @@ fn the_scoreboards_commons_are_what_the_forward_road_builds() {
 /// cylinder gate (`ClassMeet::Undrawable`). Every other cell builds, at its derived volume — a plane
 /// across the axis crossing the slanted rim included, and the wall box that seals the window's rest
 /// into a cavity, in either order — but the windowed rod less a tool touching its window along a
-/// line, which touches itself (`SelfTouchingResult`). That tool is the coaxial bore, and what is
+/// line, which pinches there (`NonManifoldResultEdge`). That tool is the coaxial bore, and what is
 /// left is one body, not two meeting on the line: at the window's height the section alone is the
 /// ring about the bore, cut only where the window takes its side, so the two sides of the line join
 /// round the far side.
@@ -628,8 +628,8 @@ fn a_cut_rod_fed_back_builds_but_where_a_plane_touches_its_slanted_rim() {
             }
             if windowed && tool.touches_window {
                 cells[0][1] = Cell::Refused(
-                    RejectReason::SelfTouchingResult,
-                    "nacre-ops/src/assembly/self_touch.rs",
+                    RejectReason::NonManifoldResultEdge,
+                    "nacre-ops/src/assembly/closed_shell.rs",
                 );
             }
             cells
@@ -671,7 +671,7 @@ fn a_cut_rod_fed_back_builds_but_where_a_plane_touches_its_slanted_rim() {
 /// touches itself; its bore takes a corner off the pin under the plate's top, where the two rims cross.
 #[test]
 fn other_bodies_with_slanted_rims_fed_back() {
-    use RejectReason::{CylinderPairContact, ObliqueCylinderCut, SelfTouchingResult};
+    use RejectReason::{CylinderPairContact, NonManifoldResultEdge, ObliqueCylinderCut};
     let (s3, pi) = (3f64.sqrt(), PI);
     let plate = |m: &mut Model| {
         let p = crate::fixtures::cuboid(m, [-5.0, -5.0, 0.0], [5.0, 5.0, 4.0]);
@@ -779,7 +779,7 @@ fn other_bodies_with_slanted_rims_fed_back() {
                 (
                     Ok(160.0),
                     ones,
-                    Some((BoolKind::Cut, false, SelfTouchingResult)),
+                    Some((BoolKind::Cut, false, NonManifoldResultEdge)),
                 ),
                 (Ok(pi - bitten), pin_through, None),
             ],

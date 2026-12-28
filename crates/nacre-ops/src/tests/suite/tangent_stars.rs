@@ -245,7 +245,7 @@ fn told(kept: &Filled) -> Result<Vec<f64>, Touch> {
 }
 
 /// Run `a op b` and hold it to [`told`]; the touch and the name it is refused by, if it is one.
-/// The lens and the far side alone share no edge; the wedges share one that four faces use where
+/// The lens and the far side alone share no edge; the wedges share one, used four times, where
 /// the line can be drawn, and are one face's where it ends inside the wall.
 fn hold(a: &Stack<'_>, op: Op, b: &Stack<'_>) -> Option<(Touch, RejectReason)> {
     let label = format!("{a:?} {op:?} {b:?}");

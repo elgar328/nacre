@@ -45,7 +45,7 @@ impl<'a> Tangencies<'a> {
 /// and each is an operand's — so with the wall and the cylinder the only surfaces there the
 /// operands hold all four. Where a third surface comes to the line, a half-face of it kept beside
 /// them is an edge of the result, and the structure judges what meets on it: the self-touch check on
-/// the edge and its ends, the shell guard where four faces use it.
+/// the edge and its ends, the shell guard where it is used four times.
 ///
 /// **The gate's rows hold every half-face of a stretch**, though a row is written only for a wall
 /// and a lateral of two solids: two apiece, each half-face of one solid is across the line's other
@@ -204,11 +204,11 @@ pub(crate) fn pinch(kind: BoolKind, sectors: &[(bool, bool); 4]) -> Option<Pinch
 ///
 /// - **The wedges** are both bounded by the wall and by the lateral. The arrangement draws the line
 ///   as an edge where it can (`WorkingCyl::parting` — the wall's knife and the chart's tangent
-///   station), and an edge on the line is the structure's to judge: the wedges are then separate
-///   faces, of two bodies or of one whose edge four faces use. Where the result has no edge on the
-///   line over the whole stretch ([`line_is_an_edge`]) — the knife could not be an edge (it ends
-///   inside the wall face, and the material passes round its end), or the chart could not part the
-///   lateral there — one face still ties the wedges into one component of the result, and the
+///   station), and an edge on the line is the structure's to judge: two uses of it in each of two
+///   bodies, or four in one. Where the result has no edge on the
+///   line over the whole stretch ([`line_is_an_edge`]) — the knife could not be an edge: it ends
+///   inside the wall face, and the material passes round its end — one face still ties the wedges
+///   into one component of the result, and the
 ///   verdict refuses. The knife runs wherever the lateral runs through the line
 ///   (`WorkingCyl::through`); a face that reading misses declines the trace instead.
 /// - **The lens and the far side** are bounded one by the lateral and one by the wall, so no face
@@ -372,8 +372,8 @@ fn one_body(
 /// ([`crate::planes::pieces_cover`]). Where the edges read leave the stretch open and an end could
 /// not be read or compared, the answer hangs on that end: refused as width, the name the
 /// chart gives the same end (`tangent_ends`). Read off the result, after the cleaning pass, not off
-/// what the arrangement drew: a knife the wall's class carried while the chart could not part the
-/// lateral is no edge of the lateral, whatever became of the wall's cells beside it.
+/// what the arrangement drew: a knife the wall's class carried is no edge of its faces where it ends
+/// inside one.
 fn line_is_an_edge(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],

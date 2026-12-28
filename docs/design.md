@@ -2122,7 +2122,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
   (`a_boss_touching_its_flats_rulings_is_refused_by_the_pair_rule`).
   선에서 **끝나는** 접선 면은 접촉이 아니라 간선이다 — 정거장의 스포크(「룰링」).
 - **«갈라진다»가 곧 결함은 아니다** — 판정은 «두 덩이 ∧ 한 출력 솔리드»(`tangency_reject`, `SelfTouchingResult`). 쐐기 둘은
-  그 선의 간선이(`line_is_an_edge`), 렌즈와 먼 쪽은 그 구간 위의 벽 면과 옆면이 한 몸의 면인지가 말한다(`one_body`).
+  그 선이 간선이면(`line_is_an_edge`) 그 간선의 사용 횟수가(`NonManifoldResultEdge`), 렌즈와 먼 쪽은 그 구간 위의 벽 면과 옆면이 한 몸의 면인지가 말한다(`one_body`).
 - **판정의 땅은 벽 평면과 원통이 저마다 그 선의 양쪽에 면을 가진 구간이다 — 어느 솔리드의 면인지는 묻지 않는다**
   (`TangentStretch`). 유효한 솔리드는 한 선을 면 하나로 관통하거나 두 면으로 그 선에서 끝나므로 그 네 반쪽이 거기 있는 면의
   전부이고, 선 둘레의 네 영역(렌즈·쐐기 둘·먼 쪽)을 정한다. 마주 보는 두 영역만 남은 결과도 네 반쪽을 가지니, 다른 구간에서
@@ -2288,7 +2288,7 @@ pad·pocket 은 커널 연산이 아니라 편의 레이어(kit)의 조합이다
 
 - **불리언은 `Vec<Handle<Solid>>` 를 낸다.** 「Cut 두 동강」「엣지 접촉 Fuse」는 전부 정상 결과다. 양수 성분 전부를 각각 솔리드로 방출하고, `Model` 의 `live_solids` 가 그것들을 든다.
 - **manifold 는 솔리드별 판정이다.** 두 솔리드가 공유한 엣지가 compound 수준에서 4면에 닿는 것은 각 솔리드가 2면씩이라 위반이 아니다. 각 솔리드 안의 manifold 전제(엣지당 면 2·Euler)는 그대로다.
-- **non-manifold 솔리드는 지원하지 않는다** — 한 솔리드가 간선 하나를 셋 이상의 면에 쓰면 `NonManifoldResultEdge`(방향은 「불리언 엔진」의 결과 계약). OCCT 는 그 꼴을 한 `MANIFOLD_SOLID_BREP` 으로 짓는다(`tangent_junction.rs` 의 노치 막대).
+- **non-manifold 솔리드는 지원하지 않는다** — 한 솔리드가 간선 하나를 두 번보다 많이 쓰면 `NonManifoldResultEdge`(방향은 「불리언 엔진」의 결과 계약). OCCT 는 그 꼴을 한 `MANIFOLD_SOLID_BREP` 으로 짓는다(`tangent_junction.rs` 의 노치 막대).
 - **솔리드 간 경계 요소 공유는 허용되고 필요하다.** 솔리드들이 정점·엣지·면 Handle 을 공유할 수 있다. 그 공유는 **불리언이 명시적으로 만든다**(전역 자동병합이 아니다) — 아래 「명시 공유」와 같은 메커니즘이다.
 
 ## 회전 지원의 확정 결정

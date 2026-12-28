@@ -665,7 +665,7 @@ fn nameless_classes_beside_world_cylinders() {
             gate: Ok((4, 0, 0, 0)),
             want: [
                 Built(1, bored + tangent_tool - tangent_common),
-                Refused(RejectReason::SelfTouchingResult),
+                Refused(RejectReason::NonManifoldResultEdge),
                 Built(1, tangent_common),
             ],
         },
@@ -954,7 +954,7 @@ fn pivoted_box(m: &mut Model) -> Handle<Solid> {
 /// `cube_band`, and inside the plate by `cube_low`.
 #[test]
 fn an_apart_class_passes_beside_a_recorded_cylinder() {
-    use RejectReason::SelfTouchingResult;
+    use RejectReason::NonManifoldResultEdge;
     let pi = std::f64::consts::PI;
     let bored = 16000.0 - 40.0 * pi;
     let pinned = 16000.0 + 12.0 * pi;
@@ -1025,7 +1025,7 @@ fn an_apart_class_passes_beside_a_recorded_cylinder() {
                 gate: Ok((3, 0, 1, 0)),
                 want: [
                     Built(1, bored + on_bar_tangent.0 - on_bar_tangent.1),
-                    Refused(SelfTouchingResult),
+                    Refused(NonManifoldResultEdge),
                     Built(1, on_bar_tangent.1),
                 ],
             },

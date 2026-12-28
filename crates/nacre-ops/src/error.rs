@@ -150,8 +150,8 @@ pub enum RejectReason {
     //
     // Measured: on a tangent `Cut` the count alone returns `Ok` with `validate` clean and every
     // net silent, which is why the curved witness has a rule of its own. Both stay because each
-    // states a different proposition about one solid's surface: an edge inside a face here, an
-    // edge four faces share there.
+    // states a different proposition about one solid's surface: a touch with no edge of the two
+    // sides' own on it here, an edge used more than twice there.
     //
     // Suggesting a nudge would be guessing at the author's intent, and `crate::BoolReport` already
     // writes the rule this follows: a diagnosis, not a prompt.
@@ -167,9 +167,11 @@ pub enum RejectReason {
     /// line**. Two bodies touching along a line are two valid solids, and the kernel returns them.
     ///
     /// Some touches carry names of their own. Where an edge runs across a plane face from one side
-    /// of its boundary to the other, the face is cut along it, and the touch is the edge four of
-    /// the solid's faces use: [`Self::NonManifoldResultEdge`], whose proposition ("uses an edge
-    /// more than twice") is **false** here. A vertex resting on a cylinder's rim becomes a vertex of
+    /// of its boundary to the other, the face is cut along it; where a flat wall and a side face
+    /// touch along a line and what is kept beside it is the two wedges between them, both faces are
+    /// cut along it. The touch is then an edge the solid uses four times:
+    /// [`Self::NonManifoldResultEdge`], whose proposition ("uses an edge more than twice") is
+    /// **false** here. A vertex resting on a cylinder's rim becomes a vertex of
     /// both faces there, a pinch: [`Self::NonManifoldVertex`]. A face whose own boundary meets
     /// itself is [`Self::FaceBoundsMeet`]. All but the last are `Impossible`.
     ///

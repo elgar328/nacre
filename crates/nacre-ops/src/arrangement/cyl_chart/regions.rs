@@ -144,7 +144,8 @@ pub(crate) struct Across {
 /// **What lies across a cell's two events** — `[west, east]`: every cell of the slab beside whose
 /// side shares more than a point with this one's on the generator between them, and what of this
 /// one's side no cell there shares. A gap whose lines
-/// meet there shares none. Empty with no event, and with one, where the slab runs round to itself.
+/// meet there shares none. With one event the slab runs round to itself, and a cell lies across both
+/// its own sides. Empty with no event.
 pub(crate) fn across(
     chart: &Chart,
     cells: &[Cell],
@@ -154,7 +155,7 @@ pub(crate) fn across(
     cells
         .iter()
         .map(|c| {
-            if ns < 2 {
+            if ns == 0 {
                 return [Vec::new(), Vec::new()];
             }
             let side = |e: usize, slab: usize| {
@@ -244,9 +245,6 @@ pub(crate) fn regions(
     // alone) lies on both its sides.
     let mut kept = vec![false; chart.theta.len()];
     for ci in (0..cells.len()).filter(|&ci| emitted[ci]) {
-        if let [Some(a), Some(b)] = cells[ci].walls {
-            kept[a] |= a == b;
-        }
         for x in &across[ci][1] {
             if let (Some(j), Some(y)) = (x.wall, x.cell) {
                 kept[j] |= emitted[y];
@@ -330,7 +328,7 @@ pub(crate) fn regions(
                 });
             }
             // With one event the slab runs round to where it started: the cell is its own
-            // neighbour on both sides, and no ruling bounds it.
+            // neighbour on both sides, and only a slit there bounds it.
             for (east, side) in [(true, &across[ci][1]), (false, &across[ci][0])] {
                 // **The region ends at an event only on a ruling** — or at the point its gap
                 // pinches to, which needs no edge. An event with no ruling across the gap (a rim

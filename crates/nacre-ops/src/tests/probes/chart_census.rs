@@ -225,7 +225,7 @@ pub(crate) fn census(
                 let in_slab = regions::by_slab(&chart, &cells);
                 let n = chart.events.len();
                 for (c, across) in cells.iter().zip(regions::across(&chart, &cells, &in_slab)) {
-                    for (east, side) in across.iter().enumerate().filter(|_| n > 1) {
+                    for (east, side) in across.iter().enumerate().filter(|_| n > 0) {
                         let e = (c.slab + east) % n;
                         let pinched = chart.height(e, c.lines[0]) == chart.height(e, c.lines[1]);
                         let beside = in_slab[(c.slab + n - 1 + 2 * east) % n][c.gap];

@@ -170,6 +170,47 @@ pub(super) fn result_faces(
     whole.expect("the result's faces").0
 }
 
+/// **A chart with one ruling is cut at its slit** — a rod touching a block's wall its whole height.
+/// The block less the rod keeps the two wedges beside the line, and the bore's face is cut there: one
+/// walk, up one side of the line and down the other, and no cell across it. The part in common is
+/// the rod's, its face running on across the line between two walks round.
+#[test]
+fn a_chart_with_one_ruling_is_cut_at_its_slit() {
+    let block = Prim::Box([0.0; 3], [2.0; 3]);
+    let rod = Prim::Rod([0.5, 1.0, -1.0], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], 0.5, 4.0);
+    for (kind, want, across) in [(BoolKind::Cut, "o", 0), (BoolKind::Common, "+-", 2)] {
+        let mut m = Model::new();
+        let solids = [block, rod].map(|p| p.build(&mut m));
+        let mut setup = plane_index_setup(&m, solids[0], solids[1]).expect("the gate");
+        // What the cut parts at the line is said before the arrangement (`WorkingCyl::parting`).
+        let stretches = crate::assembly::tangent_stretches(&setup.tangencies).expect("one line");
+        if kind == BoolKind::Cut {
+            setup.cyls[0].parting.push(stretches[0].wall);
+        }
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
+        let cyls = &setup.cyls;
+        let (_, curved) = traced(&m, kind, solids, &setup, &jd).expect("traces");
+        let chart = chart_of(&jd, cyls, 0, &curved).expect("a chart");
+        assert_eq!(chart.events.len(), 1, "{kind:?}");
+        let cells = chart.cells();
+        let read = |c| chart.read_cell(&jd, cyls, 0, kind, c, &curved);
+        let reads: Vec<_> = (cells.iter().map(read))
+            .collect::<Result<_, _>>()
+            .expect("the cells read");
+        let found = regions::regions(&jd, &cyls[0].def, kind, &chart, &cells, &reads)
+            .unwrap_or_else(|e| panic!("{kind:?}: {e:?}"));
+        let faces: Vec<String> = found.windings(&chart).iter().map(|w| word(w)).collect();
+        assert_eq!(faces, [want], "{kind:?}");
+        let kept = reads.iter().position(|r| r.emit == Some(true));
+        let kept = kept.expect("a cell is a face");
+        let round = found.neighbours[kept]
+            .iter()
+            .filter(|&&y| y == kept)
+            .count();
+        assert_eq!(round, across, "{kind:?}");
+    }
+}
+
 /// The solids whose lateral faces cross at a stretch of `x`.
 fn crossed_by(x: &LateralCrossing) -> impl Iterator<Item = SolidSide> {
     [SolidSide::A, SolidSide::B]
@@ -1595,7 +1636,7 @@ fn cut_rows() -> Vec<(&'static str, Body, Body)> {
 /// **A plane through the curve cuts it there**: what a boolean builds is what the solids say.
 #[test]
 fn a_curve_a_plane_cuts_is_built() {
-    use RejectReason::{NonManifoldVertex, SelfTouchingResult};
+    use RejectReason::{NonManifoldResultEdge, NonManifoldVertex};
     // What is left meets itself at a point, or along the line the drill touches the cap on.
     let refusals = &[
         ("a flat on an eight, Cut, swapped false", NonManifoldVertex),
@@ -1614,7 +1655,7 @@ fn a_curve_a_plane_cuts_is_built() {
         ),
         (
             "a cap touching a drill, Cut, swapped false",
-            SelfTouchingResult,
+            NonManifoldResultEdge,
         ),
     ];
     let row = |(name, a, b): &(&'static str, Body, Body)| {
