@@ -867,11 +867,11 @@ fn the_mesh_census_is_running() {
 /// the ruling locks a side selector is guarded by the through-boss volume (a global flip passes the
 /// relative locks), but that only works for a sign production *reads*. This label is
 /// `#[cfg(test)]`, so no volume moves whatever it says. Flipping the product turns the check from
-/// every agreement into a contradiction — it has eyes on 97% of the population.
+/// every agreement into a contradiction.
 ///
-/// Measured over the whole binary: **30,010 ruling pieces, 30,010 labelled** (the sense
-/// declines none) · **29,266 agree, 0 contradict, 744 blind**. The blind ones are real and expected —
-/// a boss surrounded by its own plate has that solid's material on *both* sides of the ruling, so
+/// Measured over the whole binary: every ruling piece is labelled (the sense declines none), 96% of
+/// the labels agree and none contradicts. The other 4% are blind, and that is real and expected — a
+/// boss surrounded by its own plate has that solid's material on *both* sides of the ruling, so
 /// the content cannot tell, and only the derivation speaks there.
 #[test]
 fn a_ruling_labels_the_cell_inside_the_cylinder() {
@@ -893,17 +893,16 @@ fn a_ruling_labels_the_cell_inside_the_cylinder() {
     });
     let lab = crate::arrangement::ruling_probe::LABELLED.all();
     let chk = crate::arrangement::ruling_probe::SIDE_CHECK.all();
-    // This boolean's own pieces: the wall boss's chart carries **six** ruling pieces, each
-    // recorded twice because a `debug_assertions` build re-traces the arrangement with reuse off
-    // as a reference. Every one of them is labelled, and the content check decides every one —
-    // this fixture has no blind piece, so the agreement below is not a formality here.
+    // This boolean's own pieces: the wall boss's chart carries **six** ruling pieces. Every one of
+    // them is labelled, and the content check decides every one — this fixture has no blind piece,
+    // so the agreement below is not a formality here.
     let lab_mine = crate::arrangement::ruling_probe::LABELLED.mine();
     let chk_mine = crate::arrangement::ruling_probe::SIDE_CHECK.mine();
-    assert_eq!(lab_mine.len(), 12, "the probe never ran on this fixture");
-    assert_eq!(chk_mine.len(), 12, "the side check ran beside every label");
+    assert_eq!(lab_mine.len(), 6, "the probe never ran on this fixture");
+    assert_eq!(chk_mine.len(), 6, "the side check ran beside every label");
     assert_eq!(
         chk_mine.iter().filter(|c| **c == Some(true)).count(),
-        12,
+        6,
         "the content check decided every one of this fixture's pieces"
     );
     assert!(
@@ -1305,16 +1304,13 @@ fn a_spliced_band_is_cut_across_its_notch() {
         );
         let hits = crate::arrangement::crossing_probe::HITS.mine();
         // **Four** crossings: two cap classes × the wall face's two halves, one ruling each.
-        // The rows are eight, because a `debug_assertions` build re-traces the arrangement with
-        // reuse off as a reference and names each crossing again — so the geometry is counted as
-        // distinct points, which says the same thing in either build.
         let mut points: Vec<[u64; 3]> = hits
             .iter()
             .map(|h| h.point.map(f64::to_bits))
             .collect::<Vec<_>>();
         points.sort_unstable();
         points.dedup();
-        assert_eq!(points.len(), 4, "the probe saw {} crossings", hits.len());
+        assert_eq!((hits.len(), points.len()), (4, 4), "crossings, and points");
         for h in &hits {
             assert!(
                 h.off.iter().all(|&d| d <= 1e-9),

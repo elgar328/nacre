@@ -41,8 +41,8 @@
 //!     | grep '^RAISE ' | sort | uniq -c | sort -rn
 //!   ```
 //!
-//! **Raise *counts* are not stable; the *sets* are.** `debug` runs every traced boolean twice
-//! (`arrangement`'s `#[cfg(debug_assertions)]` reference run), and `parallel` evaluates the
+//! **Raise *counts* are not stable; the *sets* are.** `debug` runs a boolean that reuse
+//! had a hand in twice (`arrangement`'s `#[cfg(debug_assertions)]` reference run), and `parallel` evaluates the
 //! remaining items of a failing map while `serial` stops at the first
 //! (`crate::par::try_map_range`). Surfacing is unaffected: the refusal is chosen by index
 //! (`try_map_range`'s **lowest-index** error), so *which* reason comes back is

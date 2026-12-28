@@ -30,6 +30,7 @@ pub(crate) fn trace_result_faces_full_for_test(
         crate::reuse::ClassReuse::Proved,
         trace_in,
     )
+    .map(|(faces, curved, _)| (faces, curved))
 }
 
 /// Per `(cylinder class, plane class)`, that whole circle's [`DiskLabel`] — see the band pass.
@@ -686,6 +687,10 @@ fn fixed_point<S>(
 ///
 /// Classes are visited in order, so the faces are produced in a sequence that is a function of the
 /// input — which is what keeps `assemble_fuse_cut`'s handle minting replayable.
+///
+/// The last value says whether any class was planned otherwise than
+/// [`Arrange`](crate::reuse::ClassPlan::Arrange) — whether a run with
+/// [`ClassReuse::Off`](crate::reuse::ClassReuse::Off) would take another route.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn trace_result_faces(
     model: &Model,
@@ -700,7 +705,7 @@ pub(super) fn trace_result_faces(
     class_owner: &[Option<SolidSide>],
     reuse: crate::reuse::ClassReuse,
     trace_in: &combinatorics::TraceInput,
-) -> Result<(Vec<LocalFace>, Curved), BoolError> {
+) -> Result<(Vec<LocalFace>, Curved, bool), BoolError> {
     let planes = jd.planes;
     let mut local_faces: Vec<LocalFace> = Vec::new();
 
@@ -829,7 +834,8 @@ pub(super) fn trace_result_faces(
             curved.rulings.entry(cyl).or_default().push(r);
         }
     }
-    Ok((local_faces, curved))
+    let reused = plans.iter().any(|p| *p != crate::reuse::ClassPlan::Arrange);
+    Ok((local_faces, curved, reused))
 }
 
 #[cfg(test)]

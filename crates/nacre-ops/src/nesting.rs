@@ -709,9 +709,8 @@ pub(crate) enum Route {
 /// **A row is not a population, and for two reasons — both measured.**
 /// 1. **Most rows are about questions no witness was asked for.** This pushes from
 ///    [`cell_in_cell`], which answers by [`Route`]: a shared node, two disks, or the engine.
-///    Sampled over the lib suite at the moment the 28,000th engine question ran, the adapter had
-///    been entered **189,662** times — so roughly **six of every seven rows** (85%) describe an
-///    offer nobody read. Filter on [`Row::route`] before counting anything, and never read a raw
+///    Over the lib suite 84% of the questions are answered by one of the first two, so roughly
+///    **five of every six rows** describe an offer nobody read. Filter on [`Row::route`] before counting anything, and never read a raw
 ///    row count as a population (the rule `reject_census` states for raises, one layer in).
 /// 2. **The merge road is invisible.** `boolean` calls [`cell_inside`] directly, so those
 ///    questions never pass here at all — sampled at **~1% of engine questions in the lib suite and

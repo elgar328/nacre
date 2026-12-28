@@ -517,7 +517,7 @@ pub(crate) fn boolean(
         );
         // `disk_labels`: per (cylinder class, plane class), the four bits of that circle's disk
         // cell — what the band pass reads instead of casting a witness ray.
-        let (faces, curved) = trace_result_faces(
+        let (faces, curved, _reused) = trace_result_faces(
             model,
             kind,
             a,
@@ -531,22 +531,26 @@ pub(crate) fn boolean(
             crate::reuse::ClassReuse::Proved,
             &trace_in,
         )?;
-        // **Every debug run answers the same boolean twice and requires the same answer.**
+        // **A debug build answers a boolean twice when reuse had a hand in it, and requires the
+        // same answer.**
         //
         // Both runs trace and split every class (pass A does not read the plans), so they build
         // the same alias table and the same splits and part only in pass B: under
         // `ClassReuse::Proved` a class `reuse::class_plans` proves the other operand cannot reach
         // is restated by `reuse::pass_through`, or emits nothing (`ClassPlan::Empty`); under
         // `ClassReuse::Off` every class is arranged. That the restatement is the face list the
-        // arrangement would emit is an argument, so it is checked rather than believed. A cylinder
-        // in the operands turns reuse off inside `trace_result_faces`, so there the two runs are
-        // one route. The check runs only when the reused run answers: its reject leaves through
-        // the `?` above.
+        // arrangement would emit is an argument, so it is checked rather than believed. Where every
+        // class was planned `ClassPlan::Arrange` — always, with a cylinder in the operands — the
+        // two runs are one computation and the second says nothing. That one input gives one
+        // model is the replay contract's to check (`tests/invariants/replay.rs`). The check runs
+        // only when the reused run answers: its reject leaves through the `?` above.
         //
         // The reference gets its own `Notes`: evidence is a side effect `undecided_reject` reads,
         // and a second run must not double it.
         #[cfg(debug_assertions)]
-        {
+        if _reused {
+            #[cfg(test)]
+            reference_probe::RAN.push(());
             let plain_notes = Notes::new();
             let plain_jd = Judge::new(&geom, standard, &plain_notes).stating(&points);
             let plain_in = combinatorics::trace_input(
@@ -576,7 +580,7 @@ pub(crate) fn boolean(
                 // **Faces only.** The disk labels are the same arrangement's product, so
                 // comparing them would widen this differential's proposition ("reuse does not
                 // change the faces") into one it was not built to make.
-                Ok((p, _)) => assert_eq!(
+                Ok((p, ..)) => assert_eq!(
                     crate::reuse::canonical(&faces),
                     crate::reuse::canonical(p),
                     "reuse changed the faces this boolean emits"
@@ -631,6 +635,12 @@ fn undecided_reject(notes: &Notes) -> Result<(), BoolError> {
         }
     }
     Ok(())
+}
+
+/// One row per boolean whose reuse-off reference ran.
+#[cfg(all(test, debug_assertions))]
+pub(crate) mod reference_probe {
+    pub(crate) static RAN: crate::ledger::Ledger<()> = crate::ledger::Ledger::new();
 }
 
 #[cfg(test)]

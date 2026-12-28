@@ -2002,3 +2002,131 @@ fn a_datum_naming_vertices_survives_a_session_that_rejected() {
     let once = replay(&log).expect("the log replays");
     assert_same_arena(&once, &m, "replay(log) vs the session that rejected");
 }
+
+/// A model and the log that built it, grown together.
+struct Session {
+    m: Model,
+    log: Vec<Operation>,
+}
+
+impl Session {
+    fn extrude(&mut self, axis: Axis, profile: Profile2d, dist: f64) -> Handle<Solid> {
+        let frame = SketchFrame::world(&self.m, axis);
+        let op = Operation::Extrude {
+            frame,
+            profile,
+            dist,
+        };
+        let OpOutput::Extrude { solid, .. } = apply(&mut self.m, &op).expect("an extrude") else {
+            unreachable!()
+        };
+        self.log.push(op);
+        solid
+    }
+
+    fn boolean(&mut self, kind: BoolKind, a: Handle<Solid>, b: Handle<Solid>) -> Handle<Solid> {
+        let op = Operation::Boolean { kind, a, b };
+        let OpOutput::Boolean { solids } = apply(&mut self.m, &op).expect("a boolean") else {
+            unreachable!()
+        };
+        self.log.push(op);
+        solids[0]
+    }
+}
+
+/// **A corner that several names state gets the same name every time.** The arrangement keeps one
+/// name of each corner and the arena records it, so a choice that is not a function of the corner
+/// makes a second model out of the same log. Two ways a corner on a cylinder has several pierce
+/// names, each against a half cylinder of radius 5 — and against a prism with an edge where that
+/// ruling is and a corner where the wedge meets the rim, so the same corners are named by three
+/// planes:
+///
+/// - **along a ruling** — the prism has a wall that ends on, touches or cuts the cylinder at the
+///   ruling the flat face ends on, so three or more planes pass that ruling;
+/// - **at a point of the rim** — the wedge's two slanted walls cross the cap in two lines that meet
+///   on the rim, so no two of the three planes share a line and only the point is common.
+#[test]
+fn a_corner_with_several_names_replays() {
+    let half_disk = || {
+        let int = |c: [i128; 2]| c.map(Rat::from_int);
+        let arc = nacre_ops::Edge2d::Arc {
+            center: int([0, 0]).map(Into::into),
+            r2: Rat::from_int(25).into(),
+            ccw: true,
+        };
+        let ends = vec![int([5, 0]), int([-5, 0])];
+        let ring = nacre_ops::Ring2d::new(ends, vec![arc, nacre_ops::Edge2d::Line]);
+        nacre_ops::from_paths(vec![ring.expect("a half disk")])
+            .expect("one profile")
+            .remove(0)
+    };
+    let polygon = |corners: &[[f64; 2]]| {
+        let corners = corners.iter().map(|&p| Point2::from_array(p)).collect();
+        Profile2d::polygon(corners).expect("a fair polygon")
+    };
+    let prism = |height: f64, corners: &'static [[f64; 2]]| {
+        move |s: &mut Session| s.extrude(Axis::Z, polygon(corners), height)
+    };
+    // `x = 1 + z/5` and `y = 2 + z/5` meet the cap `z = 10` at `(3, 4)`.
+    let wedge = |x: &'static [[f64; 2]], y: &'static [[f64; 2]]| {
+        move |s: &mut Session| {
+            let along_y = s.extrude(Axis::Y, polygon(x), 9.0);
+            let along_x = s.extrude(Axis::X, polygon(y), 9.0);
+            s.boolean(BoolKind::Common, along_y, along_x)
+        }
+    };
+    const X_ABOVE: &[[f64; 2]] = &[[5.0, 2.0], [15.0, 4.0], [15.0, 8.0], [5.0, 8.0]];
+    const X_BELOW: &[[f64; 2]] = &[[5.0, 1.0], [15.0, 1.0], [15.0, 4.0], [5.0, 2.0]];
+    const Y_ABOVE: &[[f64; 2]] = &[[3.0, 5.0], [8.0, 5.0], [8.0, 15.0], [5.0, 15.0]];
+    const Y_BELOW: &[[f64; 2]] = &[[1.0, 5.0], [3.0, 5.0], [5.0, 15.0], [1.0, 15.0]];
+    type Tool<'a> = (&'a str, &'a dyn Fn(&mut Session) -> Handle<Solid>);
+    let tools: &[Tool<'_>] = &[
+        (
+            "a wall touching along the ruling",
+            &prism(5.0, &[[-9.0, -9.0], [5.0, -9.0], [5.0, 2.0], [-9.0, 2.0]]),
+        ),
+        (
+            "a wall ending on the ruling",
+            &prism(10.0, &[[-9.0, 0.0], [5.0, 0.0], [5.0, 2.0], [-9.0, 2.0]]),
+        ),
+        (
+            "a triangle with a corner on the ruling",
+            &prism(5.0, &[[5.0, 0.0], [5.0, 9.0], [-4.0, 9.0]]),
+        ),
+        (
+            "the same corner, both walls slanted",
+            &prism(10.0, &[[5.0, 0.0], [9.0, 9.0], [-4.0, 9.0]]),
+        ),
+        ("a wedge outside the rim", &wedge(X_ABOVE, Y_ABOVE)),
+        ("a wedge inside the rim", &wedge(X_BELOW, Y_BELOW)),
+        ("a wedge across the rim, up", &wedge(X_ABOVE, Y_BELOW)),
+        ("a wedge across the rim, down", &wedge(X_BELOW, Y_ABOVE)),
+    ];
+    let bodies: [(&str, &dyn Fn() -> Profile2d); 2] = [
+        ("half cylinder", &half_disk),
+        ("prism", &|| polygon(&[[-5.0, 0.0], [5.0, 0.0], [3.0, 4.0]])),
+    ];
+    for ((what, body), (name, tool)) in bodies
+        .iter()
+        .flat_map(|b| tools.iter().map(move |t| (b, t)))
+    {
+        for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
+            for swapped in [false, true] {
+                let mut s = Session {
+                    m: Model::new(),
+                    log: Vec::new(),
+                };
+                let body = s.extrude(Axis::Z, body(), 10.0);
+                let tool = tool(&mut s);
+                let (a, b) = if swapped { (tool, body) } else { (body, tool) };
+                s.boolean(kind, a, b);
+                let replayed = replay(&s.log).expect("the log replays");
+                assert_same_arena(
+                    &replayed,
+                    &s.m,
+                    &format!("{what}, {name}, {kind:?}, swapped = {swapped}"),
+                );
+            }
+        }
+    }
+}

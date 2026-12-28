@@ -1671,17 +1671,17 @@ fn a_ring_with_no_three_plane_corner_is_answered_by_the_witnesses_it_has() {
     // The negative control: the instrument must *see* the failing shape, or its zeros mean
     // nothing. A ring with no three-plane name, asked against a disk.
     // `route` first. A row from the shared-node or two-radii road
-    // describes an offer nobody read, and 85% of the rows are of that kind.
+    // describes an offer nobody read, and most of the rows are of that kind.
     let nameless_vs_disk: Vec<_> = rows
         .iter()
         .filter(|r| r.route == nesting::Route::Engine && !r.a_disk && r.named == 0 && r.b_disk)
         .collect();
-    // Counted on this boolean's own questions (224 of them): 24 ask the cap ring — which has
+    // Counted on this boolean's own questions (112 of them): 12 ask the cap ring — which has
     // no three-plane corner — against a disk. That the shape is reached at all is the negative
-    // control; how the 24 divide among the plate's four bores is not a claim this makes.
+    // control; how the 12 divide among the plate's four bores is not a claim this makes.
     assert_eq!(
         nameless_vs_disk.len(),
-        24,
+        12,
         "the audit must see the ring that has no three-plane corner asked against a disk: {rows:?}"
     );
     // And those rings do have exact witnesses — of a kind this arm does not ask for.
@@ -1705,7 +1705,7 @@ fn a_ring_with_no_three_plane_corner_is_answered_by_the_witnesses_it_has() {
         .iter()
         .filter(|r| r.route == nesting::Route::Engine && r.a_disk)
         .collect();
-    assert_eq!(disks.len(), 40, "the plate's bores ask as disks: {rows:?}");
+    assert_eq!(disks.len(), 20, "the plate's bores ask as disks: {rows:?}");
     for r in &disks {
         assert_eq!(r.rim, 4, "a disk offers its four rim witnesses: {r:?}");
     }

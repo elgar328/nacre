@@ -194,10 +194,8 @@ fn a_holed_laterals_ruling_grazes_where_the_hole_is() {
             "a carved ruling came out as {kinds:?}"
         );
     }
-    // Both rulings are carved, not just one: the hole has a vertical edge on each. A floor,
-    // not a count: a `debug_assertions` build traces the arrangement twice (the reuse-off
-    // reference).
-    assert!(carved.len() >= 2, "only {} ruling carved", carved.len());
+    // Both rulings are carved, not just one: the hole has a vertical edge on each.
+    assert_eq!(carved.len(), 2, "the rulings carved");
     // **And which side the face occupies, against the fixture's own geometry.** The buried
     // half of the boss is the `y > 0` one, so along the hole's vertical edges the lateral survives
     // at `y < 0` — the stored-normal side exactly when that normal points at `−y`. Flipping any

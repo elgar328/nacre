@@ -34,8 +34,9 @@ use std::collections::HashMap;
 
 /// Whether a boolean may take the shortcut this module exists for.
 ///
-/// **`Off` is not a fallback, it is the reference.** Debug builds run the boolean both ways and
-/// require the same plane faces. Both routes trace every class, so what the comparison sees is
+/// **`Off` is not a fallback, it is the reference.** Where `Proved` planned any class otherwise
+/// than [`ClassPlan::Arrange`], a debug build runs the boolean both ways and requires the same
+/// plane faces. Both routes trace every class, so what the comparison sees is
 /// exactly what the shortcut changes: the faces of a class it restates or empties instead of
 /// arranging. Keeping the switch permanent means the shortcut stays falsifiable after the engine
 /// around it moves on.
@@ -290,8 +291,9 @@ impl VertexClasses {
 /// One element of a canonicalized bound: a node's name, or the class a curved bound is.
 ///
 /// **The vessel is wide rather than refusing.** The differential's job is to *separate*
-/// faces the two routes could disagree about, so a pierce node needs a spelling here — declining
-/// would silently stop covering every face that contains one.
+/// faces the two routes could disagree about, so a pierce node has a spelling here even though no
+/// input with a cylinder is reused — declining would leave such a face silently uncovered if one
+/// were.
 /// Being an enum also means **no `usize::MAX` sentinels** for a circle and a rim:
 /// those exist only when the vessel is a triple, which is the same
 /// defect one layer down.

@@ -280,3 +280,54 @@ fn a_ring_through_its_smallest_node_twice_has_one_spelling() {
     assert_eq!(canonical_ring(&[m, a, m, b]), canonical_ring(&[m, b, m, a]));
     assert_eq!(canonical_ring(&[m, a, m, b])[1], CanonNode::of(a));
 }
+
+/// **The reuse-off reference runs exactly where reuse had a hand in the boolean** — a class
+/// proved out of the other operand's reach, restated (Fuse, Cut) or emitting nothing (Common, whose
+/// plans hold no `PassThrough`, only `Empty`). It does not run where every class is arranged — two
+/// boxes on the same planes, a cylinder in the operands: there the second run would be the first
+/// again, and most of what the debug suite costs.
+#[cfg(debug_assertions)]
+#[test]
+fn the_reference_runs_where_reuse_had_a_hand() {
+    let runs = |kind, build: fn(&mut Model) -> [Handle<Solid>; 2]| {
+        let ran = &crate::arrangement::reference_probe::RAN;
+        let mut m = Model::new();
+        let [a, b] = build(&mut m);
+        let before = ran.mine_len();
+        crate::ledger::owned(|| crate::boolean(&mut m, kind, a, b)).expect("builds");
+        ran.mine_len() - before
+    };
+    let kinds = [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common];
+    assert_eq!(
+        kinds.map(|k| runs(k, |m| [
+            crate::fixtures::cuboid(m, [0.0; 3], [2.0; 3]),
+            crate::fixtures::cuboid(m, [1.0; 3], [3.0; 3]),
+        ])),
+        [1; 3],
+        "overlapping boxes: the far planes of each are out of the other's reach"
+    );
+    assert_eq!(
+        runs(BoolKind::Fuse, |m| [
+            crate::fixtures::cuboid(m, [0.0; 3], [2.0; 3]),
+            crate::fixtures::cuboid(m, [0.0; 3], [2.0; 3]),
+        ]),
+        0,
+        "one box twice: both operands have a face on every plane"
+    );
+    assert_eq!(
+        kinds.map(|k| runs(k, |m| [
+            crate::fixtures::cuboid(m, [0.0; 3], [12.0, 4.0, 2.0]),
+            crate::fixtures::cylinder_with_seam(
+                m,
+                Point3::from_array([2.0, 2.0, -1.0]),
+                Vector3::from_array([0.0, 0.0, 1.0]),
+                Vector3::from_array([0.0, -1.0, 0.0]),
+                0.5,
+                4.0,
+            )
+            .solid,
+        ])),
+        [0; 3],
+        "a cylinder turns reuse off"
+    );
+}

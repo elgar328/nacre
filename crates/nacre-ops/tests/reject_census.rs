@@ -646,7 +646,7 @@ fn the_reject_census() {
     // Assertion 4: **the fold's truth is one site, the whole-result judgement.** The merge threads
     // the pinching group by the cyclic order at its pinch, and `self_touch_reject`, which runs
     // before minting, names the shape. Distinct *sites*, not raise counts: counts move with the
-    // build (`debug` re-runs every traced boolean, `parallel` evaluates the classes a failing input
+    // build (`debug` re-runs a boolean with a reused class, `parallel` evaluates the classes a failing input
     // would have skipped), and the claim is about how many guards speak, not how often.
     assert_eq!(
         by("fold-45").distinct_sites("self_touching_result"),

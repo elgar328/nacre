@@ -56,7 +56,7 @@ fn the_production_road_survives_a_cylinder() {
         &plane_ix,
         &cyls,
     );
-    let (faces, _) = trace_result_faces(
+    let (faces, ..) = trace_result_faces(
         &m,
         BoolKind::Cut,
         a,
