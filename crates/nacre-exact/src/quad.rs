@@ -1185,7 +1185,23 @@ fn plane_plane_cylinder_uncached(
         let cols: [V3; 3] = core::array::from_fn(|j| if j == k { rhs } else { col(j) });
         *out = rat_div(det3(&cols[0], &cols[1], &cols[2])?, det)?;
     }
-    let line = MeetLine { base, dir: l };
+    line_cylinder(&base, &l, (origin, dir, r2))
+}
+
+/// **Where the line `base + s·along` meets a cylinder's lateral surface** — what
+/// [`plane_plane_cylinder`] answers for two planes, of a line in hand. The cylinder is its axis (a
+/// point and a direction) and its squared radius. `None` means checked-`Rat` overflow.
+#[doc(hidden)]
+pub fn line_cylinder(
+    base: &V3,
+    along: &V3,
+    (origin, dir, r2): (&V3, &V3, &BigRat),
+) -> Option<CylinderMeet> {
+    let zero = Rat::from_int(0);
+    let line = MeetLine {
+        base: *base,
+        dir: *along,
+    };
     let [a, b, c] = line_cylinder_quadratic(&line, origin, dir, r2)?;
 
     if a == zero {

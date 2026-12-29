@@ -651,3 +651,98 @@ fn a_box_is_on_a_plane_only_through_its_carriers() {
         "no carrier names x = 1, though the box reaches it"
     );
 }
+
+/// **A vertex's point is read off whatever names it** — three planes, two planes and a cylinder, a
+/// plane and two cylinders — and it is the point the vertex was realized at. The body: a shaft of radius
+/// 5 with a block's corner standing out of it, drilled along `x` and cut flat at `y = 1`.
+#[test]
+fn a_vertex_states_the_point_it_stands_at() {
+    use crate::BoolKind::{Cut, Fuse};
+    use nacre_math::Vector3;
+    let mut m = Model::new();
+    let rod = |m: &mut Model, o: [f64; 3], a: [f64; 3], e: [f64; 3], r: f64, h: f64| {
+        let [a, e] = [a, e].map(Vector3::from_array);
+        crate::fixtures::cylinder_with_seam(m, Point3::from_array(o), a, e, r, h).solid
+    };
+    let up = [0.0, 0.0, 1.0];
+    let shaft = rod(&mut m, [0.0, 0.0, -20.0], up, [0.0, -1.0, 0.0], 5.0, 40.0);
+    let hole = rod(&mut m, [-9.0, 0.0, 0.0], [1.0, 0.0, 0.0], up, 2.0, 18.0);
+    let corner = crate::fixtures::cuboid(&mut m, [0.0, -8.0, 5.0], [8.0, 0.0, 9.0]);
+    let above = crate::fixtures::cuboid(&mut m, [-9.0, 1.0, -21.0], [9.0, 9.0, 21.0]);
+    let mut s = shaft;
+    for (kind, tool) in [(Fuse, corner), (Cut, hole), (Cut, above)] {
+        s = crate::boolean(&mut m, kind, s, tool).expect("built")[0];
+    }
+    let mut named = [0; 3];
+    for &f in &m.shell(m.solid(s).outer).faces {
+        let f = m.face(f);
+        for he in std::iter::once(&f.outer)
+            .chain(&f.inner)
+            .flat_map(|l| &l.half_edges)
+        {
+            for v in m.edge(he.edge).vertices {
+                named[match m.vertex(v) {
+                    Vertex::ThreePlane(_) => 0,
+                    Vertex::Pierce { .. } => 1,
+                    Vertex::CylinderPair { .. } => 2,
+                    other => panic!("no such corner here: {other:?}"),
+                }] += 1;
+                let (at, stands) = (point_of(&m, v).expect("stated"), m.vertex_point(v));
+                let at = Point3::from_array(at.map(|x| x.nearest_f64().expect("a figure")));
+                assert!(
+                    (at - stands).norm() < 1e-12,
+                    "{:?}: {at:?} vs {stands:?}",
+                    m.vertex(v)
+                );
+            }
+        }
+    }
+    assert!(
+        named.iter().all(|&n| n > 0),
+        "every kind of name: {named:?}"
+    );
+}
+
+/// **A corner on the line a plane touches a cylinder along is a root of that line**, whichever of the
+/// two cylinders is named first. A shaft of radius 5 with its corner `[0, 5] × [−5, 0]` filled, drilled
+/// along `x`: the hole's circle on the wall `x = 5` ends on the line at `(5, 0, ±2)`.
+#[test]
+fn a_corner_on_a_touched_line_is_read_from_either_cylinder() {
+    use crate::BoolKind::{Cut, Fuse};
+    use nacre_math::Vector3;
+    let mut m = Model::new();
+    let rod = |m: &mut Model, o: [f64; 3], a: [f64; 3], e: [f64; 3], r: f64, h: f64| {
+        let [a, e] = [a, e].map(Vector3::from_array);
+        crate::fixtures::cylinder_with_seam(m, Point3::from_array(o), a, e, r, h).solid
+    };
+    let up = [0.0, 0.0, 1.0];
+    let shaft = rod(&mut m, [0.0, 0.0, -20.0], up, [0.0, -1.0, 0.0], 5.0, 40.0);
+    let hole = rod(&mut m, [-9.0, 0.0, 0.0], [1.0, 0.0, 0.0], up, 2.0, 18.0);
+    let corner = crate::fixtures::cuboid(&mut m, [0.0, -5.0, -20.0], [5.0, 0.0, 20.0]);
+    let s = crate::boolean(&mut m, Fuse, shaft, corner).expect("filled")[0];
+    let s = crate::boolean(&mut m, Cut, s, hole).expect("drilled")[0];
+    let (plane, cylinders) = m
+        .shell(m.solid(s).outer)
+        .faces
+        .iter()
+        .flat_map(|&f| m.face(f).outer.half_edges.iter())
+        .flat_map(|he| m.edge(he.edge).vertices)
+        .find_map(|v| match *m.vertex(v) {
+            Vertex::CylinderPair {
+                plane, cylinders, ..
+            } if m.vertex_point(v).as_array()[0] == 5.0 => Some((plane, cylinders)),
+            _ => None,
+        })
+        .expect("a corner on the line");
+    let [a, b] = cylinders;
+    for named in [[a, b], [b, a]] {
+        let mut at: Vec<[Rat; 3]> = (0..2)
+            .map(|rank| {
+                let (line, s) = pair_on(&m, plane, named, rank).expect("on the line");
+                line.point_at(s.as_rat().expect("rational")).expect("fits")
+            })
+            .collect();
+        at.sort();
+        assert_eq!(at, [-2, 2].map(|z| [q(5, 1), q(0, 1), q(z, 1)]));
+    }
+}

@@ -700,9 +700,9 @@ fn curved_wall(
             // line where the end is a corner on three planes, named by the pair its definition
             // chose — does not enter.
             //
-            // Two sections that cross somewhere are compared on a generator, which a model vertex
-            // does not carry here; the boundary is then read as curved (`curved`), as it is where
-            // an end has no section or the two stand level (two ends of an edge are two points).
+            // Two sections that cross somewhere stand in one order on this ruling, whose generator the
+            // corner gives. An end with no section, or two that stand level (two ends of an edge are
+            // two points), reads the boundary as curved (`curved`).
             let [v0, v1] = edge.vertices;
             let (w0, w1) = (
                 section(v0).ok_or_else(curved)?,
@@ -712,7 +712,7 @@ fn curved_wall(
                 &w1,
                 &w0,
                 &def,
-                None,
+                Some((&at.0, &at.1)),
                 nacre_exact::quad::Toward::At,
             ) {
                 Some(nacre_exact::quad::SectionOrder::Ordered(core::cmp::Ordering::Greater)) => {

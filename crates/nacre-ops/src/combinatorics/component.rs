@@ -97,13 +97,8 @@ impl PieceBranch {
         &self,
         at: &nacre_exact::cylinder_pair::Ruling,
     ) -> Result<ArcSpan, RejectReason> {
-        let ends = match &self.ends {
-            None => return Ok(ArcSpan::Inside),
-            Some([lo, hi]) if lo.about_seam(hi).is_eq() => ArcEnds::Closed(lo),
-            Some([lo, hi]) => ArcEnds::Open(lo, hi),
-        };
         // The order always answers, so a missing span is an arc of none, which no branch is over.
-        span_about_seam(ends, at, |p, q| Some(p.about_seam(q)))
+        crate::planes::over_rulings(self.ends.as_ref(), at)
             .ok_or(RejectReason::CylinderStagesDisagree)
     }
 }

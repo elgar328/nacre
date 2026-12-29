@@ -257,7 +257,10 @@ fn the_rows_witness_is_the_first_piece_the_line_runs_through() {
         contact: pieces.iter().map(|p| p.0).collect(),
         sides: pieces.iter().map(|p| p.1).collect(),
     };
-    let (first, second) = ([z(0), z(4)], [z(4), z(8)]);
+    let (first, second) = ([q(0), q(4)], [q(4), q(8)]);
+    let row_witness =
+        |x: &[([QuadVal; 2], LineContact)]| row_witness(x).map(|(s, m)| (format!("{s:?}"), m));
+    let name = |s: [QuadVal; 2]| format!("{s:?}");
     assert_eq!(
         row_witness(&[
             (first, contact(&[([q(0), q(1)], along)])),
@@ -266,7 +269,7 @@ fn the_rows_witness_is_the_first_piece_the_line_runs_through() {
                 contact(&[([q(4), q(5)], along), ([q(6), q(7)], through)])
             ),
         ]),
-        Some((second, Some(r(13, 2)))),
+        Some((name(second), Some(r(13, 2)))),
         "a through piece in a later stretch"
     );
     assert_eq!(
@@ -277,7 +280,7 @@ fn the_rows_witness_is_the_first_piece_the_line_runs_through() {
                 contact(&[([q(4), q(5)], along), ([q(6), q(7)], along)])
             ),
         ]),
-        Some((second, Some(r(9, 2)))),
+        Some((name(second), Some(r(9, 2)))),
         "nothing through, an empty stretch passed over"
     );
     let irrational = QuadVal::new(z(2), r(1, 4), z(2)).expect("2 + √2/4");
@@ -286,23 +289,20 @@ fn the_rows_witness_is_the_first_piece_the_line_runs_through() {
             first,
             contact(&[([q(0), q(1)], along), ([q(2), irrational], through)])
         )]),
-        Some((first, None)),
+        Some((name(first), None)),
         "an irrational through piece"
     );
     assert_eq!(row_witness(&[(first, contact(&[]))]), None, "no piece");
 }
 
 /// **A wall face the footprint reader cannot spell rides its tangency row with its own refusal,
-/// and the gate reaches that row only when the class's first face is another.** The D rod and the
-/// slab of `d_rod_on_a_slab_bitten_aslant`, against the class `x = 1` and the rod's cylinder: the
-/// gate's two readers of the class raise the very same value — [`face_clears_footprint`]'s
-/// `CurvedOperandBoundary`, with no place — whichever reaches the slab's face, so the boolean's
-/// answer cannot say which did, and each is asked here directly (the row builder is a pure
-/// function of the setup, as [`the_tangent_wall_states_itself_exactly`] says).
+/// whichever operand it is of.** The D rod and the slab of `d_rod_on_a_slab_bitten_aslant`, against
+/// the class `x = 1` and the rod's cylinder: the gate's two readers of the class are asked here
+/// directly (the row builder is a pure function of the setup, as
+/// [`the_tangent_wall_states_itself_exactly`] says).
 ///
-/// - [`wall_faces_clear`] stops at the class's first face that does not clear: with the rod first
-///   that is the rod's own flat (`Ok(false)`, the class is read row by row), with the slab first it
-///   is the slab's face, whose refusal it raises.
+/// - [`wall_faces_clear`] finds the rod's own flat not clear (`Ok(false)`, the class is read row by
+///   row), before the slab's unread face or after it; with that face alone it raises the refusal.
 /// - [`tangency_rows`] writes one row for the slab's face against the rod's lateral in either
 ///   order: it carries that refusal, and its stretches through the line are not read (`None`) —
 ///   an unread face is unknown, not innocent.
@@ -344,32 +344,42 @@ fn an_unread_wall_face_rides_its_tangency_row() {
         };
         let order = if rod_first { "rod first" } else { "slab first" };
         let spans = lateral_spans(&setup.planes, &setup.plane_ix, ci);
-        let class_wide = wall_faces_clear(
-            &PaidVertices::default(),
-            &m,
-            &setup.planes,
-            &setup.plane_ix,
-            c,
-            &coeffs,
-            &def.origin(),
-            &def.dir(),
-            def.r2(),
-            &spans,
+        let class_wide = |plane_ix: &[ClassIx]| {
+            wall_faces_clear(
+                &PaidVertices::default(),
+                &m,
+                &setup.planes,
+                plane_ix,
+                c,
+                &coeffs,
+                &def.origin(),
+                &def.dir(),
+                def.r2(),
+                &spans,
+            )
+        };
+        let got = class_wide(&setup.plane_ix);
+        assert!(matches!(got, Ok(false)), "{order}: {got:?}");
+        // The slab's face with the rod's flat off the class: nothing else settles it.
+        let alone: Vec<ClassIx> = (0..setup.plane_ix.len())
+            .map(|i| match setup.plane_ix[i] {
+                ClassIx::Plane(k) if k == c && SolidSide::of_row(i, setup.n_a) == rod_side => {
+                    ClassIx::Plane(usize::MAX)
+                }
+                ix => ix,
+            })
+            .collect();
+        let got = class_wide(&alone);
+        assert!(
+            matches!(
+                got,
+                Err(BoolError::Rejected {
+                    reason: RejectReason::CurvedOperandBoundary,
+                    at: None,
+                })
+            ),
+            "{order}, the unread face alone: {got:?}"
         );
-        if rod_first {
-            assert!(matches!(class_wide, Ok(false)), "{order}: {class_wide:?}");
-        } else {
-            assert!(
-                matches!(
-                    class_wide,
-                    Err(BoolError::Rejected {
-                        reason: RejectReason::CurvedOperandBoundary,
-                        at: None,
-                    })
-                ),
-                "{order}: {class_wide:?}"
-            );
-        }
         let at = tangent_point(&coeffs, &def).expect("rational");
         let rows = tangency_rows(
             &PaidVertices::default(),
@@ -550,7 +560,8 @@ fn fillet_against_block(
 /// the first, so every step moves the answer to the earlier cause's name and place:
 ///
 /// 1. the fillet's lateral row without its face — its sides of the line cannot be read:
-///    `CylinderGateUndecided` at the witness;
+///    `CylinderGateUndecided` at the witness. With its span off the wall face, no row: wherever in
+///    the span it lies, the two do not meet;
 /// 2. and the lateral's stretch `[1/p, 12 − 1/q]` (`p`, `q` coprime near `2⁶⁴`), whose middle
 ///    leaves `Rat`: no witness, `WitnessNotRational` with no place;
 /// 3. and the wall face on another handle with no world name and a degenerate witness triangle —
@@ -601,7 +612,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
     // edits below turn its direction only.
     let at = tangent_point(&coeffs, &def).expect("rational");
     // The rows of an edited setup: the first `steps` edits of the stack, and the axis `dir`.
-    let rows = |steps: usize, dir: &nacre_topo::CylinderRat| {
+    let rows_over = |steps: usize, dir: &nacre_topo::CylinderRat, span: Option<[Rat; 2]>| {
         let mut faces = setup.planes.clone();
         // The lateral's statement is `dir` in the row as in the class: its corners are read in
         // the row's own.
@@ -614,6 +625,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
             && let FaceRow::Cylinder(cf) = &mut faces[lateral]
         {
             cf.face = None;
+            cf.stretch = span.or(cf.stretch);
         }
         if steps >= 2
             && let FaceRow::Cylinder(cf) = &mut faces[lateral]
@@ -655,6 +667,7 @@ fn a_tangency_row_refuses_by_its_first_cause() {
         .map(|t| t.reading.map(|r| r.witness))
         .collect::<Vec<_>>()
     };
+    let rows = |steps, dir: &_| rows_over(steps, dir, None);
     let witness = Point3::from_array([45.0, -20.0, 6.0]);
     let refused = |reason, at: Option<Point3>| {
         vec![Err(BoolError::Rejected {
@@ -666,6 +679,11 @@ fn a_tangency_row_refuses_by_its_first_cause() {
         CylinderGateUndecided as Undecided, DegenerateWitness, WitnessNotRational as Width,
     };
     assert_eq!(rows(0, &def), vec![Ok(witness)], "as built");
+    assert_eq!(
+        rows_over(1, &def, Some([z(12), z(20)])),
+        vec![],
+        "an unread lateral whose whole span the wall face does not reach"
+    );
     use crate::error::raise_probe::RAISED;
     for (steps, reason, place) in [
         (1, Undecided, Some(witness)),
@@ -692,8 +710,8 @@ fn a_tangency_row_refuses_by_its_first_cause() {
     }
     assert_eq!(
         rows(0, &scaled(1 << 40)),
-        refused(Width, Some(witness)),
-        "the lateral's width"
+        vec![Ok(witness)],
+        "the lateral's corners are the model's"
     );
     assert_eq!(
         rows(0, &scaled(big)),

@@ -443,8 +443,7 @@ fn rim_arc_union(
     use nacre_exact::Rat;
     use nacre_topo::Vertex;
     let m = def.dir();
-    let radial =
-        |vh: Handle<Vertex>, cap: [Rat; 4]| rim_radial(model, face, def, vh, &cap).ok()?.as_rat();
+    let radial = |vh: Handle<Vertex>, cap: [Rat; 4]| rim_radial(model, face, def, vh, &cap);
     let mut acc: Option<RimArc> = None;
     for he in &face.outer.half_edges {
         let carrier = boundary_carrier(model, face, he);
@@ -504,320 +503,188 @@ fn rim_arc_union(
     acc
 }
 
-/// A radial vector `r₀ + √c·r₁` — rational vectors and one radical. A rim corner's radial vector
-/// is rational for a seam vertex and for a pierce corner whose root is; a wall off the axis cuts
-/// the rim at an irrational root, and this is how such a corner is held without rounding it.
-#[derive(Clone, Copy, Debug)]
-pub(super) struct QuadVec {
-    r0: [nacre_exact::Rat; 3],
-    r1: [nacre_exact::Rat; 3],
-    c: nacre_exact::Rat,
-}
-
-impl QuadVec {
-    /// The vector itself when it is rational (no radical part, or a square radicand).
-    pub(super) fn as_rat(&self) -> Option<[nacre_exact::Rat; 3]> {
-        let mut out = [nacre_exact::Rat::from_int(0); 3];
-        for (k, o) in out.iter_mut().enumerate() {
-            *o = nacre_exact::QuadVal::new(self.r0[k], self.r1[k], self.c)?.as_rat()?;
-        }
-        Some(out)
-    }
-
-    /// `(self × v)·m` for a rational `v`.
-    fn turn_to(
-        &self,
-        v: &[nacre_exact::Rat; 3],
-        m: &[nacre_exact::Rat; 3],
-    ) -> Option<nacre_exact::QuadVal> {
-        let a = nacre_exact::dot_rat(&nacre_exact::cross3_rat(&self.r0, v)?, m)?;
-        let b = nacre_exact::dot_rat(&nacre_exact::cross3_rat(&self.r1, v)?, m)?;
-        nacre_exact::QuadVal::new(a, b, self.c)
-    }
-
-    /// `self · v` for a rational `v`.
-    fn dot(&self, v: &[nacre_exact::Rat; 3]) -> Option<nacre_exact::QuadVal> {
-        nacre_exact::QuadVal::new(
-            nacre_exact::dot_rat(&self.r0, v)?,
-            nacre_exact::dot_rat(&self.r1, v)?,
-            self.c,
-        )
-    }
-
-    /// The sign of `f(self, other)` for a bilinear `f` — `(u × v)·m` or `u·v` — over two radicals:
-    /// `f(r₀,s₀) + √c·f(r₁,s₀) + √c′·f(r₀,s₁) + √(c·c′)·f(r₁,s₁)`.
-    fn bilinear_sign(
-        &self,
-        other: &QuadVec,
-        f: impl Fn(&[nacre_exact::Rat; 3], &[nacre_exact::Rat; 3]) -> Option<nacre_exact::Rat>,
-    ) -> Option<nacre_exact::Orient> {
-        nacre_exact::biquad_sign(
-            f(&self.r0, &other.r0)?,
-            f(&self.r1, &other.r0)?,
-            f(&self.r0, &other.r1)?,
-            f(&self.r1, &other.r1)?,
-            self.c,
-            other.c,
-        )
-    }
-}
-
-/// **A rim corner's radial vector** — the corner's direction off the axis: the corner minus the axis
-/// point on its cap `cap`, less any part along the axis (none on a cap across it; an oblique cap
-/// meets the axis away from the corner's own height). A pierce corner is the meet line's point at
-/// its rank, held with its radical — the meet [`pierce_on`] solves, so a corner it cannot read
-/// fails by its cause. One rule for both readers: [`lateral_theta_extent`] folds it to a rational
-/// vector, [`lateral_cover_on_ruling`] reads it as it is.
+/// **A rim corner's radial vector, where it is rational** — the corner's direction off the axis: the
+/// corner minus the axis point on its cap `cap`, less any part along the axis (none on a cap across it;
+/// an oblique cap meets the axis away from the corner's own height). A pierce corner is the meet line's
+/// point at its rank, read on the meet [`pierce_on`] solves.
 ///
 /// `def` is the statement of the **face's own handle** ([`CylFaceInfo::stated`]): the corner's
 /// `rank` counts from that statement's seam. The vector is the same whichever statement of the
 /// surface the centre is read in.
-pub(super) fn rim_radial(
+fn rim_radial(
     model: &Model,
     face: &nacre_topo::Face,
     def: &nacre_topo::CylinderRat,
     vh: Handle<nacre_topo::Vertex>,
     cap: &[nacre_exact::Rat; 4],
-) -> Result<QuadVec, CornerFail> {
+) -> Option<[nacre_exact::Rat; 3]> {
     use nacre_topo::Vertex;
-    let (o, m) = (def.origin(), def.dir());
-    let width = CornerFail::Width;
-    let centre = nacre_exact::axis_plane_meet(cap, &o, &m).ok_or(width)?;
-    let from_crossing = |(line, s): (nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)| {
-        let (b, d) = (line.base(), line.dir());
-        let r0 = (|| {
-            let along = nacre_exact::vec_add_rat(&b, &nacre_exact::vec_scale_rat(&d, s.a())?)?;
-            nacre_exact::vec_sub_rat(&along, &centre)
-        })()
-        .ok_or(width)?;
-        let r1 = nacre_exact::vec_scale_rat(&d, s.b()).ok_or(width)?;
-        // Both parts off the axis: the projection is linear, and leaves a vector across the
-        // axis as it is.
-        Ok(QuadVec {
-            r0: nacre_exact::off_axis_rat(&r0, &m).ok_or(width)?,
-            r1: nacre_exact::off_axis_rat(&r1, &m).ok_or(width)?,
-            c: s.c(),
-        })
-    };
-    match *model.vertex(vh) {
-        // A seam vertex ends only a whole rim (`[v, v]`), which both readers answer as the whole
-        // circle before asking for a corner.
-        Vertex::OnSeam(_) => Err(CornerFail::Shape),
+    let (line, s) = match *model.vertex(vh) {
         Vertex::Pierce {
             planes,
             cylinder,
             rank,
-        } => {
-            if cylinder != face.surface {
-                return Err(CornerFail::Shape);
-            }
-            from_crossing(pierce_on(model, planes, def, rank)?)
-        }
-        // Two arcs of parallel cylinders meet at the corner. On axes that are not parallel the corner
-        // has no radical spelling, and answers as one the rule cannot state.
+        } if cylinder == face.surface => pierce_on(model, planes, def, rank).ok()?,
         Vertex::CylinderPair {
             plane,
             cylinders,
             rank,
         } if cylinders.contains(&face.surface) => {
-            from_crossing(super::corners::pair_on(model, plane, cylinders, rank)?)
+            super::corners::pair_on(model, plane, cylinders, rank).ok()?
         }
-        Vertex::ThreePlane(_) | Vertex::CylinderPair { .. } | Vertex::PairCurve { .. } => {
-            Err(CornerFail::Shape)
-        }
-    }
+        // A seam vertex ends only a whole rim, which is the whole circle before a corner is asked for.
+        _ => return None,
+    };
+    let (o, m) = (def.origin(), def.dir());
+    let centre = nacre_exact::axis_plane_meet(cap, &o, &m)?;
+    let at = line.point_at(s.as_rat()?)?;
+    nacre_exact::off_axis_rat(&nacre_exact::vec_sub_rat(&at, &centre)?, &m)
 }
 
-/// Whether the rim arc `from → to` (counter-clockwise about `m`) holds the directions just beside
-/// the rational radial direction `x` — counter-clockwise of it (`ccw`), the arc **half-open** with
-/// `from` in and `to` out, or clockwise of it, `from` out and `to` in. Half-open so that where two
-/// arcs of one rim meet on the line — at the node between them — the rim is counted once, and an
-/// arc that ends on the line is counted on the side it lies. [`arc_contains`]'s three-way reading,
-/// over [`QuadVec`] ends.
-fn arc_holds_beside(
-    from: &QuadVec,
-    to: &QuadVec,
-    x: &[nacre_exact::Rat; 3],
-    m: &[nacre_exact::Rat; 3],
-    ccw: bool,
-) -> Option<bool> {
-    use nacre_exact::Orient;
-    let turn = |u: &[nacre_exact::Rat; 3], v: &[nacre_exact::Rat; 3]| {
-        nacre_exact::dot_rat(&nacre_exact::cross3_rat(u, v)?, m)
-    };
-    let ft = from.bilinear_sign(to, turn)?;
-    let fx = from.turn_to(x, m)?.sign();
-    // `(x × to)·m = −(to × x)·m`.
-    let xt = -to.turn_to(x, m)?.sign();
-    let held = match ft {
-        Orient::Positive => fx != Orient::Negative && xt != Orient::Negative,
-        Orient::Negative => !(xt == Orient::Negative && fx == Orient::Negative),
-        Orient::Zero => {
-            from.bilinear_sign(to, nacre_exact::dot_rat)? == Orient::Positive
-                || fx != Orient::Negative
-        }
-    };
-    let at_end = |end: &QuadVec, turn: Orient| -> Option<bool> {
-        Some(turn == Orient::Zero && end.dot(x)?.sign() == Orient::Positive)
-    };
-    let out = if ccw {
-        at_end(to, xt)?
-    } else {
-        at_end(from, fx)?
-    };
-    Some(held && !out)
-}
-
-/// A station of a lateral face on one ruling — the axis parameter where a boundary section stands
-/// on the generator, and the plane of that section.
-pub(crate) type Station = (nacre_exact::Rat, Handle<Surface>);
-
-/// **Where a lateral face lies on one ruling** — the axis-parameter intervals the ruling through
-/// `foot` (a point on the cylinder) shares with the face, in the parameter
-/// [`axis_param_of_plane`] gives a station.
+/// **Where a lateral face lies on each side of one ruling** — `[ccw, cw]`: closed pieces in the axis
+/// parameter, over which the face holds the generators just counter-clockwise of the ruling through
+/// `foot` (about the axis of `def`), and just clockwise of it. `stated` is the statement of the face's
+/// own handle, about whose axis its arcs run.
 ///
-/// On its chart a lateral face is bounded by arcs of plane sections (each a graph over `θ`) and
-/// rulings (`θ` fixed), so the vertical line `θ = θ₀` meets its boundary only where an arc's
-/// angular range holds `θ₀` — at the height its section stands on that generator: those stations,
-/// sorted, alternate in and out, and paired they are the face's stretches of the line. Every loop counts — a window is an inner loop, as the rim
-/// opposite the outer loop is — which is what the face's angular extent and axial span, a
-/// bounding rectangle, cannot say.
+/// **Every edge is read the same way**: does it stand over the generators just beside the ruling, and at
+/// what height on it? An edge along the axis stands over none, so it bounds the face on neither side and
+/// a face it ends on this very ruling is read off the others. The face holds a generator between its
+/// edges' heights, taken two by two — what a chart region is.
 ///
-/// `None` is a face this cannot read, and the caller keeps its conservative answer: a corner off
-/// the rational seam, a ruling edge on the line itself (its
-/// plane holds the line — the face ends there, which is the gate's own question, not this one's),
-/// or stations that do not pair.
-pub(super) fn lateral_cover_on_ruling(
-    model: &Model,
-    face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderRat,
-    stated: &nacre_topo::CylinderRat,
-    foot: &[nacre_exact::Rat; 3],
-) -> Option<Vec<[nacre_exact::Rat; 2]>> {
-    let read = lateral_stations_on_ruling(model, face, def, stated, foot, None).ok()?;
-    Some(read.iter().map(|p| [p[0].0, p[1].0]).collect())
-}
-
-/// **Where a lateral face lies on each side of one ruling** — `[ccw, cw]`: the axis-parameter
-/// intervals over which the face holds the generators just counter-clockwise of the ruling through
-/// `foot` (about the axis), and just clockwise of it, each end the [`Station`] it is. Both sides
-/// together are where the face runs through the line (the knife's stretches,
-/// [`super::LateralThrough`]); one side alone is where the line is the face's edge. The stations are
-/// [`lateral_cover_on_ruling`]'s, each arc counted on the side it lies ([`arc_holds_beside`]); a
-/// ruling edge on the line is the face's boundary there and a seam on it is no boundary at all, so
-/// neither is a station. `Err` is a face this cannot read, by its cause
-/// ([`lateral_stations_on_ruling`]).
+/// Every height is one radical over the rationals: a section's is rational, and two cylinders' curve
+/// meets the ruling at a root of it on the other cylinder. A whole rim, one vertex at both ends, stands
+/// over every generator.
 pub(super) fn lateral_sides_on_ruling(
     model: &Model,
     face: &nacre_topo::Face,
     def: &nacre_topo::CylinderRat,
     stated: &nacre_topo::CylinderRat,
     foot: &[nacre_exact::Rat; 3],
-) -> Result<[Vec<[Station; 2]>; 2], RejectReason> {
-    Ok([
-        lateral_stations_on_ruling(model, face, def, stated, foot, Some(true))?,
-        lateral_stations_on_ruling(model, face, def, stated, foot, Some(false))?,
-    ])
-}
-
-/// The stations both readings above pair: `beside` `None` is the cover (counter-clockwise
-/// half-open, and a ruling edge on the line unread), `Some(ccw)` one side of the line.
-///
-/// `Err` names why the face could not be read, as the gate names everything it forms: a value
-/// `Rat` does not hold is width ([`RejectReason::WitnessNotRational`]); a neighbour with no world
-/// statement, or a corner [`rim_radial`] cannot state, by the corner reader's cause
-/// ([`CornerFail::stated_reason`]); and a shape this reading does not spell — an edge on another
-/// cylinder that is not parallel, or, in the cover, on the face's own (a seam), a corner it cannot spell, stations that
-/// do not pair, the cover's ruling edge on the line — is the lateral the gate could not read,
-/// [`RejectReason::CylinderGateUndecided`].
-///
-/// Two statements of the one surface come in. `def` is the class's: the stations' heights are its
-/// axis parameters and `beside` turns about its axis. `stated` is the face's own handle's
-/// ([`CylFaceInfo::stated`]): an arc's two vertices run counter-clockwise about **its** axis and
-/// its corners rank from its seam, so each arc is read there, on the side of the line that
-/// `beside` is in that statement. The cover's half-open side is not turned: it is counter-clockwise
-/// about the face's own axis. The two sides differ only for a face that touches the line at one
-/// vertex, its two boundary arcs leaving it the same way — a stretch of no length against none,
-/// which the tangency rows' `on_face` reads (`cyl_gate::tangency_rows`); no fixture has one (todo).
-fn lateral_stations_on_ruling(
-    model: &Model,
-    face: &nacre_topo::Face,
-    def: &nacre_topo::CylinderRat,
-    stated: &nacre_topo::CylinderRat,
-    foot: &[nacre_exact::Rat; 3],
-    beside: Option<bool>,
-) -> Result<Vec<[Station; 2]>, RejectReason> {
+) -> Result<[Pieces; 2], RejectReason> {
+    use nacre_exact::cylinder_pair::{Frame, Ruling};
+    use nacre_exact::{NumDef, QuadVal};
     let width = RejectReason::WitnessNotRational;
     let unread = RejectReason::CylinderGateUndecided;
+    let stated_as = |f: CornerFail| f.stated_reason().unwrap_or(unread);
     let (o, m) = (def.origin(), def.dir());
-    let own_m = stated.dir();
-    let own_side = beside.map(|ccw| ccw != axes_oppose(&own_m, &m));
-    // The ruling's radial direction: `foot − o` off the axis.
-    let w = nacre_exact::vec_sub_rat(foot, &o).ok_or(width)?;
-    let x = nacre_exact::off_axis_rat(&w, &m).ok_or(width)?;
-    // The generator's point at the axis origin's height, `o + x`: a section's height on this
-    // generator is where the plane meets it — for a plane across the axis, its height everywhere.
-    let g = nacre_exact::vec_add_rat(&o, &x).ok_or(width)?;
-    let mut stations: Vec<Station> = Vec::new();
-    for lp in std::iter::once(&face.outer).chain(face.inner.iter()) {
-        for he in &lp.half_edges {
-            let e = model.edge(he.edge);
-            let [a, b] = e.surfaces;
-            let other = if a == face.surface { b } else { a };
-            if other == face.surface && beside.is_some() {
-                continue; // a seam: the face runs on across it
+    // The face's arcs run counter-clockwise about its own statement of the axis.
+    let own_ccw = [true, false].map(|ccw| ccw != axes_oppose(&stated.dir(), &m));
+    // The ruling's point at the height of the axis's origin.
+    let g = (|| {
+        let x = nacre_exact::off_axis_rat(&nacre_exact::vec_sub_rat(foot, &o)?, &m)?;
+        nacre_exact::vec_add_rat(&o, &x)
+    })()
+    .ok_or(width)?;
+    let mut heights: [Vec<QuadVal>; 2] = [Vec::new(), Vec::new()];
+    let mut own: Option<(Frame, Ruling)> = None;
+    for he in std::iter::once(&face.outer)
+        .chain(&face.inner)
+        .flat_map(|lp| &lp.half_edges)
+    {
+        let e = model.edge(he.edge);
+        let [a, b] = e.surfaces;
+        let other = if a == face.surface { b } else { a };
+        if other == face.surface {
+            continue; // a seam: the face runs on across it
+        }
+        if is_cylinder(model, other) {
+            let c = super::corners::world_cylinder(model, other).map_err(stated_as)?;
+            if !nacre_exact::parallel_rat(&c.dir(), &m) {
+                let at = pair_edge_beside(model, e, face.surface, [def, stated, &c], &g)?;
+                for (side, at) in at {
+                    heights[side].push(at);
+                }
             }
-            if is_cylinder(model, other) {
-                // Another cylinder on a parallel axis: a ruling edge, read as a wall's below.
-                let c = super::corners::world_cylinder(model, other).map_err(|_| unread)?;
-                let on_line = || {
-                    nacre_exact::quad::cylinder_radial_side(foot, &c.origin(), &c.dir(), c.r2())
-                        == nacre_exact::Orient::Zero
-                };
-                if !nacre_exact::parallel_rat(&c.dir(), &m) || beside.is_none() && on_line() {
-                    return Err(unread);
-                }
-                continue;
-            }
-            let coeffs =
-                world_narrow(model, other).map_err(|f| f.stated_reason().unwrap_or(unread))?;
-            let n = [coeffs[0], coeffs[1], coeffs[2]];
-            if nacre_exact::axis_relation(&n, &m) == nacre_exact::AxisRelation::Along {
-                // A ruling edge: off the line it never meets it; on it, the face ends there.
-                if nacre_exact::plane_side_rat(&coeffs, foot) == nacre_exact::Orient::Zero
-                    && beside.is_none()
-                {
-                    return Err(unread);
-                }
-            } else {
-                let [va, vb] = e.vertices;
-                let radial = |vh| {
-                    rim_radial(model, face, stated, vh, &coeffs)
-                        .map_err(|f| f.stated_reason().unwrap_or(unread))
-                };
-                let held = va == vb
-                    || arc_holds_beside(
-                        &radial(va)?,
-                        &radial(vb)?,
-                        &x,
-                        &own_m,
-                        own_side.unwrap_or(true),
-                    )
-                    .ok_or(width)?;
-                if held {
-                    stations.push((
-                        nacre_exact::axis_param_of_plane(&coeffs, &g, &m).ok_or(width)?,
-                        other,
-                    ));
-                }
+            continue;
+        }
+        let coeffs = world_narrow(model, other).map_err(stated_as)?;
+        let n = [coeffs[0], coeffs[1], coeffs[2]];
+        if nacre_exact::axis_relation(&n, &m) == nacre_exact::AxisRelation::Along {
+            continue;
+        }
+        let [from, to] = e.vertices;
+        let span = if from == to {
+            ArcSpan::Inside
+        } else {
+            let (frame, ruling) = own.get_or_insert_with(|| {
+                let frame = Frame::new(stated);
+                let at = frame.ruling_of(&g.map(NumDef::from)).0;
+                (frame, at)
+            });
+            let end = |v| Ok(frame.ruling_of(&super::corners::point_of(model, v)?).0);
+            let ends = [end(from).map_err(stated_as)?, end(to).map_err(stated_as)?];
+            // Two vertices, so an arc with two ends wherever they stand.
+            span_about_seam(ArcEnds::Open(&ends[0], &ends[1]), ruling, |p, q| {
+                Some(p.about_seam(q))
+            })
+            .ok_or(RejectReason::CylinderStagesDisagree)?
+        };
+        for (side, ccw) in own_ccw.into_iter().enumerate() {
+            if span.beside(ccw) {
+                let at = nacre_exact::axis_param_of_plane(&coeffs, &g, &m).ok_or(width)?;
+                heights[side].push(QuadVal::from_rat(at));
             }
         }
     }
-    if !stations.len().is_multiple_of(2) {
-        return Err(unread);
+    let [ccw, cw] = heights.map(|hs| {
+        if !hs.len().is_multiple_of(2) {
+            return Err(unread);
+        }
+        let hs = in_order(hs, QuadVal::cmp_value).ok_or(width)?;
+        Ok(hs.chunks(2).map(|p| [p[0], p[1]]).collect())
+    });
+    Ok([ccw?, cw?])
+}
+
+/// **Where an edge of two cylinders stands beside a ruling of the first** — the ruling through `g`: for
+/// each branch of the edge over the generators just counter-clockwise of it (side 0) and just clockwise
+/// (side 1), that side and the branch's height, the root of the ruling on the other cylinder it is.
+///
+/// `[def, stated, other]` are the first cylinder's class statement, its own handle's (`own`), and the
+/// second's.
+fn pair_edge_beside(
+    model: &Model,
+    edge: &nacre_topo::Edge,
+    own: Handle<Surface>,
+    [def, stated, other]: [&nacre_topo::CylinderRat; 3],
+    g: &[nacre_exact::Rat; 3],
+) -> Result<Vec<(usize, nacre_exact::QuadVal)>, RejectReason> {
+    use nacre_exact::QuadVal;
+    use nacre_exact::quad::CylinderMeet;
+    let stages = RejectReason::CylinderStagesDisagree;
+    let piece = edge_piece(edge, [def, other], |h| {
+        Some(if h == own { stated } else { other }.clone())
+    })
+    .ok_or(stages)?;
+    let reading = Reading::of(def, other);
+    let ruling = reading
+        .pair
+        .frame()
+        .ruling_of(&g.map(nacre_exact::NumDef::from))
+        .0;
+    let mut over = Vec::new();
+    for leg in reading.edge_legs(model, edge, piece)? {
+        let span = leg.over(&ruling).ok_or(stages)?;
+        for (side, ccw) in [true, false].into_iter().enumerate() {
+            if span.beside(ccw) {
+                over.push((side, usize::from(leg.branch.upper)));
+            }
+        }
     }
-    stations.sort_unstable_by_key(|&(h, _)| h);
-    Ok(stations.chunks(2).map(|p| [p[0], p[1]]).collect())
+    if over.is_empty() {
+        return Ok(Vec::new());
+    }
+    let meet = nacre_exact::quad::line_cylinder(
+        g,
+        &def.dir(),
+        (&other.origin(), &other.dir(), other.r2()),
+    );
+    let roots = match meet.ok_or(RejectReason::WitnessNotRational)? {
+        CylinderMeet::Pair { s, .. } => s,
+        CylinderMeet::Tangent { s, .. } => [QuadVal::from_rat(s); 2],
+        _ => return Err(stages),
+    };
+    Ok(over.into_iter().map(|(side, i)| (side, roots[i])).collect())
 }
 
 /// **How far an arc reaches either side of its centre, along `d`** — the rule for a

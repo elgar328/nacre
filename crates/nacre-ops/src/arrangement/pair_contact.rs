@@ -20,11 +20,11 @@ use super::own_pairs::Own;
 use super::*;
 use crate::combinatorics::{Carrier, LateralLoop, NamedRing, StatedPoint};
 use crate::planes::{
-    CrossingPiece, LateralCrossing, Leg, NamedPoint, OwnRun, OwnRuns, PairPointName, PieceName,
-    Run, Sheets, Upright,
+    CrossingPiece, LateralCrossing, NamedPoint, OwnRun, OwnRuns, PairPointName, PieceName, Reading,
+    Run, Sheets,
 };
 use nacre_exact::cylinder_pair::{
-    CurvePoint, Frame, Pair, PairCurve, PairMeet, PieceEnds, PointKind, exchanged, pair_curve,
+    CurvePoint, Frame, PairCurve, PairMeet, PieceEnds, PointKind, exchanged, pair_curve,
     plane_cylinder_pair,
 };
 use nacre_exact::{NumDef, Rat};
@@ -255,100 +255,13 @@ fn planes_near(
         .collect()
 }
 
-/// One curve, read with one cylinder first.
-#[derive(Clone)]
-pub(super) struct Reading {
-    pub(super) pair: Pair,
-    pub(super) curve: PairCurve,
-}
-
-impl Reading {
-    fn of(a: &CylinderRat, b: &CylinderRat) -> Reading {
-        let pair = Pair::new(a, b);
-        let curve = pair.curve();
-        Reading { pair, curve }
-    }
-
-    /// The curve of the two, read with each first.
-    pub(super) fn both([a, b]: [&CylinderRat; 2]) -> [Reading; 2] {
-        [Reading::of(a, b), Reading::of(b, a)]
-    }
-
-    /// The part between two points of one ruling, `from` the lower of them on this cylinder's axis.
-    fn upright(&self, [from, to]: [&[NumDef; 3]; 2]) -> Upright {
-        let frame = self.pair.frame();
-        let (at, lo) = frame.ruling_of(from);
-        Upright {
-            at,
-            heights: [lo, frame.ruling_of(to).1],
-        }
-    }
-
-    /// The legs of piece `i` from the point `ends[0]` to `ends[1]`, the way this reading runs it; the
-    /// whole of it with no ends.
-    fn legs(&self, i: usize, ends: Option<[&[NumDef; 3]; 2]>) -> Option<Vec<Leg>> {
-        let PairCurve::Curve {
-            points,
-            arcs,
-            pieces,
-        } = &self.curve
-        else {
-            return None;
-        };
-        let run = &pieces[i].branches;
-        let over = |b: usize| arcs[run[b].0.arc].ends(points).map(|e| e.map(Clone::clone));
-        let Some([from, to]) = ends else {
-            return Some(
-                (0..run.len())
-                    .map(|b| Leg {
-                        branch: run[b].0,
-                        ends: over(b),
-                        along: run[b].1,
-                    })
-                    .collect(),
-            );
-        };
-        let places = [
-            self.curve.place(&self.pair, i, from)?,
-            self.curve.place(&self.pair, i, to)?,
-        ];
-        let through = self.curve.stretch(&places[0], &places[1])?.branches;
-        let last = through.len() - 1;
-        through
-            .iter()
-            .enumerate()
-            .map(|(k, &b)| {
-                let (branch, along) = run[b];
-                let mut ends = over(b);
-                // The ends of the first and the last leg are the stretch's.
-                if k == 0 || k == last {
-                    let frame = self.pair.frame();
-                    let [f, t] = [from, to].map(|p| frame.ruling_of(p).0);
-                    let [mut lo, mut hi] = match ends {
-                        Some(e) => e,
-                        None => [f.clone(), t.clone()],
-                    };
-                    if k == 0 {
-                        *(if along { &mut lo } else { &mut hi }) = f;
-                    }
-                    if k == last {
-                        *(if along { &mut hi } else { &mut lo }) = t;
-                    }
-                    ends = Some([lo, hi]);
-                }
-                Some(Leg {
-                    branch,
-                    ends,
-                    along,
-                })
-            })
-            .collect()
-    }
-}
-
 /// Piece `local` of a curve whole, read by the class that names it.
 #[cfg(test)]
-pub(crate) fn whole_piece(pair: &Pair, curve: &PairCurve, local: usize) -> CrossingPiece {
+pub(crate) fn whole_piece(
+    pair: &nacre_exact::cylinder_pair::Pair,
+    curve: &PairCurve,
+    local: usize,
+) -> CrossingPiece {
     let PairCurve::Curve { pieces, .. } = curve else {
         panic!("a curve")
     };

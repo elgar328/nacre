@@ -1335,7 +1335,7 @@ mod hole_runs;
 mod loop_nesting;
 mod motion;
 mod naming;
-mod oblique_cut_rod;
+pub(crate) mod oblique_cut_rod;
 mod oblique_sections;
 pub(crate) use common_kind::tilted_rod;
 pub(crate) use cylinder_gate::{
@@ -1359,5 +1359,6 @@ mod tangent_junction;
 mod tangent_lumps;
 mod tangent_stars;
 mod tangent_walls;
+mod touched_shafts;
 mod unstated_classes;
 mod user_models;

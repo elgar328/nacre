@@ -252,6 +252,43 @@ pub(super) fn pierce_on(
     crossing_of([&p, &q], def, rank)
 }
 
+/// The world point two cylinders' curve has at a vertex. One stated in a frame, and not in the world,
+/// is width; a name past the curve's points is a defect.
+fn world_point(
+    point: Option<nacre_topo::PairPoint>,
+) -> Result<[nacre_exact::NumDef; 3], CornerFail> {
+    use nacre_topo::PairPoint;
+    match point {
+        Some(PairPoint::Point(p, None)) => Ok(p),
+        Some(PairPoint::Point(_, Some(_))) => Err(CornerFail::Width),
+        Some(PairPoint::NoPoint) => Err(CornerFail::Inconsistent),
+        None => Err(CornerFail::Unstated),
+    }
+}
+
+/// **A vertex's point as stated numbers, in the world** — by the surfaces that name it, which need
+/// not be the ones of the face that asks. `Shape` for a vertex that pins no point.
+pub(super) fn point_of(
+    model: &Model,
+    vh: Handle<Vertex>,
+) -> Result<[nacre_exact::NumDef; 3], CornerFail> {
+    if let Some((_, point)) = pair_vertex(model, vh) {
+        return world_point(point);
+    }
+    match *model.vertex(vh) {
+        Vertex::Pierce {
+            planes,
+            cylinder,
+            rank,
+        } => {
+            let (line, s) = pierce_on(model, planes, &world_cylinder(model, cylinder)?, rank)?;
+            Ok(line.stated_at(&s))
+        }
+        Vertex::ThreePlane(_) => Ok(vertex_point(model, vh)?.map(nacre_exact::NumDef::from)),
+        _ => Err(CornerFail::Shape),
+    }
+}
+
 /// **A corner of a plane and two cylinders on parallel axes, as a pierce corner** — of that plane, the
 /// plane through the rulings the two share, and the first cylinder. That plane is `n·x = k`, `n` the
 /// second axis from the first, `k` where the two circles' powers are equal; the rank reads the first
@@ -267,7 +304,7 @@ pub(super) fn pair_on(
     let d = world_cylinder(model, cylinders[1])?;
     let (o, m) = (c.origin(), c.dir());
     if !nacre_exact::parallel_rat(&m, &d.dir()) {
-        return Err(CornerFail::Shape);
+        return on_touch_line(model, plane, cylinders, rank, [&c, &d]);
     }
     let of_powers = || {
         let n = nacre_exact::off_axis_rat(&nacre_exact::vec_sub_rat(&d.origin(), &o)?, &m)?;
@@ -281,6 +318,49 @@ pub(super) fn pair_on(
     };
     let through = of_powers().ok_or(CornerFail::Width)?;
     crossing_of([&world_narrow(model, plane)?, &through], &c, rank)
+}
+
+/// **A corner of a plane touching one of the two cylinders**, on axes that are not parallel: it is on
+/// the ruling the plane touches along, a rational line, so it is a root of that line on the other
+/// cylinder. `Shape` where the plane touches neither.
+fn on_touch_line(
+    model: &Model,
+    plane: Handle<Surface>,
+    cylinders: [Handle<Surface>; 2],
+    rank: u8,
+    [c, d]: [&nacre_topo::CylinderRat; 2],
+) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), CornerFail> {
+    use nacre_exact::quad::{CylinderMeet, QuadVal, line_cylinder};
+    let w = world_narrow(model, plane)?;
+    let n = [w[0], w[1], w[2]];
+    let touched = |c: &nacre_topo::CylinderRat| {
+        nacre_exact::axis_relation(&n, &c.dir()) == nacre_exact::AxisRelation::Along
+            && nacre_exact::point_plane_clearance_rat(&w, &c.origin(), c.r2())
+                == nacre_exact::Orient::Zero
+    };
+    let (on, other) = match (touched(c), touched(d)) {
+        (true, _) => (c, d),
+        (_, true) => (d, c),
+        _ => return Err(CornerFail::Shape),
+    };
+    let foot = nacre_exact::axis_plane_meet(&w, &on.origin(), &n).ok_or(CornerFail::Width)?;
+    let m = on.dir();
+    let meet = line_cylinder(&foot, &m, (&other.origin(), &other.dir(), other.r2()))
+        .ok_or(CornerFail::Width)?;
+    let (line, roots) = match meet {
+        CylinderMeet::Pair { line, s } => (line, s),
+        CylinderMeet::Tangent { line, s } => (line, [QuadVal::from_rat(s); 2]),
+        _ => return Err(CornerFail::Inconsistent),
+    };
+    let p = world_point(model.cylinder_pair_point(plane, cylinders, rank))?;
+    let k = (0..3)
+        .find(|&k| m[k] != nacre_exact::Rat::from_int(0))
+        .expect("an axis");
+    let s = roots
+        .into_iter()
+        .find(|s| line.stated_at(s)[k].cmp_value(&p[k]).is_eq())
+        .ok_or(CornerFail::Inconsistent)?;
+    Ok((line, s))
 }
 
 /// The crossing of the line of two planes with the cylinder `def` at `rank`.

@@ -1328,7 +1328,7 @@ fn a_filleted_body_takes_another_fillet() {
 /// **A body two of whose own cylinders meet takes a fillet as any other does**: a convex edge of a block
 /// with two crossing bores and of one with two bores side by side, and the concave edge of an L whose arm
 /// two bores cross in. A band over a bore's mouth is off its face; a band ending on the plane that
-/// touches the bore the other ends on is a question the boolean does not answer, refused as the probe's.
+/// touches the bore the other ends on is a question the boolean does not answer, and its refusal is raised.
 #[test]
 fn a_body_two_cylinders_meet_in_takes_a_fillet() {
     let (x, y, z) = ([1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
@@ -1370,10 +1370,10 @@ fn a_body_two_cylinders_meet_in_takes_a_fillet() {
     refuses("up to the bore", &mut m, s, vec![e], 3.0, |e| {
         matches!(
             e,
-            OpError::Fillet(FilletRefusal::ProbeUndecided(BoolError::Rejected {
-                reason: RejectReason::CylinderGateUndecided,
+            OpError::Boolean(BoolError::Rejected {
+                reason: RejectReason::CylinderPairContact,
                 ..
-            }))
+            })
         )
     });
 }

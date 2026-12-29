@@ -837,6 +837,9 @@ pub enum RejectReason {
     //   disk — an arc of an **ellipse** — or a corner no box is proven for. The gate's other failures are not
     //   this name: a statement it cannot put in the world wears `Self::CylinderGateUndecided`, a
     //   width `Self::WitnessNotRational`.
+    // * `planes::line_runs_through_face` — the tangent row's reading of a wall face that did not clear.
+    //   There a disk says only that the line is off the arc: an arc with an end that is not rational,
+    //   near the line, is refused by this name.
     // * `combinatorics::loop_triples` — the road itself, **swallowed**: `trace_input` maps a loop
     //   it cannot name to `None` and the tracer reports which *loop* failed
     //   (`DeclineKind::OuterRing` / `DeclineKind::HoleRing`), which is the finer fact when a face

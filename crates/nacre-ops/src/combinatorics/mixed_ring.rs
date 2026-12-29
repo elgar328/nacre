@@ -9,42 +9,6 @@ pub(crate) fn ring_is_mixed(ring: &[RingEdge]) -> bool {
         .any(|e| matches!(e.carrier, Carrier::Arc(_)) || three_plane_name(e.node).is_none())
 }
 
-/// Where a point of an arc's circle sits against the arc's CCW span `lo → hi`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum ArcSpan {
-    Inside,
-    Outside,
-    /// Exactly at the `lo` end — the end the arc leaves counter-clockwise.
-    AtLo,
-    /// Exactly at the `hi` end — the end the arc leaves clockwise.
-    AtHi,
-    /// At the one node of a **closed** arc ([`ArcEnds::Closed`]), which is both its ends: the arc
-    /// leaves it counter-clockwise and arrives back at it. Its own answer, not `AtLo`: a reader
-    /// that counts an end by the way the arc leaves it (the planar ring parity) has to count both
-    /// here, and one folded into `AtLo` would count half and answer wrong without a refusal.
-    AtBothEnds,
-}
-
-impl ArcSpan {
-    /// Whether a ray up the axis from below crosses the arc there: half-open `[lo, hi)`, so that
-    /// where arcs follow one another a ruling at a shared end crosses once.
-    pub(crate) fn counts(self) -> bool {
-        matches!(self, ArcSpan::Inside | ArcSpan::AtLo | ArcSpan::AtBothEnds)
-    }
-}
-
-/// The ends of an arc as [`arc_span`] reads them — by **topology**, which the caller knows: an
-/// arc whose two ends are one node is the circle that node cuts, its whole turn, while two ends
-/// that merely stand at one place under two names are a zero-span arc. Coordinates alone cannot
-/// tell the two apart.
-#[derive(Clone, Copy, Debug)]
-pub(crate) enum ArcEnds<P> {
-    /// Two nodes, `lo` then `hi` counter-clockwise.
-    Open(P, P),
-    /// One node, the arc running its whole turn from it back to it.
-    Closed(P),
-}
-
 /// **Is the circle point `root` in the arc's CCW span `lo → hi`, or at one of its ends?** — the
 /// one spelling of the span question, read by the planar ring parity (an arc step of a mixed
 /// ring, [`point_in_mixed_ring`]) and by the lateral face parity ([`loop_parity`]).
@@ -65,51 +29,6 @@ pub(crate) fn arc_span(
     let (o, m, rd) = (def.origin(), def.dir(), def.ref_dir());
     span_about_seam(ends, root, |p, q| {
         Some(circular_order_about_seam(&o, &m, &rd, (&p.0, &p.1), (&q.0, &q.1))?.seam_first())
-    })
-}
-
-/// [`arc_span`]'s rule for points held any way: `ord` is their order about the axis,
-/// counter-clockwise, the seam first. `None` for a zero-span arc and where `ord` has no answer.
-pub(crate) fn span_about_seam<P: Copy>(
-    ends: ArcEnds<P>,
-    root: P,
-    ord: impl Fn(P, P) -> Option<core::cmp::Ordering>,
-) -> Option<ArcSpan> {
-    use core::cmp::Ordering;
-    let (e_lo, e_hi) = match ends {
-        ArcEnds::Closed(node) => {
-            return Some(if ord(root, node)? == Ordering::Equal {
-                ArcSpan::AtBothEnds
-            } else {
-                ArcSpan::Inside
-            });
-        }
-        ArcEnds::Open(e_lo, e_hi) => (e_lo, e_hi),
-    };
-    let x0 = ord(root, e_lo)?;
-    let x1 = ord(root, e_hi)?;
-    Some(match (x0 == Ordering::Equal, x1 == Ordering::Equal) {
-        (true, true) => {
-            // zero-span arc cannot stand
-            return None;
-        }
-        (true, false) => ArcSpan::AtLo,
-        (false, true) => ArcSpan::AtHi,
-        (false, false) => {
-            let inside = match ord(e_lo, e_hi)? {
-                Ordering::Less => x0 == Ordering::Greater && x1 == Ordering::Less,
-                Ordering::Greater => x0 == Ordering::Greater || x1 == Ordering::Less,
-                Ordering::Equal => {
-                    // zero-span arc cannot stand
-                    return None;
-                }
-            };
-            if inside {
-                ArcSpan::Inside
-            } else {
-                ArcSpan::Outside
-            }
-        }
     })
 }
 

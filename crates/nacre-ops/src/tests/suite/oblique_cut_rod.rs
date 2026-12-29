@@ -52,7 +52,7 @@ pub(super) fn zx_prism(m: &mut Model, pts: &[(f64, f64)]) -> Handle<Solid> {
 }
 
 /// [`zx_prism`] extruded over `[0, dist]`.
-fn zx_prism_over(m: &mut Model, pts: &[(f64, f64)], dist: f64) -> Handle<Solid> {
+pub(crate) fn zx_prism_over(m: &mut Model, pts: &[(f64, f64)], dist: f64) -> Handle<Solid> {
     let pts = pts
         .iter()
         .map(|&(u, v)| nacre_math::Point2::from_array([u, v]))
@@ -662,9 +662,7 @@ fn a_cut_rod_fed_back_builds_but_where_a_plane_touches_its_slanted_rim() {
 ///   the rod less the box is two bodies, the parts below and above the notch meeting on its edge;
 /// - the rod with a window through `x ≤ −3/2` between `z = 4 + x` and `z = 6 − x` — a floor and a
 ///   ceiling crossing on the cylinder at `x = 1`, the window's sides rulings — of volume
-///   `40π − 2S − 7√7/6`; its rulings run between the two sections, which order only on a generator,
-///   so the operand's boundary is read as curved (`CurvedOperandBoundary`) and the trace declines
-///   a face of the window (`DeclineKind::OuterRing`) in every cell but the touch at `z = 2`.
+///   `40π − 2S − 7√7/6`; its rulings run between the two sections, which order only on a generator.
 ///
 /// The tools: a far box, the half-space box `z ≥ 2`, the half-space box `x ≥ 1`, and the pin of
 /// radius ½ about `(0, 3)`. The plate's bore touches `x = 1` along a line, so the plate less that box
@@ -740,10 +738,6 @@ fn other_bodies_with_slanted_rims_fed_back() {
     );
     let far: Row = (Ok(0.0), [[2, 1, 0], [2, 1, 0]], None);
     let ones = [[1; 3]; 2];
-    let outer_ring = RejectReason::TraceDeclined {
-        kind: crate::DeclineKind::OuterRing,
-        face: None,
-    };
     // The disk past `|x| = 3/2`: its area and first moment.
     let (seg, moment) = (
         4.0 * 0.75f64.acos() - 0.75 * 7f64.sqrt(),
@@ -826,10 +820,10 @@ fn other_bodies_with_slanted_rims_fed_back() {
             ruled,
             40.0 * pi - 2.0 * seg - 2.0 * moment,
             [
-                (Err(outer_ring), far.1, None),
+                far,
                 (Err(ObliqueCylinderCut), ones, None),
-                (Err(outer_ring), ones, None),
-                (Err(outer_ring), ones, None),
+                (Ok(10.0 * (4.0 * pi / 3.0 - s3)), ones, None),
+                (Ok(2.5 * pi), pin_through, None),
             ],
         ),
     ];

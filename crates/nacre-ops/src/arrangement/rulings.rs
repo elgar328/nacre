@@ -75,7 +75,7 @@ pub(super) fn rulings_on_class(
             )?;
         }
         let knife = if cyls[k].parting.contains(&wc) {
-            tangent_knife(jd, cf, def, fp, wc, k, which, above, cyls, found)?
+            tangent_knife(jd, cf, def, fp, wc, k, which, above, &touches, cyls, found)?
         } else {
             Vec::new()
         };
@@ -404,9 +404,9 @@ fn sweep_ruling(
 /// sides **about the axis**, and the plane-side walk the secant rulings read a ring by
 /// ([`combinatorics::ring_against_plane`]) cannot ask it of a tangent wall — the whole cylinder
 /// lies on one side of it, and the plane through the axis that tells a secant wall's two rulings
-/// apart holds the opposite generator too. Each end is named by every plane standing there with
-/// the wall ([`combinatorics::crossing_on_ruling`], the section plane first), one point under
-/// those names, recorded so for the next round. On a line another class shares
+/// apart holds the opposite generator too. Each end is a point this road has put on the line for the
+/// face's boundary (`touches`), found by its height; other names at that height are one point with it,
+/// recorded so for the next round. On a line another class shares
 /// ([`crate::planes::SharedRuling`]) the knife's pieces fold into that line's station's tangent
 /// halves (`cyl_chart::Station::tangent_rulings`).
 ///
@@ -423,6 +423,7 @@ fn tangent_knife(
     k: usize,
     which: SolidSide,
     above: bool,
+    touches: &[NodeId],
     cyls: &[crate::planes::WorkingCyl],
     found: &mut Aliases,
 ) -> Result<Vec<RulingTrace>, DeclineKind> {
@@ -436,21 +437,32 @@ fn tangent_knife(
         .read
         .as_ref()
         .map_err(|_| DeclineKind::Ruling)?;
-    let mut name = |planes: &[usize]| -> Result<NodeId, DeclineKind> {
-        let mut names = planes.iter().map(|&c| {
-            combinatorics::crossing_on_ruling(jd, def, c, wc, k, 0).map_err(|_| DeclineKind::Ruling)
-        });
-        let first = names.next().ok_or(DeclineKind::Ruling)??;
-        for other in names {
-            let other = other?;
-            if other != first {
-                found.record_same_point_traced(jd, cyls, first, other)?;
+    let points: Vec<(NodeId, crate::planes::AxisParam)> = if pieces.is_empty() {
+        Vec::new()
+    } else {
+        touches
+            .iter()
+            .map(|&n| Some((n, combinatorics::axis_param_on_cylinder(jd, cyls, n, def)?)))
+            .collect::<Option<_>>()
+            .ok_or(DeclineKind::Ruling)?
+    };
+    let mut name = |at: nacre_exact::QuadVal| -> Result<NodeId, DeclineKind> {
+        let at = crate::planes::AxisParam::from(at);
+        let mut first = None;
+        for (n, h) in &points {
+            if h.cmp_value(&at).ok_or(DeclineKind::Ruling)?.is_ne() {
+                continue;
+            }
+            match first {
+                None => first = Some(*n),
+                Some(f) if f != *n => found.record_same_point_traced(jd, cyls, f, *n)?,
+                Some(_) => {}
             }
         }
-        Ok(first)
+        first.ok_or(DeclineKind::Ruling)
     };
     let mut out = Vec::with_capacity(2 * pieces.len());
-    for [lo, hi] in pieces {
+    for &[lo, hi] in pieces {
         let end = [name(lo)?, name(hi)?];
         for _ in 0..2 {
             out.push(RulingTrace {

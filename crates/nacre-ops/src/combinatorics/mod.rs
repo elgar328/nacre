@@ -26,6 +26,7 @@
 //! `Judge::planes_coplanar`) necessarily runs before a
 //! plane table exists, so it takes face indices — hence that predicate's generic `Witness` bound.
 
+pub(crate) use crate::planes::{ArcEnds, ArcSpan, span_about_seam};
 use crate::planes::{ClassIx, WorkingPlane, edge_incidence};
 use crate::tolerant::Judge;
 use crate::{BoolError, RejectReason, reject};

@@ -67,7 +67,7 @@ fn a_face_meeting_the_line_at_a_corner_does_not_touch_it() {
             &coeffs,
             &[z(0), z(1), z(0)],
             &[z(0), z(0), z(1)],
-            [z(0), z(2)],
+            [z(0), z(2)].map(nacre_exact::QuadVal::from_rat),
         )
         .expect("the face reads");
         let contact: Vec<[Rat; 2]> = c
@@ -75,7 +75,8 @@ fn a_face_meeting_the_line_at_a_corner_does_not_touch_it() {
             .iter()
             .map(|p| p.map(|x| x.as_rat().expect("a rational end")))
             .collect();
-        let at = row_witness(&[([z(0), z(2)], c.clone())]).and_then(|(_, at)| at);
+        let at = row_witness(&[([z(0), z(2)].map(nacre_exact::QuadVal::from_rat), c.clone())])
+            .and_then(|(_, at)| at);
         (!c.contact.is_empty(), c.runs_through(), at, contact)
     };
     assert_eq!(
@@ -131,7 +132,7 @@ fn a_line_through_a_boxed_corner_does_not_read_the_face() {
                 &wall,
                 &foot,
                 &[z(0), z(0), z(1)],
-                [z(0), z(20)],
+                [z(0), z(20)].map(nacre_exact::QuadVal::from_rat),
             );
             assert_eq!(
                 read.err(),
@@ -269,7 +270,7 @@ fn a_tangent_line_meets_a_filleted_face_where_each_piece_crosses() {
             &coeffs,
             &[z(x0), c, z(0)],
             &[z(0), z(0), z(1)],
-            span,
+            span.map(nacre_exact::QuadVal::from_rat),
         )
         .ok()
         .map(|lc| lc.contact.into_iter().zip(lc.sides).collect::<Vec<Piece>>())
@@ -465,7 +466,7 @@ fn the_line_reader_names_what_stopped_it() {
             &coeffs,
             &[foot[0], y, foot[2]],
             &def.dir(),
-            span,
+            span.map(nacre_exact::QuadVal::from_rat),
         )
     };
     let through_bite = Rat::new(19, 5).expect("a value");
@@ -491,7 +492,7 @@ fn the_line_reader_names_what_stopped_it() {
             &coeffs,
             &foot,
             &def.dir(),
-            [z(0), z(2)]
+            [z(0), z(2)].map(nacre_exact::QuadVal::from_rat),
         )
         .is_ok()
     );
@@ -502,7 +503,7 @@ fn the_line_reader_names_what_stopped_it() {
         &coeffs,
         &foot,
         &[z(0), big, big],
-        [z(0), z(2)],
+        [z(0), z(2)].map(nacre_exact::QuadVal::from_rat),
     );
     assert_eq!(got.err(), Some(RejectReason::WitnessNotRational));
 }
@@ -573,7 +574,7 @@ fn a_turned_hole_is_read_through_its_crossing_ranges() {
                 &coeffs,
                 &[z(0); 3],
                 &[z(0), z(0), z(1)],
-                span,
+                span.map(nacre_exact::QuadVal::from_rat),
             )
             .unwrap_or_else(|e| panic!("{deg}°: {e:?}"))
         };
@@ -608,7 +609,7 @@ fn an_unspelled_arc_keeps_its_loop_from_clearing_the_line() {
             &coeffs,
             &[z(0); 3],
             &[z(0), z(0), z(1)],
-            span,
+            span.map(nacre_exact::QuadVal::from_rat),
         )
     };
     let span = [
@@ -651,7 +652,7 @@ fn pieces_past_an_unproven_corner_count_by_the_proven_ends() {
             &coeffs,
             &foot,
             &[z(0), z(0), z(1)],
-            span,
+            span.map(nacre_exact::QuadVal::from_rat),
         )
     };
     let above = read([z(4), z(5)]).expect("above the run");
@@ -691,7 +692,7 @@ fn a_loop_with_no_bound_is_decided_only_by_another_loop() {
             &coeffs,
             &[z(0), y, z(0)],
             &[z(1), z(0), z(0)],
-            span,
+            span.map(nacre_exact::QuadVal::from_rat),
         )
     };
     assert_eq!(
@@ -765,7 +766,7 @@ fn a_stored_pierce_name_its_meet_does_not_offer_refuses_the_face() {
             &coeffs,
             &[z(0); 3],
             &[z(0), z(0), z(1)],
-            [z(7), z(8)],
+            [z(7), z(8)].map(nacre_exact::QuadVal::from_rat),
         )
     };
     assert!(read(&face).expect("the face as built").contact.is_empty());

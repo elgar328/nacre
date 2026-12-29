@@ -10,10 +10,10 @@
 //! **A point three cylinders share on the faces of both solids is refused** ([`no_three`]): the names
 //! of a vertex state it on two cylinders at most.
 
-use super::pair_contact::{Reading, faces_hold, lateral_faces_of};
+use super::pair_contact::{faces_hold, lateral_faces_of};
 use super::*;
-use crate::planes::{Sheets, stated_in_class};
-use nacre_exact::cylinder_pair::{PairCurve, PieceEnds, exchanged, restate, triple_points};
+use crate::planes::{Reading, Sheets, edge_piece, pair_vertex, stated_in_class};
+use nacre_exact::cylinder_pair::{PairCurve, exchanged, triple_points};
 use nacre_exact::{NumDef, Orient};
 use nacre_topo::{Edge, EdgePiece, PairPoint, Surface, Vertex};
 
@@ -104,16 +104,8 @@ pub(super) fn own_of(
         edges.sort_unstable_by_key(|(e, _)| e.index());
         for (&e, (vs, fs)) in edges {
             for &v in vs {
-                let (cylinders, point) = match *model.vertex(v) {
-                    Vertex::CylinderPair {
-                        plane,
-                        cylinders,
-                        rank,
-                    } => (cylinders, model.cylinder_pair_point(plane, cylinders, rank)),
-                    Vertex::PairCurve { cylinders, rank } => {
-                        (cylinders, model.pair_curve_point(cylinders, rank))
-                    }
-                    _ => continue,
+                let Some((cylinders, point)) = pair_vertex(model, v) else {
+                    continue;
                 };
                 let [Some(i), Some(j)] = cylinders.map(class) else {
                     return Err(stages());
@@ -181,18 +173,10 @@ fn read_edge(
     let [low, high] = &own.readings;
     let ends = [own.at(edge.vertices[0])?, own.at(edge.vertices[1])?];
     let (local, same) = match edge.piece {
-        EdgePiece::Of {
-            about_second,
-            place,
-        } => {
-            let [a, b] = edge.surfaces;
-            // The two handles the piece is read by, each in its class's statement of it.
-            let from = if about_second { [b, a] } else { [a, b] };
-            let stated = |h| stated_in_class(model, &cyls[class(h)?], h);
-            let (first, second) = (stated(from[0])?, stated(from[1])?);
-            let defs = [&cyls[own.pair.0].def, &cyls[own.pair.1].def];
-            let there = restate([&first, &second], defs)?;
-            *there.pieces.get(usize::from(place))?
+        EdgePiece::Of { .. } => {
+            edge_piece(edge, [&cyls[own.pair.0].def, &cyls[own.pair.1].def], |h| {
+                stated_in_class(model, &cyls[class(h)?], h)
+            })?
         }
         // A ruling of two parallel cylinders: its vertices say which, and which way it goes up.
         EdgePiece::Only => {
@@ -205,12 +189,7 @@ fn read_edge(
             (feet.iter().position(on)?, from.cmp_value(&to).is_lt())
         }
     };
-    let closed = matches!(&low.curve, PairCurve::Curve { pieces, .. }
-        if matches!(pieces[local].ends, PieceEnds::Closed { .. }));
-    // A closed piece no plane cuts has the one vertex, a point of the curve's own.
-    let whole = closed
-        && ends[0] == ends[1]
-        && matches!(model.vertex(edge.vertices[0]), Vertex::PairCurve { .. });
+    let whole = low.whole(model, edge, local);
 
     // Whether each face is its cylinder's sheet `inside` the other cylinder. A face lies to the left of
     // its walk, seen from its outward; seen from outside the cylinder, a piece that runs along `n × n′`

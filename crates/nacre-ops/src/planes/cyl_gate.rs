@@ -998,7 +998,9 @@ fn hinge_ruling(
 /// lateral is not asked about.
 ///
 /// `Err` is the honest "could not decide exactly"; `Ok(false)` means some face was not shown to
-/// clear: against a tangent plane, rows ([`tangency_rows`]).
+/// clear: against a tangent plane, rows ([`tangency_rows`]). A face that could not be read refuses the
+/// class only where no other settles it, so the order of the operands does not say which: the rows read
+/// the face again where it can meet the other solid, and carry its refusal.
 ///
 /// **No table is built for this.** The scan runs only on such a class —
 /// rare — so walking the face rows there costs nothing on the common path and allocates nothing.
@@ -1020,6 +1022,7 @@ fn wall_faces_clear(
     spans: &[[nacre_exact::Rat; 2]],
 ) -> Result<bool, BoolError> {
     let mut seen = 0usize;
+    let mut unread = None;
     for (i, row) in faces.iter().enumerate() {
         let (ClassIx::Plane(k), FaceRow::Plane(fi)) = (plane_ix[i], row) else {
             continue;
@@ -1029,8 +1032,10 @@ fn wall_faces_clear(
         }
         let fh = fi.face.expect("collect_planes yields real faces");
         seen += 1;
-        if !face_clears_footprint(paid, model, model.face(fh), coeffs, o, m, r2, spans)? {
-            return Ok(false);
+        match face_clears_footprint(paid, model, model.face(fh), coeffs, o, m, r2, spans) {
+            Ok(true) => {}
+            Ok(false) => return Ok(false),
+            Err(e) => unread = unread.or(Some(e)),
         }
     }
     // A class exists because faces made it, so finding none is the class table and the face rows
@@ -1039,7 +1044,7 @@ fn wall_faces_clear(
     if seen == 0 {
         return Err(reject(RejectReason::CylinderStagesDisagree));
     }
-    Ok(true)
+    unread.map_or(Ok(true), Err)
 }
 
 /// **A wall plane exactly `r` from a cylinder's axis, and everything a verdict needs about it.**
@@ -1063,8 +1068,8 @@ fn wall_faces_clear(
 /// convict a result that does not touch itself (census `arcprofile slot fuse`, a slot fused with a
 /// box tangent to its half-circle end's circle on the missing side). So a row is written only for
 /// a lateral face that lies on the line, and only for a wall face that meets the line **within
-/// that lateral face's own stretches of it** ([`line_runs_through_face`] over each stretch
-/// `lateral_cover_on_ruling` reads off the face's loops; where the face cannot be read there, its
+/// that lateral face's own stretches of it** ([`line_runs_through_face`] over each stretch the face
+/// covers on either side, `lateral_sides_on_ruling`; where the face cannot be read there, its
 /// angular extent stands in ([`line_apart`], the question [`SharedRuling`] asks), the wider
 /// answer). A wall face that reaches the line only through a notch or a hole of its own, or only
 /// where a window in the lateral leaves the line bare, or only above or below this lateral,
@@ -1141,9 +1146,6 @@ pub(crate) struct TangentReading {
     pub(crate) witness: Point3,
 }
 
-/// A lateral face's stretches of one ruling, in the axis parameter (`lateral_cover_on_ruling`).
-type Stretches = Vec<[nacre_exact::Rat; 2]>;
-
 /// Closed pieces of the tangent line, in the axis parameter.
 pub(crate) type Pieces = Vec<[nacre_exact::QuadVal; 2]>;
 
@@ -1171,10 +1173,10 @@ struct LateralOnLine<'a> {
     /// Its row in the face table.
     ix: usize,
     cf: &'a CylFaceInfo,
-    /// Its own stretches of the line; `None` where they could not be read.
-    cover: Option<Stretches>,
-    /// The stretches a row reads: `cover`, else the face's axial span.
-    stretches: Option<Stretches>,
+    /// Where it lies on the line's two sides.
+    sides: Result<[Pieces; 2], RejectReason>,
+    /// The stretches of the line it lies on: what the two sides cover, else the face's axial span.
+    stretches: Result<Pieces, RejectReason>,
 }
 
 /// **The rows a tangent `(class, cylinder)` pair writes** — one per (wall face, lateral face) pair
@@ -1182,8 +1184,8 @@ struct LateralOnLine<'a> {
 /// face did not clear the footprint. A face that *did* clear cannot reach the tangent line, so it
 /// contributes nothing; that is why collecting here neither widens nor narrows the rule.
 ///
-/// **This walk cannot fail.** [`wall_faces_clear`] short-circuits on its first non-clearing face
-/// and raises on shapes it cannot read; a raise propagated from the middle of this walk would
+/// **This walk cannot fail.** [`wall_faces_clear`] stops at its first non-clearing face, and raises
+/// a shape it cannot read only where no face settles the class; a raise propagated from the middle of this walk would
 /// outrank the gate's other refusals by the order the faces happen to be in. Every failure here
 /// becomes the row's refusal instead ([`RowDraft`]), by its cause's name (the module's rule: width,
 /// a statement the world does not hold, a shape the road cannot spell, a judgement that did not
@@ -1227,40 +1229,31 @@ fn tangency_rows(
     // Built **once**, not once per face (the rule `wall_faces_clear`'s doc gives).
     let spans = lateral_spans(faces, plane_ix, ci);
     // The lateral faces of this cylinder (`LateralOnLine`), read once per pair: where each lies
-    // on the tangent line depends on the line and the lateral, not on the wall face. A cover that
-    // could not be read keeps the face's bounding rectangle.
+    // on the tangent line depends on the line and the lateral, not on the wall face. A face whose
+    // sides could not be read keeps its bounding rectangle, and its row refuses by that cause.
     let laterals: Vec<LateralOnLine<'_>> = lateral_rows(faces, plane_ix, ci)
         .map(|(i, cf)| {
-            let cover = cf
-                .face
-                .zip(cf.stated.as_ref())
-                .and_then(|(fh, own)| lateral_cover_on_ruling(model, model.face(fh), def, own, at));
-            let stretches = match &cover {
-                Some(c) => Some(c.clone()),
-                None => cf.stretch.map(|sp| vec![sp]),
+            let sides = (|| {
+                let unread = RejectReason::CylinderGateUndecided;
+                let fh = cf.face.ok_or(unread)?;
+                let own = cf.stated.as_ref().ok_or(unread)?;
+                lateral_sides_on_ruling(model, model.face(fh), def, own, at)
+            })();
+            let stretches = match &sides {
+                Ok([ccw, cw]) => cover_of(ccw, cw).ok_or(RejectReason::WitnessNotRational),
+                Err(e) => cf
+                    .stretch
+                    .map(|whole| vec![whole.map(nacre_exact::QuadVal::from_rat)])
+                    .ok_or(*e),
             };
             LateralOnLine {
                 ix: i,
                 cf,
-                cover,
+                sides,
                 stretches,
             }
         })
         .collect();
-    // **Where each lateral face lies on the line's two sides**, by `laterals`' index; `Err` where a
-    // face could not be read, by its cause. Read once — the row's reading and the face's own
-    // through-stretches the knife reads ([`WorkingCyl::through`]) are that one reading — and only
-    // for a pair that writes a row: most tangent pairs' wall faces clear the footprint, and reading
-    // every lateral here cost the census 1.1% of its instructions.
-    let mut face_sides: Vec<Option<Result<FaceSides, RejectReason>>> = vec![None; laterals.len()];
-    let read_face = |l: &LateralOnLine<'_>| -> Result<FaceSides, RejectReason> {
-        let fh = l.cf.face.ok_or(RejectReason::CylinderGateUndecided)?;
-        let own =
-            l.cf.stated
-                .as_ref()
-                .ok_or(RejectReason::CylinderGateUndecided)?;
-        lateral_sides_on_ruling(model, model.face(fh), def, own, at)
-    };
     // **Every wall face's footprint reading, once** — read by the face's own rows (`unread` below).
     // Indexed by face row; `Some` exactly on the faces the row loop below walks — the class's wall
     // faces that can meet a lateral face of another solid here (`across`).
@@ -1350,15 +1343,12 @@ fn tangency_rows(
                 Ok(-f * fix)
             })
         };
-        for (
-            li,
-            LateralOnLine {
-                ix: cy_ix,
-                cf,
-                cover,
-                stretches,
-            },
-        ) in laterals.iter().enumerate()
+        for LateralOnLine {
+            ix: cy_ix,
+            cf,
+            sides: lateral,
+            stretches,
+        } in &laterals
         {
             // A wall and a lateral of one solid that both run through the line are that operand's
             // own pinch, no valid input; that both end on it are its edge there, and the rows across
@@ -1369,9 +1359,9 @@ fn tangency_rows(
             // The line must lie on this lateral **face** (`Tangency`'s doc): read off the
             // face's stretches of the line when it could be, else off its angular extent. `None`
             // (arithmetic) keeps the row, refused for its width.
-            let on_face = match cover {
-                Some(c) => Some(!c.is_empty()),
-                None => Theta::at_line(at, &o, &m).and_then(|theta| {
+            let on_face = match (lateral, stretches) {
+                (Ok(_), Ok(c)) => Some(!c.is_empty()),
+                _ => Theta::at_line(at, &o, &m).and_then(|theta| {
                     let line = Footprint { span: None, theta };
                     Some(!line_apart(def, &line, &cf.footprint)?)
                 }),
@@ -1393,9 +1383,7 @@ fn tangency_rows(
                 if let Some(e) = &unread {
                     return Err(RowFail::Unread(*e));
                 }
-                let stretches = stretches
-                    .as_ref()
-                    .ok_or(RowFail::At(RejectReason::CylinderGateUndecided))?;
+                let stretches = stretches.as_ref().map_err(|&e| RowFail::At(e))?;
                 stretches
                     .iter()
                     .map(|&sp| {
@@ -1426,9 +1414,6 @@ fn tangency_rows(
             // own row's: what the faces make together is read off the rows
             // (`assembly::tangent_stretches`).
             let cyl_solid = side_of(*cy_ix);
-            let lateral = face_sides[li]
-                .get_or_insert_with(|| read_face(&laterals[li]))
-                .clone();
             let sides = (|| -> Result<([Pieces; 2], [Pieces; 2]), RowFail> {
                 let mut wall: [Pieces; 2] = [Vec::new(), Vec::new()];
                 for (_, c) in per_stretch.as_ref().map_err(|e| *e)? {
@@ -1440,11 +1425,8 @@ fn tangency_rows(
                         }
                     }
                 }
-                let lateral = lateral.map_err(RowFail::At)?;
-                Ok((
-                    wall,
-                    [station_pieces(&lateral[0]), station_pieces(&lateral[1])],
-                ))
+                let lateral = lateral.as_ref().map_err(|&e| RowFail::At(e))?;
+                Ok((wall, lateral.clone()))
             })();
             // The witness: its piece's middle, else its stretch's. With no piece the line's contact
             // was not read, and with no stretch either, that failure is why there is no witness.
@@ -1452,14 +1434,11 @@ fn tangency_rows(
                 let width = || RowFail::At(RejectReason::WitnessNotRational);
                 let span = match chosen {
                     Ok((sp, _)) => sp,
-                    Err(fail) => cf.stretch.ok_or(fail)?,
+                    Err(fail) => cf.stretch.ok_or(fail)?.map(nacre_exact::QuadVal::from_rat),
                 };
                 let mid = match chosen.ok().and_then(|(_, mid)| mid) {
                     Some(v) => v,
-                    None => span[0]
-                        .checked_add(span[1])
-                        .and_then(|x| x.checked_mul(nacre_exact::Rat::new(1, 2)?))
-                        .ok_or_else(width)?,
+                    None => rational_inside(&span).ok_or_else(width)?,
                 };
                 let step = nacre_exact::vec_scale_rat(&m, mid).ok_or_else(width)?;
                 let p = nacre_exact::vec_add_rat(at, &step).ok_or_else(width)?;
@@ -1527,19 +1506,11 @@ fn tangency_rows(
     // here, and the wall's class then draws the line as a knife over these stretches
     // ([`WorkingCyl::through`]).
     if !out.is_empty() {
-        let class_of: HashMap<Handle<Surface>, usize> = faces
-            .iter()
-            .zip(plane_ix)
-            .filter_map(|(row, ix)| match (row, ix) {
-                (FaceRow::Plane(p), ClassIx::Plane(k)) => Some((p.surf, *k)),
-                _ => None,
-            })
-            .collect();
-        for (li, l) in laterals.iter().enumerate() {
-            let read = face_sides[li]
-                .get_or_insert_with(|| read_face(l))
-                .clone()
-                .and_then(|sides| face_through(&sides, &class_of));
+        for l in &laterals {
+            let read =
+                l.sides.as_ref().map_err(|&e| e).and_then(|[ccw, cw]| {
+                    meet_unions(ccw, cw).ok_or(RejectReason::WitnessNotRational)
+                });
             through.push(LateralThrough {
                 wall: c,
                 face: l.ix,
@@ -1550,46 +1521,25 @@ fn tangency_rows(
     out
 }
 
-/// A lateral face's stations on each side of a tangent line, `[ccw, cw]`
-/// ([`lateral_sides_on_ruling`]).
-type FaceSides = [Vec<[Station; 2]>; 2];
-
-/// Paired stations as closed pieces of the line.
-fn station_pieces(stations: &[[Station; 2]]) -> Pieces {
-    stations
-        .iter()
-        .map(|sp| sp.map(|(h, _)| nacre_exact::QuadVal::from_rat(h)))
-        .collect()
+/// **What of the line a lateral face lies on**, from the pieces it covers on each side: their union,
+/// without a piece of no length, where the face comes to the line at one point.
+fn cover_of(ccw: &Pieces, cw: &Pieces) -> Option<Pieces> {
+    let all = joined(ccw.iter().chain(cw).copied().collect())?;
+    let mut out = Vec::with_capacity(all.len());
+    for p in all {
+        if p[0].cmp_value(&p[1])?.is_lt() {
+            out.push(p);
+        }
+    }
+    Some(out)
 }
 
-/// **Where one lateral face runs through the line** — its two sides met, each piece's end the
-/// plane classes whose sections stand there ([`LateralThrough::read`]). `Err` by width, or a
-/// section plane with no class (`CylinderGateUndecided` — a face's boundary plane is a face row of
-/// its own solid, so none is expected).
-fn face_through(
-    sides: &FaceSides,
-    class_of: &HashMap<Handle<Surface>, usize>,
-) -> Result<Vec<[Vec<usize>; 2]>, RejectReason> {
-    let width = RejectReason::WitnessNotRational;
-    let met = meet_unions(&station_pieces(&sides[0]), &station_pieces(&sides[1])).ok_or(width)?;
-    // A met end is an end of the pieces met, so a station stands at it.
-    let end = |at: &nacre_exact::QuadVal| -> Result<Vec<usize>, RejectReason> {
-        let height = at.as_rat().ok_or(width)?;
-        let mut planes: Vec<usize> = Vec::new();
-        for &(h, surf) in sides.iter().flatten().flatten() {
-            if h == height {
-                let k = *class_of
-                    .get(&surf)
-                    .ok_or(RejectReason::CylinderGateUndecided)?;
-                if !planes.contains(&k) {
-                    planes.push(k);
-                }
-            }
-        }
-        debug_assert!(!planes.is_empty(), "a met end is a station's height");
-        Ok(planes)
-    };
-    met.iter().map(|p| Ok([end(&p[0])?, end(&p[1])?])).collect()
+/// A rational strictly between a stretch's ends: its middle where they are rational.
+fn rational_inside([lo, hi]: &[nacre_exact::QuadVal; 2]) -> Option<nacre_exact::Rat> {
+    match (lo.as_rat(), hi.as_rat()) {
+        (Some(a), Some(b)) => a.checked_add(b)?.checked_mul(nacre_exact::Rat::new(1, 2)?),
+        _ => nacre_exact::NumDef::rational_between(&lo.into(), &hi.into()),
+    }
 }
 
 /// **What the tangent line meets of one wall face, over one lateral face's axis span** — the
@@ -1618,8 +1568,8 @@ impl LineContact {
 /// through, else the first piece it meets: that piece's stretch, and its middle when its ends are
 /// rational. `None` where no piece meets the line.
 fn row_witness(
-    per_stretch: &[([nacre_exact::Rat; 2], LineContact)],
-) -> Option<([nacre_exact::Rat; 2], Option<nacre_exact::Rat>)> {
+    per_stretch: &[([nacre_exact::QuadVal; 2], LineContact)],
+) -> Option<([nacre_exact::QuadVal; 2], Option<nacre_exact::Rat>)> {
     let pieces = || {
         per_stretch.iter().flat_map(|(sp, c)| {
             c.contact
@@ -1672,22 +1622,31 @@ fn joined(met: Vec<[nacre_exact::QuadVal; 2]>) -> Option<Vec<[nacre_exact::QuadV
     joined_by(met, nacre_exact::QuadVal::cmp_value)
 }
 
-fn joined_by<T: Clone>(
-    met: Vec<[T; 2]>,
+/// **In ascending order**, equal ones as they came — `None` where two could not be compared.
+pub(super) fn in_order<T>(
+    items: Vec<T>,
     cmp: impl Fn(&T, &T) -> Option<core::cmp::Ordering>,
-) -> Option<Vec<[T; 2]>> {
-    use core::cmp::Ordering;
-    let mut sorted: Vec<[T; 2]> = Vec::with_capacity(met.len());
-    for p in met {
+) -> Option<Vec<T>> {
+    let mut sorted: Vec<T> = Vec::with_capacity(items.len());
+    for p in items {
         let mut at = sorted.len();
         for (i, q) in sorted.iter().enumerate() {
-            if cmp(&p[0], &q[0])? == Ordering::Less {
+            if cmp(&p, q)?.is_lt() {
                 at = i;
                 break;
             }
         }
         sorted.insert(at, p);
     }
+    Some(sorted)
+}
+
+fn joined_by<T: Clone>(
+    met: Vec<[T; 2]>,
+    cmp: impl Fn(&T, &T) -> Option<core::cmp::Ordering>,
+) -> Option<Vec<[T; 2]>> {
+    use core::cmp::Ordering;
+    let sorted = in_order(met, |p, q| cmp(&p[0], &q[0]))?;
     let mut out: Vec<[T; 2]> = Vec::with_capacity(sorted.len());
     for p in sorted {
         match out.last_mut() {
@@ -1839,7 +1798,7 @@ fn line_runs_through_face(
     coeffs: &[nacre_exact::Rat; 4],
     foot: &[nacre_exact::Rat; 3],
     m: &[nacre_exact::Rat; 3],
-    span: [nacre_exact::Rat; 2],
+    span: [nacre_exact::QuadVal; 2],
 ) -> Result<LineContact, RejectReason> {
     use super::corners::Corner;
     use core::cmp::Ordering;
@@ -2455,7 +2414,7 @@ fn line_runs_through_face(
     }
     let holes: Vec<LoopOnLine> = face.inner.iter().map(read_loop).collect::<Result<_, _>>()?;
     // The breakpoints along the line, in order: every change's place and range, and the span's ends.
-    let mut points: Vec<QuadVal> = vec![QuadVal::from_rat(span[0]), QuadVal::from_rat(span[1])];
+    let mut points: Vec<QuadVal> = span.to_vec();
     for l in core::iter::once(&outer).chain(holes.iter()) {
         if let LoopOnLine::Changes(cs) = l {
             points.extend(cs.iter().filter_map(|c| c.at).flatten());
@@ -2509,7 +2468,7 @@ fn line_runs_through_face(
         }
         Ok(Ok(odd))
     };
-    let (s0, s1) = (QuadVal::from_rat(span[0]), QuadVal::from_rat(span[1]));
+    let [s0, s1] = span;
     let mut out = LineContact {
         contact: Vec::new(),
         sides: Vec::new(),

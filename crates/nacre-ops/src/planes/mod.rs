@@ -17,6 +17,7 @@ mod cyl_gate;
 mod cyl_geom;
 mod frames;
 mod incidence;
+mod pair_reading;
 mod standard;
 mod table;
 
@@ -25,6 +26,7 @@ pub(crate) use cyl_gate::*;
 pub(crate) use cyl_geom::*;
 pub(crate) use frames::*;
 pub(crate) use incidence::*;
+pub(crate) use pair_reading::*;
 pub(crate) use standard::*;
 pub(crate) use table::*;
 
@@ -226,7 +228,7 @@ impl CylFaceInfo {
 /// wall's faces
 /// read only its span and take the angle as the whole circle ([`face_clears_footprint`]), which is
 /// wider and so still sound. Where a tangency row can read the face's own stretches of the line
-/// (`cyl_geom::lateral_cover_on_ruling`), it prefers them to the angle.
+/// (`cyl_geom::lateral_sides_on_ruling`), it prefers them to the angle.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Footprint {
     /// The axis-parameter extent — [`CylFaceInfo::footprint`]'s doc says how it is read.
@@ -1067,7 +1069,7 @@ pub(crate) struct LateralThrough {
     pub(crate) wall: usize,
     /// The lateral face's row in the face table.
     pub(crate) face: usize,
-    pub(crate) read: Result<Vec<[Vec<usize>; 2]>, RejectReason>,
+    pub(crate) read: Result<Pieces, RejectReason>,
 }
 
 /// **What the gate tells the arrangement about one plane class and a cylinder** — an entry of

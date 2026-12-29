@@ -434,3 +434,151 @@ fn an_unusable_face_list_is_one_unbounded_piece() {
     };
     assert!(!pieces.iter().all(|fp| pieces_clear(&def, &line, &def, fp)));
 }
+
+/// **Where a lateral lies on the two sides of a ruling, whatever its edges are curves of.** The shaft of
+/// radius 5 about `z`, `|z| ≤ 20`, drilled along `x` with radius 3 through `(0, 0, 2)`: the ruling at
+/// `(5, 0)` meets the hole's curve at `−1` and `5`; at `(4, 3)` the curve only comes to the ruling, at `z = 2`,
+/// from the side of the lesser `y`, so that side is parted there; at `(24/5, 7/5)` it crosses at
+/// `2 ± √(176/25)`. The half of it `y ≤ 0` ends on the ruling at `(5, 0)`: the edges along the ruling stand
+/// on neither side, and the half's own arcs end there. What the hole took out of the shaft, `x ≥ 0`, comes
+/// to the ruling at `(4, 3)` in the one point: the line lies on none of it.
+/// With the axis stated the other way the sides trade places and the heights change sign.
+#[test]
+fn a_lateral_lies_on_each_side_of_a_ruling() {
+    use nacre_exact::QuadVal;
+    let z = Rat::from_int;
+    let r = |n: i128, d: i128| Rat::new(n, d).expect("a value");
+    let v = |x: i128| QuadVal::from_rat(z(x));
+    let s = |sign: i128| QuadVal::new(z(2), z(sign), r(176, 25)).expect("a root");
+    #[derive(Clone, Copy, Debug, PartialEq)]
+    enum Body {
+        Drilled,
+        Half,
+        Plug,
+    }
+    use crate::BoolKind::{Common, Cut};
+    let build = |body: Body| {
+        let mut m = Model::new();
+        let bar = |m: &mut Model, o: [f64; 3], a: [f64; 3], e: [f64; 3], r: f64, h: f64| {
+            let [a, e] = [a, e].map(nacre_math::Vector3::from_array);
+            crate::fixtures::cylinder_with_seam(m, Point3::from_array(o), a, e, r, h).solid
+        };
+        let shaft = bar(
+            &mut m,
+            [0.0, 0.0, -20.0],
+            [0.0, 0.0, 1.0],
+            [0.0, -1.0, 0.0],
+            5.0,
+            40.0,
+        );
+        let hole = bar(
+            &mut m,
+            [if body == Body::Plug { 0.0 } else { -9.0 }, 0.0, 2.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            3.0,
+            18.0,
+        );
+        let (kind, tool) = match body {
+            Body::Drilled | Body::Half => (Cut, hole),
+            Body::Plug => (Common, hole),
+        };
+        let mut s = crate::boolean(&mut m, kind, shaft, tool).expect("built")[0];
+        if body == Body::Half {
+            let b = crate::fixtures::cuboid(&mut m, [-6.0, 0.0, -21.0], [6.0, 6.0, 21.0]);
+            s = crate::boolean(&mut m, Cut, s, b).expect("halved")[0];
+        }
+        (m, s)
+    };
+    let (parted, crossed) = (
+        vec![[v(-20), v(-1)], [v(5), v(20)]],
+        vec![[v(-20), s(-1)], [s(1), v(20)]],
+    );
+    let shaft = || vec![[v(-20), v(20)]];
+    for (body, foot, want, cover) in [
+        (
+            Body::Drilled,
+            [z(5), z(0), z(0)],
+            [parted.clone(), parted.clone()],
+            parted.clone(),
+        ),
+        (
+            Body::Drilled,
+            [z(4), z(3), z(0)],
+            [shaft(), vec![[v(-20), v(2)], [v(2), v(20)]]],
+            shaft(),
+        ),
+        (
+            Body::Drilled,
+            [r(24, 5), r(7, 5), z(0)],
+            [crossed.clone(), crossed.clone()],
+            crossed,
+        ),
+        (
+            Body::Half,
+            [z(5), z(0), z(0)],
+            [vec![], parted.clone()],
+            parted,
+        ),
+        (
+            Body::Plug,
+            [z(4), z(3), z(0)],
+            [vec![], vec![[v(2), v(2)]]],
+            vec![],
+        ),
+    ] {
+        let (m, solid) = build(body);
+        let laterals: Vec<_> = m
+            .shell(m.solid(solid).outer)
+            .faces
+            .iter()
+            .filter(|&&f| matches!(m.surface(m.face(f).surface), Surface::Cylinder { .. }))
+            .map(|&f| (f, m.world_cylinder_rat(m.face(f).surface).expect("stated")))
+            .filter(|(_, def)| *def.r2() == nacre_exact::BigRat::from(z(25)))
+            .collect();
+        let [(lateral, own)] = &laterals[..] else {
+            panic!("one lateral face, not {}", laterals.len())
+        };
+        let unit = |d: i128| {
+            nacre_topo::CylinderRat::new(
+                [z(0); 3],
+                [z(0), z(0), z(d)],
+                own.ref_dir(),
+                own.r2().clone(),
+            )
+            .expect("the shaft's cylinder")
+        };
+        let read = |def: &nacre_topo::CylinderRat| {
+            lateral_sides_on_ruling(&m, m.face(*lateral), def, own, &foot).expect("read")
+        };
+        let same = |got: &Pieces, want: &Pieces| {
+            got.len() == want.len()
+                && got
+                    .iter()
+                    .flatten()
+                    .zip(want.iter().flatten())
+                    .all(|(a, b)| a.cmp_value(b).is_some_and(core::cmp::Ordering::is_eq))
+        };
+        let got = read(&unit(1));
+        assert!(
+            same(&got[0], &want[0]) && same(&got[1], &want[1]),
+            "{body:?} {foot:?}: {got:?}"
+        );
+        let on = cover_of(&got[0], &got[1]).expect("ordered");
+        assert!(
+            same(&on, &cover),
+            "{body:?} {foot:?}, the line on it: {on:?}"
+        );
+        let turned = |side: &Pieces| -> Pieces {
+            side.iter()
+                .rev()
+                .map(|[lo, hi]| [hi, lo].map(|h| h.checked_neg().expect("small")))
+                .collect()
+        };
+        let got = read(&unit(-1));
+        assert!(
+            same(&got[0], &turned(&want[1])) && same(&got[1], &turned(&want[0])),
+            "{body:?} {foot:?}, the axis the other way: {got:?}"
+        );
+    }
+}

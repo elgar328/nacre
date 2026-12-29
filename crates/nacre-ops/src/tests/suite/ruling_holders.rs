@@ -583,16 +583,15 @@ fn a_tangent_class_holding_a_stretch_takes_a_boolean_as_a_bore() {
     );
 }
 
-/// Tool 3, a slab across the axis, and tools 8 and 9, tangent to the rod, refuse as the roof's lower
-/// cut does without the change (`ObliqueCylinderCut`, `CylinderGateUndecided` — todo «비스듬한 평면 ×
-/// 원통», «세계 진술 없는 클래스가 낀 원통 불리언»).
+/// Tool 3, a slab across the axis, refuses as the roof's lower cut does without the change
+/// (`ObliqueCylinderCut` — todo «비스듬한 평면 × 원통»).
 #[test]
 fn a_change_on_an_oblique_roof_is_read_wherever_the_rod_is_placed() {
     alike_placed(
         Body::Roof,
         false,
         false,
-        "2110 1111 1111 oooo 1111 2110 1111 1111 gggg gggg",
+        "2110 1111 1111 oooo 1111 2110 1111 1111 2110 2110",
     );
 }
 
@@ -602,6 +601,6 @@ fn a_change_on_an_oblique_roof_takes_a_boolean_as_a_bore() {
         Body::Roof,
         true,
         false,
-        "2110 1111 1111 oooo 1111 1101 1111 1111 gggg gggg",
+        "2110 1111 1111 oooo 1111 1101 1111 1111 1s01 1s01",
     );
 }
