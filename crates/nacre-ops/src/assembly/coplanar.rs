@@ -681,11 +681,28 @@ fn merge_component(
 /// and `mass_props` read — the crossing census's exact-volume assertions are the standing
 /// measurement of that contract. (The whole-circle arms merge no arc: a ring either keeps two
 /// nodes or more, or closes.)
+///
+/// **Run until nothing drops.** The two faces of one edge can be cut at different points of it, and a
+/// node both are cut at then has a third neighbour until the one only one of them is cut at is gone.
+/// Every pass but the last drops a node, so it ends.
 pub(crate) fn dissolve_straight_angles(
     out: &mut [LocalFace],
     which: &[usize],
     shared: &combinatorics::SharedLines,
 ) {
+    let mut bent = HashSet::new();
+    while dissolve_pass(out, which, shared, &mut bent) {}
+}
+
+/// One pass of [`dissolve_straight_angles`]; whether it dropped a node. A node a face bends at goes
+/// into `bent` and is kept by every later pass: a merged edge spelled by its plane pair no longer
+/// says which way it runs, so a turn back at its end would read as one line then.
+fn dissolve_pass(
+    out: &mut [LocalFace],
+    which: &[usize],
+    shared: &combinatorics::SharedLines,
+    bent: &mut HashSet<NodeId>,
+) -> bool {
     // The walls are per `(node, face plane)`. Globally they cannot be: the two result faces
     // that share a 3D edge each ride *the other's* plane as their wall, so a node in the middle of
     // that edge always sees two walls overall and would never dissolve. On each face separately it
@@ -700,7 +717,6 @@ pub(crate) fn dissolve_straight_angles(
     // different wall keeps every wall it meets and asks each new one against all of them. Equal
     // walls, the common case, never reach this map.
     let mut more_walls: HashMap<(NodeId, ClassIx), Vec<Wall>> = HashMap::new();
-    let mut bent: HashSet<NodeId> = HashSet::new();
     for &fi in which {
         let lf = &out[fi];
         for ring in lf.poly_rings() {
@@ -744,7 +760,7 @@ pub(crate) fn dissolve_straight_angles(
         }
     }
     if drop.is_empty() {
-        return;
+        return false;
     }
     // **A ring keeps one node or none only as its own circle's arcs.** A rim crossed four times
     // dissolves to nothing and closes as that circle; one node left is the arc from that node back to
@@ -810,7 +826,7 @@ pub(crate) fn dissolve_straight_angles(
         }
     }
     if drop.is_empty() {
-        return;
+        return false;
     }
     for &fi in which {
         let lf = &mut out[fi];
@@ -858,4 +874,5 @@ pub(crate) fn dissolve_straight_angles(
             *ring = Ring::new(nodes, walls);
         }
     }
+    true
 }

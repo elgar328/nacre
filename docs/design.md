@@ -1719,7 +1719,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
 - **동일평면 병합은 필수 청소다** — 두 면만 쓰는 간선에서 잇고(지우는 간선이라 다른 면이 쓰면 남는다), 내부를 지우고 바깥을 꿰매지
   않으며, 꼬집힌 점에서는 배열의 셀 걷기와 같은 순환 순서(`dir_at`·`angular_order`)로 나가고, 못 하면 그룹을 그대로 내보내 기권한다. 기권이 안전한 까닭(«정돈일 뿐»이 아니라 «패스가
   없던 자리»)과 그 뒤 전역 판정이 모양을 이름 대는 것은 `unify_coplanar_faces`·`merge_component` 의 doc. 평각 정점은 옆면이 붙은
-  뒤 결과 전체에서 한 번 녹인다 — `dissolve_straight_angles`·`whole_result_faces` 의 doc.
+  뒤 결과 전체에서 남김없이 녹인다 — `dissolve_straight_angles`·`whole_result_faces` 의 doc.
 - **45° 폴드의 거절은 갭이 아니라 «정답»이다** — 한 팔이 제 몸에 공면으로 닿는 두께 0 솔리드라 `SelfTouchingResult`(`Impossible`)
   다. 잠금은 `tests/probes/rotation_sweep.rs` 의 `another_rejection_keeps_its_own_reason` 과 `tests/reject_census.rs` 의 `fold_45`.
 - **칼날 접촉**(한 솔리드의 경계가 상대 면 평면에서 한쪽으로만 떠나는 선 — 두 면의 모서리, 갈라지는 접선의 옆면) — 스침 결합은 홀짝이고(`edge_mask` 본문), 칼날도 곡선을

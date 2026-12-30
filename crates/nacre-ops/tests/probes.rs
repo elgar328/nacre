@@ -16,6 +16,8 @@ mod contact_separates;
 mod invariant_planes;
 #[path = "probes/knife_edge.rs"]
 mod knife_edge;
+#[path = "probes/named_points.rs"]
+mod named_points;
 #[path = "probes/rotation_sweep.rs"]
 mod rotation_sweep;
 #[path = "probes/self_touch.rs"]

@@ -597,6 +597,84 @@ fn one_line_spelled_as_a_ruling_and_a_plane_segment_dissolves() {
     );
 }
 
+/// **The straight runs of two faces cut at different points are cleaned whole.** The edge from `a` to
+/// `b` is cut at `x` and `y` on one face and at `y` alone on the other, so `y` has three neighbours
+/// until `x` is gone.
+#[test]
+fn an_edge_its_two_faces_cut_at_different_points_is_one_edge() {
+    use crate::combinatorics::{Canon3, NodeId, Wall};
+    use crate::draft::{Bound, LocalFace, Ring};
+    use crate::planes::ClassIx;
+    let [a, x, y, b, c, d] = [
+        [3, 7, 9],
+        [5, 7, 9],
+        [6, 7, 9],
+        [4, 7, 9],
+        [3, 4, 7],
+        [3, 4, 9],
+    ]
+    .map(|t| NodeId::three_planes(Canon3::three(t)));
+    let face = |on, nodes: Vec<NodeId>, walls: Vec<usize>| LocalFace {
+        surf: ClassIx::Plane(on),
+        outer: Bound::Ring(Ring::new(
+            nodes,
+            walls.into_iter().map(Wall::Plane).collect(),
+        )),
+        inner: Vec::new(),
+        flip: false,
+    };
+    let mut v = vec![
+        face(7, vec![a, x, y, b, c], vec![9, 9, 9, 4, 3]),
+        face(9, vec![b, y, a, d], vec![7, 7, 3, 4]),
+    ];
+    super::coplanar::dissolve_straight_angles(&mut v, &[0, 1], &Default::default());
+    for (f, want) in v.iter().zip([vec![a, b, c], vec![b, a, d]]) {
+        let Bound::Ring(r) = &f.outer else {
+            panic!("still a ring")
+        };
+        assert_eq!(r.nodes, want);
+    }
+}
+
+/// **A turn back stays one after the edge into it is merged.** On class 7 the ring runs along the
+/// line `7 ∩ 9` from `a`, on from `u` up a ruling of the same line to `v`, and back down it. `u`
+/// dissolves, and the merged edge, spelled by the planes, no longer says that it runs up; `v` is a
+/// turn all the same.
+#[test]
+fn a_turn_back_is_kept_after_the_edge_into_it_is_merged() {
+    use crate::combinatorics::{Canon3, NodeId, SharedLine, SharedLines, Wall};
+    use crate::draft::{Bound, LocalFace, Ring};
+    use crate::planes::ClassIx;
+    let [a, u, v, b] = [[3, 7, 9], [5, 7, 9], [6, 7, 9], [4, 7, 9]]
+        .map(|t| NodeId::three_planes(Canon3::three(t)));
+    let ruling = |up| Wall::Ruling {
+        cyl: 0,
+        side: 1,
+        up,
+        plane: 7,
+    };
+    let mut faces = vec![LocalFace {
+        surf: ClassIx::Plane(7),
+        outer: Bound::Ring(Ring::new(
+            vec![a, u, v, b],
+            vec![Wall::Plane(9), ruling(true), ruling(false), Wall::Plane(3)],
+        )),
+        inner: Vec::new(),
+        flip: false,
+    }];
+    let line = SharedLine {
+        other: 9,
+        cyl: 0,
+        side: 1,
+    };
+    let shared = SharedLines::of_class(7, vec![line]);
+    super::coplanar::dissolve_straight_angles(&mut faces, &[0], &shared);
+    let Bound::Ring(r) = &faces[0].outer else {
+        panic!("still a ring")
+    };
+    assert_eq!(r.nodes, vec![a, v, b]);
+}
+
 /// **The rim table holds the nodes the faces hold** (`draft::held_rims`) — one node when one is
 /// held, not the split's three: the lateral's edges meet the cap's there, and a cap left one node
 /// has the arc from it back to itself.
