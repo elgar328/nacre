@@ -245,6 +245,78 @@ fn traces_leave_a_shared_point_by_their_tangents_and_their_bends() {
     }
 }
 
+/// **Two straight departures along one line that leave opposite ways are one line**, whoever states
+/// them: at a point of the curve a wall's line, and a ruling of either cylinder. A circle that touches
+/// the line there leaves the other way too, and is no part of it.
+#[test]
+fn straight_traces_of_one_line_are_one_whoever_states_them() {
+    let (mut planes, caps) = caps();
+    let node = NodeId::pair_point([0, 1], 0);
+    let wall = super::rings::class_at(&crate::planes::test_judge(&planes), 1, 0.0);
+    let (p, z, _) = caps[0];
+    let points = name_on(
+        &mut planes[p],
+        vec![[0, 0, z].map(|v| NumDef::from(Rat::from_int(v)))],
+    );
+    let jd = crate::planes::test_judge(&planes).stating(&points);
+    let along = [ruling([0, 0], [1, 0], 0, z), ruling([0, 1], [-1, 0], 1, z)];
+    let round = section([0, 1], [0, 0, 1], z);
+    let defs = along.iter().chain([&round]).map(|t| t.def.clone());
+    let cyls = crate::tests::hand_stated_cyls(&defs.collect::<Vec<_>>());
+    let dir = |carrier| {
+        let e = RingEdge {
+            node,
+            to: node,
+            carrier,
+            from_h: EndPin::Cylinder,
+            to_h: EndPin::Cylinder,
+        };
+        dir_at(&jd, &cyls, p, &e, node).expect("a direction")
+    };
+    let mut runs = Vec::new();
+    for on in [true, false] {
+        runs.push(dir(Carrier::Plane {
+            wall,
+            sense: Some(if on { 1 } else { -1 }),
+        }));
+        for (k, t) in along.iter().enumerate() {
+            runs.push(dir(Carrier::Ruling(Box::new(RulingCarrier {
+                cyl: k,
+                def: t.def.clone(),
+                side: t.ruling.expect("a ruling"),
+                up: on,
+                plane: p,
+            }))));
+        }
+        runs.push(dir(Carrier::Arc(Box::new(ArcCarrier {
+            cyl: 2,
+            def: round.def.clone(),
+            plane: p,
+            ccw: on,
+        }))));
+    }
+    let straight = |i: usize| i % 4 != 3;
+    let mut poles = 0;
+    for (i, a) in runs.iter().enumerate() {
+        for (j, b) in runs.iter().enumerate() {
+            assert_eq!(turn(&jd, p, a, b).expect("a turn"), 0, "one line");
+            let apart = departure_pole(&jd, p, a, b).expect("read");
+            let one = apart && (straight(i) && straight(j) || i % 4 == j % 4);
+            assert_eq!(
+                one_carrier_pole(&jd, p, a, b).expect("read"),
+                one,
+                "{i} and {j}"
+            );
+            poles += usize::from(one);
+        }
+    }
+    assert_eq!(
+        poles,
+        2 * 9 + 2,
+        "three straight ones each way, and the circle"
+    );
+}
+
 /// One edge of a ring in the plane, from its corner to the next.
 #[derive(Clone, Copy)]
 enum Side {

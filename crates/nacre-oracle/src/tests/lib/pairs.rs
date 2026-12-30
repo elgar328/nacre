@@ -151,3 +151,40 @@ fn a_second_boolean_on_two_cylinders_matches_occt() {
     }
     assert!(bad.is_empty(), "{bad:#?}");
 }
+
+/// **OCCT reads a drilled or bossed post at the volume we measure where a block's edge stands on the
+/// line its wall touches the post along** — the block's other wall there holds the axis of the hole or
+/// boss, so the line passes the two cylinders' curve. Across the curve and far from it.
+#[test]
+fn a_block_standing_on_a_line_it_touches_matches_occt() {
+    use BoolKind::{Common, Cut, Fuse};
+    let mut bad = Vec::new();
+    for (body, first) in [("hole", Cut), ("boss", Fuse)] {
+        for (place, z) in [("far", [3.0, 3.5]), ("across", [1.25, 2.75])] {
+            for (what, kind) in [("fused", Fuse), ("cut", Cut), ("common", Common)] {
+                let mut m = Model::new();
+                let rod = |m: &mut Model, o: [f64; 3], d: [f64; 3], r, h| {
+                    cylinder(m, Point3::from_array(o), Vector3::from_array(d), r, h).solid
+                };
+                let post = rod(&mut m, [0.0; 3], [0.0, 0.0, 1.0], 1.0, 4.0);
+                let other = rod(&mut m, [-3.0, 0.0, 2.0], [1.0, 0.0, 0.0], 0.5, 6.0);
+                let a = boolean_one(&mut m, first, post, other).expect("the first");
+                let b = nacre_ops::fixtures::cuboid(&mut m, [0.25, 0.0, z[0]], [1.0, 2.0, z[1]]);
+                let at = format!("{body}, {place}, {what}");
+                let s = match boolean_one(&mut m, kind, a, b) {
+                    Ok(s) => s,
+                    Err(e) => {
+                        bad.push(format!("{at}: {e:?}"));
+                        continue;
+                    }
+                };
+                let want = nacre_props::mass_props(&m, s).expect("mass").volume;
+                match occt_props_of(&m) {
+                    Ok(p) if approx(p.volume, want) => {}
+                    other => bad.push(format!("{at}: {want}, {other:?}")),
+                }
+            }
+        }
+    }
+    assert!(bad.is_empty(), "{bad:#?}");
+}

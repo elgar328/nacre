@@ -75,6 +75,22 @@ pub(crate) struct WorkingPlane {
     /// **The points of two cylinders' curves on this class** ([`super::NamedPoint`]), by name; where
     /// each is, the operation's one table says ([`crate::combinatorics::pair_point_at`]).
     pub(crate) pair_points: Vec<PairPointName>,
+    /// The names the class's lines give those points: one per point and per further class through it.
+    pub(crate) pair_lines: Vec<PairLineName>,
+}
+
+/// **A point of two cylinders' curve on the line of two plane classes, as that line names it** — a
+/// pierce of one of the two cylinders ([`crate::combinatorics::pair_point_on_line`] gives the name).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PairLineName {
+    /// The line's other class.
+    pub(crate) other: usize,
+    /// The point.
+    pub(crate) name: PairPointName,
+    /// The cylinder the pierce is of.
+    pub(crate) cyl: usize,
+    /// Which of the line's crossings with it, along the line of the two classes in ascending order.
+    pub(crate) root: nacre_exact::quad::QuadRoot,
 }
 
 /// The name of a point of two cylinders' curve — a [`crate::combinatorics::NodeKind::PairPoint`]'s

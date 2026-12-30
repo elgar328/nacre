@@ -107,6 +107,12 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "`side_of`: `ring_against_plane`, the ring walk itself",
     ),
     (
+        "nacre-ops/src/combinatorics/incidence_order.rs",
+        1,
+        "`side_of`: a point question in `pierce_on_line` (is a point of two cylinders' curve on a \
+         line's two classes)",
+    ),
+    (
         "nacre-ops/src/combinatorics/in_faces.rs",
         2,
         "`side_of`: a point question in `point_in_component` (does the query lie on the face's \

@@ -135,6 +135,7 @@ fn plane_through(m: &mut Model, tri: [Point3; 3]) -> WorkingPlane {
         world: Err(nacre_topo::WorldFail::Unstated),
         name_ints: nacre_judge::predicate::name_stored_ints(name.as_ref(), &tri_pt3, frame_sign),
         pair_points: Vec::new(),
+        pair_lines: Vec::new(),
         chain_id: 0,
         surf,
         plane,

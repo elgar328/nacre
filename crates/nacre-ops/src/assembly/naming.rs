@@ -51,7 +51,7 @@ pub(crate) fn name_result_vertices(
     for lf in faces {
         for ring in lf.poly_rings() {
             for &n in ring.iter() {
-                if combinatorics::pierce_name(n).is_some() && !pierced.contains(&n) {
+                if combinatorics::three_plane_name(n).is_none() && !pierced.contains(&n) {
                     pierced.push(n);
                 }
             }
@@ -204,6 +204,17 @@ pub(crate) fn name_result_vertices(
     // which `restate_pierce`'s `None` does not tell apart — the name stands. A restatement stays on
     // the same cylinder, so with no lateral of it here and fewer than three planes there is no name
     // the vertex's own faces give: the fence refuses the vertex by that symptom, not the cause.
+    //
+    // **A point of two cylinders' curve is named by the surfaces that are there, the same way**: its
+    // own name says both cylinders, so it stands where a lateral of each meets the vertex; otherwise
+    // the canonical triple of its planes, else its pierce of the one cylinder that is there, by the
+    // first pair of them ([`combinatorics::pierce_of_pair`]).
+    let pairs_of = |at: &[usize]| -> Vec<(usize, usize)> {
+        at.iter()
+            .enumerate()
+            .flat_map(|(i, &a)| at[i + 1..].iter().map(move |&b| (a, b)))
+            .collect()
+    };
     let mut planes_at: HashMap<(usize, NodeId), Vec<usize>> = HashMap::new();
     let mut def_triple: HashMap<(usize, NodeId), Def> = HashMap::new();
     // `(group, node, cylinder class)` for every node a lateral's ring visits — the cylinders that
@@ -237,10 +248,28 @@ pub(crate) fn name_result_vertices(
             let named = crate::draft::named_point(cyls, on, rank)
                 .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
             let plane = at.iter().copied().find(|c| named.planes.contains(c));
-            let def = Def::PairPoint {
+            let own_def = Def::PairPoint {
                 cyls: on,
                 rank,
                 plane,
+            };
+            let here: Vec<usize> = on
+                .into_iter()
+                .filter(|&k| cyls_at.contains(&(key.0, key.1, k)))
+                .collect();
+            let def = if here.len() == 2 {
+                own_def
+            } else if let Some(t) = combinatorics::canonical_triple(jd, &at) {
+                Def::Three(t)
+            } else {
+                here.first()
+                    .and_then(|&k| {
+                        pairs_of(&at).into_iter().find_map(|(a, b)| {
+                            combinatorics::pierce_of_pair(jd, cyls, k, key.1, a, b)
+                        })
+                    })
+                    .and_then(Def::of_pierce_name)
+                    .unwrap_or(own_def)
             };
             def_triple.insert(key, def);
             continue;
@@ -261,9 +290,8 @@ pub(crate) fn name_result_vertices(
         } else if let Some(t) = combinatorics::canonical_triple(jd, &at) {
             Def::Three(t)
         } else {
-            at.iter()
-                .enumerate()
-                .flat_map(|(i, &a)| at[i + 1..].iter().map(move |&b| (a, b)))
+            pairs_of(&at)
+                .into_iter()
                 .find_map(|(a, b)| combinatorics::restate_pierce(jd, cyls, key.1, a, b))
                 .and_then(Def::of_pierce_name)
                 .unwrap_or(own_def)

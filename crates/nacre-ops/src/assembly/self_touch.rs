@@ -897,8 +897,9 @@ pub(super) fn self_touch_reject(
         if laterals.is_empty() {
             continue;
         }
-        // **The named-point arm** — a point inside one face of the solid is on no other face of it. A
-        // point a plane class shares with the curve of two cylinders may be no vertex: a rim that only
+        // **The named-point arm** — a face that has the point and no corner there has it inside, and
+        // then no other face of the solid has it, or inside one of its edges, and then the edge's other
+        // face alone does. More faces than that is the boundary touching itself. A point a plane class shares with the curve of two cylinders may be no vertex: a rim that only
         // touches the other side there runs smoothly through it, and the clean-up joined its two arcs.
         // The record of the pair names it all the same, so it is asked of the faces on its surfaces —
         // the two cylinders and the plane classes through it. A point no plane class holds is where the
@@ -909,9 +910,10 @@ pub(super) fn self_touch_reject(
         // class's one arrangement. Reading them all the same takes a plate of 80 holes with a groove
         // across them from 2.8 s to 4.9.
         //
-        // What it leans on for a point no face has inside: two edges touching there that bound faces
-        // on one surface keep it as that surface's corner, and `NonManifoldVertex` names it; two that
-        // bound none have it on two plane classes, which `CylinderPairContact` refuses before.
+        // **Why an edge that has it inside is one edge**: two edges of one pair of surfaces run on one
+        // curve, and pass a point of it once — but where the curve crosses itself, which is a corner.
+        // Two edges of other pairs that touch there have three surfaces or more. Where every face that
+        // has the point has it as a corner, the faces round it are `NonManifoldVertex`'s to count.
         let pairs: Vec<(usize, &crate::planes::LateralCrossing)> = cyls
             .iter()
             .enumerate()
@@ -931,7 +933,7 @@ pub(super) fn self_touch_reject(
                     continue;
                 }
                 let n = NodeId::pair_point([k, x.other], rank);
-                let (mut held_by, mut inside) = (0, false);
+                let (mut held_by, mut inside, mut smooth) = (0, false, false);
                 let sides = [k, x.other].map(ClassIx::Cyl).into_iter();
                 for surf in sides.chain(p.planes.iter().map(|&q| ClassIx::Plane(q))) {
                     if corners.contains(&(n, surf)) {
@@ -945,6 +947,7 @@ pub(super) fn self_touch_reject(
                             Ok(RingRead::At(at)) => {
                                 held_by += usize::from(at != RingSide::Outside);
                                 inside |= at == RingSide::Inside;
+                                smooth |= at == RingSide::OnBoundary;
                             }
                             Ok(RingRead::Cannot(why)) => {
                                 hold(Touch::Point(n), reject(why.reason()));
@@ -953,7 +956,7 @@ pub(super) fn self_touch_reject(
                         }
                     }
                 }
-                if inside && held_by > 1 {
+                if inside && held_by > 1 || smooth && held_by > 2 {
                     found_at(Touch::Point(n));
                 }
             }

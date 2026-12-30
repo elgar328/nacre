@@ -501,11 +501,7 @@ fn plane_spokes(
     };
     let edges = first.ring.edges(jd, cyls, Some(p))?;
     let e = &edges[first.t];
-    let combinatorics::EdgeDir::Line { carrier: q, sense } =
-        combinatorics::dir_at(jd, cyls, p, e, e.node)?
-    else {
-        return Err(stages());
-    };
+    let (q, sense) = combinatorics::line_travel(jd, cyls, p, e)?;
     let mut halves = Vec::with_capacity(us.len());
     let mut material = Vec::with_capacity(us.len());
     for u in us {

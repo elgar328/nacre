@@ -492,8 +492,9 @@ fn incident_plane_classes(
 }
 
 /// **How an arc leaves the line `q` cuts**: the arc lies on class `p` — the cylinder's section by
-/// `p`'s plane, a circle across the axis or an ellipse oblique to it — starts at `node`, a pierce
-/// point of cylinder `cyl` on that line, and travels counter-clockwise about the axis when `ccw`.
+/// `p`'s plane, a circle across the axis or an ellipse oblique to it — starts at `node`, a point of
+/// cylinder `cyl` on that line (its pierce name, or a point of two cylinders' curve, read by the name
+/// the line gives it on this one), and travels counter-clockwise about the axis when `ccw`.
 /// The answer is [`EdgeMeet::Departs`]: the side of `q` the whole excursion lies on (a plane section
 /// of the cylinder meets a second plane in at most two points), and whether the arc leaves along
 /// `q` — [`arc_leaving_side`] of the two classes' world statements, then the same canonical →
@@ -521,6 +522,10 @@ pub(crate) fn arc_departure(
     // comes here on such a class.
     let wp = jd.world_rat(p);
     let nq = jd.world_rat(q)?;
+    let node = match node.kind() {
+        NodeKind::PairPoint { .. } => pierce_of_pair(jd, cyls, cyl, node, p, q)?,
+        _ => node,
+    };
     let (line, sv) = pierce_meet(jd, cyl, def, node)?.into_exact()?;
     let (side, along) = arc_leaving_side(wp.as_ref(), &nq, def, (&line, &sv), ccw)?;
     Some(EdgeMeet::Departs {

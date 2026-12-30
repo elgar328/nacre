@@ -55,7 +55,7 @@ pub(crate) fn trace_every_class(
     );
     // The table production starts from the operands' own concurrencies and corners.
     let mut aliases = Aliases::default();
-    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in);
+    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in).expect("the operands' points");
     for wc in 0..geom.len() {
         let _ = trace_on_class(&trace_in, wc, &jd, &cyls, &faces_tab, &plane_ix, &aliases);
     }
@@ -98,7 +98,7 @@ pub(crate) fn concurrency_audit(
     let mut out = Vec::new();
     // The table production starts from the operands' own concurrencies and corners.
     let mut aliases = Aliases::default();
-    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in);
+    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in).expect("the operands' points");
     #[allow(clippy::needless_range_loop)]
     for wc in 0..geom.len() {
         let tr = trace_on_class(&trace_in, wc, &jd, &cyls, &faces_tab, &plane_ix, &aliases);
@@ -286,7 +286,7 @@ pub(crate) fn trace_declines(
     let mut out = Vec::new();
     // The table production starts from the operands' own concurrencies and corners.
     let mut aliases = Aliases::default();
-    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in);
+    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in).expect("the operands' points");
     for wc in 0..geom.len() {
         let tr = trace_on_class(&trace_in, wc, &jd, &cyls, &faces_tab, &plane_ix, &aliases);
         for &(fp, kind) in &tr.declined {
@@ -326,7 +326,7 @@ pub(crate) fn pierce_corner_audit(
         &cyls,
     );
     let mut aliases = Aliases::default();
-    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in);
+    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in).expect("the operands' points");
     #[allow(clippy::needless_range_loop)]
     for wc in 0..geom.len() {
         let tr = trace_on_class(&trace_in, wc, &jd, &cyls, &faces_tab, &plane_ix, &aliases);
@@ -449,7 +449,7 @@ pub(crate) fn operand_vertex_audit(
     // The alias fold production would reach: every class traced, merged and split, discoveries
     // accumulated across classes.
     let mut aliases = Aliases::default();
-    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in);
+    seed_from_operands(&mut aliases, &jd, &cyls, &trace_in).expect("the operands' points");
     #[allow(clippy::needless_range_loop)]
     for wc in 0..geom.len() {
         let tr = trace_on_class(&trace_in, wc, &jd, &cyls, &faces_tab, &plane_ix, &aliases);

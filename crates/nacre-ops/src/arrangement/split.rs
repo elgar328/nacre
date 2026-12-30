@@ -22,6 +22,8 @@ pub(super) enum Split {
         cyl: u32,
         root: crate::combinatorics::QuadRoot,
     },
+    /// A point of two cylinders' curve, its name narrowed as a pierce name's is.
+    Pair { cyls: [u32; 2], rank: u32 },
 }
 
 // **Sixteen bytes, as a plane split point is.** These vectors are rebuilt per wall, and widening
@@ -41,9 +43,10 @@ impl Split {
     /// ([`combinatorics::pin_for`] — a corner whose pair is another line is pinned by its other
     /// plane and arrives here as [`Split::Class`]), and the pair is `{wc, w}` itself or another pair
     /// of the classes holding it; [`Split::name`] puts the name back verbatim.
-    /// **A cylinder pin arrives with a pierce name, and that is a producer's invariant, so
+    /// **A cylinder pin arrives with a name on a cylinder, and that is a producer's invariant, so
     /// this panics rather than naming a refusal.** Every site that writes an `EndPin::Cylinder`
-    /// writes the `NodeId::Pierce` beside it — the seated walk, the arc split, the chord pass — so
+    /// writes the `NodeId::Pierce` beside it — the seated walk, the arc split, the chord pass — or
+    /// the point of two cylinders' curve [`combinatorics::pin_for`] gave it for, so
     /// the two disagreeing is a defect in *this* kernel, not a property of the model. The
     /// alternative would be `PierceVertexUnnamed`, whose sentence is the mirror image of this case:
     /// *"the point is exactly named; what is missing is that these paths have no other name to
@@ -61,6 +64,10 @@ impl Split {
                     root,
                 }
             }
+            (NodeKind::PairPoint { cyls, rank }, combinatorics::EndPin::Cylinder) => Split::Pair {
+                cyls: cyls.map(narrow),
+                rank: narrow(rank),
+            },
             (n, combinatorics::EndPin::Cylinder) => unreachable!(
                 "a cylinder pin was written beside a three-plane name: {n:?} — the producer that \
                  made this segment set its two halves apart"
@@ -73,7 +80,9 @@ impl Split {
     pub(super) fn on(self, p: usize, q: usize) -> combinatorics::PointOn {
         match self {
             Split::Class(r) => combinatorics::PointOn::Class(r),
-            Split::Pierce { .. } => combinatorics::PointOn::Pierce(self.name(p, q)),
+            Split::Pierce { .. } | Split::Pair { .. } => {
+                combinatorics::PointOn::Pierce(self.name(p, q))
+            }
         }
     }
 
@@ -86,6 +95,9 @@ impl Split {
             Split::Pierce { planes, cyl, root } => {
                 let [p, q] = planes.map(|i| i as usize);
                 NodeId::pierce(p, q, cyl as usize, root)
+            }
+            Split::Pair { cyls, rank } => {
+                NodeId::pair_point(cyls.map(|i| i as usize), rank as usize)
             }
         }
     }
@@ -343,8 +355,9 @@ pub(super) fn split_at_crossings(
             // a concurrency `{wc, w, ·, ·}` and records as one; a tie with a cylinder-pinned point
             // records every name the point has ([`Aliases::record_same_point`]) — this is a round of
             // the fixed-point loop, and the next round reads the point under one name, which the
-            // pieces below ship (`sorted`). Two pierce names on two cylinders are a
-            // corner of two planes and two cylinders, which no road builds, and are refused.
+            // pieces below ship (`sorted`). Two pierce names on two cylinders are one point
+            // only where the table holds the name of both ([`Aliases::join_points`]), and are refused
+            // elsewhere.
             let mut reps: Vec<Split> = Vec::with_capacity(pts.len());
             let mut group: Vec<Split> = Vec::new();
             let mut refused: Option<RejectReason> = None;
@@ -359,7 +372,7 @@ pub(super) fn split_at_crossings(
                     let mut set: Vec<usize> = vec![wc, w];
                     set.extend(group.iter().filter_map(|s| match s {
                         Split::Class(r) => Some(*r),
-                        Split::Pierce { .. } => None,
+                        Split::Pierce { .. } | Split::Pair { .. } => None,
                     }));
                     set.sort_unstable();
                     set.dedup();
@@ -423,7 +436,7 @@ pub(super) fn split_at_crossings(
                 // no third class to contribute to the set.
                 for r in pts.iter().filter_map(|s| match s {
                     Split::Class(r) => Some(*r),
-                    Split::Pierce { .. } => None,
+                    Split::Pierce { .. } | Split::Pair { .. } => None,
                 }) {
                     let mut set: Vec<usize> = vec![wc, r];
                     set.extend(family.iter().copied());

@@ -359,7 +359,7 @@ pub(super) fn split_segments_at(
         };
         let mut keyed: Vec<(combinatorics::PointOn, NodeId, combinatorics::EndPin)> = Vec::new();
         for &n in &nodes {
-            if combinatorics::pierce_name(n).is_none() {
+            if three_plane_name(n).is_some() {
                 return Err(reject(RejectReason::RingNaming));
             }
             // The crossing arrives under the table's name, which may carry another
@@ -950,10 +950,12 @@ pub(super) fn split_rulings(
             for (ri, place) in places {
                 match place {
                     OnPiece::Inside => on_ruling[ri].push(n),
-                    // A lateral face may end there, by the point's name. An end by another name is on a
-                    // second plane class, and such a point is refused.
-                    OnPiece::End(e) if rulings[ri].end[e] == n => {}
-                    OnPiece::End(_) => return Err(reject(RejectReason::CylinderStagesDisagree)),
+                    // A lateral face may end there; an end under another name is that point, recorded
+                    // for the next round.
+                    OnPiece::End(e) if aliases.one_point(rulings[ri].end[e], n) => {}
+                    OnPiece::End(e) => aliases
+                        .record_same_point(jd, cyls, rulings[ri].end[e], n)
+                        .or_reject()?,
                 }
             }
         }
@@ -996,10 +998,11 @@ pub(super) fn split_rulings(
 /// the ends of its statements — its ruling pieces, and the segments along it where the gate
 /// recorded it ([`combinatorics::line_along`]), knives included: a knife's ends are where the other
 /// solid's faces meet the line, and the other classes through the line put them in their rings —
-/// and the points a lateral face's boundary meets it at (`touches`, [`Trace::tangent_points`]).
+/// the points a lateral face's boundary meets it at (`touches`, [`Trace::tangent_points`]), and the
+/// points of two cylinders' curve on it ([`crate::planes::WorkingPlane::pair_lines`]).
 ///
-/// Each vertex is placed on the ruling pieces of its line; a ruling piece's end and a touch are
-/// placed on its segments too. Strictly inside a statement it cuts it there; on an end the two
+/// Each vertex is placed on the ruling pieces of its line; a ruling piece's end, a touch and a point
+/// of the curve are placed on its segments too. Strictly inside a statement it cuts it there; on an end the two
 /// names are one point (the axis coordinates are exact where they meet), recorded for the next
 /// round ([`Aliases::record_same_point`]). **A segment's end is not placed on another segment**:
 /// two segments on one wall are the overlay's ([`split_at_crossings`]), and two walls are one line
@@ -1086,6 +1089,18 @@ pub(super) fn cut_lines_at_their_vertices(
         let line = (cyl, 0);
         if ruled(line) || seg_line.contains(&Some(line)) {
             add(n, line, true, aliases);
+        }
+    }
+    // A point of two cylinders' curve on the line is a vertex of its rulings ([`split_rulings`]), and
+    // of the segments along them: the line's other class holds it too.
+    for t in &jd.planes[wc].pair_lines {
+        let (other, n) = (t.other, NodeId::pair_point(t.name.cyls, t.name.rank));
+        let on = shared.map(|lines| combinatorics::line_along(lines, other));
+        if let Some(l) = on.transpose().or_reject()?.flatten() {
+            let line = (l.cyl, l.side);
+            if ruled(line) || seg_line.contains(&Some(line)) {
+                add(n, line, true, aliases);
+            }
         }
     }
     let ends_it =

@@ -588,8 +588,8 @@ pub(super) fn split_class_edges(
     // class is in its table ([`crate::planes::WorkingPlane::pair_points`]) — [`split_circles`] and
     // [`split_rulings`] cut both kinds there, and at no other point of theirs. One solid's own two
     // faces share the points of its edges and vertices alone, and those on a class are in the table
-    // too, read off the edge (`own_pairs`) — or the class is refused: the cylinders only touch
-    // at that point, or it is a point of two planes (`CylinderPairContact`).
+    // too, read off the edge (`own_pairs`) — or the class is refused, where the cylinders only touch
+    // at that point (`CylinderPairContact`).
     //
     // **So the check below is a net over an argument, not a filter over a population**: it asks each
     // pair of edges for a meeting the table does not name, and ships rather than sitting under

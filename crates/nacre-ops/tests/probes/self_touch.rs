@@ -1906,9 +1906,9 @@ fn a_blind_bore_touching_a_drill_is_refused() {
     }
 }
 
-/// **Two rims that touch across each other, on two planes, are refused by the pair rule** — the
-/// contact the self-touch arms do not see: no face has the point inside, and no surface is shared by
-/// two of the faces there, so nothing would name it past that refusal. An upright rod inside a
+/// **Two rims that touch across each other, on two planes, touch the body itself** — no face has the
+/// point inside, no surface is shared by two of the faces there and no edge ends at it: four faces have
+/// it on their boundary, two more than one edge has. An upright rod inside a
 /// hollow box ends at `z = 0`, a level one starts at `x = 0`, and the ends' rims touch at the origin.
 #[test]
 fn two_rims_touching_on_two_planes_are_refused() {
@@ -1928,7 +1928,7 @@ fn two_rims_touching_on_two_planes_are_refused() {
         };
         assert_eq!(
             answer(&mut m, BoolKind::Fuse, a, b),
-            Answer::Refused(RejectReason::CylinderPairContact),
+            Answer::TouchAt([0.0; 3]),
             "swapped {swapped}"
         );
     }

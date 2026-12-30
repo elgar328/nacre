@@ -85,6 +85,7 @@ pub(crate) fn plane_index_setup(
         }
         pair_contact::record_crossings(model, &setup, &mut cyls, &pairs, &own)?;
         setup.points = pair_contact::state_pair_points(&cyls, &mut setup.geom)?;
+        pair_contact::state_pair_lines(&cyls, &mut setup)?;
         setup.cyls = cyls;
         setup.tangencies = tangencies;
     }

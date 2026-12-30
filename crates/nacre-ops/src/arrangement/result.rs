@@ -596,7 +596,7 @@ pub(super) fn settle_rounds(
     work: &[usize],
 ) -> Result<(Aliases, Vec<Result<ClassSplit, BoolError>>), BoolError> {
     let mut aliases = Aliases::default();
-    seed_from_operands(&mut aliases, jd, cyls, trace_in);
+    seed_from_operands(&mut aliases, jd, cyls, trace_in).or_reject()?;
     let absorb = |table: &mut Aliases, local: &Aliases| table.absorb(jd, local).or_reject();
     fixed_point(aliases, absorb, |snapshot| {
         // Every class, refusals included, in class order — the lowest-numbered refusal is the one

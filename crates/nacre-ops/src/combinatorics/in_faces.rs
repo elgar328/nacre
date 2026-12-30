@@ -1355,29 +1355,31 @@ pub(crate) fn lateral_face_crossings(
 /// where a plane of each end's name crosses **this ruling**, not the axis (a plane naming the end
 /// may be slanted, and where it meets the axis says nothing of the end; no input names one so —
 /// over the suite's 7,380 ends, two per call, the two readings agree, and the census's two and the
-/// ignored sweep's ten as well) — while the cut heights, the face's rims and arcs read off their
+/// ignored sweep's ten as well), or, where the name has no such plane, off the point's own statement
+/// ([`stated_node`]: a corner of two walls along the axis that another cylinder ends) — while the cut heights, the face's rims and arcs read off their
 /// planes where they cross this ruling, only decide which points are asked: wrong there, a touch
 /// can be missed, never invented. No input yet where the cut changes the answer — an arc of the face
 /// crossing the edge's line meets the two walls there too, and the arrangement makes that point a
 /// vertex, so the edge already ends at it; asking a piece at a time keeps the question «does the
 /// open segment meet the region» rather than leaning on that.
 ///
-/// A piece of two cylinders' curve cuts the edge at no height of its own: the point where it crosses
-/// the ruling inside the edge would be on both of the edge's planes and on two side faces, and a
-/// point two plane classes hold there is refused before this (`arrangement::pair_contact`). One that
-/// does is the stages disagreeing (`CylinderStagesDisagree`), not a touch that may be missed.
+/// A piece of two cylinders' curve is a bound of the face, so an edge that meets it between its ends
+/// is on the boundary there though the stretches on both sides of that point be outside, and is cut
+/// there as at any other height.
 ///
 /// `Err` is why it could not say, otherwise only where no piece answered `Inside` or `OnBoundary`: a
 /// plane with no world statement (its silence or width), an end whose name has no plane across the
-/// ruling (`RingNaming`), a piece [`loop_parity`] cannot place, checked arithmetic running out.
+/// ruling and that has no statement of its own (`RingNaming`), a piece [`loop_parity`] cannot place,
+/// checked arithmetic running out.
 pub(crate) fn ruling_meets_lateral(
     jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
     def: &nacre_topo::CylinderRat,
     loops: &[LateralLoop],
     at: [nacre_exact::Rat; 3],
     ends: [NodeId; 2],
 ) -> Result<RingSide, RejectReason> {
-    use nacre_exact::{Rat, dot_rat};
+    use nacre_exact::{NumDef, Rat, dot_rat};
     let width = RejectReason::WitnessNotRational;
     let (o, m) = (def.origin(), def.dir());
     // The ruling's point, as an axis parameter: `m·(at − o) / m·m`.
@@ -1401,29 +1403,34 @@ pub(crate) fn ruling_meets_lateral(
     };
     // A curve of the face crosses the ruling: its plane is not along the axis.
     let crossing = |c: usize| on_ruling(c)?.ok_or(RejectReason::CylinderStagesDisagree);
+    let frame = nacre_exact::cylinder_pair::Frame::new(def);
     // An end's height: a plane of its name across the ruling meets it at the end.
-    let z_of = |n: NodeId| -> Result<Rat, RejectReason> {
+    let z_of = |n: NodeId| -> Result<NumDef, RejectReason> {
         let mut why = RejectReason::RingNaming;
         for c in name_planes(n) {
             match on_ruling(c) {
-                Ok(Some(t)) => return Ok(t),
+                Ok(Some(t)) => return Ok(NumDef::from(t)),
                 Ok(None) => {}
                 Err(e) => why = e,
             }
         }
-        Err(why)
+        stated_node(jd, cyls, n)
+            .map(|p| frame.ruling_of(&p).1)
+            .ok_or(why)
     };
     let (a, b) = (z_of(ends[0])?, z_of(ends[1])?);
-    let (lo, hi) = if a <= b { (a, b) } else { (b, a) };
-    let stated = |t: Rat| nacre_exact::NumDef::rat(nacre_exact::BigRat::from(t));
-    let mut ts = vec![lo, hi];
+    let (lo, hi) = if a.cmp_value(&b).is_le() {
+        (a, b)
+    } else {
+        (b, a)
+    };
+    let mut ts = vec![lo.clone(), hi.clone()];
+    let mut boundary = false;
     for lp in loops {
         match lp {
-            LateralLoop::Rim(c) => ts.push(crossing(*c)?),
+            LateralLoop::Rim(c) => ts.push(NumDef::from(crossing(*c)?)),
             LateralLoop::Piece(piece) => {
-                let on = nacre_exact::cylinder_pair::Frame::new(def)
-                    .ruling_of(&at.map(stated))
-                    .0;
+                let on = frame.ruling_of(&at.map(NumDef::from)).0;
                 for branch in &piece.branches {
                     // Met, not counted: an end of the branch is on it too.
                     if branch.over(&on)? == ArcSpan::Outside {
@@ -1433,29 +1440,27 @@ pub(crate) fn ruling_meets_lateral(
                         .pair
                         .height_on(branch.upper, &on)
                         .ok_or(RejectReason::CylinderStagesDisagree)?;
-                    if z.cmp_value(&stated(lo)).is_gt() && z.cmp_value(&stated(hi)).is_lt() {
-                        return Err(RejectReason::CylinderStagesDisagree);
+                    if z.cmp_value(&lo).is_gt() && z.cmp_value(&hi).is_lt() {
+                        boundary = true;
+                        ts.push(z);
                     }
                 }
             }
             LateralLoop::Ring(edges) => {
                 for e in edges {
                     if let Carrier::Arc(arc) = &e.carrier {
-                        ts.push(crossing(arc.plane)?);
+                        ts.push(NumDef::from(crossing(arc.plane)?));
                     }
                 }
             }
         }
     }
-    ts.retain(|t| *t >= lo && *t <= hi);
-    ts.sort();
-    ts.dedup();
-    let half = Rat::new(1, 2).ok_or(width)?;
-    let (mut boundary, mut unread) = (false, None);
+    ts.retain(|t| t.cmp_value(&lo).is_ge() && t.cmp_value(&hi).is_le());
+    ts.sort_by(|a, b| a.cmp_value(b));
+    ts.dedup_by(|a, b| a.cmp_value(b).is_eq());
+    let mut unread = None;
     for piece in ts.windows(2) {
-        let read = piece[0]
-            .checked_add(piece[1])
-            .and_then(|t| t.checked_mul(half))
+        let read = NumDef::rational_between(&piece[0], &piece[1])
             .and_then(|mid| ruling_point_at(def, &at, mid))
             .ok_or(width)
             .and_then(|(rim, line, s)| {
@@ -1521,7 +1526,7 @@ pub(crate) fn segment_meets_lateral(
     use nacre_judge::cylinder::LineMeet;
     let cy = cyls.get(cyl).ok_or(RejectReason::CylinderStagesDisagree)?;
     let along = |at: [nacre_exact::Rat; 3]| {
-        ruling_meets_lateral(jd, &cy.def, loops, at, [u, v]).map(|side| match side {
+        ruling_meets_lateral(jd, cyls, &cy.def, loops, at, [u, v]).map(|side| match side {
             RingSide::Outside => EdgeOnLateral::Clear,
             RingSide::Inside | RingSide::OnBoundary => EdgeOnLateral::AlongRuling,
         })

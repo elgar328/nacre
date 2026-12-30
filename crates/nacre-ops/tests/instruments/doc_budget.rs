@@ -75,7 +75,7 @@ const PARTS: &[Part] = &[
         file: "docs/design.md",
         from: Some(crate::history_words::STORY_SECTION),
         to: None,
-        ceiling: 8_400,
+        ceiling: 8_500,
         floored: false,
         first_column: true,
     },

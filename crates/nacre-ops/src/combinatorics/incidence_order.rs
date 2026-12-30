@@ -162,7 +162,7 @@ pub(crate) fn end_on_line(
     Some(PointOn::of((name, pin_for(jd, a, b, name)?)))
 }
 
-/// **Whether the pierce point `n` lies on the line `a ∩ b`** — asked of the two planes, not of the
+/// **Whether `n`, a pierce point or one of two cylinders' curve, lies on the line `a ∩ b`** — asked of the two planes, not of the
 /// name: on the line is on both planes. The split-twin subdivision asks it
 /// (`assembly::name_result_vertices`), and it is the premise [`between_on_line`] takes its
 /// candidates under.
@@ -188,6 +188,19 @@ pub(crate) fn pierce_on_line(
     a: usize,
     b: usize,
 ) -> Option<bool> {
+    if is_pair_point(n) {
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "a point question: is this point of two cylinders' curve on the class"
+        )]
+        let on = [a, b].map(|c| side_of(jd, cyls, n, c));
+        return match on {
+            // Known to be on the line only as the point the line names, which is how it is ordered.
+            [Some(0), Some(0)] => pair_point_on_line(jd, n, a, b).map(|_| true),
+            [Some(s), _] | [_, Some(s)] if s != 0 => Some(false),
+            _ => None,
+        };
+    }
     let at = points
         .entry(n)
         .or_insert_with(|| {
@@ -272,14 +285,15 @@ pub(crate) fn between_on_line(
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum PointOn {
     Class(usize),
-    /// Must be a [`NodeKind::Pierce`]; the quadric road reads its cylinder and root.
+    /// A [`NodeKind::Pierce`], whose cylinder and root the quadric road reads, or a
+    /// [`NodeKind::PairPoint`], read by the pierce name the line gives it ([`pierce_on`]).
     Pierce(NodeId),
 }
 
 impl PointOn {
-    /// **A cylinder pin arrives with a pierce name — a producer's invariant, so this stops
+    /// **A cylinder pin arrives with a name on a cylinder — a producer's invariant, so this stops
     /// loudly rather than naming a refusal.** Every site that writes `EndPin::Cylinder` writes the
-    /// `NodeId::Pierce` beside it, so the two disagreeing is a defect in this kernel rather than a
+    /// `NodeId::Pierce` beside it, or the point of two cylinders' curve [`pin_for`] gave it for, so the two disagreeing is a defect in this kernel rather than a
     /// property of the model, and [`RejectReason::PierceVertexUnnamed`] would be a false sentence
     /// for it: that one says the point *is* exactly named and only the path lacks a way to carry
     /// it. The rule is `crate::planes::ClassIx::plane`'s — *"a loud panic beats a silently wrong
@@ -290,8 +304,8 @@ impl PointOn {
         match pt.1 {
             EndPin::Class(r) => PointOn::Class(r),
             EndPin::Cylinder => match pt.0.kind() {
-                NodeKind::Pierce { .. } => PointOn::Pierce(pt.0),
-                NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => {
+                NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => PointOn::Pierce(pt.0),
+                NodeKind::ThreePlane(_) => {
                     unreachable!(
                         "a cylinder pin was written beside a name that is no pierce point: {:?}",
                         pt.0
@@ -518,22 +532,10 @@ pub(crate) fn on_line(
             pin,
             ds: dir_sign(jd, p, q, pin),
         }),
-        PointOn::Pierce(name) => {
-            // A `match` and not a fallback: a third variant must light this up rather than
-            // fall in with the three-plane one (`winding`'s `coord_key` states the rule).
-            let cyl = match name.kind() {
-                NodeKind::Pierce { cyl, .. } => cyl,
-                NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => return None,
-            };
-            debug_assert!(
-                names_the_line(jd, name, p, q),
-                "{name:?} is not on {p} ∩ {q}"
-            );
-            Some(OnLine::Pierce {
-                name,
-                at: PierceAt::of(jd, cyls.get(cyl)?, cyl, name)?,
-            })
-        }
+        PointOn::Pierce(name) => Some(OnLine::Pierce {
+            name,
+            at: pierce_on(jd, cyls, name, p, q)?,
+        }),
     }
 }
 
@@ -553,6 +555,30 @@ fn names_the_line(jd: &Judge<'_, WorkingPlane>, name: NodeId, p: usize, q: usize
     pierce_name(name).is_some_and(|(planes, ..)| pin_on_line(jd, p, q, &planes).is_none())
 }
 
+/// The point a cylinder pins on the line `p ∩ q`, solved — from its own pierce name, or for a point of
+/// two cylinders' curve from the one the line gives it ([`pair_point_on_line`]).
+fn pierce_on(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    name: NodeId,
+    p: usize,
+    q: usize,
+) -> Option<Box<PierceAt>> {
+    // A `match` and not a fallback: a further variant must light this up rather than
+    // fall in with the three-plane one (`winding`'s `coord_key` states the rule).
+    let stated = match name.kind() {
+        NodeKind::Pierce { .. } => name,
+        NodeKind::PairPoint { .. } => pair_point_on_line(jd, name, p, q)?,
+        NodeKind::ThreePlane(_) => return None,
+    };
+    debug_assert!(
+        names_the_line(jd, stated, p, q),
+        "{stated:?} is not on {p} ∩ {q}"
+    );
+    let (_, cyl, _) = pierce_name(stated)?;
+    PierceAt::of(jd, cyls.get(cyl)?, cyl, stated)
+}
+
 /// Put a point into the **first**-argument form — an [`on_line`] with the Cramer handle beside it.
 ///
 /// **Infallible for a plane pin**, like [`on_line`].
@@ -569,22 +595,10 @@ pub(crate) fn locate<'j>(
             pin,
             at: jd.point(p, q, pin),
         }),
-        PointOn::Pierce(name) => {
-            // A `match` and not a fallback: a third variant must light this up rather than
-            // fall in with the three-plane one (`winding`'s `coord_key` states the rule).
-            let cyl = match name.kind() {
-                NodeKind::Pierce { cyl, .. } => cyl,
-                NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => return None,
-            };
-            debug_assert!(
-                names_the_line(jd, name, p, q),
-                "{name:?} is not on {p} ∩ {q}"
-            );
-            Some(Located::Pierce {
-                name,
-                at: PierceAt::of(jd, cyls.get(cyl)?, cyl, name)?,
-            })
-        }
+        PointOn::Pierce(name) => Some(Located::Pierce {
+            name,
+            at: pierce_on(jd, cyls, name, p, q)?,
+        }),
     }
 }
 

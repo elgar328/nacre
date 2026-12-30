@@ -240,7 +240,11 @@ fn trace_transversal_face(
             // named by the pair its definition chose, which need not be this line's.
             let (n, t) = match n.kind() {
                 NodeKind::ThreePlane(t) => (n, t),
-                NodeKind::PairPoint { .. } => return Err(DeclineKind::NoPinOnLine),
+                NodeKind::PairPoint { .. } => {
+                    return combinatorics::pin_for(jd, wc, fc, n)
+                        .map(|pin| (n, pin))
+                        .ok_or(DeclineKind::NoPinOnLine);
+                }
                 NodeKind::Pierce { planes, .. } => {
                     // **The corner's planes and `wc` all pass through it**, and the set names the
                     // point as any set does ([`combinatorics::canonical_triple`]). A wall through a

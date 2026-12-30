@@ -157,8 +157,8 @@ enum Meet {
 ///    lateral is part of an operand's. A bound that meets a piece of the curve does so on a third
 ///    surface. A plane class: a point of it on both laterals is a named point of the cylinders' curve —
 ///    of two operands' laterals, or of one's own edge or vertex (`own_pairs`) — and the class's traces,
-///    the curve and the charts' lines are cut at it, or no result is built (`CylinderPairContact`):
-///    the bound ends at the point, and so does the piece. A third cylinder: the other operand's
+///    its lines with the other classes through the point, the curve and the charts' lines are all cut
+///    at it: the bound ends at the point, and so does the piece. A third cylinder: the other operand's
 ///    through an edge or vertex of this one's two is refused (`own_pairs::no_three`,
 ///    `CylinderPairEdge`), and one of this operand's own is there only at a vertex of three
 ///    cylinders, which no solid built here has.
@@ -612,7 +612,16 @@ fn leaves_as_the_chart_walks(
             return Some(Ordering::Equal);
         }
         let at = at
-            .get_or_init(|| combinatorics::exact_point(jd, k, def, u).ok())
+            .get_or_init(|| {
+                // The point is on both sections, so one of two cylinders' curve is read by the name
+                // the line of their two planes gives it on this cylinder.
+                let u = if combinatorics::is_pair_point(u) {
+                    combinatorics::pierce_of_pair(jd, cyls, k, u, p, w)?
+                } else {
+                    u
+                };
+                combinatorics::exact_point(jd, k, def, u).ok()
+            })
             .as_ref()?;
         match combinatorics::line_order(jd, def, p, w, Some(at), toward).ok()? {
             Ordering::Equal => None,
@@ -681,7 +690,7 @@ fn node_inside(
 ) -> Option<bool> {
     use combinatorics::ThetaPlace;
     // A node of another cylinder's surface is a point of that cylinder's lateral, and a point of both
-    // laterals is no pierce node: it is named by the two cylinders, or, on two planes, was refused.
+    // laterals is no pierce node: it is named by the two cylinders.
     if let (Some((_, c, _)), Some(k)) = (combinatorics::pierce_name(n), p.cyl())
         && c != k
     {

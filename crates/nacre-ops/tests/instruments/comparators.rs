@@ -57,6 +57,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "the same coordinate keys as `grouping`'s, under the same `expect`",
     ),
     (
+        "nacre-ops/src/combinatorics/in_faces.rs",
+        1,
+        "`ruling_meets_lateral`'s heights along one ruling: `NumDef::cmp_value`, exact and total",
+    ),
+    (
         "nacre-ops/src/combinatorics/witnesses.rs",
         1,
         "heights on one ruling: exact signs of stated numbers",

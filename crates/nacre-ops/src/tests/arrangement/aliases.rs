@@ -105,12 +105,12 @@ fn a_line_is_named_by_its_least_pair_and_walls_follow() {
     );
 }
 
-/// **One component stands on one cylinder** — a union whose two components stand on two cylinders
-/// is the one union the table refuses ([`Aliases::join_points`]): not made and not learnt, whichever
-/// name of a component is handed in, and a table absorbing another's knowledge that would make it
-/// raises `CylinderPairContact`.
+/// **One component stands on one cylinder, or is a point of two cylinders' curve** — a union whose two
+/// components stand on two cylinders neither of them names both of is the one union the table refuses
+/// ([`Aliases::join_points`]): not made and not learnt, whichever name of a component is handed in, and
+/// a table absorbing another's knowledge that would make it raises `CylinderPairContact`.
 #[test]
-fn a_point_on_two_cylinders_is_never_one_component() {
+fn a_component_on_two_cylinders_holds_the_name_of_both() {
     let three = |k: usize| NodeId::three_planes(Canon3::three([0, 1, k]));
     let on = |cyl: usize| NodeId::pierce(0, 1, cyl, crate::combinatorics::QuadRoot::Lo);
     let mut al = Aliases::default();
@@ -119,12 +119,22 @@ fn a_point_on_two_cylinders_is_never_one_component() {
     assert_eq!(al.union_point(three(2), on(1)), Err(TwoCylinders));
     assert_eq!(al.learned(), learned, "a refused union is not learnt");
     assert!(!al.one_point(on(0), on(1)));
-    // Nor has a point of two cylinders' curve a second name, whichever component meets the other.
+    // The point of the two cylinders' curve joins both, and goes by its own name.
     let pair = NodeId::pair_point([0, 1], 0);
-    for (x, y) in [(pair, three(5)), (three(5), pair), (pair, on(0))] {
-        assert_eq!(al.union_point(x, y), Err(TwoCylinders));
+    let mut both = al.clone();
+    both.union_point(on(0), pair).expect("one of its two");
+    both.union_point(pair, on(1)).expect("the other");
+    assert!(both.one_point(three(2), on(1)));
+    assert_eq!(both.canon_point(three(2)), pair);
+    // No third cylinder, and no second point.
+    for other in [
+        on(2),
+        NodeId::pair_point([0, 1], 1),
+        NodeId::pair_point([0, 2], 0),
+    ] {
+        assert_eq!(both.union_point(on(1), other), Err(TwoCylinders));
+        assert_eq!(both.union_point(other, three(2)), Err(TwoCylinders));
     }
-    assert_eq!(al.learned(), learned, "nor is that learnt");
     // Another table put a corner of the same point on cylinder 1.
     let mut other = Aliases::default();
     other.union_point(three(3), on(1)).expect("one cylinder");
@@ -140,4 +150,26 @@ fn a_point_on_two_cylinders_is_never_one_component() {
     same.union_point(three(3), three(2)).expect("one cylinder");
     assert_eq!(al.absorb(&jd, &same), Ok(()));
     assert!(al.one_point(three(3), on(0)));
+}
+
+/// **What a table absorbs does not hang on the order it reads the other's unions in**: one that is
+/// refused alone, two names on two cylinders, stands once the point's own name has come in. Each table
+/// hashes by its own keys, so the runs read in different orders.
+#[test]
+fn a_union_waits_for_the_name_of_both_cylinders() {
+    let three = |k: usize| NodeId::three_planes(Canon3::three([0, 1, k]));
+    let on = |cyl: usize| NodeId::pierce(0, 1, cyl, crate::combinatorics::QuadRoot::Lo);
+    let pair = NodeId::pair_point([0, 1], 0);
+    let planes: Vec<WorkingPlane> = Vec::new();
+    let jd = crate::planes::test_judge(&planes);
+    for _ in 0..32 {
+        let mut al = Aliases::default();
+        al.union_point(three(2), on(0)).expect("one cylinder");
+        let mut other = Aliases::default();
+        other.union_point(three(2), on(1)).expect("one cylinder");
+        other.union_point(on(1), pair).expect("one of its two");
+        other.union_point(pair, on(0)).expect("the other");
+        assert_eq!(al.absorb(&jd, &other), Ok(()));
+        assert_eq!(al.canon_point(three(2)), pair);
+    }
 }

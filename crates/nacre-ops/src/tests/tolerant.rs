@@ -1336,6 +1336,7 @@ fn two_caps_described_exactly_are_one_plane() {
             rotated: true,
             frame_sign: 1,
             pair_points: Vec::new(),
+            pair_lines: Vec::new(),
         }
     };
     let planes = vec![mk(da), mk(db)];
@@ -2204,6 +2205,7 @@ mod name_integer_road {
                         rotated: false,
                         frame_sign: *fs,
                         pair_points: Vec::new(),
+                        pair_lines: Vec::new(),
                     }
                 })
                 .collect()

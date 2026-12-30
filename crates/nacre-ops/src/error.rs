@@ -508,8 +508,9 @@ pub enum RejectReason {
     /// branch on a pipe — leaves stretches of the curve the two cylinders share, and each is an edge of
     /// the result: a closed one, or one between two vertices — where the curve crosses itself (two equal
     /// cylinders on crossing axes, or one that touches the other's side from inside at a point and
-    /// passes through it beside), and where the plane of a flat face cuts it (a drill across a key seat
-    /// or a fillet, a branch cut short by a wall). Two parallel cylinders share two straight lines, and
+    /// passes through it beside), and where the plane of a flat face cuts it, or the planes of several at
+    /// one point (a drill across a key seat or a fillet, a branch cut short by a wall, a drill whose side
+    /// meets the shaft's just where a flat ends at its cap). Two parallel cylinders share two straight lines, and
     /// the edges are the parts of them on both side faces: two rods side by side, a bore into another.
     /// Where they only touch along one — a rod just beside another, or against the wall of its bore —
     /// what is left is built, the line an edge of it where a side face ends there; one body that comes to
@@ -517,9 +518,6 @@ pub enum RejectReason {
     /// and by [`Self::SelfTouchingResult`] where it is none.
     /// What is refused:
     ///
-    /// - a curve with a point, on both side faces, that the planes of two flat faces hold, wherever on
-    ///   its plane each flat face lies: a drill whose side meets the shaft's just where a flat ends at
-    ///   its cap;
     /// - a point of a flat face's plane where the curves of two such pairs meet;
     /// - side faces that touch at a point where the two cylinders themselves only touch, whether or not
     ///   the faces share a stretch elsewhere; and a curve so near a touch that the cylinders' `f64`
@@ -558,9 +556,9 @@ pub enum RejectReason {
     /// face lies; or a flat face whose plane the kernel has no exact statement of in the world and
     /// cannot show apart from either cylinder.
     ///
-    /// Also raised where a point the boolean computes is proved to stand on two cylinders'
-    /// surfaces, or a straight edge to run along a line of both: the two surfaces meet there, though
-    /// the faces need not reach it.
+    /// Also raised where a point the boolean computes is proved to stand on two cylinders' surfaces
+    /// and is none of the points it found their faces to share, or a straight edge to run along a line
+    /// of both: the two surfaces meet there, though the faces need not reach it.
     CylinderPairContact,
     // Raised by `arrangement::own_pairs::no_three` alone; its doc says what leans on it.
     /// **A side face of one operand passes through an edge or a vertex where two cylinders of the other
@@ -1033,9 +1031,9 @@ pub enum DeclineKind {
     /// arithmetic tied. One corner twice at one place is one point (a face pinched there) and is
     /// read as one.
     CoincidentFeatures,
-    /// **A point the trace found stands on two cylinders** — two names it tied at one place, or a
-    /// corner it learnt a fourth plane through, belong to two cylinders — a corner of the result
-    /// where two flat faces meet two cylinders, which the kernel does not build. Raised as
+    /// **A point the trace found stands on two cylinders, and is none their side faces share** — two
+    /// names it tied at one place, or a corner it learnt a fourth plane through, belong to two
+    /// cylinders, and no point is recorded there. Raised as
     /// [`RejectReason::CylinderPairContact`], its cause.
     CylinderPair,
     /// A run of the boundary along the swept line is not one interval: a run ends with none open,

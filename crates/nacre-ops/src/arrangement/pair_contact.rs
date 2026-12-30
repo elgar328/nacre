@@ -15,13 +15,18 @@
 //! a lateral face: where two traces of two cylinders meet, two lateral faces share a point of the
 //! class's plane. So the two traces, the curve and the lines of the two charts all end there, by one
 //! name, and no two edges of two cylinders meet but at their ends.
+//!
+//! **A point of the curve is one point whatever the number of planes through it.** The line of two
+//! classes through it is an edge's line, and crosses either cylinder there by a pierce name of its own;
+//! each class states those names ([`state_pair_lines`]), so what is asked of the point on a line is
+//! asked of the name the line gives it, and the alias table folds them all onto the point's own.
 
 use super::own_pairs::Own;
 use super::*;
 use crate::combinatorics::{Carrier, LateralLoop, NamedRing, StatedPoint};
 use crate::planes::{
-    CrossingPiece, LateralCrossing, NamedPoint, OwnRun, OwnRuns, PairPointName, PieceName, Reading,
-    Run, Sheets,
+    CrossingPiece, LateralCrossing, NamedPoint, OwnRun, OwnRuns, PairLineName, PairPointName,
+    PieceName, Reading, Run, Sheets,
 };
 use nacre_exact::cylinder_pair::{
     CurvePoint, Frame, PairCurve, PairMeet, PieceEnds, PointKind, exchanged, pair_curve,
@@ -238,6 +243,49 @@ pub(super) fn state_pair_points(
         }
     }
     Ok(points)
+}
+
+/// States on each plane class the names its lines with the other classes give the points of the
+/// crossings of `cyls` ([`WorkingPlane::pair_lines`]). The line of two classes through a point crosses
+/// both cylinders there, and either's name of it will do; where neither can be written the point is
+/// refused (`CylinderPairContact`).
+pub(super) fn state_pair_lines(
+    cyls: &[WorkingCyl],
+    setup: &mut PlaneSetup,
+) -> Result<(), BoolError> {
+    let mut lines = vec![Vec::new(); setup.geom.len()];
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
+    for (k, cyl) in cyls.iter().enumerate() {
+        for x in cyl.crossings.iter().filter(|x| k < x.other) {
+            let pair = [k, x.other];
+            for (rank, p) in x.named.iter().enumerate() {
+                let n = NodeId::pair_point(pair, rank);
+                for (i, &a) in p.planes.iter().enumerate() {
+                    for &b in &p.planes[i + 1..] {
+                        let (_, cyl, root) = pair
+                            .into_iter()
+                            .find_map(|c| combinatorics::pierce_of_pair(&jd, cyls, c, n, a, b))
+                            .and_then(combinatorics::pierce_name)
+                            .ok_or_else(|| reject(RejectReason::CylinderPairContact))?;
+                        let name = PairPointName { cyls: pair, rank };
+                        for (on, other) in [(a, b), (b, a)] {
+                            lines[on].push(PairLineName {
+                                other,
+                                name,
+                                cyl,
+                                root,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    drop(jd);
+    for (p, l) in setup.geom.iter_mut().zip(lines) {
+        p.pair_lines = l;
+    }
+    Ok(())
 }
 
 /// **The planes a point on both cylinders' side faces can be on, with something of the class at it**:
@@ -622,10 +670,6 @@ fn crossings(
             return Err(contact());
         }
         let named = named_points(&asked, own, &low.curve, &near, defs).ok_or_else(contact)?;
-        // A point of two plane classes is on their line too, by a name of its own.
-        if named.iter().any(|n| n.planes.len() > 1) {
-            return Err(contact());
-        }
         let named = Arc::new(named);
         let all = stretches(&low, &named).ok_or_else(contact)?;
         let (mut sheets, runs) = match own {

@@ -2160,16 +2160,14 @@ fn every_cell_beside_a_crossing_is_what_the_solids_say() {
     }
 }
 
-/// **An edge along a ruling that a piece crosses inside it is the stages disagreeing**, by the
-/// piece's lower crossing or its upper alike; one that ends where the piece does, or is on a ruling
-/// the piece is not over, is asked as any other.
-///
-/// Such a point is on the edge's two planes and on two side faces, which the pair rule refuses, so no
-/// boolean hands one over: the edges' planes here are another model's.
+/// **An edge along a ruling that a piece crosses inside it is asked a stretch at a time**, cut at the
+/// piece's lower crossing and its upper; one that ends where the piece does, or is on a ruling the
+/// piece is not over, is asked as any other. An edge that meets the piece and is outside on both sides
+/// of it is on the boundary.
 #[test]
-fn an_edge_a_piece_crosses_inside_is_refused() {
+fn an_edge_a_piece_crosses_inside_is_cut_there() {
     use combinatorics::{LateralLoop, PieceLoop, QuadRoot};
-    use nacre_geom::intersect::RingSide::{Inside, Outside};
+    use nacre_geom::intersect::RingSide::{Inside, OnBoundary, Outside};
     // The pin leaves the post on one side, at `z = 2 ± 0.5` over the ruling `x = 1`.
     let mut m = Model::new();
     let post = Prim::Rod([0.0; 3], Z, X, 1.0, 4.0).build(&mut m);
@@ -2217,25 +2215,37 @@ fn an_edge_a_piece_crosses_inside_is_refused() {
         LateralLoop::Rim(plane(2, 40)),
         LateralLoop::Piece(Box::new(PieceLoop::of(crossing, piece))),
     ];
-    let said = |at: [i128; 3], [u, v]: [i128; 2]| {
+    let said = |loops: &[LateralLoop], at: [i128; 3], [u, v]: [i128; 2]| {
         let ends = [end(u), end(v)];
-        combinatorics::ruling_meets_lateral(&jd, &post.def, &loops, at.map(Rat::from_int), ends)
+        combinatorics::ruling_meets_lateral(
+            &jd,
+            &setup.cyls,
+            &post.def,
+            loops,
+            at.map(Rat::from_int),
+            ends,
+        )
     };
-    let stages = Err(RejectReason::CylinderStagesDisagree);
     for (at, ends, want) in [
-        ([1, 0, 0], [0, 40], stages),
-        ([1, 0, 0], [0, 20], stages),
-        ([1, 0, 0], [20, 40], stages),
+        ([1, 0, 0], [0, 40], Ok(Inside)),
+        ([1, 0, 0], [0, 20], Ok(Inside)),
+        ([1, 0, 0], [20, 40], Ok(Inside)),
         ([1, 0, 0], [0, 15], Ok(Inside)),
         ([1, 0, 0], [25, 40], Ok(Inside)),
         ([1, 0, 0], [15, 25], Ok(Outside)),
         ([-1, 0, 0], [0, 40], Ok(Inside)),
         ([0, 1, 0], [0, 40], Ok(Inside)),
     ] {
-        assert_eq!(said(at, ends), want, "{at:?}, {ends:?}");
+        assert_eq!(said(&loops, at, ends), want, "{at:?}, {ends:?}");
         let [u, v] = ends;
-        assert_eq!(said(at, [v, u]), want, "{at:?}, {ends:?} the other way");
+        let back = said(&loops, at, [v, u]);
+        assert_eq!(back, want, "{at:?}, {ends:?} the other way");
     }
+    // The piece bounding a face from both sides: outside beside it, and on the boundary at it.
+    let piece = || LateralLoop::Piece(Box::new(PieceLoop::of(crossing, piece)));
+    let slit = [piece(), piece()];
+    assert_eq!(said(&slit, [1, 0, 0], [0, 20]), Ok(OnBoundary));
+    assert_eq!(said(&slit, [1, 0, 0], [15, 25]), Ok(Outside));
 }
 
 /// **The two classes of a crossing name each piece alike, and say how each runs it** — held against
@@ -2601,11 +2611,11 @@ fn a_ring_with_a_silent_corner_and_one_of_the_curve_is_read_by_its_places() {
     }
 }
 
-/// **A point of the curve that two flat faces' planes hold is refused**: a post cut by a flat at
+/// **A point of the curve that two flat faces' planes hold is one point**: a post cut by a flat at
 /// `x = 3/5` and by its cap at `z = 1/4`, and a drill about `(1/5, 0)` whose side passes the corner
-/// `(3/5, 4/5, 1/4)` the two leave. A cap a little above is built.
+/// `(3/5, 4/5, 1/4)` the two leave. It is built as with a cap a little above.
 #[test]
-fn a_point_of_the_curve_on_two_planes_is_refused() {
+fn a_point_of_the_curve_on_two_planes_is_built() {
     let drill = Body(Prim::Rod([-3.5, 0.2, 0.0], X, Z, 0.65, 7.0), Vec::new());
     let post = |top: f64| {
         Body(
@@ -2613,17 +2623,89 @@ fn a_point_of_the_curve_on_two_planes_is_refused() {
             vec![(BoolKind::Cut, Prim::Box([0.6, -2.0, -4.0], [2.0, 2.0, 4.0]))],
         )
     };
-    for (at, answer) in answers("a cap above the corner", &post(0.375), &drill) {
-        answer.unwrap_or_else(|e| panic!("{at}: {e:?}"));
+    for (name, top) in [("a cap above the corner", 0.375), ("a cap at it", 0.25)] {
+        for (at, answer) in answers(name, &post(top), &drill) {
+            answer.unwrap_or_else(|e| panic!("{at}: {e:?}"));
+        }
     }
-    for (kind, swap, _) in WAYS {
+}
+
+/// **Every name of a point of two cylinders' curve is folded** — those of the planes the class table
+/// puts through it, on both cylinders: from the operands, and by a tie alone, though the tied name says
+/// two planes and one cylinder. And a line through such a point holds it, one beside it does not. The
+/// point is `(3, 4, 3/2)`, a corner of a block and then a point inside an edge of one.
+#[test]
+fn every_name_of_a_point_of_the_curve_is_folded() {
+    for (low, held) in [(4.0, 3), (2.0, 2)] {
         let mut m = Model::new();
-        let (a, b) = (post(0.25).build(&mut m), drill.build(&mut m));
-        let (a, b) = if swap { (b, a) } else { (a, b) };
-        assert_eq!(
-            boolean(&mut m, kind, a, b),
-            Err(reject(RejectReason::CylinderPairContact)),
-            "{kind:?}, swapped {swap}"
+        let shaft = Body(
+            Prim::Rod([0.0, 0.0, -20.0], Z, X, 5.0, 40.0),
+            vec![(BoolKind::Cut, Prim::Rod([-9.0, 2.0, 0.0], X, Y, 2.5, 18.0))],
+        )
+        .build(&mut m);
+        let block = Body(Prim::Box([3.0, low, 1.5], [8.0, 9.0, 6.0]), Vec::new()).build(&mut m);
+        let setup = plane_index_setup(&m, shaft, block).expect("the crossing is recorded");
+        let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
+        let zero = |v: NumDef| v.sign() == nacre_exact::Orient::Zero;
+        let place = [3, 4].map(|v| NumDef::from(Rat::from_int(v)));
+        let (k, x, rank, planes) = (setup.cyls.iter().enumerate())
+            .flat_map(|(k, c)| c.crossings.iter().map(move |x| (k, x)))
+            .flat_map(|(k, x)| (x.named.iter().enumerate()).map(move |(r, n)| (k, x, r, &n.planes)))
+            .find(|&(k, x, rank, planes)| {
+                let at = &setup.points[&([k, x.other], rank)];
+                planes.len() == held
+                    && (0..2).all(|i| zero(at[i].sub(&place[i])))
+                    && at[2].sign() == nacre_exact::Orient::Positive
+            })
+            .expect("the block's planes pass the curve there");
+        let point = combinatorics::NodeId::pair_point([k, x.other], rank);
+        let mut pairs = Vec::new();
+        for (i, &a) in planes.iter().enumerate() {
+            pairs.extend(planes[i + 1..].iter().map(|&b| [a.min(b), a.max(b)]));
+        }
+        let names: Vec<_> = pairs
+            .iter()
+            .flat_map(|&[a, b]| [k, x.other].map(|c| (a, b, c)))
+            .filter_map(|(a, b, c)| combinatorics::pierce_of_pair(&jd, &setup.cyls, c, point, a, b))
+            .collect();
+        let on_both = [k, x.other].map(|c| {
+            let on = |n: &&_| combinatorics::pierce_name(**n).is_some_and(|(_, cyl, _)| cyl == c);
+            names.iter().filter(on).count()
+        });
+        assert!(on_both.iter().all(|&n| n > 0), "{on_both:?}");
+        for &tied in &names {
+            let mut table = Aliases::default();
+            table
+                .record_same_point(&jd, &setup.cyls, point, tied)
+                .expect("one point");
+            for &n in &names {
+                assert_eq!(table.canon_point(n), point, "{n:?}, tied by {tied:?}");
+            }
+        }
+        // Before any tie the table has them from the operands.
+        let trace_in = combinatorics::trace_input(
+            &m,
+            [(shaft, &setup.inc_a), (block, &setup.inc_b)],
+            &setup.surf_ix,
+            setup.planes.len(),
+            &jd,
+            &setup.plane_ix,
+            &setup.cyls,
         );
+        let mut seeded = Aliases::default();
+        seed_from_operands(&mut seeded, &jd, &setup.cyls, &trace_in).expect("one point");
+        for &n in &names {
+            assert_eq!(seeded.canon_point(n), point, "{n:?}, from the operands");
+        }
+        let on = |a, b| {
+            let mut points = std::collections::HashMap::new();
+            combinatorics::pierce_on_line(&jd, &setup.cyls, &mut points, point, a, b)
+        };
+        let beside = (0..setup.planes.len()).find(|c| !planes.contains(c));
+        let beside = beside.expect("the block's far walls");
+        for [a, b] in pairs {
+            assert_eq!(on(a, b), Some(true));
+            assert_eq!(on(a, beside), Some(false));
+        }
     }
 }

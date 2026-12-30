@@ -99,16 +99,15 @@ pub(crate) fn dir_at(
         // The coincident-endpoint check `edge_dir` makes is not lost with it: the split refuses
         // two crossings at one parameter (`CoincidentNodes`) before any sub-segment is built, which
         // is the only way a carried sense can exist at all.
-        Carrier::Plane {
-            wall,
-            sense: Some(s),
-        } => Ok(EdgeDir::new(*wall, *s)),
-        Carrier::Plane { wall, sense: None } => {
-            edge_dir(jd, cyls, p, *wall, (e.node, e.from_h), (e.to, e.to_h))
+        Carrier::Plane { .. } => {
+            let (carrier, sense) = line_travel(jd, cyls, p, e)?;
+            if is_pair_point(node) {
+                line_germ(jd, p, carrier, sense)
+            } else {
+                Ok(EdgeDir::Line { carrier, sense })
+            }
         }
-        Carrier::Arc(_) | Carrier::Ruling(_)
-            if matches!(node.kind(), NodeKind::PairPoint { .. }) =>
-        {
+        Carrier::Arc(_) | Carrier::Ruling(_) if is_pair_point(node) => {
             germ_at(jd, p, &e.carrier, node)
         }
         Carrier::Arc(a) => arc_at(jd, p, a, node),
@@ -124,8 +123,8 @@ pub(crate) fn dir_at(
 }
 
 /// **An arc's or a ruling's direction of travel at a point of two cylinders' curve** — the traces of
-/// two cylinders on class `p` meet there, so directions of both kinds are read in one vocabulary: a
-/// tangent and a bend, over the point as stated.
+/// two cylinders on class `p` meet there, so directions of every kind are read in one vocabulary, a
+/// tangent and a bend, over the point as stated ([`line_germ`] says a plane edge's).
 ///
 /// On `p` with stored normal `n`, about a cylinder with axis `m`, the radial `g = (x − o)⊥` is square
 /// to `m`. The section's counter-clockwise tangent is `sign(n·m)·(n × g)`, a ruling's `±m`. A travel
@@ -148,7 +147,7 @@ fn germ_at(
     let zero = || NumDef::from(nacre_exact::Rat::from_int(0));
     Ok(EdgeDir::Germ(Box::new(match carrier {
         Carrier::Ruling(r) => GermDir {
-            trace: (r.cyl, Some(r.side)),
+            trace: GermTrace::Ruling(r.cyl, r.side),
             forward: r.up,
             tangent: way(r.def.dir().map(NumDef::from), r.up),
             bend: zero(),
@@ -171,13 +170,56 @@ fn germ_at(
                 .div(&NumDef::dot(&g, &cross_stated(&n, &tangent)))
                 .ok_or_else(stages)?;
             GermDir {
-                trace: (a.cyl, None),
+                trace: GermTrace::Section(a.cyl),
                 forward: a.ccw,
                 tangent,
                 bend,
             }
         }
         Carrier::Plane { .. } => return Err(stages()),
+    })))
+}
+
+/// **Which way a straight edge of two planes runs on `p`** — its wall, and the sense along
+/// `n_p × n_wall`. One answer for the whole edge, so no node is asked; [`dir_at`] is the direction at
+/// an end. An edge on a cylinder's trace is no such edge (`CylinderStagesDisagree`).
+pub(crate) fn line_travel(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    p: usize,
+    e: &RingEdge,
+) -> Result<(usize, i8), BoolError> {
+    let stages = || reject(RejectReason::CylinderStagesDisagree);
+    let Carrier::Plane { wall, sense } = &e.carrier else {
+        return Err(stages());
+    };
+    if let Some(sense) = sense {
+        return Ok((*wall, *sense));
+    }
+    match edge_dir(jd, cyls, p, *wall, (e.node, e.from_h), (e.to, e.to_h))? {
+        EdgeDir::Line { carrier, sense } => Ok((carrier, sense)),
+        _ => Err(stages()),
+    }
+}
+
+/// A plane edge's direction in the vocabulary of [`germ_at`]: the tangent `sense · (n_p × n_wall)`,
+/// and no bend.
+fn line_germ(
+    jd: &Judge<'_, WorkingPlane>,
+    p: usize,
+    wall: usize,
+    sense: i8,
+) -> Result<EdgeDir, BoolError> {
+    let d = stored_line_dir(jd, p, wall).ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
+    let forward = sense > 0;
+    Ok(EdgeDir::Germ(Box::new(GermDir {
+        trace: GermTrace::Line(wall),
+        forward,
+        tangent: d.map(|c| {
+            let c = nacre_exact::NumDef::from(c);
+            if forward { c } else { c.neg() }
+        }),
+        bend: nacre_exact::NumDef::from(nacre_exact::Rat::from_int(0)),
     })))
 }
 
@@ -663,13 +705,20 @@ pub(crate) fn tangent_pole(
 /// **Two departures along one carrier, leaving opposite ways** — one line class, one circle, one
 /// ruling ([`antiparallel`]), or a plane-pair line and the ruling it is ([`ruling_pole`]). Asked of
 /// a ring's outgoing departure against an incoming one turned back, it says the two are one ray:
-/// an antenna, whose contributions cancel.
+/// an antenna, whose contributions cancel. At a point of two cylinders' curve the traces are germs,
+/// and two straight ones square to nothing run along one line: a ruling and a plane's line, or two
+/// planes' lines of one pencil.
 pub(crate) fn one_carrier_pole(
     jd: &Judge<'_, WorkingPlane>,
     p: usize,
     a: &EdgeDir,
     b: &EdgeDir,
 ) -> Result<bool, BoolError> {
+    if let (EdgeDir::Germ(x), EdgeDir::Germ(y)) = (a, b) {
+        let straight = |g: &GermDir| !matches!(g.trace, GermTrace::Section(_));
+        return Ok(antiparallel(a, b)
+            || straight(x) && straight(y) && turn(jd, p, a, b)? == 0 && !germs_agree(x, y));
+    }
     Ok(antiparallel(a, b) || ruling_pole(jd, p, a, b)?)
 }
 
