@@ -184,3 +184,32 @@ fn a_slice_of_a_bossed_shaft_in_its_box_is_the_box() {
     let slice = [shaft + 2.0 * ear];
     expect("slice", &got, [&[600.0], &[], &corners, &slice]);
 }
+
+/// **A slice of a rod whose slanted end shares an edge with a box** answers the same in either order.
+/// Three walls pass through one point of the rod's side there, and the point goes by the name of two
+/// of them.
+#[test]
+fn a_slanted_slice_sharing_an_edge_with_a_box_answers_in_either_order() {
+    let got = six(|m| {
+        let cross = rod(m, [-3.5, -9.0, 5.0], [Y, X], [2.0, 18.0]);
+        let slant = [[-5.8, 0.6], [-2.2, 5.4], [-3.0, 6.0], [-6.6, 1.2]];
+        let block = prism(m, [0.0, 0.0, 1.5], [X, Y], &slant, 2.5);
+        let slice = one(m, BoolKind::Common, cross, block);
+        (slice, cuboid(m, [-5.0, -2.0, 1.5], [-3.0, 6.0, 4.0]))
+    });
+    // Over x, how high the rod's bottom is below z = 4 by how long the block is there.
+    let high = |x: f64| (4.0 - (x + 3.5) * (x + 3.5)).sqrt() - 1.0;
+    let low = |x: f64| 0.6 + (x + 5.8) * 4.0 / 3.0;
+    let long = 1.0 / 0.6;
+    let left = integral([-3.5 - 3.0_f64.sqrt(), -5.0], |x| long * high(x));
+    let right = integral([-3.0, -2.2], |x| {
+        (6.0 - 0.75 * (x + 3.0) - low(x)) * high(x)
+    });
+    let shared = integral([-5.0, -3.0], |x| long * high(x));
+    let whole = left + right + 40.0;
+    expect(
+        "slant",
+        &got,
+        [&[whole], &[left, right], &[40.0 - shared], &[shared]],
+    );
+}

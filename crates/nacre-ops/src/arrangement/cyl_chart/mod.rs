@@ -595,7 +595,7 @@ pub(crate) fn chart_of(
     let height = |a: usize, b: usize, at: &branches::Generator| {
         heights.order(a, b, at, Toward::At).or_reject()
     };
-    let line_of = |n: combinatorics::NodeId| line_at(jd, &cyls[k], &lines, n);
+    let line_of = |n: combinatorics::NodeId| line_at(jd, (cyls, k), &lines, n);
 
     // **A ruling's ends are on lines, read off their names**: the plane of an end's name that is a
     // line is where the ruling stops. A ruling piece states its ends in ascending axis order, so
@@ -679,21 +679,23 @@ fn generator(
     Ok(branches::Generator::new(Some(at)))
 }
 
-/// **The line a ruling's end stops on** — the plane of its name that is a line of the chart. The
-/// name need not carry the wall (a corner the operand named, a fillet's tangent corner, lies on
-/// the ruling too), and it carries at most one line unless two lines meet there, where either is
-/// the place. A name with no line is width where a plane has no world statement and the stages
-/// disagreeing otherwise.
+/// **The line a ruling's end stops on** — the section of a plane through the point. A plane of its
+/// name is asked first: that is the answer at the cost of a comparison. But a point has a name per
+/// pair of planes through it, and which one a ring carries follows the class order, so where the name
+/// has no section the point is asked of every section ([`combinatorics::side_of`]). Where two lines
+/// meet at the point either is the place. A point on no line is width where a plane of its name has no
+/// world statement and the stages disagreeing otherwise.
 ///
 /// A named point of two cylinders is on the section of a plane that holds it, or on the leg of a
 /// stretch that ends at it. With neither, two side faces touch in the middle of the ruling, where no
 /// line of the chart is: `CylinderPairContact`.
 fn line_at(
     jd: &Judge<'_, WorkingPlane>,
-    cyl: &WorkingCyl,
+    (cylinders, k): (&[WorkingCyl], usize),
     lines: &[Line],
     n: combinatorics::NodeId,
 ) -> Result<usize, BoolError> {
+    let cyl = &cylinders[k];
     let stages = || reject(RejectReason::CylinderStagesDisagree);
     if let combinatorics::NodeKind::PairPoint { cyls, rank } = n.kind() {
         let section = cyl
@@ -738,7 +740,14 @@ fn line_at(
     }
     let (planes, _, _) = combinatorics::pierce_name(n).ok_or_else(stages)?;
     let line_of = |c: usize| lines.iter().position(|&x| x == Line::Section(c));
-    if let Some(l) = planes.iter().find_map(|&c| line_of(c)) {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "a point question: does a ruling's end lie on a section's class"
+    )]
+    let on = |c: usize| combinatorics::side_of(jd, cylinders, n, c) == Some(0);
+    let holds = |l: &Line| matches!(*l, Line::Section(c) if on(c));
+    let named = planes.iter().find_map(|&c| line_of(c));
+    if let Some(l) = named.or_else(|| lines.iter().position(holds)) {
         return Ok(l);
     }
     Err(reject(
