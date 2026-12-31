@@ -130,7 +130,7 @@ fn the_sign_cases_are_exhaustive() {
         (r(5, 11), r(7, 5)),
         (r(-1, 1_000_000), ri(999_999)),
     ] {
-        let (ba, bb, bc) = super::integerize(a, ri(0), c);
+        let (ba, bb, bc) = super::integerize(&a, &ri(0), &c);
         assert_eq!(
             qv(a, ri(0), c).sign(),
             super::sign1_int(&ba, &bb, &bc),

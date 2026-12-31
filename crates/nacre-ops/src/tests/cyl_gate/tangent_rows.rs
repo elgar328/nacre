@@ -35,7 +35,7 @@ fn the_tangent_wall_states_itself_exactly() {
     let c = (0..setup.geom.len())
         .find(|&k| {
             jd.world_rat(k).is_some_and(|w| {
-                nacre_exact::point_plane_clearance_rat(&w, &o, r2) == nacre_exact::Orient::Zero
+                nacre_exact::point_plane_clearance(&w, &o, r2) == nacre_exact::Orient::Zero
             })
         })
         .expect("the wall x = 0 is exactly r from the axis");
@@ -544,7 +544,7 @@ fn fillet_against_block(
         .enumerate()
         .find_map(|(i, &s)| {
             let d = m.world_cylinder_rat(s).ok()?;
-            (nacre_exact::point_plane_clearance_rat(&coeffs, &d.origin(), d.r2())
+            (nacre_exact::point_plane_clearance(&coeffs, &d.origin(), d.r2())
                 == nacre_exact::Orient::Zero)
                 .then_some((i, s, d))
         })
@@ -789,7 +789,7 @@ fn a_shared_line_gathers_its_rows_halves() {
     let ci = (0..setup.cyls.len())
         .find(|&i| {
             let d = &setup.cyls[i].def;
-            nacre_exact::point_plane_clearance_rat(&coeffs, &d.origin(), d.r2())
+            nacre_exact::point_plane_clearance(&coeffs, &d.origin(), d.r2())
                 == nacre_exact::Orient::Zero
         })
         .expect("the fillet is tangent to x = 45");
@@ -932,7 +932,7 @@ fn a_tangent_point_leaving_rat_is_refused_by_the_gate() {
         .iter()
         .filter_map(|&s| m.world_cylinder_rat(s).ok())
         .find(|d| {
-            nacre_exact::point_plane_clearance_rat(&scaled, &d.origin(), d.r2())
+            nacre_exact::point_plane_clearance(&scaled, &d.origin(), d.r2())
                 == nacre_exact::Orient::Zero
         })
         .expect("the scaled name is the same tangent plane");

@@ -354,7 +354,7 @@ fn asked(c0: &CylinderRat, c1: &CylinderRat) -> Vec<[NumDef; 3]> {
             ArcEnd::Singular(_) => None,
         }));
     }
-    let e1 = crate::off_axis_scaled_rat(&c0.ref_dir(), &c0.dir()).expect("small numbers");
+    let e1 = crate::off_axis_scaled(&c0.ref_dir(), &c0.dir()).expect("small numbers");
     let e2 = crate::cross3_rat(&c0.dir(), &e1).expect("small numbers");
     let off = crate::dot_rat(&e2, &c0.origin()).expect("small numbers");
     let near = Rat::new((3 << 40) - 1, 1 << 40).expect("a rational");

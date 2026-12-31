@@ -1148,7 +1148,7 @@ impl CylinderStatement {
     /// The rational reading — `None` where `e₁`, its square, `r² / e₁·e₁` or a tip leaves `Rat`,
     /// or `r²` is wider than `Rat`.
     fn of_rat(def: &nacre_topo::CylinderRat) -> Option<Self> {
-        let e1 = nacre_exact::off_axis_scaled_rat(&def.ref_dir(), &def.dir())?;
+        let e1 = nacre_exact::off_axis_scaled(&def.ref_dir(), &def.dir())?;
         let ee = nacre_exact::dot_rat(&e1, &e1)?;
         let q = def
             .r2()
@@ -2257,7 +2257,7 @@ fn seam_point_stated(
     let coeffs = crate::planes::world_narrow(model, cap).ok()?;
     let (o, m, r2, e) = (def.origin(), def.dir(), def.r2(), def.ref_dir());
     let centre = nacre_exact::axis_plane_meet(&coeffs, &o, &m)?;
-    let e1 = nacre_exact::off_axis_scaled_rat(&e, &m)?;
+    let e1 = nacre_exact::off_axis_scaled(&e, &m)?;
     nacre_exact::seam_point_hp(centre, e1, seam_lift(&coeffs, &e1, &m)?, r2, bits)
 }
 

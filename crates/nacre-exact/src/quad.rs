@@ -1,15 +1,16 @@
 //! Plumbing between the kernel's layers: everything here is `#[doc(hidden)]`.
 //!
-//! [`QuadVal`] — a quadratic algebraic scalar `a + b·√c` (a, b, c rational, c ≥ 0), and the
-//! exact sign tower over it.
+//! [`QuadVal`] — a quadratic algebraic scalar `a + b·√c` (`c ≥ 0`), and the exact sign tower over
+//! it. Everything but the interval road is one body over [`Num`], the number the planes and the
+//! cylinder are written in; what is said of overflow below is said of `Rat`.
 //!
-//! **Why this type exists.** The intersection line of two rational planes meets a rational
-//! cylinder where a rational quadratic `As² + Bs + C = 0` vanishes, so every coordinate of a
+//! **Why this type exists.** The intersection line of two planes meets a cylinder where a quadratic
+//! `As² + Bs + C = 0` over the statements' numbers vanishes, so every coordinate of a
 //! plane·plane·cylinder vertex is `a + b√c` with one shared radical. Point-versus-plane signs
 //! close over [`QuadVal::sign`] (one radical); the circular order of events on a cylinder face
 //! compares points born of *different* cutting planes — different discriminants — and closes
-//! over [`biquad_sign`] (the 4-term element of ℚ(√u,√v)). Both reduce to rational sign
-//! questions by the classic recursion; no general algebraic-number machinery is needed.
+//! over [`biquad_sign`] (the 4-term element of ℚ(√u,√v)). Both reduce to signs without a radical
+//! by the classic recursion; no general algebraic-number machinery is needed.
 //!
 //! **The sign tower is total.** Sign is the heart of judgment, so it must not refuse on
 //! overflow: denominators are cleared and the recursion runs in `BigInt` ("integers, not
@@ -24,11 +25,11 @@
 //! structural equality is deliberately not offered until a consumer needs it by name.
 
 use crate::memo::{Memo, recall};
-use crate::num::tower::sign_in;
-use crate::{
-    BigRat, HpBounded, MeetPoint, Orient, Rat, big_orient, big_sign, cross3_rat, dot_rat,
-    off_axis_scaled_rat, vec_add_rat, vec_scale_rat, vec_sub_rat,
+use crate::scalar::{
+    Num, W, cross3, dot, dot_sign, normal, parallel, plane_coeffs_at, vec_add, vec_scale, vec_sub,
+    whole_cross, whole_dot,
 };
+use crate::{BigRat, HpBounded, Orient, Rat, off_axis, off_axis_scaled};
 use num_bigint::BigInt;
 use std::cell::RefCell;
 
@@ -42,68 +43,64 @@ use std::cell::RefCell;
 ///
 /// Arithmetic is same-radical only: ℚ(√c) is closed under `+`/`−`/`×`, and mixing radicals is
 /// a caller bug (debug-asserted, `None` in release) — "same" is the spelling, so `√c` and
-/// `√(k²c)` mix too. A rational (`c == 0`) is compatible with every radical. Two values that may
+/// `√(k²c)` mix too. A value with no radical (`c == 0`) is compatible with every radical. Two values that may
 /// spell different radicals are compared by [`QuadVal::cmp_value`], or by [`biquad_sign`] on the
 /// caller's own bilinear form.
 #[derive(Clone, Copy, Debug)]
 #[doc(hidden)]
-pub struct QuadVal {
-    a: Rat,
-    b: Rat,
-    c: Rat,
+pub struct QuadVal<N = Rat> {
+    a: N,
+    b: N,
+    c: N,
 }
 
-impl QuadVal {
+impl<N: Num> QuadVal<N> {
     /// The checked constructor — `None` for `c < 0` (the value would not be real).
-    pub fn new(a: Rat, b: Rat, c: Rat) -> Option<Self> {
-        let zero = Rat::from_int(0);
-        if c < zero {
-            return None;
-        }
-        if b == zero || c == zero {
-            return Some(QuadVal {
-                a,
-                b: zero,
-                c: zero,
-            });
-        }
-        Some(QuadVal { a, b, c })
+    pub fn new(a: N, b: N, c: N) -> Option<Self> {
+        let rooted = match c.orient() {
+            Orient::Negative => return None,
+            Orient::Zero => false,
+            Orient::Positive => !b.is_nought(),
+        };
+        Some(if rooted {
+            QuadVal { a, b, c }
+        } else {
+            QuadVal::plain(a)
+        })
     }
 
-    /// A rational, embedded (`a + 0·√0`).
-    pub fn from_rat(a: Rat) -> Self {
-        let zero = Rat::from_int(0);
+    /// A number, embedded (`a + 0·√0`).
+    pub fn plain(a: N) -> Self {
         QuadVal {
             a,
-            b: zero,
-            c: zero,
+            b: N::int(0),
+            c: N::int(0),
         }
     }
 
-    /// The rational part `a`.
-    pub fn a(&self) -> Rat {
-        self.a
+    /// The part `a` without the radical.
+    pub fn a(&self) -> N {
+        self.a.clone()
     }
 
-    /// The radical coefficient `b` (zero iff the value is rational).
-    pub fn b(&self) -> Rat {
-        self.b
+    /// The radical coefficient `b` (zero iff the value is spelled without a radical).
+    pub fn b(&self) -> N {
+        self.b.clone()
     }
 
-    /// The radicand `c` (non-negative; zero iff the value is rational).
-    pub fn c(&self) -> Rat {
-        self.c
+    /// The radicand `c` (non-negative; zero iff the value is spelled without a radical).
+    pub fn c(&self) -> N {
+        self.c.clone()
     }
 
     /// The shared radical two operands agree on — `None` when they genuinely differ (a caller
-    /// bug: same-radical arithmetic is this type's contract). A rational operand (c = 0) is
-    /// compatible with anything.
-    fn common_radical(&self, rhs: &QuadVal) -> Option<Rat> {
-        let zero = Rat::from_int(0);
-        if self.c == zero {
-            Some(rhs.c)
-        } else if rhs.c == zero || self.c == rhs.c {
-            Some(self.c)
+    /// bug: same-radical arithmetic is this type's contract). An operand without a radical
+    /// (`c = 0`) is compatible with anything.
+    fn common_radical(&self, rhs: &Self) -> Option<N> {
+        if self.c.is_nought() {
+            Some(rhs.c.clone())
+        } else if rhs.c.is_nought() || self.c.same(&rhs.c) {
+            Some(self.c.clone())
         } else {
             debug_assert!(
                 false,
@@ -115,44 +112,96 @@ impl QuadVal {
     }
 
     /// Exact addition; `None` on `Rat` overflow or a radical mismatch.
-    pub fn checked_add(&self, rhs: &QuadVal) -> Option<QuadVal> {
+    pub fn checked_add(&self, rhs: &Self) -> Option<Self> {
         let c = self.common_radical(rhs)?;
-        QuadVal::new(self.a.checked_add(rhs.a)?, self.b.checked_add(rhs.b)?, c)
+        QuadVal::new(self.a.checked_add(&rhs.a)?, self.b.checked_add(&rhs.b)?, c)
     }
 
     /// Exact subtraction; `None` on `Rat` overflow or a radical mismatch.
-    pub fn checked_sub(&self, rhs: &QuadVal) -> Option<QuadVal> {
+    pub fn checked_sub(&self, rhs: &Self) -> Option<Self> {
         let c = self.common_radical(rhs)?;
-        QuadVal::new(self.a.checked_sub(rhs.a)?, self.b.checked_sub(rhs.b)?, c)
+        QuadVal::new(self.a.checked_sub(&rhs.a)?, self.b.checked_sub(&rhs.b)?, c)
     }
 
     /// Exact negation; `None` on overflow. Checked, not infallible: a reduced `Ratio` can hold
     /// `i128::MIN` (measured: `Rat::from_int(i128::MIN)` is a legal reduced value whose negation
     /// overflows), so claiming otherwise would be a panic path dressed as a proof.
-    pub fn checked_neg(&self) -> Option<QuadVal> {
-        let zero = Rat::from_int(0);
-        QuadVal::new(zero.checked_sub(self.a)?, zero.checked_sub(self.b)?, self.c)
+    pub fn checked_neg(&self) -> Option<Self> {
+        QuadVal::new(self.a.negated()?, self.b.negated()?, self.c.clone())
     }
 
     /// Exact multiplication within one radical:
     /// `(a₁+b₁√c)(a₂+b₂√c) = (a₁a₂ + b₁b₂c) + (a₁b₂ + a₂b₁)√c`.
     /// `None` on `Rat` overflow or a radical mismatch.
-    pub fn checked_mul(&self, rhs: &QuadVal) -> Option<QuadVal> {
+    pub fn checked_mul(&self, rhs: &Self) -> Option<Self> {
         let c = self.common_radical(rhs)?;
         let a = self
             .a
-            .checked_mul(rhs.a)?
-            .checked_add(self.b.checked_mul(rhs.b)?.checked_mul(c)?)?;
+            .checked_mul(&rhs.a)?
+            .checked_add(&self.b.checked_mul(&rhs.b)?.checked_mul(&c)?)?;
         let b = self
             .a
-            .checked_mul(rhs.b)?
-            .checked_add(rhs.a.checked_mul(self.b)?)?;
+            .checked_mul(&rhs.b)?
+            .checked_add(&rhs.a.checked_mul(&self.b)?)?;
         QuadVal::new(a, b, c)
     }
 
-    /// Exact scaling by a rational; `None` on overflow.
+    /// Exact scaling by a number without a radical; `None` on overflow.
+    pub fn scaled(&self, k: &N) -> Option<Self> {
+        QuadVal::new(
+            self.a.checked_mul(k)?,
+            self.b.checked_mul(k)?,
+            self.c.clone(),
+        )
+    }
+
+    /// The exact sign — total ([`Num::Whole`] cannot overflow and `c ≥ 0` by invariant).
+    pub fn sign(&self) -> Orient {
+        // A value with no radical has `a`'s sign, and nothing is lifted. This is the common case
+        // (every plane-named corner the mixed-ring parity evaluates), and `integerize` would
+        // otherwise build four `BigInt`s to learn that `b·√c` is zero.
+        if self.b.is_nought() {
+            return self.a.orient();
+        }
+        // Integerize the radical first: √(p/q) = √(p·q)/q, folding 1/q into b.
+        let (big_a, big_b, big_c) = integerize(&self.a, &self.b, &self.c);
+        sign1_int(&big_a, &big_b, &big_c)
+    }
+
+    /// **The order of two values, whatever radicals they spell** — `sign(self − other)`.
+    ///
+    /// One radical (the same `c`, or either value without one) is a subtraction and
+    /// [`QuadVal::sign`]. Two spellings — of one radical (`√c` and `√(k²c)`, the same number) or of
+    /// two — are `(a₁ − a₂) + b₁√c₁ − b₂√c₂`, the element [`biquad_sign`] closes, so the answer never
+    /// depends on how the radicals were written. `None` is checked-`Rat` overflow only.
+    ///
+    /// A named method, not `Ord`: the order can fail, and a comparison a sort rides into must not.
+    pub fn cmp_value(&self, other: &Self) -> Option<core::cmp::Ordering> {
+        let sign = if self.b.is_nought() || other.b.is_nought() || self.c.same(&other.c) {
+            self.checked_sub(other)?.sign()
+        } else {
+            biquad_sign(
+                self.a.checked_sub(&other.a)?,
+                self.b.clone(),
+                other.b.negated()?,
+                N::int(0),
+                self.c.clone(),
+                other.c.clone(),
+            )?
+        };
+        Some(sign.into())
+    }
+}
+
+impl QuadVal {
+    /// [`QuadVal::plain`] of a rational.
+    pub fn from_rat(a: Rat) -> Self {
+        QuadVal::plain(a)
+    }
+
+    /// [`QuadVal::scaled`] by a rational.
     pub fn checked_mul_rat(&self, k: Rat) -> Option<QuadVal> {
-        QuadVal::new(self.a.checked_mul(k)?, self.b.checked_mul(k)?, self.c)
+        self.scaled(&k)
     }
 
     /// The value as a rational **when it is one**: `b = 0`, or `c` a perfect square (then
@@ -166,7 +215,7 @@ impl QuadVal {
             return Some(self.a);
         }
         let k = crate::sqrt_rat(self.c)?;
-        self.a.checked_add(self.b.checked_mul(k)?)
+        (self.a).checked_add(Rat::checked_mul(self.b, k)?)
     }
 
     /// `a + b·√c` in plain `f64` — three roundings compose, so no nearest-`f64` promise;
@@ -180,58 +229,18 @@ impl QuadVal {
     pub fn to_f64_approx(&self) -> f64 {
         self.a.to_f64() + self.b.to_f64() * self.c.to_f64().sqrt()
     }
-
-    /// The exact sign — total (the BigInt core cannot overflow and `c ≥ 0` by invariant).
-    pub fn sign(&self) -> Orient {
-        // A rational value's sign is `a`'s — no radical, no BigInt. This is the common case
-        // (every plane-named corner the mixed-ring parity evaluates), and `integerize` would
-        // otherwise build four BigInts to learn that `b·√c` is zero.
-        if self.b == Rat::from_int(0) {
-            return self.a.sign();
-        }
-        // Integerize the radical first: √(p/q) = √(p·q)/q, folding 1/q into b.
-        let (big_a, big_b, big_c) = integerize(self.a, self.b, self.c);
-        sign1_int(&big_a, &big_b, &big_c)
-    }
-
-    /// **The order of two values, whatever radicals they spell** — `sign(self − other)`.
-    ///
-    /// One radical (the same `c`, or either value rational) is a subtraction and [`QuadVal::sign`].
-    /// Two spellings — of one radical (`√c` and `√(k²c)`, the same number) or of two — are
-    /// `(a₁ − a₂) + b₁√c₁ − b₂√c₂`, the element [`biquad_sign`] closes, so the answer never
-    /// depends on how the radicals were written. `None` is checked-`Rat` overflow only.
-    ///
-    /// A named method, not `Ord`: the order can fail, and a comparison a sort rides into must not.
-    pub fn cmp_value(&self, other: &QuadVal) -> Option<core::cmp::Ordering> {
-        let zero = Rat::from_int(0);
-        let sign = if self.b == zero || other.b == zero || self.c == other.c {
-            self.checked_sub(other)?.sign()
-        } else {
-            biquad_sign(
-                self.a.checked_sub(other.a)?,
-                self.b,
-                zero.checked_sub(other.b)?,
-                zero,
-                self.c,
-                other.c,
-            )?
-        };
-        Some(sign.into())
-    }
 }
 
 /// `a + b·√c` with the radicand made an integer and all denominators cleared — the exact
 /// integer triple whose sign equals the value's. Scaling by a positive rational preserves
 /// sign, so: fold `1/q` (from `√(p/q) = √(pq)/q`) into `b`, then multiply through by the
 /// (positive) product of the remaining denominators.
-fn integerize(a: Rat, b: Rat, c: Rat) -> (BigInt, BigInt, BigInt) {
-    debug_assert!(c >= Rat::from_int(0), "QuadVal invariant: c ≥ 0");
-    // √(p/q) = √(p·q) / q  (q > 0 — `Ratio` keeps denominators positive).
-    let (cp, cq) = (BigInt::from(c.numer()), BigInt::from(c.denom()));
+fn integerize<N: Num>(a: &N, b: &N, c: &N) -> (W<N>, W<N>, W<N>) {
+    // √(p/q) = √(p·q) / q  (q > 0 — [`Num::ratio`] keeps denominators positive).
+    let (cp, cq) = c.ratio();
     let big_c = &cp * &cq;
     // b/q √(pq): the radical's denominator joins b's.
-    let (an, ad) = (BigInt::from(a.numer()), BigInt::from(a.denom()));
-    let (bn, bd_raw) = (BigInt::from(b.numer()), BigInt::from(b.denom()));
+    let ((an, ad), (bn, bd_raw)) = (a.ratio(), b.ratio());
     let bd = bd_raw * cq;
     // Multiply through by ad·bd (> 0): A = an·bd, B = bn·ad.
     (an * &bd, bn * ad, big_c)
@@ -240,43 +249,39 @@ fn integerize(a: Rat, b: Rat, c: Rat) -> (BigInt, BigInt, BigInt) {
 /// One coordinate of a plane·plane·cylinder point, **exactly**: `(a + b·√c) / d` with `d > 0`.
 ///
 /// **Integers, not `Rat` — and that is the whole design.** The point is
-/// `line.base() + s·line.dir()`, and building that in `QuadVal` (which is `Rat`-backed) can
-/// overflow `i128` on the way in. Every comparison below would then decline for a reason that has
-/// nothing to do with the geometry, which is the one thing this file exists to prevent. So the
-/// coordinate is carried to `BigInt` before anything is multiplied.
+/// `line.base() + s·line.dir()`, and building that in `QuadVal` over `Rat` can overflow `i128` on the
+/// way in. Every comparison below would then decline for a reason that has nothing to do with the
+/// geometry, which is the one thing this file exists to prevent. So the coordinate is carried to
+/// [`Num::Whole`] before anything is multiplied.
 ///
 /// **Not [`integerize`].** That one scales by a *positive* factor to make the radicand integral,
 /// which preserves the **sign** and not the value — fine inside one sign question, useless for
 /// comparing two numbers built independently. This keeps `d` so the value survives.
-struct AxisCoord {
-    a: BigInt,
-    b: BigInt,
-    c: BigInt,
-    d: BigInt,
+struct AxisCoord<N: Num> {
+    a: W<N>,
+    b: W<N>,
+    c: W<N>,
+    d: W<N>,
 }
 
 /// The coordinate of `line.base() + s·line.dir()` on `axis`, exact.
 ///
 /// `√(cn/cd) = √(cn·cd)/cd` folds the radicand's denominator into `b`, so the radicand comes out
 /// integral (`c`) and everything else rides one positive denominator.
-fn axis_coord(line: &MeetLine, s: &QuadVal, axis: usize) -> AxisCoord {
+fn axis_coord<N: Num>(line: &MeetLine<N>, s: &QuadVal<N>, axis: usize) -> AxisCoord<N> {
     // Every consumer below divides by `d` or clears it as a positive factor, so its sign is
-    // load-bearing. It holds because `Ratio` keeps denominators positive — said here because this
-    // is where it is relied on.
-    let big = |r: Rat| (BigInt::from(r.numer()), BigInt::from(r.denom()));
-    let (base_n, base_d) = big(line.base()[axis]);
-    let (dir_n, dir_d) = big(line.dir()[axis]);
-    let (a_n, a_d) = big(s.a());
-    let (b_n, b_d) = big(s.b());
-    let (c_n, c_d) = big(s.c());
+    // load-bearing. It holds because [`Num::ratio`] keeps denominators positive — said here because
+    // this is where it is relied on.
+    let (base_n, base_d) = line.base[axis].ratio();
+    let (dir_n, dir_d) = line.dir[axis].ratio();
+    let (a_n, a_d) = s.a.ratio();
+    let (b_n, b_d) = s.b.ratio();
+    let (c_n, c_d) = s.c.ratio();
     // base/base_d + (a_n/a_d)·(dir_n/dir_d)  +  (b_n/b_d)·(dir_n/dir_d)/c_d · √(c_n·c_d)
     let d = &base_d * &a_d * &dir_d * &b_d * &c_d;
     let a = &base_n * (&a_d * &dir_d * &b_d * &c_d) + &a_n * &dir_n * (&base_d * &b_d * &c_d);
     let b = &b_n * &dir_n * (&base_d * &a_d);
-    debug_assert!(
-        d.sign() == num_bigint::Sign::Plus,
-        "a denominator is positive"
-    );
+    debug_assert!(d.orient() == Orient::Positive, "a denominator is positive");
     AxisCoord {
         a,
         b,
@@ -307,7 +312,7 @@ pub fn branch_point_approx(line: &MeetLine, s: &QuadVal) -> [f64; 3] {
             x.to_f64()
                 .expect("a coordinate built from `Rat` parts stays inside f64's range")
         };
-        (f(&k.a) + f(&k.b) * f(&k.c).sqrt()) / f(&k.d)
+        (f(&k.a.0) + f(&k.b.0) * f(&k.c.0).sqrt()) / f(&k.d.0)
     })
 }
 
@@ -315,27 +320,29 @@ pub fn branch_point_approx(line: &MeetLine, s: &QuadVal) -> [f64; 3] {
 /// `Positive` when the three-plane point's coordinate is the larger. Exact and **total**.
 ///
 /// The two vertices an arrangement holds are named in different worlds: a
-/// three-plane node is a rational point ([`MeetPoint`], `Narrow` or `Wide`), a branch node is
+/// three-plane node is a point ([`Num::Point`]: over `Rat` a [`crate::MeetPoint`], `Narrow` or
+/// `Wide`), a branch node is
 /// `a + b√c`. `loop_winding` needs the lexicographically least node of a ring, so it must compare
 /// across them — and this is that comparison, reduced to one first-storey sign:
 /// `sign((m/dm) − (a + b√c)/d) = sign((m·d − a·dm) + (−b·dm)√c)` since both denominators are
 /// positive.
 ///
-/// **The caller supplies the `MeetPoint`.** How it was solved is not this predicate's business —
+/// **The caller supplies the point.** How it was solved is not this predicate's business —
 /// in the population that reaches here, every plane class carries a canonical name (the cylinder
 /// gate demands `base_rat`), so [`crate::three_planes_big`] answers; a caller without one would
 /// need a door onto the integer core, and none is opened until such a caller exists.
 ///
-/// **What this rests on: rational plane coefficients.** An arbitrarily rotated plane has
-/// irrational coefficients and no rational name, and then there is nothing to lift. That case does
-/// not arise here because the cylinder gate refuses it upstream (`wp.rotated`, and a class with no
-/// `base_rat`), so this is the exact fast road **for the rational population** — not a universal
-/// comparison. When rotation opens the answer is the toleranced ladder in `nacre-judge`,
-/// which escalates precision and abstains *by name* rather than guessing, not this function
-/// stretched to fit.
+/// **What this rests on: exact plane coefficients.** A rotated plane has them in [`crate::NumDef`]
+/// and no rational name; the cylinder gate refuses it upstream (`wp.rotated`, and a class with no
+/// `base_rat`), so the boolean asks this of rational planes only.
 #[doc(hidden)]
-pub fn cmp_coord_meet_branch(m: &MeetPoint, line: &MeetLine, s: &QuadVal, axis: usize) -> Orient {
-    let (mm, dm) = m.lift();
+pub fn cmp_coord_meet_branch<N: Num>(
+    m: &N::Point,
+    line: &MeetLine<N>,
+    s: &QuadVal<N>,
+    axis: usize,
+) -> Orient {
+    let (mm, dm) = N::point_lift(m);
     let k = axis_coord(line, s, axis);
     sign1_int(&(&mm[axis] * &k.d - &k.a * &dm), &(-(&k.b * &dm)), &k.c)
 }
@@ -346,63 +353,58 @@ pub fn cmp_coord_meet_branch(m: &MeetPoint, line: &MeetLine, s: &QuadVal, axis: 
 /// **Same radical first, because it is cheaper — not because it is safer.** Two crossings of one
 /// segment with one circle are the two roots of a single quadratic, so they share a radicand and
 /// the difference stays on the first storey; that is also the pair an arc split meets most often.
-/// Different radicands (two different segments cutting one circle, or two circles) land on the
-/// second storey, and `biquad_sign_int` answers there without declining either — the `None` on its
-/// public entry is a *domain* answer (a negative radicand), which a discriminant cannot be.
+/// Different radicands (two different segments cutting one circle, or two circles) — or one spelled
+/// two ways — land on the second storey, and `biquad_sign_int` answers there without declining
+/// either — the `None` on its public entry is a *domain* answer (a negative radicand), which a
+/// discriminant cannot be.
 #[doc(hidden)]
-pub fn cmp_coord_branch(
-    first: (&MeetLine, &QuadVal),
-    second: (&MeetLine, &QuadVal),
+pub fn cmp_coord_branch<N: Num>(
+    first: (&MeetLine<N>, &QuadVal<N>),
+    second: (&MeetLine<N>, &QuadVal<N>),
     axis: usize,
 ) -> Orient {
     let p = axis_coord(first.0, first.1, axis);
     let q = axis_coord(second.0, second.1, axis);
     let a = &p.a * &q.d - &q.a * &p.d;
     let (b, c) = (&p.b * &q.d, -(&q.b * &p.d));
-    if p.c == q.c {
+    if p.c.seen_same(&q.c) {
         return sign1_int(&a, &(b + c), &p.c);
     }
-    biquad_sign_int(&a, &b, &c, &BigInt::from(0), &p.c, &q.c)
+    biquad_sign_int(&a, &b, &c, &W::int(0), &p.c, &q.c)
 }
 
-/// `sign(A + B·√C)` for integers, `C ≥ 0` — one storey of the tower ([`sign_in`]), whose ladder it is: a zero
+/// `sign(A + B·√C)`, `C ≥ 0` — one storey of the tower ([`W::root_sign`]), whose ladder it is: a zero
 /// radicand first (`B·√0 = 0` whatever `B` is), and on opposite signs `sign(A) · sign(A² − B²·C)`
 /// — the comparison alone does not carry the answer's sign (`A < 0`, `B > 0`, `A² < B²C` is a
 /// *positive* value while `A² − B²C` is negative).
-pub(crate) fn sign1_int(a: &BigInt, b: &BigInt, c: &BigInt) -> Orient {
-    use num_traits::Zero;
-    debug_assert!(c.sign() != num_bigint::Sign::Minus, "radicand must be ≥ 0");
-    sign_in(&[core::slice::from_ref(c)], &[c.is_zero()], &[a, b])
+pub(crate) fn sign1_int<N: Num>(a: &W<N>, b: &W<N>, c: &W<N>) -> Orient {
+    W::root_sign([c], [a, b])
 }
 
-/// `sign(A + B√u + C√v + D√(u·v))` for rationals with `u, v ≥ 0` — the second storey of the
+/// `sign(A + B√u + C√v + D√(u·v))` for `u, v ≥ 0` — the second storey of the
 /// tower, the sign a circular-order comparison on a cylinder face reduces to (two points born
 /// of different cutting planes carry different discriminants).
 ///
 /// `None` iff a radicand is negative (no such real value — the caller asked about a point
-/// that does not exist). Otherwise total: the recursion runs in `BigInt`.
+/// that does not exist). Otherwise total: the recursion runs in [`Num::Whole`].
 ///
 /// The element is `P + √v·Q` with `P = A + B√u`, `Q = C + D√u` — two storeys of the tower
-/// ([`sign_in`]), `√u` below `√v`.
+/// ([`W::root_sign`]), `√u` below `√v`.
 #[doc(hidden)]
-pub fn biquad_sign(a: Rat, b: Rat, c: Rat, d: Rat, u: Rat, v: Rat) -> Option<Orient> {
-    let zero = Rat::from_int(0);
-    if u < zero || v < zero {
+pub fn biquad_sign<N: Num>(a: N, b: N, c: N, d: N, u: N, v: N) -> Option<Orient> {
+    if u.orient() == Orient::Negative || v.orient() == Orient::Negative {
         // A domain answer, not a caller bug (the `QuadVal::new` contract): a negative
         // radicand means the value asked about does not exist.
         return None;
     }
     // Integerize both radicals: √(pu/qu) = √(pu·qu)/qu folds 1/qu into b and d; likewise v.
     // √(u·v) integerizes consistently: √(U·V)/(qu·qv) with U = pu·qu, V = pv·qv.
-    let (up, uq) = (BigInt::from(u.numer()), BigInt::from(u.denom()));
-    let (vp, vq) = (BigInt::from(v.numer()), BigInt::from(v.denom()));
+    let ((up, uq), (vp, vq)) = (u.ratio(), v.ratio());
     let (big_u, big_v) = (&up * &uq, &vp * &vq);
     // Coefficient denominators after folding: a/1, b/qu, c/qv, d/(qu·qv) — then clear the
     // rational denominators by the (positive) product of all four.
-    let (an, ad) = (BigInt::from(a.numer()), BigInt::from(a.denom()));
-    let (bn, bd) = (BigInt::from(b.numer()), BigInt::from(b.denom()) * &uq);
-    let (cn, cd) = (BigInt::from(c.numer()), BigInt::from(c.denom()) * &vq);
-    let (dn, dd) = (BigInt::from(d.numer()), BigInt::from(d.denom()) * &uq * &vq);
+    let ((an, ad), (bn, bd), (cn, cd), (dn, dd)) = (a.ratio(), b.ratio(), c.ratio(), d.ratio());
+    let (bd, cd, dd) = (bd * &uq, cd * &vq, dd * &uq * &vq);
     let big_a = &an * &bd * &cd * &dd;
     let big_b = &bn * &ad * &cd * &dd;
     let big_c = &cn * &ad * &bd * &dd;
@@ -412,49 +414,33 @@ pub fn biquad_sign(a: Rat, b: Rat, c: Rat, d: Rat, u: Rat, v: Rat) -> Option<Ori
     ))
 }
 
-/// **`√a > √b + √c`** for non-negative integers — the one comparison the strip decomposition and
-/// the reach comparison both reduce to, in the scale their caller already works in.
-///
-/// It is the sign of `√a − √b − √c`, three generators of the tower ([`sign_in`]); a zero radicand
-/// is that generator silenced (`c = 0` leaves `a > b`).
+/// **`√a > √b + √c`** for non-negative `a`, `b`, `c` — the one comparison the strip decomposition and
+/// the reach comparison both reduce to, in the scale their caller already works in: the strict
+/// reading of [`sqrt_root_sum`].
 ///
 /// **It takes the first term squared** because that is how both callers hold it: the strip's
 /// `U` is known through `U²` and a separate sign, and a rational `g` squares exactly. Taking
 /// `√a` rather than `g` is what lets the two share this line at all.
-pub(crate) fn sqrt_exceeds_root_sum(a: &BigInt, b: &BigInt, c: &BigInt) -> bool {
-    sqrt_root_sum_cmp(a, b, c, true)
+pub(crate) fn sqrt_exceeds_root_sum<N: Num>(a: &W<N>, b: &W<N>, c: &W<N>) -> bool {
+    sqrt_root_sum(a, b, c) == Orient::Positive
 }
 
-/// [`sqrt_exceeds_root_sum`] with the boundary **named** — `√a > √b + √c` when `strict`,
-/// `√a ≥ √b + √c` when not.
+/// `sign(√a − √b − √c)`, `a, b, c ≥ 0` — the boundary **named**: `Zero` is `√a = √b + √c`, so a
+/// caller that needs the closed reading and one that needs the open one read the same answer.
 ///
-/// Both readings come from the one sign, and a caller that needs the non-strict form is
-/// asking the negation of a strict one somewhere else (`√x + √y > √z` is `!(√z ≥ √x + √y)`).
-/// Writing the boundary as an argument keeps that pair from drifting into two spellings.
-pub(crate) fn sqrt_root_sum_cmp(a: &BigInt, b: &BigInt, c: &BigInt, strict: bool) -> bool {
-    // sign(√a − √b − √c): three generators, the coefficients of g₀, g₁ and g₂.
-    use num_traits::Zero;
-    debug_assert!(
-        [a, b, c]
-            .iter()
-            .all(|r| r.sign() != num_bigint::Sign::Minus),
-        "a radicand is not negative"
-    );
-    let (o, p, m) = (BigInt::from(0), BigInt::from(1), BigInt::from(-1));
-    let rad = [a, b, c].map(core::slice::from_ref);
-    let zero = [a, b, c].map(Zero::is_zero);
-    match sign_in(&rad, &zero, &[&o, &p, &m, &o, &m, &o, &o, &o]) {
-        Orient::Positive => true,
-        Orient::Zero => !strict,
-        Orient::Negative => false,
-    }
+/// Three generators of the tower ([`W::root_sign`]); a zero radicand is that generator silenced
+/// (`c = 0` leaves `a` against `b`).
+pub(crate) fn sqrt_root_sum<N: Num>(a: &W<N>, b: &W<N>, c: &W<N>) -> Orient {
+    // The coefficients of g₀, g₁ and g₂.
+    let (o, p, m) = (W::int(0), W::int(1), W::int(-1));
+    W::root_sign([a, b, c], [&o, &p, &m, &o, &m, &o, &o, &o])
 }
 
 /// **Is `g` beyond the sum of two roots?** — `g > √p + √q` exactly, for `p, q ≥ 0`.
 ///
 /// The proposition two bounded reaches ask of each other: each end of a reach is a rational base
 /// and a radical, so "these two intervals are disjoint" is a gap against *two* roots, not one.
-/// `nacre-ops`' cylinder gate is the caller ([`crate::Rat`] units throughout).
+/// `nacre-ops`' cylinder gate is the caller.
 ///
 /// **No new algebra**: it is [`biquad_sign`] with the coefficients this shape fixes —
 /// `sign(g − √p − √q)`, whose `√(p·q)` coefficient is zero. The degenerate `q = 0` (one root, the
@@ -463,19 +449,15 @@ pub(crate) fn sqrt_root_sum_cmp(a: &BigInt, b: &BigInt, c: &BigInt, strict: bool
 ///
 /// `None` only if a radicand is negative — the value asked about is not real.
 #[doc(hidden)]
-pub fn exceeds_root_sum(g: Rat, p: Rat, q: Rat) -> Option<bool> {
-    let zero = Rat::from_int(0);
-    if p < zero || q < zero {
+pub fn exceeds_root_sum<N: Num>(g: N, p: N, q: N) -> Option<bool> {
+    if p.orient() == Orient::Negative || q.orient() == Orient::Negative {
         return None; // a negative radicand: the value asked about is not real
     }
-    if g <= zero {
+    if g.orient() != Orient::Positive {
         return Some(false); // no sum of roots is below a non-positive number
     }
     // One positive scale for all three, so `√(k·g²) > √(k·p) + √(k·q)` is the same question.
-    let lift = |x: Rat| (BigInt::from(x.numer()), BigInt::from(x.denom()));
-    let (gn, gd) = lift(g);
-    let (pn, pd) = lift(p);
-    let (qn, qd) = lift(q);
+    let ((gn, gd), (pn, pd), (qn, qd)) = (g.ratio(), p.ratio(), q.ratio());
     // Scaling all three by `K = gd²·pd·qd` keeps the question: `√(K·g²) > √(K·p) + √(K·q)`.
     Some(sqrt_exceeds_root_sum(
         &(&gn * &gn * &pd * &qd),
@@ -484,39 +466,23 @@ pub fn exceeds_root_sum(g: Rat, p: Rat, q: Rat) -> Option<bool> {
     ))
 }
 
-fn biquad_sign_int(
-    a: &BigInt,
-    b: &BigInt,
-    c: &BigInt,
-    d: &BigInt,
-    u: &BigInt,
-    v: &BigInt,
-) -> Orient {
+fn biquad_sign_int<N: Num>(a: &W<N>, b: &W<N>, c: &W<N>, d: &W<N>, u: &W<N>, v: &W<N>) -> Orient {
     // (A + B√u) + √v·(C + D√u): two generators, √u below √v.
-    use num_traits::Zero;
-    let rad = [u, v].map(core::slice::from_ref);
-    sign_in(&rad, &[u.is_zero(), v.is_zero()], &[a, b, c, d])
+    W::root_sign([u, v], [a, b, c, d])
 }
 
 // ──────────────────── plane · plane · cylinder ────────────────────
 //
-// Pure numeric, handle-ignorant: planes arrive as
-// `[Rat; 4]` (n·x + d = 0), the cylinder as its raw rational fields. The producers in
-// topo/ops translate their handles down to these values.
+// Pure numeric, handle-ignorant: planes arrive as `[N; 4]` (n·x + d = 0), the cylinder as its raw
+// fields. The producers in topo/ops translate their handles down to these values.
 
-type V3 = [Rat; 3];
+type V3<N = Rat> = [N; 3];
 
-fn is_zero3(x: &V3) -> bool {
-    let zero = Rat::from_int(0);
-    x.iter().all(|c| *c == zero)
+fn is_zero3<N: Num>(x: &V3<N>) -> bool {
+    x.iter().all(N::is_nought)
 }
 
-/// Exact rational division; `None` for a zero divisor or overflow.
-fn rat_div(x: Rat, y: Rat) -> Option<Rat> {
-    x.checked_mul(Rat::new(y.denom(), y.numer())?)
-}
-
-/// The rational line two intersecting planes share — the structure a
+/// The line two intersecting planes share — the structure a
 /// plane·plane·cylinder point rides ("point = line + parameter"): holding the point this way
 /// makes "all three coordinates share one radical" structural instead of an invariant to
 /// police, and lets `plane_side` collapse to one `QuadVal` multiply-add.
@@ -527,34 +493,32 @@ fn rat_div(x: Rat, y: Rat) -> Option<Rat> {
 /// two roots along `dir` is base-independent either way.
 #[derive(Clone, Debug)]
 #[doc(hidden)]
-pub struct MeetLine {
-    base: V3,
-    dir: V3,
+pub struct MeetLine<N = Rat> {
+    base: V3<N>,
+    dir: V3<N>,
 }
 
-impl MeetLine {
+impl<N: Num> MeetLine<N> {
     /// A point of the line, exact.
-    pub fn base(&self) -> V3 {
-        self.base
+    pub fn base(&self) -> V3<N> {
+        self.base.clone()
     }
 
     /// The line's direction `n₁ × n₂`, raw (unnormalized), exact.
-    pub fn dir(&self) -> V3 {
-        self.dir
+    pub fn dir(&self) -> V3<N> {
+        self.dir.clone()
     }
 
     /// The line's point at parameter `t`, `base + t·dir`, exact; `None` on overflow.
-    pub fn point_at(&self, t: Rat) -> Option<V3> {
-        vec_add_rat(&self.base, &vec_scale_rat(&self.dir, t)?)
+    pub fn point_at(&self, t: N) -> Option<V3<N>> {
+        vec_add(&self.base, &vec_scale(&self.dir, &t)?)
     }
 
     /// The line's point at a root `s` of a meet, `base + s·dir`, as stated numbers — unbounded,
     /// where [`MeetLine::point_at`] is not.
-    pub fn stated_at(&self, s: &QuadVal) -> [crate::NumDef; 3] {
+    pub fn stated_at(&self, s: &QuadVal<N>) -> [crate::NumDef; 3] {
         let s = crate::NumDef::from(s);
-        core::array::from_fn(|k| {
-            crate::NumDef::from(self.base[k]).add(&crate::NumDef::from(self.dir[k]).mul(&s))
-        })
+        core::array::from_fn(|k| self.base[k].stated().add(&self.dir[k].stated().mul(&s)))
     }
 }
 
@@ -563,7 +527,7 @@ impl MeetLine {
 /// Cauchy–Schwarz once the degenerate arms are peeled off, so the ordering is well-defined).
 #[derive(Clone, Debug)]
 #[doc(hidden)]
-pub enum CylinderMeet {
+pub enum CylinderMeet<N = Rat> {
     /// The planes are one plane (proportional 4-vectors) — their meet is a plane, not a line.
     /// Reachable: a nameless/`Through` population can hold one geometric plane as two handles.
     CoincidentPlanes,
@@ -571,15 +535,18 @@ pub enum CylinderMeet {
     ParallelPlanes,
     /// The line is parallel to the axis and lies **on** the cylinder — a ruling; the meet is
     /// the whole line, not points.
-    OnRuling(MeetLine),
+    OnRuling(MeetLine<N>),
     /// Parallel to the axis, off the surface (inside or outside) — no intersection.
-    AxisParallelMiss(MeetLine),
+    AxisParallelMiss(MeetLine<N>),
     /// The line crosses the cylinder's ambient quadric nowhere (negative discriminant).
-    Miss(MeetLine),
-    /// Tangent — a double root, rational.
-    Tangent { line: MeetLine, s: Rat },
+    Miss(MeetLine<N>),
+    /// Tangent — a double root, with no radical.
+    Tangent { line: MeetLine<N>, s: N },
     /// Two points, `s[0] < s[1]` along `dir`.
-    Pair { line: MeetLine, s: [QuadVal; 2] },
+    Pair {
+        line: MeetLine<N>,
+        s: [QuadVal<N>; 2],
+    },
 }
 
 /// **Which crossing of a plane pair's line with a cylinder a point is.** The line `p ∩ q` meets a
@@ -667,12 +634,12 @@ impl QuadRoot {
     /// **The crossing this name means**, in the meet its two classes' statements solve to (in
     /// the name's order) — `None` where the meet does not hold it: a `Double` of a pair, a `Lo`
     /// or `Hi` of a tangency, or a meet with no crossing.
-    pub fn crossing(self, meet: &CylinderMeet) -> Option<(MeetLine, QuadVal)> {
+    pub fn crossing<N: Num>(self, meet: &CylinderMeet<N>) -> Option<(MeetLine<N>, QuadVal<N>)> {
         match (meet, self) {
-            (CylinderMeet::Pair { line, s }, QuadRoot::Lo) => Some((line.clone(), s[0])),
-            (CylinderMeet::Pair { line, s }, QuadRoot::Hi) => Some((line.clone(), s[1])),
+            (CylinderMeet::Pair { line, s }, QuadRoot::Lo) => Some((line.clone(), s[0].clone())),
+            (CylinderMeet::Pair { line, s }, QuadRoot::Hi) => Some((line.clone(), s[1].clone())),
             (CylinderMeet::Tangent { line, s }, QuadRoot::Double) => {
-                Some((line.clone(), QuadVal::from_rat(*s)))
+                Some((line.clone(), QuadVal::plain(s.clone())))
             }
             _ => None,
         }
@@ -691,15 +658,13 @@ impl QuadRoot {
 ///
 /// `None` is checked-`Rat` overflow only.
 #[doc(hidden)]
-pub fn ruling_side_signed(
-    w: &[Rat; 4],
-    def: &crate::CylinderRat,
-    at: (&MeetLine, &QuadVal),
+pub fn ruling_side_signed<N: Num>(
+    w: &[N; 4],
+    def: &crate::Cylinder<N>,
+    at: (&MeetLine<N>, &QuadVal<N>),
 ) -> Option<i8> {
-    let (o, m) = (def.origin(), def.dir());
-    let n = [w[0], w[1], w[2]];
     // `m × n_w` is across the axis already: its own off-axis part.
-    side_of_axis_plane(&crate::cross3_rat(&m, &n)?, &o, at)
+    side_of_axis_plane(&cross3(&def.dir(), normal(w))?, &def.origin(), at)
 }
 
 /// **The side of the plane through the axis `o + s·m` with normal `v⊥`** — `v` with its part
@@ -716,18 +681,22 @@ pub fn ruling_side_signed(
 ///
 /// `None` is checked-`Rat` overflow only.
 #[doc(hidden)]
-pub fn axial_side(
-    v: &[Rat; 3],
-    o: &[Rat; 3],
-    m: &[Rat; 3],
-    at: (&MeetLine, &QuadVal),
+pub fn axial_side<N: Num>(
+    v: &[N; 3],
+    o: &[N; 3],
+    m: &[N; 3],
+    at: (&MeetLine<N>, &QuadVal<N>),
 ) -> Option<i8> {
-    side_of_axis_plane(&crate::off_axis_rat(v, m)?, o, at)
+    side_of_axis_plane(&off_axis(v, m)?, o, at)
 }
 
 /// [`axial_side`] for a normal `w` already across the axis: the plane through `o` with normal `w`.
-fn side_of_axis_plane(w: &[Rat; 3], o: &[Rat; 3], at: (&MeetLine, &QuadVal)) -> Option<i8> {
-    Some(plane_side(&crate::plane_coeffs_at_rat(w, o)?, at.0, at.1).signum())
+fn side_of_axis_plane<N: Num>(
+    w: &[N; 3],
+    o: &[N; 3],
+    at: (&MeetLine<N>, &QuadVal<N>),
+) -> Option<i8> {
+    Some(plane_side(&plane_coeffs_at(w, o)?, at.0, at.1).signum())
 }
 
 /// **Which way a plane section of the cylinder runs at one of its points, against a direction
@@ -745,18 +714,18 @@ fn side_of_axis_plane(w: &[Rat; 3], o: &[Rat; 3], at: (&MeetLine, &QuadVal)) -> 
 /// `None` for a plane along the axis (`n · m = 0` — it meets the cylinder in rulings, not a
 /// section) or checked-`Rat` overflow.
 #[doc(hidden)]
-pub fn ccw_tangent_side(
-    n: &[Rat; 3],
-    d: &[Rat; 3],
-    o: &[Rat; 3],
-    m: &[Rat; 3],
-    at: (&MeetLine, &QuadVal),
+pub fn ccw_tangent_side<N: Num>(
+    n: &[N; 3],
+    d: &[N; 3],
+    o: &[N; 3],
+    m: &[N; 3],
+    at: (&MeetLine<N>, &QuadVal<N>),
 ) -> Option<i8> {
-    let tilt = match crate::dot_sign_rat(n, m).signum() {
+    let tilt = match dot_sign(n, m).signum() {
         0 => return None,
         s => s,
     };
-    Some(tilt * axial_side(&crate::cross3_rat(d, n)?, o, m, at)?)
+    Some(tilt * axial_side(&cross3(d, n)?, o, m, at)?)
 }
 
 /// Where about a generator [`section_height_order`] looks: on it, or just after it
@@ -814,54 +783,43 @@ pub enum SectionOrder {
 /// Exact — it does not overflow. `None` is a plane along the axis only: its section is rulings,
 /// not a graph.
 #[doc(hidden)]
-pub fn section_height_order(
-    p: &[Rat; 4],
-    q: &[Rat; 4],
-    def: &crate::CylinderRat,
-    at: Option<(&MeetLine, &QuadVal)>,
+pub fn section_height_order<N: Num>(
+    p: &[N; 4],
+    q: &[N; 4],
+    def: &crate::Cylinder<N>,
+    at: Option<(&MeetLine<N>, &QuadVal<N>)>,
     toward: Toward,
 ) -> Option<SectionOrder> {
     let SectionPair {
         r,
-        nr,
         r_o,
         o,
         o_den,
         mi,
         tilt,
     } = SectionPair::of(p, q, def)?;
-    let zero = BigInt::from(0);
+    let nr = normal(&r);
     let of = |s: i8| SectionOrder::Ordered((s * tilt).cmp(&0));
     let Some(at) = at else {
-        return Some(match meet_of(&nr, &r_o, &o_den, def) {
+        return Some(match meet_of(nr, &r_o, &o_den, def) {
             SectionMeet::Cross => SectionOrder::Crosses,
-            _ => of(big_sign(&r_o)),
+            _ => of(r_o.orient().signum()),
         });
     };
-    if nr.iter().all(|c| *c == zero) {
-        return Some(of(big_sign(&r_o)));
+    if nr.iter().all(W::is_nought) {
+        return Some(of(r_o.orient().signum()));
     }
-    let one = BigInt::from(1);
-    let rq: [BigQ; 4] = core::array::from_fn(|k| (r[k].clone(), one.clone()));
-    match plane_side_big(&rq, at.0, at.1) {
+    let over_one = |x: W<N>| (x, W::int(1));
+    match plane_side_big(&r.clone().map(over_one), at.0, at.1) {
         Orient::Zero if toward != Toward::At => {}
         o => return Some(of(o.signum())),
     }
     // `dR/dθ = n_R·(m × g) = g·(n_R × m)`: the side of the plane through the axis with normal
     // `w = n_R × m` (already across the axis), which [`axial_side`] reads for a narrow `w`.
-    let dot = |a: &[BigInt], b: &[BigInt]| -> BigInt { (0..3).map(|k| &a[k] * &b[k]).sum() };
-    let w = [
-        &nr[1] * &mi[2] - &nr[2] * &mi[1],
-        &nr[2] * &mi[0] - &nr[0] * &mi[2],
-        &nr[0] * &mi[1] - &nr[1] * &mi[0],
-    ];
-    let through_axis: [BigQ; 4] = [
-        (w[0].clone(), one.clone()),
-        (w[1].clone(), one.clone()),
-        (w[2].clone(), one.clone()),
-        (-dot(&w, &o), o_den.clone()),
-    ];
-    let slope = plane_side_big(&through_axis, at.0, at.1).signum();
+    let w = whole_cross(nr, &mi);
+    let through = (-whole_dot(&w, &o), o_den);
+    let [w0, w1, w2] = w.map(over_one);
+    let slope = plane_side_big(&[w0, w1, w2, through], at.0, at.1).signum();
     if slope != 0 {
         return Some(of(if toward == Toward::After {
             slope
@@ -871,10 +829,10 @@ pub fn section_height_order(
     }
     // `R` touches the cylinder along this generator, so the axis lies off it: `R(o) ≠ 0`.
     debug_assert!(
-        r_o != zero,
+        !r_o.is_nought(),
         "a plane along the axis touching the cylinder passes off the axis"
     );
-    Some(of(big_sign(&r_o)))
+    Some(of(r_o.orient().signum()))
 }
 
 /// **How two plane sections of a cylinder meet**: nowhere, touching at one generator, crossing at
@@ -893,51 +851,45 @@ pub enum SectionMeet {
 /// the axis, whose section is no graph over θ — the section readers lean on that `None`, and the
 /// shape of the line of any two planes is [`line_meet_shape`]'s.
 #[doc(hidden)]
-pub fn section_meet(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderRat) -> Option<SectionMeet> {
+pub fn section_meet<N: Num>(
+    p: &[N; 4],
+    q: &[N; 4],
+    def: &crate::Cylinder<N>,
+) -> Option<SectionMeet> {
     let sp = SectionPair::of(p, q, def)?;
-    Some(meet_of(&sp.nr, &sp.r_o, &sp.o_den, def))
+    Some(meet_of(normal(&sp.r), &sp.r_o, &sp.o_den, def))
 }
 
 /// Two plane sections, both not along the axis, held as the one plane [`section_height_order`]
 /// reads them through: `R = (n_P·m)·Q − (n_Q·m)·P`, along the axis through `P ∩ Q`. Every factor is
 /// cleared of its denominators by a positive multiple, which scales `R`, its normal and `R(o)` by
-/// positive factors and leaves every sign read off them; the arithmetic runs in `BigInt`, since
+/// positive factors and leaves every sign read off them; the arithmetic runs in [`Num::Whole`], since
 /// `R`'s coefficients are products of the two planes' and checked `Rat` would put a width limit
 /// inside a shape question (a bored cube scaled to `1e23` overflows it).
-struct SectionPair {
-    r: [BigInt; 4],
-    nr: [BigInt; 3],
+struct SectionPair<N: Num> {
+    r: [W<N>; 4],
     /// `o_den·R(o)`, `o` the axis point.
-    r_o: BigInt,
-    o: [BigInt; 3],
-    o_den: BigInt,
-    mi: [BigInt; 3],
+    r_o: W<N>,
+    o: [W<N>; 3],
+    o_den: W<N>,
+    mi: [W<N>; 3],
     /// `sign(n_P·m)·sign(n_Q·m)`.
     tilt: i8,
 }
 
-impl SectionPair {
-    fn of(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderRat) -> Option<Self> {
-        let zero = BigInt::from(0);
-        let (pi, qi, mi) = (int_scaled(p), int_scaled(q), int_scaled(&def.dir()));
-        let (o, o_den) = int_scaled_with(&def.origin());
-        let dot = |a: &[BigInt], b: &[BigInt]| -> BigInt { (0..3).map(|k| &a[k] * &b[k]).sum() };
-        let (pm, qm) = (dot(&pi, &mi), dot(&qi, &mi));
-        if pm == zero || qm == zero {
+impl<N: Num> SectionPair<N> {
+    fn of(p: &[N; 4], q: &[N; 4], def: &crate::Cylinder<N>) -> Option<Self> {
+        let ((pi, _), (qi, _), (mi, _)) = (N::lift(p), N::lift(q), N::lift(&def.dir()));
+        let (o, o_den) = N::lift(&def.origin());
+        let (pm, qm) = (whole_dot(normal(&pi), &mi), whole_dot(normal(&qi), &mi));
+        let tilt = pm.orient().signum() * qm.orient().signum();
+        if tilt == 0 {
             return None;
         }
-        let r: [BigInt; 4] = core::array::from_fn(|k| &pm * &qi[k] - &qm * &pi[k]);
-        let nr = [r[0].clone(), r[1].clone(), r[2].clone()];
-        let r_o = dot(&nr, &o) + &r[3] * &o_den;
-        let positive = |x: &BigInt| *x > zero;
-        let tilt = if positive(&pm) == positive(&qm) {
-            1
-        } else {
-            -1
-        };
+        let r: [W<N>; 4] = core::array::from_fn(|k| &pm * &qi[k] - &qm * &pi[k]);
+        let r_o = whole_dot(normal(&r), &o) + &r[3] * &o_den;
         Some(Self {
             r,
-            nr,
             r_o,
             o,
             o_den,
@@ -950,23 +902,22 @@ impl SectionPair {
 /// [`section_meet`] off `R`: with parallel normals `R` is the constant `R(o)` — one plane where
 /// that is zero, apart otherwise; else `R` meets the cylinder as the axis lies nearer to it than
 /// `r`, `R(o)² < r²·|n_R|²` (scaled by `o_den²` and `r²`'s denominator), touches it at equality.
-fn meet_of(
-    nr: &[BigInt; 3],
-    r_o: &BigInt,
-    o_den: &BigInt,
-    def: &crate::CylinderRat,
+fn meet_of<N: Num>(
+    nr: &[W<N>; 3],
+    r_o: &W<N>,
+    o_den: &W<N>,
+    def: &crate::Cylinder<N>,
 ) -> SectionMeet {
-    let zero = BigInt::from(0);
-    if nr.iter().all(|c| *c == zero) {
-        return if *r_o == zero {
+    if nr.iter().all(W::is_nought) {
+        return if r_o.is_nought() {
             SectionMeet::Same
         } else {
             SectionMeet::Apart
         };
     }
-    let (r2n, r2d) = (def.r2().numer(), def.r2().denom());
-    let reach: BigInt = nr.iter().map(|c| c * c).sum();
-    match (r_o * r_o * r2d).cmp(&(r2n * reach * o_den * o_den)) {
+    let (r2n, r2d) = N::square_lift(def.squared_radius());
+    let reach = whole_dot(nr, nr);
+    match (r_o * r_o * r2d).order(&(r2n * reach * o_den * o_den)) {
         core::cmp::Ordering::Less => SectionMeet::Cross,
         core::cmp::Ordering::Equal => SectionMeet::Touch,
         core::cmp::Ordering::Greater => SectionMeet::Apart,
@@ -998,7 +949,7 @@ pub enum LineShape {
 
 impl LineShape {
     /// The shape of a meet the checked road stated.
-    pub fn of(meet: &CylinderMeet) -> LineShape {
+    pub fn of<N>(meet: &CylinderMeet<N>) -> LineShape {
         match meet {
             CylinderMeet::CoincidentPlanes => LineShape::CoincidentPlanes,
             CylinderMeet::ParallelPlanes => LineShape::ParallelPlanes,
@@ -1019,60 +970,53 @@ impl LineShape {
 /// it along one or misses it ([`meet_of`]); a line in `R` not along the axis crosses each ruling
 /// once. Where both planes run along the axis the line does too, and it is on the surface exactly
 /// when its distance to the axis is the radius. Parallel normals are one plane or no line. All in
-/// `BigInt` — [`plane_plane_cylinder`] is the checked filter in front of it
+/// [`Num::Whole`] — [`plane_plane_cylinder`] is the checked filter in front of it
 /// ([`line_meet_exact`]).
 #[doc(hidden)]
-pub fn line_meet_shape(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderRat) -> LineShape {
-    let zero = BigInt::from(0);
-    let (pi, qi, mi) = (int_scaled(p), int_scaled(q), int_scaled(&def.dir()));
-    let (o, o_den) = int_scaled_with(&def.origin());
-    let dot = |a: &[BigInt], b: &[BigInt]| -> BigInt { (0..3).map(|k| &a[k] * &b[k]).sum() };
-    let cross = |a: &[BigInt], b: &[BigInt]| -> [BigInt; 3] {
-        [
-            &a[1] * &b[2] - &a[2] * &b[1],
-            &a[2] * &b[0] - &a[0] * &b[2],
-            &a[0] * &b[1] - &a[1] * &b[0],
-        ]
-    };
-    let l = cross(&pi, &qi);
-    if l.iter().all(|c| *c == zero) {
+pub fn line_meet_shape<N: Num>(p: &[N; 4], q: &[N; 4], def: &crate::Cylinder<N>) -> LineShape {
+    let ((pi, _), (qi, _), (mi, _)) = (N::lift(p), N::lift(q), N::lift(&def.dir()));
+    let (o, o_den) = N::lift(&def.origin());
+    let (np, nq) = (normal(&pi), normal(&qi));
+    let l = whole_cross(np, nq);
+    if l.iter().all(W::is_nought) {
         // Parallel normals: one plane iff the full 4-vectors are proportional, cross-multiplied
         // against a nonzero normal component (a plane's contract).
         let i = (0..3)
-            .find(|&k| pi[k] != zero)
+            .find(|&k| !pi[k].is_nought())
             .expect("a plane has a nonzero normal");
-        return if &pi[3] * &qi[i] == &qi[3] * &pi[i] {
+        return if (&pi[3] * &qi[i]).same(&(&qi[3] * &pi[i])) {
             LineShape::CoincidentPlanes
         } else {
             LineShape::ParallelPlanes
         };
     }
-    let (pm, qm) = (dot(&pi, &mi), dot(&qi, &mi));
-    let r: [BigInt; 4] = match (pm == zero, qm == zero) {
+    let (pm, qm) = (whole_dot(np, &mi), whole_dot(nq, &mi));
+    let r: [W<N>; 4] = match (pm.is_nought(), qm.is_nought()) {
         (false, false) => core::array::from_fn(|k| &pm * &qi[k] - &qm * &pi[k]),
-        (true, false) => pi.clone(),
-        (false, true) => qi.clone(),
+        (true, false) => pi,
+        (false, true) => qi,
         (true, true) => {
             // The line runs along the axis. Its point nearest the origin is
             // `X = (−d_p·(n_q × ℓ) − d_q·(ℓ × n_p)) / |ℓ|²`; with `w = X − o` over the common
             // denominator `|ℓ|²·o_den`, it is on the surface iff `|w × m|² = r²·|m|²`.
-            let (a, b) = (cross(&qi, &l), cross(&l, &pi));
-            let ll = dot(&l, &l);
-            let w: [BigInt; 3] =
+            let (a, b) = (whole_cross(nq, &l), whole_cross(&l, np));
+            let ll = whole_dot(&l, &l);
+            let w: [W<N>; 3] =
                 core::array::from_fn(|k| (-&pi[3] * &a[k] - &qi[3] * &b[k]) * &o_den - &o[k] * &ll);
-            let wm = cross(&w, &mi);
+            let wm = whole_cross(&w, &mi);
             let den = &ll * &o_den;
-            let (r2n, r2d) = (def.r2().numer(), def.r2().denom());
-            return if dot(&wm, &wm) * r2d == r2n * dot(&mi, &mi) * &den * &den {
+            let (r2n, r2d) = N::square_lift(def.squared_radius());
+            let reach = r2n * whole_dot(&mi, &mi) * &den * &den;
+            return if (whole_dot(&wm, &wm) * r2d).same(&reach) {
                 LineShape::OnRuling
             } else {
                 LineShape::AxisParallelMiss
             };
         }
     };
-    let nr = [r[0].clone(), r[1].clone(), r[2].clone()];
-    let r_o = dot(&nr, &o) + &r[3] * &o_den;
-    match meet_of(&nr, &r_o, &o_den, def) {
+    let nr = normal(&r);
+    let r_o = whole_dot(nr, &o) + &r[3] * &o_den;
+    match meet_of(nr, &r_o, &o_den, def) {
         SectionMeet::Cross => LineShape::Pair,
         SectionMeet::Touch => LineShape::Tangent,
         SectionMeet::Apart => LineShape::Miss,
@@ -1084,15 +1028,15 @@ pub fn line_meet_shape(p: &[Rat; 4], q: &[Rat; 4], def: &crate::CylinderRat) -> 
 /// **The exact meet of the line `p ∩ q` with cylinder `def`** — [`plane_plane_cylinder`] where
 /// checked `Rat` holds its values, and where it does not, the meet's shape alone
 /// ([`line_meet_shape`]), which a reader that needs no value answers from. The checked road is the
-/// filter and the `BigInt` shape runs behind it only; debug builds check that the two give one
+/// filter and the total shape runs behind it only; debug builds check that the two give one
 /// shape wherever the checked road answers.
 #[doc(hidden)]
-pub fn line_meet_exact(
-    p: &[Rat; 4],
-    q: &[Rat; 4],
-    def: &crate::CylinderRat,
-) -> Result<CylinderMeet, LineShape> {
-    match plane_plane_cylinder(p, q, &def.origin(), &def.dir(), def.r2()) {
+pub fn line_meet_exact<N: Num>(
+    p: &[N; 4],
+    q: &[N; 4],
+    def: &crate::Cylinder<N>,
+) -> Result<CylinderMeet<N>, LineShape> {
+    match plane_plane_cylinder(p, q, &def.origin(), &def.dir(), def.squared_radius()) {
         Some(meet) => {
             debug_assert_eq!(
                 LineShape::of(&meet),
@@ -1105,30 +1049,27 @@ pub fn line_meet_exact(
     }
 }
 
-/// `v` times the product of its denominators — a positive multiple, all integers.
-fn int_scaled<const N: usize>(v: &[Rat; N]) -> [BigInt; N] {
-    int_scaled_with(v).0
-}
-
-/// [`int_scaled`] and the positive factor it multiplied by.
-fn int_scaled_with<const N: usize>(v: &[Rat; N]) -> ([BigInt; N], BigInt) {
-    let den: BigInt = v.iter().map(|r| BigInt::from(r.denom())).product();
-    (
-        core::array::from_fn(|k| BigInt::from(v[k].numer()) * &den / BigInt::from(v[k].denom())),
-        den,
-    )
-}
-
 /// The exact meet of two planes and a cylinder's lateral surface.
 ///
-/// `dir`/`r2` are the cylinder's **raw** rational axis direction and **squared** radius
-/// (`CylinderRat`'s fields — the truth holds `r²`, which is rational for every circle through
+/// `dir`/`r2` are the cylinder's **raw** axis direction and **squared** radius
+/// ([`crate::Cylinder`]'s fields — the truth holds `r²`, which is rational for every circle through
 /// rational points); preconditions `dir ≠ 0`, `r2 > 0` are the caller's (doc + debug_assert —
-/// this pure-numeric door is outside `CylinderRat::new`'s guard).
+/// this pure-numeric door is outside the constructor's guard).
 ///
 /// `None` means checked-`Rat` overflow — an honest decline, never a wrong variant.
 #[doc(hidden)]
-pub fn plane_plane_cylinder(
+pub fn plane_plane_cylinder<N: Num>(
+    p1: &[N; 4],
+    p2: &[N; 4],
+    origin: &V3<N>,
+    dir: &V3<N>,
+    r2: &N::Square,
+) -> Option<CylinderMeet<N>> {
+    N::plane_plane_cylinder(p1, p2, origin, dir, r2)
+}
+
+/// [`plane_plane_cylinder`] over rationals, looked up first.
+pub(crate) fn plane_plane_cylinder_recalled(
     p1: &[Rat; 4],
     p2: &[Rat; 4],
     origin: &V3,
@@ -1147,26 +1088,28 @@ pub fn plane_plane_cylinder(
     )
 }
 
-fn plane_plane_cylinder_uncached(
-    p1: &[Rat; 4],
-    p2: &[Rat; 4],
-    origin: &V3,
-    dir: &V3,
-    r2: &BigRat,
-) -> Option<CylinderMeet> {
-    let zero = Rat::from_int(0);
+/// [`plane_plane_cylinder`], worked out.
+pub(crate) fn plane_plane_cylinder_uncached<N: Num>(
+    p1: &[N; 4],
+    p2: &[N; 4],
+    origin: &V3<N>,
+    dir: &V3<N>,
+    r2: &N::Square,
+) -> Option<CylinderMeet<N>> {
     debug_assert!(!is_zero3(dir), "cylinder axis must be nonzero");
-    debug_assert!(r2.is_positive(), "cylinder squared radius must be positive");
-    let n1 = [p1[0], p1[1], p1[2]];
-    let n2 = [p2[0], p2[1], p2[2]];
-    let l = cross3_rat(&n1, &n2)?;
+    debug_assert!(
+        N::square_orient(r2) == Orient::Positive,
+        "cylinder squared radius must be positive"
+    );
+    let (n1, n2) = (normal(p1), normal(p2));
+    let l = cross3(n1, n2)?;
     if is_zero3(&l) {
         // Parallel normals: coincident iff the full 4-vectors are proportional. Cross-multiply
         // against a nonzero normal component (both normals are nonzero — a plane's contract).
         let i = (0..3)
-            .find(|&k| n1[k] != zero)
+            .find(|&k| !n1[k].is_nought())
             .expect("a plane has a nonzero normal");
-        let coincident = p2[3].checked_mul(n1[i])? == p1[3].checked_mul(n2[i])?;
+        let coincident = p2[3].checked_mul(&n1[i])?.same(&p1[3].checked_mul(&n2[i])?);
         return Some(if coincident {
             CylinderMeet::CoincidentPlanes
         } else {
@@ -1175,15 +1118,15 @@ fn plane_plane_cylinder_uncached(
     }
     // Deterministic base: Cramer for { n₁·x = −d₁, n₂·x = −d₂, ℓ·x = 0 }. The system's
     // determinant is ℓ·(n₁×n₂) = |ℓ|² > 0.
-    let det = dot_rat(&l, &l)?;
-    let rhs = [zero.checked_sub(p1[3])?, zero.checked_sub(p2[3])?, zero];
-    let col = |k: usize| -> [Rat; 3] { [n1[k], n2[k], l[k]] };
-    let det3 = |c0: &V3, c1: &V3, c2: &V3| -> Option<Rat> { dot_rat(c0, &cross3_rat(c1, c2)?) };
-    let mut base = [zero; 3];
+    let det = dot(&l, &l)?;
+    let rhs = [p1[3].negated()?, p2[3].negated()?, N::int(0)];
+    let col = |k: usize| -> V3<N> { [n1[k].clone(), n2[k].clone(), l[k].clone()] };
+    let det3 = |c0: &V3<N>, c1: &V3<N>, c2: &V3<N>| -> Option<N> { dot(c0, &cross3(c1, c2)?) };
+    let mut base = [N::int(0), N::int(0), N::int(0)];
     for (k, out) in base.iter_mut().enumerate() {
         // Replace column k by the rhs (columns here are the rows' k-th entries).
-        let cols: [V3; 3] = core::array::from_fn(|j| if j == k { rhs } else { col(j) });
-        *out = rat_div(det3(&cols[0], &cols[1], &cols[2])?, det)?;
+        let cols: [V3<N>; 3] = core::array::from_fn(|j| if j == k { rhs.clone() } else { col(j) });
+        *out = det3(&cols[0], &cols[1], &cols[2])?.checked_div(&det)?;
     }
     line_cylinder(&base, &l, (origin, dir, r2))
 }
@@ -1192,47 +1135,47 @@ fn plane_plane_cylinder_uncached(
 /// [`plane_plane_cylinder`] answers for two planes, of a line in hand. The cylinder is its axis (a
 /// point and a direction) and its squared radius. `None` means checked-`Rat` overflow.
 #[doc(hidden)]
-pub fn line_cylinder(
-    base: &V3,
-    along: &V3,
-    (origin, dir, r2): (&V3, &V3, &BigRat),
-) -> Option<CylinderMeet> {
-    let zero = Rat::from_int(0);
+pub fn line_cylinder<N: Num>(
+    base: &V3<N>,
+    along: &V3<N>,
+    (origin, dir, r2): (&V3<N>, &V3<N>, &N::Square),
+) -> Option<CylinderMeet<N>> {
     let line = MeetLine {
-        base: *base,
-        dir: *along,
+        base: base.clone(),
+        dir: along.clone(),
     };
     let [a, b, c] = line_cylinder_quadratic(&line, origin, dir, r2)?;
 
-    if a == zero {
+    if a.is_nought() {
         // ℓ ∥ axis: substituting ℓ = k·m makes B vanish identically — checked, not assumed.
         debug_assert!(
-            b == zero,
+            b.is_nought(),
             "A = 0 forces B = 0 for a line parallel to the axis"
         );
-        return Some(if c == zero {
+        return Some(if c.is_nought() {
             CylinderMeet::OnRuling(line)
         } else {
             CylinderMeet::AxisParallelMiss(line)
         });
     }
     debug_assert!(
-        a > zero,
+        a.orient() == Orient::Positive,
         "A = |ℓ|²|m|² − (ℓ·m)² is nonnegative (Cauchy–Schwarz)"
     );
     let disc = b
-        .checked_mul(b)?
-        .checked_sub(Rat::from_int(4).checked_mul(a)?.checked_mul(c)?)?;
-    if disc < zero {
+        .checked_mul(&b)?
+        .checked_sub(&N::int(4).checked_mul(&a)?.checked_mul(&c)?)?;
+    let crosses = disc.orient();
+    if crosses == Orient::Negative {
         return Some(CylinderMeet::Miss(line));
     }
-    let two_a = Rat::from_int(2).checked_mul(a)?;
-    let mid = rat_div(zero.checked_sub(b)?, two_a)?;
-    if disc == zero {
+    let two_a = N::int(2).checked_mul(&a)?;
+    let mid = b.negated()?.checked_div(&two_a)?;
+    if crosses == Orient::Zero {
         return Some(CylinderMeet::Tangent { line, s: mid });
     }
-    let half = rat_div(Rat::from_int(1), two_a)?;
-    let lo = QuadVal::new(mid, zero.checked_sub(half)?, disc)?;
+    let half = N::int(1).checked_div(&two_a)?;
+    let lo = QuadVal::new(mid.clone(), half.negated()?, disc.clone())?;
     let hi = QuadVal::new(mid, half, disc)?;
     Some(CylinderMeet::Pair { line, s: [lo, hi] })
 }
@@ -1244,27 +1187,26 @@ pub fn line_cylinder(
 /// [`radial_side_signed`] evaluates it at a point of a line that need not be the cylinder's meet.
 ///
 /// `None` means checked-`Rat` overflow, or a squared radius too wide for `Rat`.
-fn line_cylinder_quadratic(
-    line: &MeetLine,
-    origin: &V3,
-    axis: &V3,
-    r2: &BigRat,
-) -> Option<[Rat; 3]> {
+fn line_cylinder_quadratic<N: Num>(
+    line: &MeetLine<N>,
+    origin: &V3<N>,
+    axis: &V3<N>,
+    r2: &N::Square,
+) -> Option<[N; 3]> {
     let m = axis;
-    let w0 = vec_sub_rat(&line.base, origin)?;
-    let mm = dot_rat(m, m)?;
-    let ll = dot_rat(&line.dir, &line.dir)?;
-    let lm = dot_rat(&line.dir, m)?;
-    let w0m = dot_rat(&w0, m)?;
-    let w0l = dot_rat(&w0, &line.dir)?;
-    let w0w0 = dot_rat(&w0, &w0)?;
-    let a = ll.checked_mul(mm)?.checked_sub(lm.checked_mul(lm)?)?;
-    let b =
-        Rat::from_int(2).checked_mul(w0l.checked_mul(mm)?.checked_sub(w0m.checked_mul(lm)?)?)?;
+    let w0 = vec_sub(&line.base, origin)?;
+    let mm = dot(m, m)?;
+    let ll = dot(&line.dir, &line.dir)?;
+    let lm = dot(&line.dir, m)?;
+    let w0m = dot(&w0, m)?;
+    let w0l = dot(&w0, &line.dir)?;
+    let w0w0 = dot(&w0, &w0)?;
+    let a = ll.checked_mul(&mm)?.checked_sub(&lm.checked_mul(&lm)?)?;
+    let b = N::int(2).checked_mul(&w0l.checked_mul(&mm)?.checked_sub(&w0m.checked_mul(&lm)?)?)?;
     let c = w0w0
-        .checked_mul(mm)?
-        .checked_sub(w0m.checked_mul(w0m)?)?
-        .checked_sub(r2.narrow()?.checked_mul(mm)?)?; // a wide square declines here, as `r·r` did
+        .checked_mul(&mm)?
+        .checked_sub(&w0m.checked_mul(&w0m)?)?
+        .checked_sub(&N::square_num(r2)?.checked_mul(&mm)?)?; // a wide square declines here, as `r·r` did
     Some([a, b, c])
 }
 
@@ -1273,20 +1215,20 @@ fn line_cylinder_quadratic(
 /// outside: the sign of [`line_cylinder_quadratic`] of the point's own line against `def`, at `s`.
 /// The line is any meet line the point lies on — a pierce point of another cylinder is asked
 /// against this one here, one `a + b√c` sign. [`cylinder_radial_side`] is the same question of a
-/// rational point.
+/// point stated by its coordinates.
 ///
 /// `None` means checked-`Rat` overflow, or a squared radius too wide for `Rat`.
 #[doc(hidden)]
-pub fn radial_side_signed(
-    def: &crate::CylinderRat,
-    (line, s): (&MeetLine, &QuadVal),
+pub fn radial_side_signed<N: Num>(
+    def: &crate::Cylinder<N>,
+    (line, s): (&MeetLine<N>, &QuadVal<N>),
 ) -> Option<Orient> {
-    let [a, b, c] = line_cylinder_quadratic(line, &def.origin(), &def.dir(), def.r2())?;
+    let [a, b, c] = line_cylinder_quadratic(line, &def.origin(), &def.dir(), def.squared_radius())?;
     let v = s
         .checked_mul(s)?
-        .checked_mul_rat(a)?
-        .checked_add(&s.checked_mul_rat(b)?)?
-        .checked_add(&QuadVal::from_rat(c))?;
+        .scaled(&a)?
+        .checked_add(&s.scaled(&b)?)?
+        .checked_add(&QuadVal::plain(c))?;
     Some(v.sign())
 }
 
@@ -1410,7 +1352,7 @@ impl LineQuadHp {
     }
 }
 
-/// The **radial side** of a cylinder's lateral surface a rational point lies on — negative
+/// The **radial side** of a cylinder's lateral surface a point lies on — negative
 /// inside, zero on the surface, positive outside. Exact and **total**:
 /// `sign(|w|²|m|² − (w·m)² − r²|m|²)` with `w = p − origin` — the same constant term the meet
 /// quadratic carries, scaled by the positive `|m|²` so no normalization is needed.
@@ -1421,17 +1363,28 @@ impl LineQuadHp {
 /// [`plane_side`]-against-the-caps, deliberately separate.
 ///
 /// **It cannot answer `None` on overflow.** The expression is one sign, and a sign has no width
-/// — only a road to it can. Denominators are cleared once and the arithmetic runs in `BigInt`, so
-/// a caller's decline means the geometry (a point on
+/// — only a road to it can. Denominators are cleared once and the arithmetic runs in
+/// [`Num::Whole`], so a caller's decline means the geometry (a point on
 /// the surface), never the arithmetic. The scales are **carried, not dropped**: the `r²|m|²` term
 /// makes the expression inhomogeneous in `w`, so `w`'s denominator `Dw` and the squared radius'
 /// `S` ride in — `sign(S(|W|²|M|² − (W·M)²) − R|M|²Dw²)` for `r² = R/S`, with `Dm²` cancelling as
 /// a positive factor.
 #[doc(hidden)]
-pub fn cylinder_radial_side(p: &V3, origin: &V3, dir: &V3, r2: &BigRat) -> Orient {
+pub fn cylinder_radial_side<N: Num>(
+    p: &V3<N>,
+    origin: &V3<N>,
+    dir: &V3<N>,
+    r2: &N::Square,
+) -> Orient {
     debug_assert!(!is_zero3(dir), "cylinder axis must be nonzero");
-    debug_assert!(r2.is_positive(), "cylinder squared radius must be positive");
-    radial_side_int(p, origin, dir, r2)
+    debug_assert!(
+        N::square_orient(r2) == Orient::Positive,
+        "cylinder squared radius must be positive"
+    );
+    // `sign(dist² − r²)`: `sign(num·S − R·den)` for `r² = R/S`.
+    let (num, den) = radial_dist2_int(p, origin, dir);
+    let (rn, rd) = N::square_lift(r2);
+    (num * rd - rn * den).orient()
 }
 
 /// **Does a segment come within `r` of a cylinder's axis?** (`r2 = r²`) — exact, and total at any
@@ -1453,10 +1406,17 @@ pub fn cylinder_radial_side(p: &V3, origin: &V3, dir: &V3, r2: &BigRat) -> Orien
 /// verdict; a segment that is not perpendicular to the axis breaks the constant-term argument
 /// this rests on.
 #[doc(hidden)]
-pub fn segment_meets_cylinder(p0: &V3, p1: &V3, origin: &V3, dir: &V3, r2: &BigRat) -> bool {
-    use num_bigint::BigInt;
-    use num_integer::Integer;
-    debug_assert!(p0 != p1, "a zero-length segment has no distance to give");
+pub fn segment_meets_cylinder<N: Num>(
+    p0: &V3<N>,
+    p1: &V3<N>,
+    origin: &V3<N>,
+    dir: &V3<N>,
+    r2: &N::Square,
+) -> bool {
+    debug_assert!(
+        p0.iter().zip(p1).any(|(x, y)| !x.same(y)),
+        "a zero-length segment has no distance to give"
+    );
     // Either endpoint already inside (or on) the cylinder settles it — and that is exactly the
     // question `cylinder_radial_side` answers, so it is asked rather than re-derived.
     for p in [p0, p1] {
@@ -1466,118 +1426,89 @@ pub fn segment_meets_cylinder(p0: &V3, p1: &V3, origin: &V3, dir: &V3, r2: &BigR
     }
     // Otherwise the segment meets the cylinder only if its **interior** dips inside: the foot of
     // the perpendicular must lie between the ends, and the distance there must not exceed `r`.
-    let lift = |v: &V3| -> ([BigInt; 3], BigInt) {
-        let den: [BigInt; 3] = core::array::from_fn(|i| BigInt::from(v[i].denom()));
-        let d = den.iter().fold(BigInt::from(1), |l, x| l.lcm(x));
-        (
-            core::array::from_fn(|i| BigInt::from(v[i].numer()) * (&d / &den[i])),
-            d,
-        )
-    };
-    let (a, da) = lift(p0);
-    let (b, db) = lift(p1);
-    let (oi, doo) = lift(origin);
     // One common denominator `dd` for all three points, so the differences below are exact.
-    let dd = da.lcm(&db).lcm(&doo);
-    let at = |v: &[BigInt; 3], den: &BigInt| -> [BigInt; 3] {
-        let k = &dd / den;
-        core::array::from_fn(|i| &v[i] * &k)
-    };
-    let (a, b, oi) = (at(&a, &da), at(&b, &db), at(&oi, &doo));
-    let w0: [BigInt; 3] = core::array::from_fn(|i| &a[i] - &oi[i]);
-    let w1: [BigInt; 3] = core::array::from_fn(|i| &b[i] - &oi[i]);
-    let dv: [BigInt; 3] = core::array::from_fn(|i| &b[i] - &a[i]);
-    let dot = |x: &[BigInt; 3], y: &[BigInt; 3]| -> BigInt {
-        (0..3).map(|i| &x[i] * &y[i]).sum::<BigInt>()
-    };
+    let ([a, b, oi], dd) = lift_points([p0, p1, origin]);
+    let less =
+        |x: &[W<N>; 3], y: &[W<N>; 3]| -> [W<N>; 3] { core::array::from_fn(|i| &x[i] - &y[i]) };
+    let (w0, w1, dv) = (less(&a, &oi), less(&b, &oi), less(&b, &a));
     // `s* ∈ [0,1]` ⟺ `w₀·d ≤ 0 ≤ w₁·d` (because `w₁ = w₀ + d`).
-    let (m, _dm) = lift(dir);
-    // The perpendicularity contract, checked on the **lifted integers**. Spelling it in `Rat`
+    let (m, _dm) = N::lift(dir);
+    // The perpendicularity contract, checked on the **lifted numbers**. Spelling it in `Rat`
     // needs a subtraction that can overflow, and the obvious `unwrap_or(0)` there makes the
     // assertion pass *vacuously* on exactly the inputs it exists to catch — a check that measures
     // nothing is worse than none.
     debug_assert!(
-        dot(&dv, &m) == BigInt::from(0),
+        whole_dot(&dv, &m).is_nought(),
         "the segment must lie in a plane perpendicular to the axis"
     );
-    let (f0, f1) = (dot(&w0, &dv), dot(&w1, &dv));
-    if f0 > BigInt::from(0) || f1 < BigInt::from(0) {
+    let (w0d, w1d) = (whole_dot(&w0, &dv), whole_dot(&w1, &dv));
+    if w0d.orient() == Orient::Positive || w1d.orient() == Orient::Negative {
         return false; // the nearest point of the segment is an end, and both are outside
     }
-    let (rn, rd): (BigInt, BigInt) = (r2.numer().clone(), r2.denom().clone());
-    let (ww, dvdv, mm) = (dot(&w0, &w0), dot(&dv, &dv), dot(&m, &m));
-    let (w0d, w0m) = (dot(&w0, &dv), dot(&w0, &m));
+    let (rn, rd) = N::square_lift(r2);
+    let (ww, dvdv, mm) = (whole_dot(&w0, &w0), whole_dot(&dv, &dv), whole_dot(&m, &m));
+    let w0m = whole_dot(&w0, &m);
     // `dist²_min ≤ r²` with `r² = rn/rd`, multiplied through by `dd²·(d·d)·(m·m)·rd > 0`:
     //   rd·[ |w₀|²(d·d)(m·m) − (w₀·d)²(m·m) − (w₀·m)²(d·d) ]  ≤  rn·dd²·(d·d)(m·m)
     let lhs = &rd * (&ww * &dvdv * &mm - &w0d * &w0d * &mm - &w0m * &w0m * &dvdv);
     let rhs = &rn * (&dd * &dd) * &dvdv * &mm;
-    lhs <= rhs
+    lhs.order(&rhs).is_le()
 }
 
-/// **`dist(p, axis)²` as an exact integer fraction `(num, den)`**, `den > 0`:
+/// Three points over one positive denominator.
+fn lift_points<N: Num>(p: [&V3<N>; 3]) -> ([[W<N>; 3]; 3], W<N>) {
+    let all: [N; 9] = core::array::from_fn(|i| p[i / 3][i % 3].clone());
+    let (w, d) = N::lift(&all);
+    let [a, b, c, e, f, g, h, i, j] = w;
+    ([[a, b, c], [e, f, g], [h, i, j]], d)
+}
+
+/// **`dist(p, axis)²` as an exact fraction `(num, den)`**, `den > 0`:
 /// `|w|²|m|² − (w·m)²` over `|m|²·Dw²`, with `w = p − origin` lifted over one common denominator so
 /// the subtraction is exact without a `Rat` step that could overflow. Every radial question below
 /// compares this against a squared radius, or against a sum of the roots of two.
-fn radial_dist2_int(p: &V3, origin: &V3, dir: &V3) -> (BigInt, BigInt) {
-    use num_integer::Integer;
-    let lift = |v: &V3| -> ([BigInt; 3], BigInt) {
-        let den: [BigInt; 3] = core::array::from_fn(|i| BigInt::from(v[i].denom()));
-        let d = den.iter().fold(BigInt::from(1), |l, x| l.lcm(x));
-        (
-            core::array::from_fn(|i| BigInt::from(v[i].numer()) * (&d / &den[i])),
-            d,
-        )
-    };
-    let (pi, dp) = lift(p);
-    let (oi, doo) = lift(origin);
-    let dw = &dp * &doo;
-    let w: [BigInt; 3] = core::array::from_fn(|i| &pi[i] * &doo - &oi[i] * &dp);
-    let (m, _dm) = lift(dir);
-    let ww: BigInt = (0..3).map(|i| &w[i] * &w[i]).sum();
-    let mm: BigInt = (0..3).map(|i| &m[i] * &m[i]).sum();
-    let wm: BigInt = (0..3).map(|i| &w[i] * &m[i]).sum();
+fn radial_dist2_int<N: Num>(p: &V3<N>, origin: &V3<N>, dir: &V3<N>) -> (W<N>, W<N>) {
+    let (w, dw) = offset(p, origin);
+    let (m, _dm) = N::lift(dir);
+    let (ww, mm, wm) = (whole_dot(&w, &w), whole_dot(&m, &m), whole_dot(&w, &m));
     (&ww * &mm - &wm * &wm, &mm * (&dw * &dw))
 }
 
-/// **Is `p` on the line through `origin` along `dir`?** — [`radial_dist2_int`]'s numerator at zero:
-/// exact and total, the difference never formed in `Rat`.
-pub(crate) fn on_axis(p: &V3, origin: &V3, dir: &V3) -> bool {
-    use num_traits::Zero;
-    radial_dist2_int(p, origin, dir).0.is_zero()
-}
-
-/// [`cylinder_radial_side`]'s body: `sign(dist² − r²)` in integers, `sign(num·S − R·den)` for
-/// `r² = R/S`.
-fn radial_side_int(p: &V3, origin: &V3, dir: &V3, r2: &BigRat) -> Orient {
-    let (num, den) = radial_dist2_int(p, origin, dir);
-    big_orient(&(&num * r2.denom() - r2.numer() * &den))
-}
-
-/// **Three radicands on one integer scale**: `dist² = num/den` and the two squared radii `a`, `b`,
-/// each multiplied by `L² = (den·Ad·Bd)²` so that `√x·L = √(x·L²)` — the step that lets
-/// [`sqrt_root_sum_cmp`] compare `√dist²` with `√a ± √b` without a radical ever being formed.
-fn root_scale(num: &BigInt, den: &BigInt, a: &BigRat, b: &BigRat) -> (BigInt, BigInt, BigInt) {
-    let (an, ad) = (a.numer(), a.denom());
-    let (bn, bd) = (b.numer(), b.denom());
+/// `p − o` over one positive denominator — formed there, so there is no subtraction that could
+/// overflow.
+fn offset<N: Num>(p: &V3<N>, o: &V3<N>) -> ([W<N>; 3], W<N>) {
+    let ((p, dp), (o, d_o)) = (N::lift(p), N::lift(o));
     (
-        num * den * (ad * ad) * (bd * bd),
-        an * ad * (den * den) * (bd * bd),
-        bn * bd * (den * den) * (ad * ad),
+        core::array::from_fn(|i| &p[i] * &d_o - &o[i] * &dp),
+        dp * d_o,
+    )
+}
+
+/// **Is `p` on the line through `origin` along `dir`?** — `(p − origin) × dir = 0`, exact and total,
+/// the difference never formed in `Rat`.
+pub(crate) fn on_axis<N: Num>(p: &V3<N>, origin: &V3<N>, dir: &V3<N>) -> bool {
+    let ((w, _), (m, _)) = (offset(p, origin), N::lift(dir));
+    whole_cross(&w, &m).iter().all(W::is_nought)
+}
+
+/// **Three radicands on one scale**: `dist² = num/den` and the two squared radii `a`, `b`,
+/// each multiplied by `L² = (den·Ad·Bd)²` so that `√x·L = √(x·L²)` — the step that lets
+/// [`sqrt_root_sum`] compare `√dist²` with `√a ± √b` without a radical ever being formed.
+fn root_scale<N: Num>(num: &W<N>, den: &W<N>, a: &N::Square, b: &N::Square) -> (W<N>, W<N>, W<N>) {
+    let ((an, ad), (bn, bd)) = (N::square_lift(a), N::square_lift(b));
+    (
+        num * den * (&ad * &ad) * (&bd * &bd),
+        &an * &ad * (den * den) * (&bd * &bd),
+        &bn * &bd * (den * den) * (&ad * &ad),
     )
 }
 
 /// `sign(√dist² − (√a + √b))` — the axis distance against a **radius sum** whose two radii are
-/// stated as squares: `Positive` clear of the sum, `Zero` at it, `Negative` inside it. Two
-/// readings of [`sqrt_root_sum_cmp`] (strict, then closed) name the boundary.
-fn root_sum_side(num: &BigInt, den: &BigInt, a: &BigRat, b: &BigRat) -> Orient {
+/// stated as squares: `Positive` clear of the sum, `Zero` at it, `Negative` inside it —
+/// [`sqrt_root_sum`]'s answer.
+fn root_sum_side<N: Num>(num: &W<N>, den: &W<N>, a: &N::Square, b: &N::Square) -> Orient {
     let (x, aa, bb) = root_scale(num, den, a, b);
-    if sqrt_root_sum_cmp(&x, &aa, &bb, true) {
-        Orient::Positive
-    } else if sqrt_root_sum_cmp(&x, &aa, &bb, false) {
-        Orient::Zero
-    } else {
-        Orient::Negative
-    }
+    sqrt_root_sum(&x, &aa, &bb)
 }
 
 /// **Whether two cylinders stand clear of each other** — [`Orient::Positive`] when their
@@ -1598,8 +1529,8 @@ fn root_sum_side(num: &BigInt, den: &BigInt, a: &BigRat, b: &BigRat) -> Orient {
 /// [`radial_dist2_int`] drops `_dm`).
 ///
 /// **The radii arrive as squares, so `r_a + r_b` is `√a + √b` and is never formed.** Both
-/// branches compare the distance with that sum through [`sqrt_root_sum_cmp`] — one subtraction and
-/// one squaring in integers — which is also what keeps an `i128` ceiling out of a question that
+/// branches compare the distance with that sum through [`sqrt_root_sum`] — one subtraction and
+/// one squaring in [`Num::Whole`] — which is also what keeps an `i128` ceiling out of a question that
 /// has no width.
 ///
 /// Why this is one function rather than a parallel-only one plus a precondition: a caller that has
@@ -1618,27 +1549,27 @@ fn root_sum_side(num: &BigInt, den: &BigInt, a: &BigRat, b: &BigRat) -> Orient {
 /// line below; a face that reaches less than its circle — a fillet's quarter — then clears where
 /// the surface cannot. Same question, one rung down, and `nacre-ops` freezes the agreement.
 #[doc(hidden)]
-pub fn cylinders_clear(
-    o_a: &V3,
-    m_a: &V3,
-    r2_a: &BigRat,
-    o_b: &V3,
-    m_b: &V3,
-    r2_b: &BigRat,
+pub fn cylinders_clear<N: Num>(
+    o_a: &V3<N>,
+    m_a: &V3<N>,
+    r2_a: &N::Square,
+    o_b: &V3<N>,
+    m_b: &V3<N>,
+    r2_b: &N::Square,
 ) -> Orient {
     debug_assert!(
         !is_zero3(m_a) && !is_zero3(m_b),
         "cylinder axis must be nonzero"
     );
     debug_assert!(
-        r2_a.is_positive() && r2_b.is_positive(),
+        [r2_a, r2_b].map(N::square_orient) == [Orient::Positive; 2],
         "cylinder squared radii must be positive"
     );
-    if crate::parallel_rat(m_a, m_b) {
+    if parallel(m_a, m_b) {
         let (num, den) = radial_dist2_int(o_b, o_a, m_a);
         return root_sum_side(&num, &den, r2_a, r2_b);
     }
-    skew_axes_clear(o_a, m_a, r2_a, o_b, m_b, r2_b)
+    skew_axes_clear((o_a, m_a, r2_a), (o_b, m_b, r2_b))
 }
 
 /// **Is one of two parallel cylinders strictly inside the other?** — the sign of the axis distance
@@ -1648,58 +1579,42 @@ pub fn cylinders_clear(
 /// nothing on its own. The second sufficient clearance for a parallel pair beside
 /// [`cylinders_clear`]'s `dist > r_a + r_b`; the caller establishes parallelism. With the radii
 /// stated as squares, `|√a − √b|` is `√big − √small`, so `dist < |r_a − r_b|` reads
-/// `√big > √dist² + √small` — [`sqrt_root_sum_cmp`] again, the difference never formed.
+/// `√big > √dist² + √small` — [`sqrt_root_sum`] again, the other way round, the difference never
+/// formed.
 #[doc(hidden)]
-pub fn cylinders_nested(o_a: &V3, m_a: &V3, r2_a: &BigRat, o_b: &V3, r2_b: &BigRat) -> Orient {
+pub fn cylinders_nested<N: Num>(
+    o_a: &V3<N>,
+    m_a: &V3<N>,
+    r2_a: &N::Square,
+    o_b: &V3<N>,
+    r2_b: &N::Square,
+) -> Orient {
     debug_assert!(!is_zero3(m_a), "cylinder axis must be nonzero");
     debug_assert!(
-        r2_a.is_positive() && r2_b.is_positive(),
+        [r2_a, r2_b].map(N::square_orient) == [Orient::Positive; 2],
         "cylinder squared radii must be positive"
     );
     let (num, den) = radial_dist2_int(o_b, o_a, m_a);
-    let (big, small) = if r2_a >= r2_b {
+    let ((an, ad), (bn, bd)) = (N::square_lift(r2_a), N::square_lift(r2_b));
+    let (big, small) = if (an * bd).order(&(bn * ad)).is_ge() {
         (r2_a, r2_b)
     } else {
         (r2_b, r2_a)
     };
     let (x, bb, ss) = root_scale(&num, &den, big, small);
-    if sqrt_root_sum_cmp(&bb, &x, &ss, true) {
-        Orient::Negative
-    } else if sqrt_root_sum_cmp(&bb, &x, &ss, false) {
-        Orient::Zero
-    } else {
-        Orient::Positive
-    }
+    -sqrt_root_sum(&bb, &x, &ss)
 }
 
 /// [`cylinders_clear`]'s non-parallel branch: the common-perpendicular distance against the
-/// radius sum, in `BigInt`, the radii as squares.
-fn skew_axes_clear(o_a: &V3, m_a: &V3, r2_a: &BigRat, o_b: &V3, m_b: &V3, r2_b: &BigRat) -> Orient {
-    use num_bigint::BigInt;
-    use num_integer::Integer;
-    let lift = |v: &V3| -> ([BigInt; 3], BigInt) {
-        let den: [BigInt; 3] = core::array::from_fn(|i| BigInt::from(v[i].denom()));
-        let d = den.iter().fold(BigInt::from(1), |l, x| l.lcm(x));
-        (
-            core::array::from_fn(|i| BigInt::from(v[i].numer()) * (&d / &den[i])),
-            d,
-        )
-    };
-    // `W = o_b − o_a` over one common denominator, as `radial_side_int` forms it.
-    let (bi, db) = lift(o_b);
-    let (ai, da) = lift(o_a);
-    let dw = &db * &da;
-    let w: [BigInt; 3] = core::array::from_fn(|i| &bi[i] * &da - &ai[i] * &db);
+/// radius sum, the radii as squares.
+fn skew_axes_clear<N: Num>(
+    (o_a, m_a, r2_a): (&V3<N>, &V3<N>, &N::Square),
+    (o_b, m_b, r2_b): (&V3<N>, &V3<N>, &N::Square),
+) -> Orient {
+    let (w, dw) = offset(o_b, o_a);
     // `C = m_a × m_b`, numerators only — the two denominators cancel in `|W·C| / |C|`.
-    let (ma, _) = lift(m_a);
-    let (mb, _) = lift(m_b);
-    let c = [
-        &ma[1] * &mb[2] - &ma[2] * &mb[1],
-        &ma[2] * &mb[0] - &ma[0] * &mb[2],
-        &ma[0] * &mb[1] - &ma[1] * &mb[0],
-    ];
-    let wc: BigInt = (0..3).map(|i| &w[i] * &c[i]).sum();
-    let cc: BigInt = (0..3).map(|i| &c[i] * &c[i]).sum();
+    let c = whole_cross(&N::lift(m_a).0, &N::lift(m_b).0);
+    let (wc, cc) = (whole_dot(&w, &c), whole_dot(&c, &c));
     // `d² = (W·C)² / (Dw²·|C|²)`, against `√a + √b`.
     root_sum_side(&(&wc * &wc), &(&dw * &dw * &cc), r2_a, r2_b)
 }
@@ -1707,46 +1622,41 @@ fn skew_axes_clear(o_a: &V3, m_a: &V3, r2_a: &BigRat, o_b: &V3, m_b: &V3, r2_b: 
 /// The side of `plane` a line-point lies on — `n·p + d = (n·base + d) + s·(n·dir)`, then the sign
 /// tower. Exact and **total**.
 ///
-/// **The arithmetic runs in `BigInt`, and that is the point.** In checked `Rat` the value would
+/// **The arithmetic runs in [`Num::Whole`], and that is the point.** In checked `Rat` the value would
 /// answer `None` on overflow, putting a width limit inside a *shape* question — the thing this
 /// crate exists to keep out. Its consumers are the arrangement's containment tests, where a decline
 /// is not a smaller answer but a refused solid.
 ///
 /// Denominators are cleared as positive factors, so only the numerator's sign survives:
-/// `sign(P + Q·√c)` with `P`, `Q` rational becomes `sign1_int` on
+/// `sign(P + Q·√c)` with `P`, `Q` fractions becomes `sign1_int` on
 /// `(P.num·Q.den·c.den, Q.num·P.den, c.num·c.den)` — the same `√(p/q) = √(pq)/q` fold
 /// [`integerize`] uses.
 #[doc(hidden)]
-pub fn plane_side(plane: &[Rat; 4], line: &MeetLine, s: &QuadVal) -> Orient {
-    plane_side_big(&plane.map(big_q), line, s)
+pub fn plane_side<N: Num>(plane: &[N; 4], line: &MeetLine<N>, s: &QuadVal<N>) -> Orient {
+    plane_side_big(&core::array::from_fn(|k| plane[k].ratio()), line, s)
 }
 
-/// An exact rational as `(numerator, denominator)`, the denominator positive — `Ratio` keeps it
-/// so, and every step of [`plane_side_big`] preserves it.
-type BigQ = (BigInt, BigInt);
-
-fn big_q(r: Rat) -> BigQ {
-    (BigInt::from(r.numer()), BigInt::from(r.denom()))
-}
+/// A number as `(numerator, denominator)`, the denominator positive — [`Num::ratio`] gives it so,
+/// and every step of [`plane_side_big`] preserves it.
+type Over<N> = (W<N>, W<N>);
 
 /// [`plane_side`] for a plane whose coefficients are already wide — the same tower, so a plane
 /// built from other planes' products answers without first fitting `Rat`.
-fn plane_side_big(plane: &[BigQ; 4], line: &MeetLine, s: &QuadVal) -> Orient {
-    let mul = |a: &BigQ, b: &BigQ| -> BigQ { (&a.0 * &b.0, &a.1 * &b.1) };
-    let add = |a: &BigQ, b: &BigQ| -> BigQ { (&a.0 * &b.1 + &b.0 * &a.1, &a.1 * &b.1) };
-    let dot = |v: &V3| -> BigQ {
-        (0..3).fold((BigInt::from(0), BigInt::from(1)), |acc, i| {
-            add(&acc, &mul(&plane[i], &big_q(v[i])))
-        })
+fn plane_side_big<N: Num>(plane: &[Over<N>; 4], line: &MeetLine<N>, s: &QuadVal<N>) -> Orient {
+    let mul = |a: &Over<N>, b: &Over<N>| -> Over<N> { (&a.0 * &b.0, &a.1 * &b.1) };
+    let add = |a: &Over<N>, b: &Over<N>| -> Over<N> { (&a.0 * &b.1 + &b.0 * &a.1, &a.1 * &b.1) };
+    let dot = |v: &V3<N>| -> Over<N> {
+        let [x, y, z] = [0, 1, 2].map(|i| mul(&plane[i], &v[i].ratio()));
+        add(&add(&x, &y), &z)
     };
     // P = (n·base + d) + s.a·(n·dir),  Q = s.b·(n·dir),  radicand s.c
     let dir_term = dot(&line.dir);
     let p = add(
         &add(&dot(&line.base), &plane[3]),
-        &mul(&big_q(s.a()), &dir_term),
+        &mul(&s.a.ratio(), &dir_term),
     );
-    let r = mul(&big_q(s.b()), &dir_term);
-    let (cn, cd) = big_q(s.c());
+    let r = mul(&s.b.ratio(), &dir_term);
+    let (cn, cd) = s.c.ratio();
     sign1_int(&(&p.0 * &r.1 * &cd), &(&r.0 * &p.1), &(&cn * &cd))
 }
 
@@ -1820,7 +1730,7 @@ impl SeamOrder {
 /// Compare two points of the cylinder's surface by their angle θ ∈ (0, 2π) about the seam.
 ///
 /// Each point is a line-parameter pair from [`plane_plane_cylinder`] against the **same**
-/// cylinder (`origin`/`dir`/`ref_dir` raw rational — the caller's `CylinderRat` fields;
+/// cylinder (`origin`/`dir`/`ref_dir` raw — the caller's [`crate::Cylinder`] fields;
 /// points on the surface are a precondition, debug-asserted).
 ///
 /// The two predicates (no chart-`t` arithmetic — its value drags norm radicals in):
@@ -1831,31 +1741,31 @@ impl SeamOrder {
 ///
 /// `None` on checked-`Rat` overflow (honest decline).
 #[doc(hidden)]
-pub fn circular_order_about_seam(
-    origin: &V3,
-    dir: &V3,
-    ref_dir: &V3,
-    first: (&MeetLine, &QuadVal),
-    second: (&MeetLine, &QuadVal),
+pub fn circular_order_about_seam<N: Num>(
+    origin: &V3<N>,
+    dir: &V3<N>,
+    ref_dir: &V3<N>,
+    first: (&MeetLine<N>, &QuadVal<N>),
+    second: (&MeetLine<N>, &QuadVal<N>),
 ) -> Option<SeamOrder> {
     let m = dir;
-    // e₁ = (m·m)·ref − (ref·m)·m: rational, ⊥ m, positively proportional to the unit e₁.
-    let e1 = off_axis_scaled_rat(ref_dir, m)?;
-    // `ref_dir ∥ axis` pins no seam — `CylinderRat::new` forbids it, but this pure-numeric
+    // e₁ = (m·m)·ref − (ref·m)·m: no root in it, ⊥ m, positively proportional to the unit e₁.
+    let e1 = off_axis_scaled(ref_dir, m)?;
+    // `ref_dir ∥ axis` pins no seam — the constructor forbids it, but this pure-numeric
     // door sits outside that guard, and without the check it would fall through to the
     // off-surface assert with the wrong diagnosis.
     if is_zero3(&e1) {
         debug_assert!(false, "ref_dir parallel to the axis pins no seam");
         return None;
     }
-    let e2 = cross3_rat(m, &e1)?;
+    let e2 = cross3(m, &e1)?;
 
     // w(s)·e as a QuadVal: (u·e) + s·(ℓ·e), u = base − origin.
-    let dot_w = |(line, s): (&MeetLine, &QuadVal), e: &V3| -> Option<QuadVal> {
-        let u = vec_sub_rat(&line.base, origin)?;
-        QuadVal::from_rat(dot_rat(&u, e)?).checked_add(&s.checked_mul_rat(dot_rat(&line.dir, e)?)?)
+    let dot_w = |(line, s): (&MeetLine<N>, &QuadVal<N>), e: &V3<N>| -> Option<QuadVal<N>> {
+        let u = vec_sub(&line.base, origin)?;
+        QuadVal::plain(dot(&u, e)?).checked_add(&s.scaled(&dot(&line.dir, e)?)?)
     };
-    let class = |p: (&MeetLine, &QuadVal)| -> Option<SeamClass> {
+    let class = |p: (&MeetLine<N>, &QuadVal<N>)| -> Option<SeamClass> {
         let class = seam_class(dot_w(p, &e2)?.sign(), dot_w(p, &e1)?.sign());
         // No class: w's ⊥-part vanishes, so the point is on the axis, not the surface.
         debug_assert!(
@@ -1880,45 +1790,45 @@ pub fn circular_order_about_seam(
     }
     // Same open half: sign((w₁×w₂)·m) — the axial parts cancel algebraically, and within one
     // half |Δθ| < π, so this sign is the angle order. With wᵢ = uᵢ + sᵢℓᵢ the triple product
-    // expands to k₀ + k₁s₁ + k₂s₂ + k₃s₁s₂ (rational kⱼ), and s₁s₂ opens into the 4-term
+    // expands to k₀ + k₁s₁ + k₂s₂ + k₃s₁s₂ (kⱼ without a radical), and s₁s₂ opens into the 4-term
     // ℚ(√c₁,√c₂) element the biquadratic sign closes.
     let (l1, s1) = first;
     let (l2, s2) = second;
-    let u1 = vec_sub_rat(&l1.base, origin)?;
-    let u2 = vec_sub_rat(&l2.base, origin)?;
-    let trip = |x: &V3, y: &V3| -> Option<Rat> { dot_rat(&cross3_rat(x, y)?, m) };
+    let u1 = vec_sub(&l1.base, origin)?;
+    let u2 = vec_sub(&l2.base, origin)?;
+    let trip = |x: &V3<N>, y: &V3<N>| -> Option<N> { dot(&cross3(x, y)?, m) };
     let k0 = trip(&u1, &u2)?;
     let k1 = trip(&l1.dir, &u2)?;
     let k2 = trip(&u1, &l2.dir)?;
     let k3 = trip(&l1.dir, &l2.dir)?;
-    let (a1, b1, rad1) = (s1.a(), s1.b(), s1.c());
-    let (a2, b2, rad2) = (s2.a(), s2.b(), s2.c());
+    let (a1, b1) = (&s1.a, &s1.b);
+    let (a2, b2) = (&s2.a, &s2.b);
     let big_a = k0
-        .checked_add(k1.checked_mul(a1)?)?
-        .checked_add(k2.checked_mul(a2)?)?
-        .checked_add(k3.checked_mul(a1)?.checked_mul(a2)?)?;
-    let big_b = b1.checked_mul(k1.checked_add(k3.checked_mul(a2)?)?)?;
-    let big_c = b2.checked_mul(k2.checked_add(k3.checked_mul(a1)?)?)?;
+        .checked_add(&k1.checked_mul(a1)?)?
+        .checked_add(&k2.checked_mul(a2)?)?
+        .checked_add(&k3.checked_mul(a1)?.checked_mul(a2)?)?;
+    let big_b = b1.checked_mul(&k1.checked_add(&k3.checked_mul(a2)?)?)?;
+    let big_c = b2.checked_mul(&k2.checked_add(&k3.checked_mul(a1)?)?)?;
     let big_d = k3.checked_mul(b1)?.checked_mul(b2)?;
-    let cross_sign = biquad_sign(big_a, big_b, big_c, big_d, rad1, rad2)?;
+    let cross_sign = biquad_sign(big_a, big_b, big_c, big_d, s1.c.clone(), s2.c.clone())?;
     Some(SeamOrder::Ordered(Ordering::from(cross_sign).reverse()))
 }
 
 /// **The points `meet` puts on the cylinder, in seam-first order about it** — the order
 /// [`circular_order_about_seam`] reads, the seam point first ([`SeamOrder::seam_first`]).
 ///
-/// `origin`/`dir`/`ref_dir` are the cylinder `meet` was solved against, raw rational. A `Pair`
+/// `origin`/`dir`/`ref_dir` are the cylinder `meet` was solved against, raw. A `Pair`
 /// gives its two points ranked, a `Tangent` its one point, and every other meet none. `None` on
 /// checked-`Rat` overflow.
 #[doc(hidden)]
-pub fn seam_ranked(
-    meet: CylinderMeet,
-    origin: &V3,
-    dir: &V3,
-    ref_dir: &V3,
-) -> Option<Vec<(MeetLine, QuadVal)>> {
+pub fn seam_ranked<N: Num>(
+    meet: CylinderMeet<N>,
+    origin: &V3<N>,
+    dir: &V3<N>,
+    ref_dir: &V3<N>,
+) -> Option<Vec<(MeetLine<N>, QuadVal<N>)>> {
     Some(match meet {
-        CylinderMeet::Tangent { line, s } => vec![(line, QuadVal::from_rat(s))],
+        CylinderMeet::Tangent { line, s } => vec![(line, QuadVal::plain(s))],
         CylinderMeet::Pair { line, s } => {
             let order =
                 circular_order_about_seam(origin, dir, ref_dir, (&line, &s[0]), (&line, &s[1]))?;

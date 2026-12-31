@@ -527,7 +527,7 @@ pub(crate) fn census(
                                 || beyond(pair[1], core::cmp::Ordering::Greater)
                         }
                         nacre_exact::AxisRelation::Along => {
-                            nacre_exact::point_plane_clearance_rat(&w, &def.origin(), def.r2())
+                            nacre_exact::point_plane_clearance(&w, &def.origin(), def.r2())
                                 != nacre_exact::Orient::Negative
                                 || walls.iter().filter(|t| t.wall == j).count() == 2
                         }

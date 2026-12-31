@@ -404,7 +404,7 @@ pub(crate) fn rim_arc_of(
     let radial = |node: NodeId| -> Option<[nacre_exact::Rat; 3]> {
         let p = node_coords_rat(jd, node).or_else(|| pierce_coords_rat(jd, cyls, node))?;
         let v = nacre_exact::vec_sub_rat(&p, centre)?;
-        nacre_exact::off_axis_rat(&v, axis)
+        nacre_exact::off_axis(&v, axis)
     };
     (|| {
         Some(crate::planes::Theta::Arc(crate::planes::RimArc {

@@ -67,7 +67,7 @@ pub fn plane_frame_placed(
             let ref_dir = if dot_sign_rat(&ref_dir, &n) == Orient::Zero {
                 ref_dir
             } else {
-                off_axis_scaled_rat(&ref_dir, &n)?
+                off_axis_scaled(&ref_dir, &n)?
             };
             (origin, ref_dir)
         }

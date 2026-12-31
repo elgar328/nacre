@@ -204,12 +204,12 @@ impl From<Rat> for NumDef {
 
 /// `a + b·√c`, the value a [`QuadVal`] spells.
 #[doc(hidden)]
-impl From<&QuadVal> for NumDef {
-    fn from(q: &QuadVal) -> NumDef {
-        let root = NumDef::from(q.c())
+impl<N: crate::Num> From<&QuadVal<N>> for NumDef {
+    fn from(q: &QuadVal<N>) -> NumDef {
+        let root = (q.c().stated())
             .sqrt()
             .expect("`QuadVal::new` holds `c ≥ 0`");
-        NumDef::from(q.a()).add(&NumDef::from(q.b()).mul(&root))
+        q.a().stated().add(&q.b().stated().mul(&root))
     }
 }
 
@@ -493,17 +493,12 @@ pub fn cylinder_radial_side(
     dir: &[Rat; 3],
     r2: &BigRat,
 ) -> Orient {
-    let m = dir.map(NumDef::from);
-    let w: [NumDef; 3] = core::array::from_fn(|k| p[k].sub(&NumDef::from(origin[k])));
-    let (ww, mm, wm) = (
-        NumDef::dot(&w, &w),
-        NumDef::dot(&m, &m),
-        NumDef::dot(&w, &m),
-    );
-    ww.mul(&mm)
-        .sub(&wm.mul(&wm))
-        .sub(&NumDef::rat(r2.clone()).mul(&mm))
-        .sign()
+    crate::quad::cylinder_radial_side(
+        p,
+        &origin.map(NumDef::from),
+        &dir.map(NumDef::from),
+        &NumDef::rat(r2.clone()),
+    )
 }
 
 /// **Which side of a plane a stated point is on**: the sign of `n·p + d` for `plane = [n, d]`,

@@ -587,7 +587,7 @@ fn class_meet(
         // the radius, or clear of every lateral face — pass the pair with nothing recorded: the
         // class's arrangement gets nothing from this cylinder, whose rim arcs bound its faces and
         // so miss the plane too.
-        let clearance = nacre_exact::point_plane_clearance_rat(&coeffs, &o, r2);
+        let clearance = nacre_exact::point_plane_clearance(&coeffs, &o, r2);
         if clearance != Orient::Positive
             && laterals_clear_plane(
                 &cyl.def,
@@ -768,7 +768,7 @@ impl SharedRuling {
     /// direction across the cylinder, read off [`SharedRuling::at`]. `None` is overflow.
     pub(crate) fn radial(&self, def: &nacre_topo::CylinderRat) -> Option<[nacre_exact::Rat; 3]> {
         let w = nacre_exact::vec_sub_rat(&self.at, &def.origin())?;
-        nacre_exact::off_axis_rat(&w, &def.dir())
+        nacre_exact::off_axis(&w, &def.dir())
     }
 
     /// **Whether a point on plane `wx` lies on the line** — the point `line + s·dir` against the
@@ -820,7 +820,7 @@ pub(crate) fn tangent_point(
     debug_assert!(
         nacre_exact::axis_relation(&[coeffs[0], coeffs[1], coeffs[2]], &def.dir())
             == nacre_exact::AxisRelation::Along
-            && nacre_exact::point_plane_clearance_rat(coeffs, &def.origin(), def.r2())
+            && nacre_exact::point_plane_clearance(coeffs, &def.origin(), def.r2())
                 == nacre_exact::Orient::Zero,
         "a tangent wall runs along the axis exactly r from it"
     );
@@ -2902,7 +2902,7 @@ fn nameless_stance(
             .surface_name(wp.surf)
             .and_then(|n| n.narrow().copied())
     {
-        return match nacre_exact::point_plane_clearance_rat(&name, &before.origin(), before.r2()) {
+        return match nacre_exact::point_plane_clearance(&name, &before.origin(), before.r2()) {
             nacre_exact::Orient::Positive => beside_the_axis(),
             nacre_exact::Orient::Negative => Stance::Rulings,
             nacre_exact::Orient::Zero => Stance::Grazes,
@@ -3646,7 +3646,7 @@ fn cross_sections_clear(
     let zero = Rat::from_int(0);
     let (o, m, e) = (a.origin(), a.dir(), a.ref_dir());
     let mm = nacre_exact::dot_rat(&m, &m)?;
-    let e1 = nacre_exact::off_axis_scaled_rat(&e, &m)?;
+    let e1 = nacre_exact::off_axis_scaled(&e, &m)?;
     let inv_e1 = nacre_exact::inv_sqrt_rat(nacre_exact::dot_rat(&e1, &e1)?)?;
     let inv_m = nacre_exact::inv_sqrt_rat(mm)?;
     let u1 = nacre_exact::vec_scale_rat(&e1, inv_e1)?;

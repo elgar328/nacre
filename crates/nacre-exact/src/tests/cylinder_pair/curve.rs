@@ -6,7 +6,7 @@ use crate::dot_rat;
 /// The plane through `c`'s axis and its seam, and the points of the pair on the seam ruling as
 /// `plane_cylinder_pair` reads them from it, the lower first.
 fn on_the_seam(c0: &CylinderRat, c1: &CylinderRat) -> Vec<[NumDef; 3]> {
-    let e1 = crate::off_axis_scaled_rat(&c0.ref_dir(), &c0.dir()).expect("small numbers");
+    let e1 = crate::off_axis_scaled(&c0.ref_dir(), &c0.dir()).expect("small numbers");
     let e2 = crate::cross3_rat(&c0.dir(), &e1).expect("small numbers");
     let d = ri(0)
         .checked_sub(dot_rat(&e2, &c0.origin()).expect("small numbers"))

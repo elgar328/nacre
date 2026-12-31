@@ -332,3 +332,32 @@ fn a_dot_product_adds_its_terms_left_to_right() {
         Some(rat(i128::MAX))
     );
 }
+
+/// The lift gives one answer on both its roads: every component over the least common denominator,
+/// where the denominators fit together in `i128` and where they do not.
+#[test]
+fn a_lift_is_over_the_least_denominator_at_any_width() {
+    use num_bigint::BigInt;
+    use num_integer::Integer;
+    let r = |n: i128, d: i128| Rat::new(n, d).unwrap();
+    let (big, prime) = (10i128.pow(30), 2i128.pow(61) - 1);
+    let rows = [
+        [r(3, 1), r(-7, 1), r(0, 1)],
+        [r(1, 6), r(-5, 4), r(2, 1)],
+        [r(i128::MAX, 1), r(1, 3), r(i128::MIN + 1, 2)],
+        [r(1, big), r(7, big / 5), r(-1, 6)],
+        [r(1, big), r(1, prime), r(1, 7)],
+        [r(1, i128::MAX), r(1, i128::MAX - 1), r(5, 1)],
+    ];
+    let mut wide = 0;
+    for row in rows {
+        let (num, den) = crate::bigkernel::lift(&row);
+        let least = (row.iter()).fold(BigInt::from(1), |l, x| l.lcm(&BigInt::from(x.denom())));
+        assert_eq!(den, least, "{row:?}");
+        for (n, x) in num.iter().zip(&row) {
+            assert_eq!(n * x.denom(), &den * x.numer(), "{row:?}");
+        }
+        wide += (i128::try_from(&den).is_err()) as usize;
+    }
+    assert_eq!(wide, 2, "both roads are walked");
+}

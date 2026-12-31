@@ -1,4 +1,8 @@
 use super::*;
+use crate::scalar::{
+    Num, W, dot, dot_sign, normal, parallel, point_side, vec_add, vec_scale, vec_sub, whole_cross,
+    whole_dot,
+};
 /// **A cylinder's rational unit cross-section frame** — `û₁ = ref_dir/‖ref_dir‖`,
 /// `û₂ = (dir × ref_dir)/(‖dir‖‖ref_dir‖)`, both exact rationals ⊥ the axis and to each other.
 ///
@@ -121,24 +125,22 @@ pub fn rim_tilt_f64(name: &PlaneName, def: &CylinderRat) -> Option<[f64; 2]> {
 }
 
 /// **Where a plane meets the line `o + t·m`, as the parameter `t`** — `t = −(n·o + d)/(n·m)` for
-/// the plane `n·x + d = 0`, in checked `Rat`. The one exact spelling of a cylinder axis meeting a
+/// the plane `n·x + d = 0`. The one exact spelling of a cylinder axis meeting a
 /// cap: every exact question of where a plane crosses an axis asks this, and [`axis_plane_meet`]
 /// is the point it names. (The `f64` meets that remain are construction fallbacks, where the
 /// truth is not stated in the world.)
 ///
-/// `None` when the plane is parallel to the line (`n·m = 0`, no meeting point) or the arithmetic
-/// leaves `i128`.
+/// `None` when the plane is parallel to the line (`n·m = 0`, no meeting point) or checked `Rat`
+/// arithmetic leaves `i128`.
 #[doc(hidden)]
-pub fn axis_param_of_plane(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Option<Rat> {
-    let n = [coeffs[0], coeffs[1], coeffs[2]];
-    let nm = dot_rat(&n, m)?;
-    if nm == Rat::from_int(0) {
+pub fn axis_param_of_plane<N: Num>(coeffs: &[N; 4], o: &[N; 3], m: &[N; 3]) -> Option<N> {
+    let n = normal(coeffs);
+    let nm = dot(n, m)?;
+    if nm.is_nought() {
         return None;
     }
-    let no_d = dot_rat(&n, o)?.checked_add(coeffs[3])?;
-    Rat::from_int(0)
-        .checked_sub(no_d)?
-        .checked_mul(Rat::new(nm.denom(), nm.numer())?)
+    let no_d = dot(n, o)?.checked_add(&coeffs[3])?;
+    no_d.negated()?.checked_div(&nm)
 }
 
 /// **The point where a plane meets the line `o + t·m`** — `o + t·m` at [`axis_param_of_plane`]'s
@@ -146,9 +148,9 @@ pub fn axis_param_of_plane(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Opt
 /// foot of the perpendicular from `o`. `None` where that `t` is, or where a coordinate leaves
 /// `i128`.
 #[doc(hidden)]
-pub fn axis_plane_meet(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
+pub fn axis_plane_meet<N: Num>(coeffs: &[N; 4], o: &[N; 3], m: &[N; 3]) -> Option<[N; 3]> {
     let t = axis_param_of_plane(coeffs, o, m)?;
-    vec_add_rat(o, &vec_scale_rat(m, t)?)
+    vec_add(o, &vec_scale(m, &t)?)
 }
 
 /// **The part of `v` perpendicular to the direction `m`** — `v − (v·m / m·m)·m`, exact: a point's
@@ -157,31 +159,30 @@ pub fn axis_plane_meet(coeffs: &[Rat; 4], o: &[Rat; 3], m: &[Rat; 3]) -> Option<
 /// `i128`. A `v` already across `m` is returned as it is, with no arithmetic past the dot product —
 /// the common case of a plane across a cylinder's axis.
 #[doc(hidden)]
-pub fn off_axis_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
-    let mm = dot_rat(m, m)?;
-    let inv = Rat::new(mm.denom(), mm.numer())?;
-    let vm = dot_rat(v, m)?;
-    if vm == Rat::from_int(0) {
-        return Some(*v);
+pub fn off_axis<N: Num>(v: &[N; 3], m: &[N; 3]) -> Option<[N; 3]> {
+    let inv = N::int(1).checked_div(&dot(m, m)?)?;
+    let vm = dot(v, m)?;
+    if vm.is_nought() {
+        return Some(v.clone());
     }
-    let k = vm.checked_mul(inv)?;
-    vec_sub_rat(v, &vec_scale_rat(m, k)?)
+    let k = vm.checked_mul(&inv)?;
+    vec_sub(v, &vec_scale(m, &k)?)
 }
 
 /// **The part of `v` across the direction `m`, scaled by `m·m`** — `(m·m)v − (v·m)m`, exact:
-/// [`off_axis_rat`] times `m·m`, with no division, so it is rational wherever the inputs are. A
+/// [`off_axis`] times `m·m`, with no division. A
 /// cylinder's seam direction is this of its `ref_dir` about its axis, and the part of one axis
 /// origin's offset across a parallel axis is this too. `0` for `v` along `m` (and for `m = 0`);
 /// `None` where a value leaves `i128`.
 ///
 /// For every cylinder the kit builds, `ref_dir` is already across the axis, so the corpus cannot
-/// tell this from `(m·m)·ref_dir` — the unit tests are what lock it. `CylinderRat::new` asks only
+/// tell this from `(m·m)·ref_dir` — the unit tests are what lock it. A cylinder's constructor asks only
 /// `ref_dir × dir ≠ 0`: a slanted `ref_dir` is a representable statement, and this is the step that
 /// keeps its seam on the rim.
 #[doc(hidden)]
-pub fn off_axis_scaled_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
-    let (mm, vm) = (dot_rat(m, m)?, dot_rat(v, m)?);
-    vec_sub_rat(&vec_scale_rat(v, mm)?, &vec_scale_rat(m, vm)?)
+pub fn off_axis_scaled<N: Num>(v: &[N; 3], m: &[N; 3]) -> Option<[N; 3]> {
+    let (mm, vm) = (dot(m, m)?, dot(v, m)?);
+    vec_sub(&vec_scale(v, &mm)?, &vec_scale(m, &vm)?)
 }
 
 /// **How a point's distance from a plane compares with `r`**, the radius stated as its square
@@ -201,18 +202,16 @@ pub fn off_axis_scaled_rat(v: &[Rat; 3], m: &[Rat; 3]) -> Option<[Rat; 3]> {
 ///
 /// **Precondition:** `r2 ≥ 0`; a negative squared radius has no distance to compare with.
 #[doc(hidden)]
-pub fn point_plane_clearance_rat(coeffs: &[Rat; 4], p: &[Rat; 3], r2: &BigRat) -> Orient {
-    use num_bigint::BigInt;
+pub fn point_plane_clearance<N: Num>(coeffs: &[N; 4], p: &[N; 3], r2: &N::Square) -> Orient {
     debug_assert!(
-        !r2.is_negative(),
+        N::square_orient(r2) != Orient::Negative,
         "clearance compares against a non-negative squared radius"
     );
-    let (c, _dc) = lift(coeffs);
-    let (pp, dp) = lift(p);
-    let (rn, rd): (BigInt, BigInt) = (r2.numer().clone(), r2.denom().clone());
-    let dot: BigInt = (0..3).map(|i| &c[i] * &pp[i]).sum::<BigInt>() + &c[3] * &dp;
-    let nn: BigInt = (0..3).map(|i| &c[i] * &c[i]).sum();
-    big_orient(&(&rd * (&dot * &dot) - &rn * nn * (&dp * &dp)))
+    let ((c, _dc), (pp, dp)) = (N::lift(coeffs), N::lift(p));
+    let n = normal(&c);
+    let (rn, rd) = N::square_lift(r2);
+    let d = whole_dot(n, &pp) + &c[3] * &dp;
+    (&rd * (&d * &d) - &rn * whole_dot(n, n) * (&dp * &dp)).orient()
 }
 
 /// **Does `p` satisfy these coefficients exactly?** — `n·p + c = 0`, at any width.
@@ -223,17 +222,16 @@ pub fn point_plane_clearance_rat(coeffs: &[Rat; 4], p: &[Rat; 3], r2: &BigRat) -
 /// vertices that do not satisfy the class root's exact name. Asking here turns that into a fact the caller can
 /// refuse on, instead of a `debug_assert` that says nothing in a release build.
 ///
-/// A `Narrow` point is [`plane_side_rat`]'s question; a `Wide` one is asked in integers.
+/// A point whose coordinates the number holds is [`point_side`]'s question; over `Rat`, a
+/// [`MeetPoint::Wide`] one is asked in integers.
 #[doc(hidden)]
-pub fn point_on_plane_exact(coeffs: &[Rat; 4], p: &MeetPoint) -> bool {
-    use num_bigint::BigInt;
-    if let MeetPoint::Narrow(p) = p {
-        return plane_side_rat(coeffs, p) == Orient::Zero;
+pub fn point_on_plane_exact<N: Num>(coeffs: &[N; 4], p: &N::Point) -> bool {
+    if let Some(p) = N::point_nums(p) {
+        return point_side(coeffs, &p) == Orient::Zero;
     }
-    let (c, _dc) = lift(coeffs);
-    let (pp, dp) = p.lift();
+    let ((c, _dc), (pp, dp)) = (N::lift(coeffs), N::point_lift(p));
     // (C₀₋₂·P + C₃·Dp) / (Dc·Dp) — the denominators are positive, so only the numerator decides.
-    (0..3).map(|i| &c[i] * &pp[i]).sum::<BigInt>() + &c[3] * &dp == BigInt::from(0)
+    (whole_dot(normal(&c), &pp) + &c[3] * &dp).is_nought()
 }
 
 /// Which side of the **strip** a cylinder cuts out of a plane parallel to its axis a point lies
@@ -281,7 +279,7 @@ pub enum StripSide {
 /// **`U = 0` answers [`StripSide::Inside`] before the magnitude test.** With a non-empty strip
 /// that is the truth (the point sits on the axis' own in-plane line). With an empty one it is
 /// merely conservative — and a caller that cares has already passed the plane through
-/// [`point_plane_clearance_rat`], which is the cheaper question and the one that decides
+/// [`point_plane_clearance`], which is the cheaper question and the one that decides
 /// emptiness. That ordering makes this function total with no precondition to forget.
 ///
 /// **Preconditions:** `r2 ≥ 0` (the radius stated as its square); `n · m = 0` (a plane that is not
@@ -289,18 +287,18 @@ pub enum StripSide {
 /// distance from the *axis*, so an off-plane point would be judged against a distance that is not
 /// its own. All three are `debug_assert`ed.
 #[doc(hidden)]
-pub fn cylinder_strip_side(
-    coeffs: &[Rat; 4],
-    p: &MeetPoint,
-    o: &[Rat; 3],
-    m: &[Rat; 3],
-    r2: &BigRat,
+pub fn cylinder_strip_side<N: Num>(
+    coeffs: &[N; 4],
+    p: &N::Point,
+    o: &[N; 3],
+    m: &[N; 3],
+    r2: &N::Square,
 ) -> StripSide {
     // **A door, so the two can never drift.** A point is a disk of radius zero, and at that
     // radius the margin form's answers collapse onto this one exactly: `Crosses` needs a strictly
     // positive width to be possible at all, and the remaining comparison is term-for-term this
     // function's own.
-    cylinder_strip_side_margin(coeffs, p, &BigRat::zero(), o, m, r2)
+    cylinder_strip_side_margin(coeffs, p, &N::int(0).wide(), o, m, r2)
 }
 
 /// The three squared quantities the strip questions compare, in **one common positive scale** —
@@ -317,64 +315,61 @@ pub fn cylinder_strip_side(
 /// (`r2 = r²`, `rho2 = ρ²`, the form every radius takes in this family), so cleared of
 /// denominators the scale is `dp²·d_o²·rd·sd` times the `1/(dc²dm²)` the plane's and direction's
 /// own denominators contribute — positive throughout, so only signs survive.
-struct StripScale {
+struct StripScale<N: Num> {
     /// `sign(U)` — which side of the axis plane the centre is on.
     u_sign: Orient,
     /// `U²`, `W²` and `ρ'²` in the common scale. `ww` is negative exactly when the plane clears
     /// the cylinder altogether, and then there is no strip.
-    uu: num_bigint::BigInt,
-    ww: num_bigint::BigInt,
-    rr: num_bigint::BigInt,
+    uu: W<N>,
+    ww: W<N>,
+    rr: W<N>,
 }
 
-fn strip_scale(
-    coeffs: &[Rat; 4],
-    p: &MeetPoint,
-    rho2: &BigRat,
-    o: &[Rat; 3],
-    m: &[Rat; 3],
-    r2: &BigRat,
-) -> StripScale {
-    use num_bigint::BigInt;
-    debug_assert!(!r2.is_negative(), "a squared radius is not negative");
-    debug_assert!(!rho2.is_negative(), "a squared margin is not negative");
+fn strip_scale<N: Num>(
+    coeffs: &[N; 4],
+    p: &N::Point,
+    rho2: &N::Square,
+    o: &[N; 3],
+    m: &[N; 3],
+    r2: &N::Square,
+) -> StripScale<N> {
     debug_assert!(
-        dot_sign_rat(&[coeffs[0], coeffs[1], coeffs[2]], m) == Orient::Zero,
+        N::square_orient(r2) != Orient::Negative,
+        "a squared radius is not negative"
+    );
+    debug_assert!(
+        N::square_orient(rho2) != Orient::Negative,
+        "a squared margin is not negative"
+    );
+    debug_assert!(
+        dot_sign(normal(coeffs), m) == Orient::Zero,
         "the strip only exists on a plane parallel to the axis"
     );
     // `_dc` and `_dm` go unused, and that is the derivation showing: the plane's and the
     // direction's own denominators enter only as positive squares in the common denominator, so
     // they cancel. The point's and the origin's do **not** — the `c` term breaks homogeneity in
-    // `p`, the same way it does in `point_plane_clearance_rat`.
-    let (c, _dc) = lift(coeffs);
-    let (oo, d_o) = lift(o);
-    let (mm, _dm) = lift(m);
-    let (pp, dp) = p.lift();
-    let (rn, rd): (BigInt, BigInt) = (r2.numer().clone(), r2.denom().clone());
-    let (sn, sd): (BigInt, BigInt) = (rho2.numer().clone(), rho2.denom().clone());
-    let n = [c[0].clone(), c[1].clone(), c[2].clone()];
-    let dot = |x: &[BigInt; 3], y: &[BigInt; 3]| -> BigInt {
-        (0..3).map(|i| &x[i] * &y[i]).sum::<BigInt>()
-    };
+    // `p`, the same way it does in `point_plane_clearance`.
+    let (c, _dc) = N::lift(coeffs);
+    let (oo, d_o) = N::lift(o);
+    let (mm, _dm) = N::lift(m);
+    let (pp, dp) = N::point_lift(p);
+    let ((rn, rd), (sn, sd)) = (N::square_lift(r2), N::square_lift(rho2));
+    let n = normal(&c);
     debug_assert!(
-        (0..3).map(|i| &n[i] * &pp[i]).sum::<BigInt>() + &c[3] * &dp == BigInt::from(0),
+        (whole_dot(n, &pp) + &c[3] * &dp).is_nought(),
         "the point must lie on the plane — the decomposition takes its distance from the axis's, \
          so an off-plane point would be measured against a distance that is not its own"
     );
-    // e = n × m, and w = (p − o) scaled by dp·d_o — both integer, both carrying their own
+    // e = n × m, and w = (p − o) scaled by dp·d_o — both whole, both carrying their own
     // positive factor, which is why only the sign of the combination below matters.
-    let e: [BigInt; 3] = core::array::from_fn(|i| {
-        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-        &n[j] * &mm[k] - &n[k] * &mm[j]
-    });
-    let w: [BigInt; 3] = core::array::from_fn(|i| &pp[i] * &d_o - &oo[i] * &dp);
-    let u = dot(&w, &e);
+    let e = whole_cross(n, &mm);
+    let w: [W<N>; 3] = core::array::from_fn(|i| &pp[i] * &d_o - &oo[i] * &dp);
+    let u = whole_dot(&w, &e);
     // `n·o + c` over the common denominator `dc·d_o`, and the two squared magnitudes.
-    let g = dot(&n, &oo) + &c[3] * &d_o;
-    let nn = dot(&n, &n);
-    let m2 = dot(&mm, &mm);
+    let g = whole_dot(n, &oo) + &c[3] * &d_o;
+    let (nn, m2) = (whole_dot(n, n), whole_dot(&mm, &mm));
     StripScale {
-        u_sign: big_orient(&u),
+        u_sign: u.orient(),
         uu: &u * &u * &rd * &sd,
         ww: (&rn * &nn * (&d_o * &d_o) - &g * &g * &rd) * &m2 * (&dp * &dp) * &sd,
         rr: &sn * &nn * &m2 * (&dp * &dp) * (&d_o * &d_o) * &rd,
@@ -400,13 +395,13 @@ fn strip_scale(
 /// strict on purpose: a disk touching a ruling at one point spans nothing, which is the same
 /// answer a corner sitting on the line gives.
 #[doc(hidden)]
-pub fn cylinder_strip_side_margin(
-    coeffs: &[Rat; 4],
-    p: &MeetPoint,
-    rho2: &BigRat,
-    o: &[Rat; 3],
-    m: &[Rat; 3],
-    r2: &BigRat,
+pub fn cylinder_strip_side_margin<N: Num>(
+    coeffs: &[N; 4],
+    p: &N::Point,
+    rho2: &N::Square,
+    o: &[N; 3],
+    m: &[N; 3],
+    r2: &N::Square,
 ) -> StripSide {
     cylinder_strip_side_extent(
         coeffs,
@@ -426,9 +421,9 @@ pub fn cylinder_strip_side_margin(
 /// `hi = None` is the symmetric piece a point or a disk is: one end answers both. An arc's ends
 /// differ, and stating them is the only way that shape can ask these questions at all.
 #[doc(hidden)]
-pub struct StripReach<'a> {
-    pub lo: (&'a MeetPoint, &'a BigRat),
-    pub hi: Option<(&'a MeetPoint, &'a BigRat)>,
+pub struct StripReach<'a, N: Num = Rat> {
+    pub lo: (&'a N::Point, &'a N::Square),
+    pub hi: Option<(&'a N::Point, &'a N::Square)>,
 }
 
 /// **Where a piece whose extent across the strip is stated by its two *ends* stands** — the
@@ -447,14 +442,13 @@ pub struct StripReach<'a> {
 /// "did not clear"; the day a caller needs the stronger claim from an arc, the proof is `A < W < B`
 /// on the two ends and it goes here.
 #[doc(hidden)]
-pub fn cylinder_strip_side_extent(
-    coeffs: &[Rat; 4],
-    reach: &StripReach<'_>,
-    o: &[Rat; 3],
-    m: &[Rat; 3],
-    r2: &BigRat,
+pub fn cylinder_strip_side_extent<N: Num>(
+    coeffs: &[N; 4],
+    reach: &StripReach<'_, N>,
+    o: &[N; 3],
+    m: &[N; 3],
+    r2: &N::Square,
 ) -> StripSide {
-    use num_bigint::BigInt;
     let (lo, hi) = (reach.lo, reach.hi);
     let side = |o: Orient| match o {
         Orient::Positive => StripSide::Plus,
@@ -463,7 +457,7 @@ pub fn cylinder_strip_side_extent(
     };
     let s = strip_scale(coeffs, lo.0, lo.1, o, m, r2);
     // The plane clears the cylinder: no strip exists, so nothing can reach it.
-    if s.ww.sign() == num_bigint::Sign::Minus {
+    if s.ww.orient() == Orient::Negative {
         return side(s.u_sign);
     }
     let Some(hi) = hi else {
@@ -472,9 +466,10 @@ pub fn cylinder_strip_side_extent(
         if crate::quad::sqrt_exceeds_root_sum(&s.uu, &s.ww, &s.rr) {
             return side(s.u_sign);
         }
-        let four = BigInt::from(4);
         let span = &s.uu + &s.ww - &s.rr;
-        if span.sign() == num_bigint::Sign::Minus || &span * &span < &four * &s.uu * &s.ww {
+        if span.orient() == Orient::Negative
+            || (&span * &span).order(&(W::int(4) * &s.uu * &s.ww)).is_lt()
+        {
             return StripSide::Crosses;
         }
         return StripSide::Inside;
@@ -488,7 +483,7 @@ pub fn cylinder_strip_side_extent(
         return StripSide::Plus;
     }
     let t = strip_scale(coeffs, hi.0, hi.1, o, m, r2);
-    if t.ww.sign() == num_bigint::Sign::Minus {
+    if t.ww.orient() == Orient::Negative {
         return side(t.u_sign);
     }
     if t.u_sign == Orient::Negative && crate::quad::sqrt_exceeds_root_sum(&t.uu, &t.ww, &t.rr) {
@@ -524,122 +519,105 @@ pub fn cylinder_strip_side_extent(
 /// **Precondition:** `m ≠ 0` (`debug_assert`ed) — a zero direction names no axis. Unlike the strip
 /// test there is no on-plane precondition: a point's axis parameter is defined wherever it sits.
 #[doc(hidden)]
-pub fn point_axis_side(p: &MeetPoint, o: &[Rat; 3], m: &[Rat; 3], t: Rat) -> Orient {
-    use num_bigint::BigInt;
-    let (oo, d_o) = lift(o);
-    let (mm, d_m) = lift(m);
-    let (pp, dp) = p.lift();
-    let (tn, td) = (BigInt::from(t.numer()), BigInt::from(t.denom()));
-    let dot = |x: &[BigInt; 3], y: &[BigInt; 3]| -> BigInt {
-        (0..3).map(|i| &x[i] * &y[i]).sum::<BigInt>()
-    };
-    let m2 = dot(&mm, &mm);
+pub fn point_axis_side<N: Num>(p: &N::Point, o: &[N; 3], m: &[N; 3], t: N) -> Orient {
+    let ((oo, d_o), (mm, d_m)) = (N::lift(o), N::lift(m));
+    let (pp, dp) = N::point_lift(p);
+    let (tn, td) = t.ratio();
+    let m2 = whole_dot(&mm, &mm);
     debug_assert!(
-        m2 != BigInt::from(0),
+        !m2.is_nought(),
         "a zero direction names no axis, so no parameter along it"
     );
-    // `w = p − o` over the common denominator `dp·d_o`, integer throughout.
-    let w: [BigInt; 3] = core::array::from_fn(|i| &pp[i] * &d_o - &oo[i] * &dp);
+    // `w = p − o` over the common denominator `dp·d_o`, whole throughout.
+    let w: [W<N>; 3] = core::array::from_fn(|i| &pp[i] * &d_o - &oo[i] * &dp);
     // sign((p−o)·m − t·|m|²) with the positive common denominator `dp·d_o·d_m²·td` cleared:
     //   (W·M)·d_m·td  vs  tn·|M|²·dp·d_o
-    // Every cleared factor is positive — `lift` builds denominators from an lcm of
-    // `Rat` denominators, and `Rat` keeps its sign in the numerator — so the comparison is the
-    // sign it claims to be.
-    let lhs = dot(&w, &mm) * &d_m * &td;
+    // Every cleared factor is positive — [`Num::lift`] and [`Num::ratio`] give positive
+    // denominators — so the comparison is the sign it claims to be.
+    let lhs = whole_dot(&w, &mm) * &d_m * &td;
     let rhs = &tn * &m2 * &dp * &d_o;
-    big_orient(&(lhs - rhs))
+    (lhs - rhs).orient()
 }
 
-/// **A branch point's coordinates as `(A + B√C) / D`** — integer throughout, `D > 0`, `C ≥ 0`.
+/// **A branch point's coordinates as `(A + B√C) / D`** — whole throughout, `D > 0`, `C ≥ 0`.
 ///
 /// The two footprint predicates below are the same questions [`cylinder_strip_side`] and
 /// [`point_axis_side`] ask; only the point's *description* differs. A `Vertex::Pierce` has no
-/// rational coordinates at all — it is `line.base() + s·line.dir()` with `s` quadratic-irrational
-/// — so its coordinates live in `ℚ(√c)`, and every quantity those predicates form from a point is
+/// coordinates in the number itself — it is `line.base() + s·line.dir()` with `s` quadratic-irrational
+/// — so its coordinates carry a `√c`, and every quantity those predicates form from a point is
 /// a polynomial in them, hence of the shape `X + Y√C` whose sign the tower already answers.
 ///
-/// **The radicand is integerised here, once.** `√(p/q) = √(p·q)/q`, so `s` is rewritten over a
-/// single positive denominator with an **integer** radicand `C = p·q`; every sum downstream then
+/// **The radicand is made whole here, once.** `√(p/q) = √(p·q)/q`, so `s` is rewritten over a
+/// single positive denominator with a **whole** radicand `C = p·q`; every sum downstream then
 /// carries one `C` and never has to reconcile two spellings of the same surd.
-fn lift_branch(
-    line: &quad::MeetLine,
-    s: &quad::QuadVal,
-) -> (
-    [num_bigint::BigInt; 3],
-    [num_bigint::BigInt; 3],
-    num_bigint::BigInt,
-    num_bigint::BigInt,
-) {
-    use num_bigint::BigInt;
-    // `s = (Sa + Sb√C) / Ds`, integer and `Ds > 0`: fold the radical's denominator into the
-    // rational part (`√(cp/cq) = √(cp·cq)/cq`), then clear both coefficients' denominators.
-    let (cp, cq) = (BigInt::from(s.c().numer()), BigInt::from(s.c().denom()));
+#[expect(clippy::type_complexity)]
+fn lift_branch<N: Num>(
+    line: &quad::MeetLine<N>,
+    s: &quad::QuadVal<N>,
+) -> ([W<N>; 3], [W<N>; 3], W<N>, W<N>) {
+    // `s = (Sa + Sb√C) / Ds`, whole and `Ds > 0`: fold the radical's denominator into the
+    // part without it (`√(cp/cq) = √(cp·cq)/cq`), then clear both coefficients' denominators.
+    let (cp, cq) = s.c().ratio();
     let big_c = &cp * &cq;
-    let (san, sad) = (BigInt::from(s.a().numer()), BigInt::from(s.a().denom()));
-    let (sbn, sbd) = (BigInt::from(s.b().numer()), BigInt::from(s.b().denom()));
+    let ((san, sad), (sbn, sbd)) = (s.a().ratio(), s.b().ratio());
     let s_a = &san * &cq * &sbd;
     let s_b = &sbn * &sad;
     let d_s = &cq * &sad * &sbd;
     // `p = base + s·dir` over `db·Ds·dd`, which is positive because every factor is.
-    let (bb, db) = lift(&line.base());
-    let (dd, d_d) = lift(&line.dir());
+    let (bb, db) = N::lift(&line.base());
+    let (dd, d_d) = N::lift(&line.dir());
     let den = &db * &d_s * &d_d;
-    let a: [BigInt; 3] = core::array::from_fn(|i| &bb[i] * &d_s * &d_d + &s_a * &dd[i] * &db);
-    let b: [BigInt; 3] = core::array::from_fn(|i| &s_b * &dd[i] * &db);
+    let a = core::array::from_fn(|i| &bb[i] * &d_s * &d_d + &s_a * &dd[i] * &db);
+    let b = core::array::from_fn(|i| &s_b * &dd[i] * &db);
     (a, b, den, big_c)
 }
 
 /// **[`cylinder_strip_side`] asked of a branch point** — the same three-way answer, the same
 /// expression, and **total** for the same reason: a sign has no width, so the road to it runs in
-/// `BigInt` rather than checked `Rat` (the discipline [`quad::cylinder_radial_side`] states).
+/// [`Num::Whole`] rather than checked `Rat` (the discipline [`quad::cylinder_radial_side`] states).
 ///
 /// **Preconditions** are that function's, and the on-plane one is the caller's to establish —
 /// `quad::plane_side(coeffs, line, s) == Orient::Zero` is the branch spelling of it.
 #[doc(hidden)]
-pub fn cylinder_strip_side_branch(
-    coeffs: &[Rat; 4],
-    line: &quad::MeetLine,
-    s: &quad::QuadVal,
-    o: &[Rat; 3],
-    m: &[Rat; 3],
-    r2: &BigRat,
+pub fn cylinder_strip_side_branch<N: Num>(
+    coeffs: &[N; 4],
+    line: &quad::MeetLine<N>,
+    s: &quad::QuadVal<N>,
+    o: &[N; 3],
+    m: &[N; 3],
+    r2: &N::Square,
 ) -> StripSide {
-    use num_bigint::BigInt;
-    debug_assert!(!r2.is_negative(), "a squared radius is not negative");
     debug_assert!(
-        dot_sign_rat(&[coeffs[0], coeffs[1], coeffs[2]], m) == Orient::Zero,
+        N::square_orient(r2) != Orient::Negative,
+        "a squared radius is not negative"
+    );
+    debug_assert!(
+        dot_sign(normal(coeffs), m) == Orient::Zero,
         "the strip only exists on a plane parallel to the axis"
     );
-    let (c, _dc) = lift(coeffs);
-    let (oo, d_o) = lift(o);
-    let (mm, _dm) = lift(m);
+    let (c, _dc) = N::lift(coeffs);
+    let (oo, d_o) = N::lift(o);
+    let (mm, _dm) = N::lift(m);
     let (pa, pb, dp, big_c) = lift_branch(line, s);
-    let (rn, rd): (BigInt, BigInt) = (r2.numer().clone(), r2.denom().clone());
-    let n = [c[0].clone(), c[1].clone(), c[2].clone()];
-    let dot = |x: &[BigInt; 3], y: &[BigInt; 3]| -> BigInt {
-        (0..3).map(|i| &x[i] * &y[i]).sum::<BigInt>()
-    };
-    // Exactly the rational road's `e` and `w`, with `w` a **pair**: the point's rational part
-    // and its `√C` part travel together through every linear step.
-    let e: [BigInt; 3] = core::array::from_fn(|i| {
-        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-        &n[j] * &mm[k] - &n[k] * &mm[j]
-    });
-    let wa: [BigInt; 3] = core::array::from_fn(|i| &pa[i] * &d_o - &oo[i] * &dp);
-    let wb: [BigInt; 3] = core::array::from_fn(|i| &pb[i] * &d_o);
-    let (ua, ub) = (dot(&wa, &e), dot(&wb, &e));
+    let (rn, rd) = N::square_lift(r2);
+    let n = normal(&c);
+    // Exactly the other road's `e` and `w`, with `w` a **pair**: the point's part without the
+    // radical and its `√C` part travel together through every linear step.
+    let e = whole_cross(n, &mm);
+    let wa: [W<N>; 3] = core::array::from_fn(|i| &pa[i] * &d_o - &oo[i] * &dp);
+    let wb: [W<N>; 3] = core::array::from_fn(|i| &pb[i] * &d_o);
+    let (ua, ub) = (whole_dot(&wa, &e), whole_dot(&wb, &e));
     let u_sign = quad::sign1_int(&ua, &ub, &big_c);
     if u_sign == Orient::Zero {
         return StripSide::Inside;
     }
-    let g = dot(&n, &oo) + &c[3] * &d_o;
-    let nn = dot(&n, &n);
-    let m2 = dot(&mm, &mm);
-    // `U² = (Ua² + Ub²C) + 2·Ua·Ub·√C`, and the right-hand side is rational — so the difference
+    let g = whole_dot(n, &oo) + &c[3] * &d_o;
+    let (nn, m2) = (whole_dot(n, n), whole_dot(&mm, &mm));
+    // `U² = (Ua² + Ub²C) + 2·Ua·Ub·√C`, and the right-hand side has no radical — so the difference
     // is one `X + Y√C` and the tower reads its sign. `rd` is the squared radius' denominator.
     let rhs = (&rn * &nn * (&d_o * &d_o) - &g * &g * &rd) * &m2 * (&dp * &dp);
     let x = (&ua * &ua + &ub * &ub * &big_c) * &rd - rhs;
-    let y = BigInt::from(2) * &ua * &ub * &rd;
+    let y = W::int(2) * &ua * &ub * &rd;
     match quad::sign1_int(&x, &y, &big_c) {
         Orient::Positive if u_sign == Orient::Positive => StripSide::Plus,
         Orient::Positive => StripSide::Minus,
@@ -649,82 +627,96 @@ pub fn cylinder_strip_side_branch(
 
 /// **[`point_axis_side`] asked of a branch point** — same expression, same total contract.
 #[doc(hidden)]
-pub fn point_axis_side_branch(
-    line: &quad::MeetLine,
-    s: &quad::QuadVal,
-    o: &[Rat; 3],
-    m: &[Rat; 3],
-    t: Rat,
+pub fn point_axis_side_branch<N: Num>(
+    line: &quad::MeetLine<N>,
+    s: &quad::QuadVal<N>,
+    o: &[N; 3],
+    m: &[N; 3],
+    t: N,
 ) -> Orient {
-    use num_bigint::BigInt;
-    let (oo, d_o) = lift(o);
-    let (mm, d_m) = lift(m);
+    let ((oo, d_o), (mm, d_m)) = (N::lift(o), N::lift(m));
     let (pa, pb, dp, big_c) = lift_branch(line, s);
-    let (tn, td) = (BigInt::from(t.numer()), BigInt::from(t.denom()));
-    let dot = |x: &[BigInt; 3], y: &[BigInt; 3]| -> BigInt {
-        (0..3).map(|i| &x[i] * &y[i]).sum::<BigInt>()
-    };
-    let m2 = dot(&mm, &mm);
+    let (tn, td) = t.ratio();
+    let m2 = whole_dot(&mm, &mm);
     debug_assert!(
-        m2 != BigInt::from(0),
+        !m2.is_nought(),
         "a zero direction names no axis, so no parameter along it"
     );
-    let wa: [BigInt; 3] = core::array::from_fn(|i| &pa[i] * &d_o - &oo[i] * &dp);
-    let wb: [BigInt; 3] = core::array::from_fn(|i| &pb[i] * &d_o);
-    let x = dot(&wa, &mm) * &d_m * &td - &tn * &m2 * &dp * &d_o;
-    let y = dot(&wb, &mm) * &d_m * &td;
+    let wa: [W<N>; 3] = core::array::from_fn(|i| &pa[i] * &d_o - &oo[i] * &dp);
+    let wb: [W<N>; 3] = core::array::from_fn(|i| &pb[i] * &d_o);
+    let x = whole_dot(&wa, &mm) * &d_m * &td - &tn * &m2 * &dp * &d_o;
+    let y = whole_dot(&wb, &mm) * &d_m * &td;
     quad::sign1_int(&x, &y, &big_c)
 }
 
 /// **A cylinder's exact statement** — a point on its axis, the axis direction, the seam direction
-/// and the **squared** radius, all exact rationals.
+/// and the **squared** radius, every one exact and written in one kind of number: rationals
+/// ([`CylinderRat`]), or numbers that may hold an angle ([`NumDef`]).
 ///
 /// The two directions are kept as given, not normalized (a unit vector is irrational in general).
 /// The seam is the line of the surface on the `+ref_dir` side of the axis, where the angle about the
 /// axis is zero. The radius is held squared: the squared distance from the axis to a rational point
-/// is rational, the radius need not be — [`Self::radius_rat`] gives it exactly when it is rational,
-/// [`Self::radius_f64`] as a number.
+/// is rational, the radius need not be — [`Cylinder::radius_rat`] gives it exactly when it is rational,
+/// [`Cylinder::radius_f64`] as a number.
 ///
-/// Built only by [`CylinderRat::new`], which refuses a statement that names no cylinder.
+/// Built only by [`Cylinder::new`], which refuses a statement that names no cylinder.
 // The component form is the cylinder's analogue of a plane's *points* — a direct lift of the
 // caller's vocabulary, never a derived product (the shape refused for plane coefficients). The f64
 // cache holds the realized unit frame; this holds what the cylinder *is*. The seam is model
 // geometry, not a chart choice: the rational half-angle chart puts its excluded point on it. The
 // fields are private so a literal cannot bypass the check.
-#[derive(Clone, Debug, PartialEq, Eq, Hash)]
-pub struct CylinderRat {
-    origin: [Rat; 3],
-    dir: [Rat; 3],
-    ref_dir: [Rat; 3],
+#[derive(Clone, Debug)]
+pub struct Cylinder<N: Num> {
+    origin: [N; 3],
+    dir: [N; 3],
+    ref_dir: [N; 3],
     /// `r²`, not `r`: the square of the distance from the axis to any rational point on the
     /// surface is rational, the radius itself need not be, and no exact predicate ever asks for
     /// the radius unsquared. A radius wanted as a number is a realization ([`Self::radius_f64`]),
     /// or the exact rational when the square has one ([`Self::radius_rat`]). **Wide**, because
     /// the square of a stated `Rat` need not fit `i128` (a 16-digit decimal below `1e-4`) and a
     /// statement is never refused for the width of its square.
-    r2: BigRat,
+    r2: N::Square,
 }
 
-impl CylinderRat {
-    /// The checked constructor — `None` when the statement means no cylinder, and **only then**:
-    /// a zero `dir`, a non-positive squared radius `r2`, or a `ref_dir` with no component
-    /// perpendicular to the axis (`ref_dir × dir = 0`, which a zero `ref_dir` satisfies too). The
-    /// width of the numbers is never a cause.
-    // The parallelism test runs in `parallel_rat`, which clears denominators and answers in
-    // integers, so it cannot decline. Checked `Rat` would answer `None` on overflow — conflating
-    // *no cylinder* with *the arithmetic ran out*, and callers read `None` as the first: a statement
-    // whose axis carries a small component with a long decimal (denominator ~10²⁰, whose square
-    // leaves `i128`) would crash a constructor's `expect`. Measured population: 80% of computed
-    // near-axis-aligned directions, 0% of hand-written short decimals.
-    pub fn new(origin: [Rat; 3], dir: [Rat; 3], ref_dir: [Rat; 3], r2: BigRat) -> Option<Self> {
-        let zero = Rat::from_int(0);
-        if dir.iter().all(|c| *c == zero) || !r2.is_positive() {
+/// A cylinder stated in rationals.
+pub type CylinderRat = Cylinder<Rat>;
+
+// Rational statements alone are compared with `==`: a rational has one spelling, so there the same
+// statement is the same numbers. Over any number, whether two statements are one surface is
+// [`Cylinder::same_surface`].
+impl PartialEq for Cylinder<Rat> {
+    fn eq(&self, o: &Self) -> bool {
+        self.origin == o.origin && self.dir == o.dir && self.ref_dir == o.ref_dir && self.r2 == o.r2
+    }
+}
+
+impl Eq for Cylinder<Rat> {}
+
+impl core::hash::Hash for Cylinder<Rat> {
+    fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
+        (&self.origin, &self.dir, &self.ref_dir, &self.r2).hash(state);
+    }
+}
+
+impl<N: Num> Cylinder<N> {
+    /// [`Cylinder::new`] over any number — `None` for the same three statements, each decided
+    /// exactly: neither the width of the numbers nor an angle in them is a cause.
+    // The parallelism test is [`parallel`], which answers at any width, so it cannot decline.
+    // Checked `Rat` would answer `None` on overflow — conflating *no cylinder* with *the arithmetic
+    // ran out*, and callers read `None` as the first: a statement whose axis carries a small
+    // component with a long decimal (denominator ~10²⁰, whose square leaves `i128`) would crash a
+    // constructor's `expect`. Measured population: 80% of computed near-axis-aligned directions, 0%
+    // of hand-written short decimals.
+    #[doc(hidden)]
+    pub fn stated_in(origin: [N; 3], dir: [N; 3], ref_dir: [N; 3], r2: N::Square) -> Option<Self> {
+        if dir.iter().all(N::is_nought) || N::square_orient(&r2) != Orient::Positive {
             return None;
         }
-        if parallel_rat(&ref_dir, &dir) {
+        if parallel(&ref_dir, &dir) {
             return None;
         }
-        Some(CylinderRat {
+        Some(Cylinder {
             origin,
             dir,
             ref_dir,
@@ -733,34 +725,59 @@ impl CylinderRat {
     }
 
     /// A point on the axis, exact.
-    pub fn origin(&self) -> [Rat; 3] {
-        self.origin
+    pub fn origin(&self) -> [N; 3] {
+        self.origin.clone()
     }
 
     /// The axis direction, raw (unnormalized), exact. Nonzero by construction.
-    pub fn dir(&self) -> [Rat; 3] {
-        self.dir
+    pub fn dir(&self) -> [N; 3] {
+        self.dir.clone()
     }
 
     /// The seam reference direction, raw, exact — not parallel to `dir` by construction. The
     /// seam is the lateral line on the `+ref_dir` side of the axis.
-    pub fn ref_dir(&self) -> [Rat; 3] {
-        self.ref_dir
+    pub fn ref_dir(&self) -> [N; 3] {
+        self.ref_dir.clone()
     }
 
-    /// The squared radius, exact. Positive by construction.
-    pub fn r2(&self) -> &BigRat {
+    /// The squared radius, exact, over any number. Positive by construction.
+    #[doc(hidden)]
+    pub fn squared_radius(&self) -> &N::Square {
         &self.r2
     }
 
     /// **Are these two statements one surface?** — one axis line and one squared radius, whatever
     /// else the statements say: where the origin sits on the line, the axis's sign and length,
-    /// the seam direction. Exact and total — a pair is one surface or it is proved not to be, for
-    /// numbers of any width.
-    pub fn same_surface(&self, other: &CylinderRat) -> bool {
-        self.r2 == other.r2
-            && parallel_rat(&self.dir, &other.dir)
-            && crate::quad::on_axis(&other.origin, &self.origin, &self.dir)
+    /// the seam direction, and how each number is spelled. Exact and total — a pair is one surface
+    /// or it is proved not to be, for numbers of any width.
+    pub fn same_surface(&self, other: &Self) -> bool {
+        one_surface(
+            (&self.origin, &self.dir, &self.r2),
+            (&other.origin, &other.dir, &other.r2),
+        )
+    }
+}
+
+/// [`Cylinder::same_surface`] of two axes (a point and a direction) with their squared radii.
+fn one_surface<N: Num>(
+    (o_a, m_a, r2_a): (&[N; 3], &[N; 3], &N::Square),
+    (o_b, m_b, r2_b): (&[N; 3], &[N; 3], &N::Square),
+) -> bool {
+    N::square_same(r2_a, r2_b) && parallel(m_a, m_b) && quad::on_axis(o_b, o_a, m_a)
+}
+
+impl Cylinder<Rat> {
+    /// The checked constructor — `None` when the statement means no cylinder, and **only then**:
+    /// a zero `dir`, a non-positive squared radius `r2`, or a `ref_dir` with no component
+    /// perpendicular to the axis (`ref_dir × dir = 0`, which a zero `ref_dir` satisfies too). The
+    /// width of the numbers is never a cause.
+    pub fn new(origin: [Rat; 3], dir: [Rat; 3], ref_dir: [Rat; 3], r2: BigRat) -> Option<Self> {
+        Cylinder::stated_in(origin, dir, ref_dir, r2)
+    }
+
+    /// The squared radius, exact. Positive by construction.
+    pub fn r2(&self) -> &BigRat {
+        &self.r2
     }
 
     /// The radius as an exact rational, when the squared radius has one — true of every radius a
@@ -862,7 +879,7 @@ impl CylinderDef {
         if dir.iter().all(|c| *c == zero) || r2.sign() != Orient::Positive {
             return None;
         }
-        if cross_is_zero(&ref_dir, &dir) {
+        if parallel(&ref_dir, &dir.map(NumDef::from)) {
             return None;
         }
         Some(CylinderDef {
@@ -925,10 +942,11 @@ impl CylinderDef {
     /// else the statements say: where the origin sits on the line, the axis's sign and length,
     /// the seam direction, and how each number is spelled. Exact and total.
     pub fn same_surface(&self, other: &CylinderDef) -> bool {
-        let apart: [NumDef; 3] = core::array::from_fn(|k| other.origin[k].sub(&self.origin[k]));
-        self.r2.cmp_value(&other.r2) == core::cmp::Ordering::Equal
-            && parallel_rat(&self.dir, &other.dir)
-            && cross_is_zero(&apart, &self.dir)
+        let [m_a, m_b] = [self, other].map(|c| c.dir.map(NumDef::from));
+        one_surface(
+            (&self.origin, &m_a, &self.r2),
+            (&other.origin, &m_b, &other.r2),
+        )
     }
 
     /// The radius realized as an `f64`, correctly rounded — `√r²`'s nearest `f64`. The cache's
@@ -940,15 +958,6 @@ impl CylinderDef {
             None => self.r2.sqrt()?.nearest_f64(),
         }
     }
-}
-
-/// Is `v × d` the zero vector — `v` along `d`, or zero? Decided exactly.
-fn cross_is_zero(v: &[NumDef; 3], d: &[Rat; 3]) -> bool {
-    let d = d.map(NumDef::from);
-    (0..3).all(|i| {
-        let (j, k) = ((i + 1) % 3, (i + 2) % 3);
-        v[j].mul(&d[k]).sub(&v[k].mul(&d[j])).sign() == Orient::Zero
-    })
 }
 
 #[cfg(test)]

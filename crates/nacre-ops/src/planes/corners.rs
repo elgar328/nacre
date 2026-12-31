@@ -307,7 +307,7 @@ pub(super) fn pair_on(
         return on_touch_line(model, plane, cylinders, rank, [&c, &d]);
     }
     let of_powers = || {
-        let n = nacre_exact::off_axis_rat(&nacre_exact::vec_sub_rat(&d.origin(), &o)?, &m)?;
+        let n = nacre_exact::off_axis(&nacre_exact::vec_sub_rat(&d.origin(), &o)?, &m)?;
         let powers = dot_rat(&n, &n)?
             .checked_add(c.r2().narrow()?)?
             .checked_sub(d.r2().narrow()?)?;
@@ -335,7 +335,7 @@ fn on_touch_line(
     let n = [w[0], w[1], w[2]];
     let touched = |c: &nacre_topo::CylinderRat| {
         nacre_exact::axis_relation(&n, &c.dir()) == nacre_exact::AxisRelation::Along
-            && nacre_exact::point_plane_clearance_rat(&w, &c.origin(), c.r2())
+            && nacre_exact::point_plane_clearance(&w, &c.origin(), c.r2())
                 == nacre_exact::Orient::Zero
     };
     let (on, other) = match (touched(c), touched(d)) {

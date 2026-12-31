@@ -679,7 +679,7 @@ fn ruling_point_at(
     use nacre_exact::quad::{CylinderMeet, QuadVal};
     let (o, m, r2) = (def.origin(), def.dir(), def.r2());
     let w = nacre_exact::vec_sub_rat(at, &o)?;
-    let touching = nacre_exact::plane_from_point_normal(nacre_exact::off_axis_rat(&w, &m)?, *at)?;
+    let touching = nacre_exact::plane_from_point_normal(nacre_exact::off_axis(&w, &m)?, *at)?;
     let rim = rim_plane(def, t)?;
     match nacre_exact::quad::plane_plane_cylinder(&touching, &rim, &o, &m, r2)? {
         CylinderMeet::Tangent { line, s } => Some((rim, line, QuadVal::from_rat(s))),

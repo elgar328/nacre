@@ -64,11 +64,28 @@ pub(super) fn cramer_big(
 // says which case it is in, so the ones that need the scale can multiply it back in.
 // ---------------------------------------------------------------------------
 
-/// A rational array as **(integer components, positive common denominator)**: `v = out.0 / out.1`.
+/// A rational array as **(integer components, positive common denominator)**: `v = out.0 / out.1`,
+/// the denominator the least one.
+///
+/// Least common multiple and products are taken in `i128` where they fit, which short numbers do;
+/// the answer is the same.
 pub(super) fn lift<const N: usize>(v: &[Rat; N]) -> ([num_bigint::BigInt; N], num_bigint::BigInt) {
     use num_bigint::BigInt;
     use num_integer::Integer;
-    let den: [BigInt; N] = core::array::from_fn(|i| BigInt::from(v[i].denom()));
+    let narrow = v.iter().try_fold(1i128, |l, x| match x.denom() {
+        x if x == 1 || x == l => Some(l),
+        x => (x / l.gcd(&x)).checked_mul(l),
+    });
+    if let Some(d) = narrow {
+        let num = v.each_ref().map(|x| match d / x.denom() {
+            1 => BigInt::from(x.numer()),
+            k => {
+                (x.numer().checked_mul(k)).map_or_else(|| BigInt::from(x.numer()) * k, BigInt::from)
+            }
+        });
+        return (num, BigInt::from(d));
+    }
+    let den = v.each_ref().map(|x| BigInt::from(x.denom()));
     let d = den.iter().fold(BigInt::from(1), |l, x| l.lcm(x));
     let num = core::array::from_fn(|i| BigInt::from(v[i].numer()) * (&d / &den[i]));
     (num, d)

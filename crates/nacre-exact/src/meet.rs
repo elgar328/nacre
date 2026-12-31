@@ -1,4 +1,6 @@
 use super::*;
+use crate::scalar::{Num, W, whole_cross, whole_dot};
+use num_bigint::BigInt;
 /// **The world origin projected onto a rational plane** — `p = (−d / n·n) · n` for
 /// `a·x + b·y + c·z + d = 0`.
 ///
@@ -60,18 +62,15 @@ pub fn plane_origin_projection(coeffs: [Rat; 4]) -> Option<[Rat; 3]> {
 /// base-and-replay road (8/8).
 #[doc(hidden)]
 pub fn three_planes_rat(p: [[Rat; 4]; 3]) -> Option<[Rat; 3]> {
-    three_planes_rat_narrow(p).or_else(|| {
-        use num_bigint::BigInt;
-        use num_integer::Integer;
-        let lift = |row: &[Rat; 4]| -> [BigInt; 4] {
-            let den: [BigInt; 4] = core::array::from_fn(|i| BigInt::from(row[i].denom()));
-            let l = den.iter().fold(BigInt::from(1), |l, x| l.lcm(x));
-            core::array::from_fn(|i| BigInt::from(row[i].numer()) * (&l / &den[i]))
-        };
-        three_planes_int([lift(&p[0]), lift(&p[1]), lift(&p[2])])?
-            .narrow()
-            .copied()
-    })
+    three_planes_rat_narrow(p).or_else(|| three_planes([&p[0], &p[1], &p[2]])?.narrow().copied())
+}
+
+/// **The point where three planes meet**, over any number — exactly, at whatever width the answer
+/// needs. A plane row is scale-free, so each is cleared of its denominators on its own. `None` for a
+/// zero determinant only: parallel or line-sharing planes, no unique point.
+#[doc(hidden)]
+pub fn three_planes<N: Num>(p: [&[N; 4]; 3]) -> Option<N::Point> {
+    cramer(p.map(|row| N::lift(row).0))
 }
 
 /// [`three_planes_rat`]'s narrow route — Cramer over `Rat` with checked arithmetic, whose
@@ -219,56 +218,39 @@ impl MeetPoint {
 /// `None` for a zero determinant only: parallel or line-sharing planes, no unique point.
 #[doc(hidden)]
 pub fn three_planes_big(p: [&PlaneName; 3]) -> Option<MeetPoint> {
-    use num_bigint::BigInt;
-    use num_integer::Integer;
-
-    let row = |name: &PlaneName| -> [BigInt; 4] {
-        match name {
-            PlaneName::Wide(c) => c.clone(),
-            PlaneName::Narrow(c) => {
-                let den: [BigInt; 4] = core::array::from_fn(|i| BigInt::from(c[i].denom()));
-                let l = den.iter().fold(BigInt::from(1), |l, x| l.lcm(x));
-                core::array::from_fn(|i| BigInt::from(c[i].numer()) * (&l / &den[i]))
-            }
-        }
-    };
-    three_planes_int([row(p[0]), row(p[1]), row(p[2])])
+    cramer::<Rat>(p.map(|name| match name {
+        PlaneName::Narrow(c) => Rat::lift(c).0,
+        PlaneName::Wide(c) => c.clone().map(W),
+    }))
 }
 
-/// [`three_planes_big`]'s integer core — Cramer over integer plane rows, one reduction per
-/// coordinate, the [`MeetPoint`] fork at the end. Separate so [`three_planes_rat`]'s fallback
-/// can reach it with rows that are *not* canonical names (wrapping those in
-/// [`PlaneName::Narrow`] would make the type say something false — that variant means "a
-/// canonical name", and [`PlaneName::coeff_ints`] asserts its denominators are 1).
-fn three_planes_int(m: [[num_bigint::BigInt; 4]; 3]) -> Option<MeetPoint> {
-    use num_bigint::BigInt;
-    use num_integer::Integer;
-    use num_traits::{Signed, ToPrimitive, Zero};
-
-    let det3 = |a: &[[BigInt; 3]; 3]| -> BigInt {
-        let minor = |r0: usize, r1: usize, c0: usize, c1: usize| -> BigInt {
-            &a[r0][c0] * &a[r1][c1] - &a[r0][c1] * &a[r1][c0]
-        };
-        &a[0][0] * minor(1, 2, 1, 2) - &a[0][1] * minor(1, 2, 0, 2) + &a[0][2] * minor(1, 2, 0, 1)
-    };
-
-    let base: [[BigInt; 3]; 3] =
-        core::array::from_fn(|r| core::array::from_fn(|c| m[r][c].clone()));
-    let rhs: [BigInt; 3] = core::array::from_fn(|r| -&m[r][3]);
-
-    let d = det3(&base);
-    if d.is_zero() {
+/// Cramer over whole plane rows — [`three_planes`]' body, and [`three_planes_big`]'s, whose rows are
+/// names. The numerators are `−Σ dᵢ·(nⱼ × nₖ)` over the determinant `n₀·(n₁ × n₂)`.
+fn cramer<N: Num>(m: [[W<N>; 4]; 3]) -> Option<N::Point> {
+    let [n0, n1, n2] = [0, 1, 2].map(|r| [0, 1, 2].map(|k| m[r][k].clone()));
+    let across = [
+        whole_cross(&n1, &n2),
+        whole_cross(&n2, &n0),
+        whole_cross(&n0, &n1),
+    ];
+    let den = whole_dot(&n0, &across[0]);
+    if den.is_nought() {
         return None; // no unique point — parallel or line-sharing planes
     }
+    let num = [0, 1, 2]
+        .map(|k| -(&m[0][3] * &across[0][k] + &m[1][3] * &across[1][k] + &m[2][3] * &across[2][k]));
+    Some(N::point(num, den))
+}
 
-    // Cramer, then **one reduction per coordinate**: `d` is nonzero, so every gcd here is at
-    // least 1 and the division is total.
-    let out: [(BigInt, BigInt); 3] = core::array::from_fn(|i| {
-        let mut a = base.clone();
-        for (r, x) in rhs.iter().enumerate() {
-            a[r][i] = x.clone();
-        }
-        let (mut n, mut q) = (det3(&a), d.clone());
+/// The point `num / den`, `den` nonzero: **one reduction per coordinate**, and the [`MeetPoint`] fork
+/// at the end.
+pub(crate) fn reduced(num: [BigInt; 3], den: BigInt) -> MeetPoint {
+    use num_integer::Integer;
+    use num_traits::{Signed, ToPrimitive};
+
+    // `den` is nonzero, so every gcd here is at least 1 and the division is total.
+    let out: [(BigInt, BigInt); 3] = num.map(|mut n| {
+        let mut q = den.clone();
         let g = n.gcd(&q);
         n /= &g;
         q /= &g;
@@ -289,10 +271,10 @@ fn three_planes_int(m: [[num_bigint::BigInt; 4]; 3]) -> Option<MeetPoint> {
         }
         Some(r)
     })();
-    Some(match narrow {
+    match narrow {
         Some(r) => MeetPoint::Narrow(r),
         None => MeetPoint::Wide(out),
-    })
+    }
 }
 
 /// **A plane pushed `t` along its own unit normal**, exactly — `d′ = d − t·|n|`.

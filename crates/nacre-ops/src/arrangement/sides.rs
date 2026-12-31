@@ -98,7 +98,7 @@ pub(super) fn chord_stations(
     #[cfg(debug_assertions)]
     match jd.world_rat(wc) {
         Some(w) => debug_assert_eq!(
-            nacre_exact::point_plane_clearance_rat(&w, &def.origin(), def.r2()),
+            nacre_exact::point_plane_clearance(&w, &def.origin(), def.r2()),
             nacre_exact::Orient::Negative,
             "a recorded pair's plane runs within the radius"
         ),

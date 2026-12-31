@@ -119,7 +119,7 @@ fn the_gate_records_a_wall_the_boss_is_seated_on() {
             .world_rat(c)
             .expect("a named wall class");
         assert_eq!(
-            nacre_exact::point_plane_clearance_rat(
+            nacre_exact::point_plane_clearance(
                 &coeffs,
                 &setup.cyls[ci].def.origin(),
                 &nacre_exact::BigRat::zero()

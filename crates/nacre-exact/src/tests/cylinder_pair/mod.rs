@@ -62,7 +62,7 @@ fn same_point(a: &[NumDef; 3], b: &[NumDef; 3]) -> bool {
 /// `1` the half past it, `2` the ruling opposite, `3` the other half.
 fn sector(p: &[NumDef; 3], c: &CylinderRat) -> u8 {
     let m = c.dir().map(NumDef::from);
-    let e1 = crate::off_axis_scaled_rat(&c.ref_dir(), &c.dir())
+    let e1 = crate::off_axis_scaled(&c.ref_dir(), &c.dir())
         .expect("small numbers")
         .map(NumDef::from);
     let e2 = cross_n(&m, &e1);
@@ -100,7 +100,7 @@ fn follows(p: &[NumDef; 3], q: &[NumDef; 3], c: &CylinderRat) -> bool {
 /// origin, `w·eᵢ` are `E₁a` and `E₂b`.
 fn is_on_ruling(p: &[NumDef; 3], ruling: &Ruling, c: &CylinderRat) -> bool {
     let m = c.dir().map(NumDef::from);
-    let e1 = crate::off_axis_scaled_rat(&c.ref_dir(), &c.dir())
+    let e1 = crate::off_axis_scaled(&c.ref_dir(), &c.dir())
         .expect("small numbers")
         .map(NumDef::from);
     let e2 = cross_n(&m, &e1);

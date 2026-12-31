@@ -16,7 +16,7 @@
 nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre` 크레이트는 파사드(재수출 전용)
 ├── nacre-store      # typed-index 저장소: Store<T>/Handle<T> (기하·위상 무지, nacre-* 의존 없음)
 ├── nacre-math       # 자체 선형대수: Point<D>·Vector<D> (nacre-* 의존 없음)
-├── nacre-exact      # 유리수·정수로 정확히 답할 수 있는 모든 것: Rat·Angle·Isometry·PlaneName·CylinderDef·CylinderRat·QuadVal·QuadRoot·NumDef·정확 술어 (nacre-* 의존 없음)
+├── nacre-exact      # 유리수·정수로 정확히 답할 수 있는 모든 것: Rat·Angle·Isometry·PlaneName·CylinderDef·Cylinder<N>·QuadVal·QuadRoot·NumDef·정확 술어 (nacre-* 의존 없음)
 ├── nacre-predicates # f64 입력의 exact 부호 술어(indirect predicates); geometry-predicates 위·standalone (nacre-* 의존 없음)
 ├── nacre-judge      # 정확히 답할 수 없는 회전 좌표의 부호 판정(CIP): f64 필터→상승→«증명 또는 미결»
 │                    #   kernel(WitnessPoint) + predicate(질의를 이름 경로나 kernel 로 보내는 라우터)
@@ -49,7 +49,7 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
 - **외부 의존.** exact 유리수는 손수 짓지 않는다 — 손수 지은 유리수의 버그는 exactness 목표를 훼손한다. `nacre-exact` 는 `num-rational`(+`num-traits`·`num-bigint`·`num-integer`)과 `astro-float` 를 쓴다(MIT/Apache·순수 Rust; 그 매니페스트의 주석).
 - **라이선스.** 커널은 MIT/Apache-2.0 듀얼이다(Manifold(Apache-2.0) 알고리즘 차용과 호환). indirect predicates 의 참고처는 논문(Attene 2020, arXiv 2105.09772; Shewchuk 1997; Lévy PCK)과 `geometry-predicates` 소스로 한정하고, LGPL 인 참조 구현(Attene·CGAL 대수 커널·libpoly)의 소스는 **작성 중 열람 금지 / 완성 후 실행 대조만 허용**이고, 곡면 참고처(QI·CGAL Spherical Kernel)는 소스를 열람조차 하지 않는다 — 「마일스톤 사다리」의 indirect predicates 문단, 「참고 논문과 라이선스 규율」. OCCT 는 overview 「OCCT / 외부 코드 규칙」.
 
-**어느 크레이트에 두나 — 축은 «주제»가 아니라 «정확성»이다.** 「유도된 값 + 그 산술」(유리수·정수로 정확히 답하는 값·이름·술어, 그리고 ℚ 밖이되 정확한 `QuadVal = a + b√c` 와 식으로 진술한 수 `NumDef`) → `nacre-exact`, 그 f64 실현 → `nacre-geom`, 「아레나 항목의 진실」 → `nacre-topo`. 주제로 그린 지도(「숫자·기하·위상」)는 경계를 설명하지 못한다 — `nacre-exact` 에는 기하의 이름과 술어(`cylinders_nested`·`SeamOrder`·`PlaneName`·`CylinderRat`)가 든다. 이것을 강제하는 것은 취향이 아니라 의존 그래프다 — **`nacre-judge` 는 `nacre-topo` 에 의존하지 않으므로** 판정이 쓰는 타입은 topo 아래에 있어야 한다(`PlaneName`·`CylinderRat`·`QuadRoot` 가 topo·ops 가 아니라 exact 에 사는 이유 — topo 는 `CylinderDef`·`CylinderRat` 를 재수출한다).
+**어느 크레이트에 두나 — 축은 «주제»가 아니라 «정확성»이다.** 「유도된 값 + 그 산술」(유리수·정수로 정확히 답하는 값·이름·술어, 그리고 ℚ 밖이되 정확한 `QuadVal = a + b√c` 와 식으로 진술한 수 `NumDef`) → `nacre-exact`, 그 f64 실현 → `nacre-geom`, 「아레나 항목의 진실」 → `nacre-topo`. 주제로 그린 지도(「숫자·기하·위상」)는 경계를 설명하지 못한다 — `nacre-exact` 에는 기하의 이름과 술어(`cylinders_nested`·`PlaneName`)가 든다. 이것을 강제하는 것은 취향이 아니라 의존 그래프다 — **`nacre-judge` 는 `nacre-topo` 에 의존하지 않으므로** 판정이 쓰는 타입은 topo 아래에 있어야 한다(`PlaneName`·`CylinderRat` 가 topo·ops 가 아니라 exact 에 사는 이유 — topo 는 `CylinderDef`·`CylinderRat` 를 재수출한다).
 - `nacre-exact` 와 `nacre-predicates` 는 입력의 수로 갈린다: 유리수·정수 위의 값과 술어는 exact, f64 좌표 위의 적응 부호 술어는 predicates 다(exact 의 정수 부호 술어는 predicates 의 f64 쌍둥이와 dev 에서 차등 시험된다). 정확히 답할 수 없는 회전 좌표의 부호는 `nacre-judge` — predicates 의 toleranced 쌍둥이다(「CIP — 허용오차 부호 술어」).
 - 견고성이 첨예한 코드는 한 모듈에 있지 않다: f64 닫힌 꼴 교차와 직선 링 술어는 `nacre-geom::intersect`, 호가 낀 링은 `nacre-geom::mixed`, 부호는 위 셋, 셀의 내/외는 `nacre-ops::nesting` 이다. 어디서든 판정(부호)은 좌표가 아니라 정의로 한다(overview 「정밀도 인프라」).
 - 크레이트를 나눌지는 「한쪽만 쓰는 소비자가 있는가」로 잰다.
@@ -153,7 +153,8 @@ nacre/                    # 워크스페이스(crates/ 아래). 최상위 `nacre
    자라지 않으므로, 넓은 그릇이 필요한 자리는 저장이 아니라 계산이다.
    **답이 부호인 물음은 부호 함수가 답한다**(`dot_sign_rat`·`plane_side_rat`·`turn_sign_rat`·`parallel_rat`·
    `orient2d_rat` — 넘치지 않는다). checked `dot_rat`·`cross3_rat` 은 값을 쓰는 곳에서만 부른다(`vec_arith.rs` 의 스캔).
-   근호·다항식의 근이 낀 수의 부호도 한 함수가 답한다(`NumDef::sign` — 「해석 곡면 판정」).
+   근호·다항식의 근이 낀 수의 부호도 한 함수가 답한다(`NumDef::sign`).
+   **답은 수의 종류에 달리지 않는다** — 커널은 몸통 하나(`Num`)이고 같음은 값의 같음이다.
 
 
 ### 수의 이름 — 접미사는 결과가 어떤 수이고 얼마나 믿을 수 있는지를 말한다
@@ -1877,7 +1878,7 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
     통과한다. 다른 기록과의 교선은 단면 클래스와 같이 정산하고, 단면 클래스와 공유하는 접선은 `GrazeLine` 으로 기록해
     이름 표가 묶는다(`Aliases::record_graze_line`; 범위 밖의 점은 묶지 않는다 — 「가지 말 것」). 이름 있는 짝은 거절하고,
     그 거절이 막는 결함보다 넓다는 측정은 `cylinder_gate` 본문의 그 자리.
-- **게이트의 «기록»이 열고 배열은 기록만 믿는다.** `point_plane_clearance_rat` 한 호출의 삼분법이 생성기의 세 답(무기록 ·
+- **게이트의 «기록»이 열고 배열은 기록만 믿는다.** `point_plane_clearance` 한 호출의 삼분법이 생성기의 세 답(무기록 ·
   `CylRecord::Cuts` · `CylRecord::Touches`)이고, 기록 집합은 증명 캐시라 배열의 독자는 전제를 `debug_assert` 로 든다.
   **접선을 절단으로 기록하지 않는다** — 절단의 명제(「평면이 반지름 안쪽을 지난다」)가 거짓이 된다(`class_meet` 본문,
   `Tangency` doc). 면이 닿지 않아도 클래스가 옆면을 자르면 기록하는 까닭은 `class_meet` 본문. 캡이 상대 재료 안에 앉는

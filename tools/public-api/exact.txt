@@ -19,6 +19,14 @@ function exact::BigRat::narrow
 function exact::BigRat::numer
 function exact::BigRat::square_of
 function exact::BigRat::zero
+function exact::Cylinder::dir
+function exact::Cylinder::new
+function exact::Cylinder::origin
+function exact::Cylinder::r2
+function exact::Cylinder::radius_f64
+function exact::Cylinder::radius_rat
+function exact::Cylinder::ref_dir
+function exact::Cylinder::same_surface
 function exact::CylinderDef::dir
 function exact::CylinderDef::new
 function exact::CylinderDef::origin
@@ -26,14 +34,6 @@ function exact::CylinderDef::r2
 function exact::CylinderDef::radius_f64
 function exact::CylinderDef::ref_dir
 function exact::CylinderDef::same_surface
-function exact::CylinderRat::dir
-function exact::CylinderRat::new
-function exact::CylinderRat::origin
-function exact::CylinderRat::r2
-function exact::CylinderRat::radius_f64
-function exact::CylinderRat::radius_rat
-function exact::CylinderRat::ref_dir
-function exact::CylinderRat::same_surface
 function exact::Isometry::dir_approx
 function exact::Isometry::dir_rat
 function exact::Isometry::is_exact
@@ -84,8 +84,8 @@ function exact::orient2d_rat
 impl Clone for exact::Angle
 impl Clone for exact::Axis
 impl Clone for exact::BigRat
+impl Clone for exact::Cylinder<N>
 impl Clone for exact::CylinderDef
-impl Clone for exact::CylinderRat
 impl Clone for exact::Isometry
 impl Clone for exact::Mag
 impl Clone for exact::NumDef
@@ -103,8 +103,8 @@ impl Copy for exact::Rotation
 impl Debug for exact::Angle
 impl Debug for exact::Axis
 impl Debug for exact::BigRat
+impl Debug for exact::Cylinder<N>
 impl Debug for exact::CylinderDef
-impl Debug for exact::CylinderRat
 impl Debug for exact::Isometry
 impl Debug for exact::Mag
 impl Debug for exact::NumDef
@@ -115,20 +115,20 @@ impl Debug for exact::Rotation
 impl Eq for exact::Angle
 impl Eq for exact::Axis
 impl Eq for exact::BigRat
+impl Eq for exact::Cylinder<exact::Rat>
 impl Eq for exact::CylinderDef
-impl Eq for exact::CylinderRat
 impl Eq for exact::Orient
 impl Eq for exact::PlaneName
 impl Eq for exact::Rat
-impl From<&exact::CylinderRat> for exact::CylinderDef
-impl From<exact::CylinderRat> for exact::CylinderDef
+impl From<&exact::Cylinder<exact::Rat>> for exact::CylinderDef
+impl From<exact::Cylinder<exact::Rat>> for exact::CylinderDef
 impl From<exact::Rat> for exact::BigRat
 impl From<exact::Rat> for exact::NumDef
 impl Hash for exact::Angle
 impl Hash for exact::Axis
 impl Hash for exact::BigRat
+impl Hash for exact::Cylinder<exact::Rat>
 impl Hash for exact::CylinderDef
-impl Hash for exact::CylinderRat
 impl Hash for exact::PlaneName
 impl Hash for exact::Rat
 impl Ord for exact::BigRat
@@ -136,8 +136,8 @@ impl Ord for exact::Rat
 impl PartialEq for exact::Angle
 impl PartialEq for exact::Axis
 impl PartialEq for exact::BigRat
+impl PartialEq for exact::Cylinder<exact::Rat>
 impl PartialEq for exact::CylinderDef
-impl PartialEq for exact::CylinderRat
 impl PartialEq for exact::Isometry
 impl PartialEq for exact::Mag
 impl PartialEq for exact::Orient
@@ -149,17 +149,18 @@ impl PartialOrd for exact::Rat
 impl StructuralPartialEq for exact::Angle
 impl StructuralPartialEq for exact::Axis
 impl StructuralPartialEq for exact::BigRat
-impl StructuralPartialEq for exact::CylinderRat
 impl StructuralPartialEq for exact::Isometry
 impl StructuralPartialEq for exact::Mag
 impl StructuralPartialEq for exact::Orient
 impl StructuralPartialEq for exact::PlaneName
 impl StructuralPartialEq for exact::Rat
 impl StructuralPartialEq for exact::Rotation
+impl exact::Num for exact::NumDef
+impl exact::Num for exact::Rat
 struct exact::Angle
 struct exact::BigRat
+struct exact::Cylinder
 struct exact::CylinderDef
-struct exact::CylinderRat
 struct exact::Isometry
 struct exact::Mag
 struct exact::NumDef
@@ -172,6 +173,8 @@ struct_field exact::PlaneName::Wide::0
 struct_field exact::Rotation::angle
 struct_field exact::Rotation::axis
 struct_field exact::Rotation::pivot
+trait exact::Num
+type_alias exact::CylinderRat
 use exact::num_bigint = num_bigint
 variant exact::Axis::X
 variant exact::Axis::Y

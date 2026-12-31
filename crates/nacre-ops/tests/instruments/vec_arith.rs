@@ -959,12 +959,6 @@ const SPELLING_ALLOWED: &[(&str, usize, &str)] = &[
         "the home: `big_orient`, which `big_sign` reads",
     ),
     (
-        "nacre-exact/src/quad.rs",
-        2,
-        "`root_sum_side`'s ladder and `cylinders_nested`'s answer a comparison of radicals, not a \
-         sign spelled before",
-    ),
-    (
         "nacre-judge/src/kernel/frame3/det3.rs",
         1,
         "`chain_parity` turns a count's parity into `±1`, not a value's sign",

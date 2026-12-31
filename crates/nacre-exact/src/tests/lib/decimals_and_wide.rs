@@ -459,7 +459,7 @@ proptest! {
         // vector* — the shape of a test that measures nothing.)
         prop_assert_eq!(parallel_rat(&a, &b), parallel_rat(&b, &a));
         let three = Rat::from_int(3);
-        let scaled: Option<Vec<Rat>> = a.iter().map(|c| c.checked_mul(three)).collect();
+        let scaled: Option<Vec<Rat>> = a.iter().map(|c| (*c).checked_mul(three)).collect();
         if let Some(s) = scaled {
             let s = [s[0], s[1], s[2]];
             prop_assert_eq!(parallel_rat(&s, &b), parallel_rat(&a, &b), "scale-invariance");
@@ -515,7 +515,7 @@ proptest! {
             })
         })();
         if let Some(want) = truth {
-            prop_assert_eq!(point_plane_clearance_rat(&coeffs, &p, &BigRat::square_of(r)), want,
+            prop_assert_eq!(point_plane_clearance(&coeffs, &p, &BigRat::square_of(r)), want,
                 "coeffs {:?} p {:?} r {:?}", coeffs, p, r);
         }
     }

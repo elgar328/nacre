@@ -104,7 +104,7 @@ pub(crate) fn trace_band(
     if class_carries_circle(&n, &m) {
         return Some([t, t]);
     }
-    let nperp = nacre_exact::off_axis_rat(&n, &m)?;
+    let nperp = nacre_exact::off_axis(&n, &m)?;
     let nm = nacre_exact::dot_rat(&n, &m)?;
     let nm2 = nm.checked_mul(nm)?;
     let delta2 = def
@@ -296,9 +296,9 @@ fn pair_band(
     other: &nacre_topo::CylinderRat,
     def: &nacre_topo::CylinderRat,
 ) -> Option<[nacre_exact::Rat; 2]> {
-    use nacre_exact::{Rat, dot_rat, off_axis_rat, sqrt_upper_rat};
+    use nacre_exact::{Rat, dot_rat, off_axis, sqrt_upper_rat};
     let (d, m) = (other.dir(), def.dir());
-    let (n, e) = (off_axis_rat(&m, &d)?, off_axis_rat(&d, &m)?);
+    let (n, e) = (off_axis(&m, &d)?, off_axis(&d, &m)?);
     let (zero, one) = (Rat::from_int(0), Rat::from_int(1));
     let inverse = |x: Rat| Rat::new(x.denom(), x.numer());
     let (mm, md) = (dot_rat(&m, &m)?, dot_rat(&m, &d)?);
@@ -538,7 +538,7 @@ fn rim_radial(
     let (o, m) = (def.origin(), def.dir());
     let centre = nacre_exact::axis_plane_meet(cap, &o, &m)?;
     let at = line.point_at(s.as_rat()?)?;
-    nacre_exact::off_axis_rat(&nacre_exact::vec_sub_rat(&at, &centre)?, &m)
+    nacre_exact::off_axis(&nacre_exact::vec_sub_rat(&at, &centre)?, &m)
 }
 
 /// **Where a lateral face lies on each side of one ruling** — `[ccw, cw]`: closed pieces in the axis
@@ -571,7 +571,7 @@ pub(super) fn lateral_sides_on_ruling(
     let own_ccw = [true, false].map(|ccw| ccw != axes_oppose(&stated.dir(), &m));
     // The ruling's point at the height of the axis's origin.
     let g = (|| {
-        let x = nacre_exact::off_axis_rat(&nacre_exact::vec_sub_rat(foot, &o)?, &m)?;
+        let x = nacre_exact::off_axis(&nacre_exact::vec_sub_rat(foot, &o)?, &m)?;
         nacre_exact::vec_add_rat(&o, &x)
     })()
     .ok_or(width)?;
@@ -718,7 +718,7 @@ pub(super) fn arc_extent(
     use nacre_exact::Rat;
     let zero = Rat::from_int(0);
     // `d⊥`, `d` off the axis: the direction of the radial term's peak.
-    let dperp = nacre_exact::off_axis_rat(d, axis)?;
+    let dperp = nacre_exact::off_axis(d, axis)?;
     let dperp2 = nacre_exact::dot_rat(&dperp, &dperp)?;
     // The radial peak `ρ² = r²|d⊥|²`, formed only by a side that reaches it: a wide square (`r2`
     // past `Rat`) declines there, and an end an arc stops at — or one direction — needs no radius.

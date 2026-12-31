@@ -254,7 +254,7 @@ pub(crate) enum Theta {
 
 impl Theta {
     /// **The angle of the line along the axis through `p`**, a point on the cylinder `(o, m)` —
-    /// `p − o` off the axis ([`nacre_exact::off_axis_rat`]). A «not apart» answer leans on its
+    /// `p − o` off the axis ([`nacre_exact::off_axis`]). A «not apart» answer leans on its
     /// length being the radius, so `p` is on the cylinder; an «apart» proof holds for any `p`, the
     /// line's own reach along it being exact. `None` is `Rat` overflow.
     pub(crate) fn at_line(
@@ -263,7 +263,7 @@ impl Theta {
         m: &[nacre_exact::Rat; 3],
     ) -> Option<Self> {
         let w = nacre_exact::vec_sub_rat(p, o)?;
-        Some(Self::At(nacre_exact::off_axis_rat(&w, m)?))
+        Some(Self::At(nacre_exact::off_axis(&w, m)?))
     }
 }
 

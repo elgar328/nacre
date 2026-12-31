@@ -78,6 +78,7 @@ pub use orient::*;
 pub use plane_name::*;
 pub use rat::*;
 pub use realize::*;
+pub use scalar::Num;
 pub use sqrt::*;
 pub use winding::*;
 
