@@ -1903,3 +1903,78 @@ fn a_wall_turned_about_the_axis_grazing_the_cylinder_is_read_before_its_turn() {
     score(&ab, false);
     score(&ba, true);
 }
+
+/// A block with a rod in its wall, the rod's surface running on along the block's edge to the corner
+/// `(3, 4, 1.5)`, and a box turned 45° about `z` through that corner.
+fn rod_in_a_wall_and_a_turned_box(m: &mut Model) -> (Handle<Solid>, Handle<Solid>) {
+    let foot = Point3::from_array([-9.0, 2.0, 0.0]);
+    let along = Vector3::from_array([1.0, 0.0, 0.0]);
+    let rod = crate::fixtures::cylinder(m, foot, along, 2.5, 6.0).solid;
+    let block = cuboid(m, [-4.0, 4.0, -5.5], [3.0, 11.0, 1.5]);
+    let b = cuboid(m, [2.0, 2.0, 0.5], [4.0, 3.7, 2.5]);
+    let b = turn(m, b, Axis::Z, 45, [3, 4, 0]);
+    (op(m, BoolKind::Fuse, block, rod), b)
+}
+
+/// **A corner on a rod's surface past the rod's faces is on its own side of a turned wall, not on
+/// the rod's** ([`rod_in_a_wall_and_a_turned_box`]). The gate proves the rod's faces beside all four
+/// turned walls, and the corner is on the other side of two of them. The block and the box share
+/// nothing.
+#[test]
+fn a_corner_past_a_rods_faces_is_on_its_own_side_of_a_turned_wall() {
+    let bar = 37.5 * std::f64::consts::PI;
+    let block = 343.0 + bar - (6.25 * 0.8f64.acos() - 3.0);
+    let tool = 6.8;
+    let fam = |cut| Family {
+        name: "a rod in a block's wall, a turned box about the corner its surface runs out to",
+        build: rod_in_a_wall_and_a_turned_box,
+        gate: Ok((4, 0, 0, 0)),
+        want: [Built(2, block + tool), Built(1, cut), Built(0, 0.0)],
+    };
+    score(&[fam(block)], false);
+    score(&[fam(tool)], true);
+}
+
+/// **[`side_of`](crate::combinatorics::side_of) reads a point by its own place**: every pierce name
+/// two stated classes give the rod of [`rod_in_a_wall_and_a_turned_box`] is asked its side of the
+/// turned walls, against the point's coordinates and the wall's witness triangle in `f64`. Some of
+/// the points are past the rod's faces, on the other side from them.
+#[test]
+fn a_point_of_a_cylinder_is_sided_by_its_own_place() {
+    use crate::combinatorics::{NodeId, QuadRoot, pierce_point, side_of};
+    let mut m = Model::new();
+    let (a, b) = rod_in_a_wall_and_a_turned_box(&mut m);
+    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
+    let (stated, turned): (Vec<usize>, Vec<usize>) =
+        (0..setup.geom.len()).partition(|&c| jd.world_rat(c).is_some());
+    assert_eq!(turned.len(), 4, "the turned walls");
+    let mut names = Vec::new();
+    for (i, &p) in stated.iter().enumerate() {
+        for &q in &stated[i + 1..] {
+            names.extend([QuadRoot::Lo, QuadRoot::Hi].map(|r| NodeId::pierce(p, q, 0, r)));
+        }
+    }
+    let (mut asked, mut past) = (0, 0);
+    for n in names {
+        let Some(at) = pierce_point(&jd, 0, &setup.cyls[0].def, n) else {
+            continue;
+        };
+        for &w in &turned {
+            let [o, u, v] = [0, 1, 2].map(|i| setup.geom[w].tri_pt3[i].coord_approx());
+            let [u, v, d] = [u, v, at].map(|p| Vector3::from_array([0, 1, 2].map(|i| p[i] - o[i])));
+            let far = u.cross(v).dot(d);
+            if far.abs() < 1e-6 {
+                continue;
+            }
+            let side = side_of(&jd, &setup.cyls, n, w);
+            assert_eq!(side, Some(if far > 0.0 { 1 } else { -1 }), "{n:?} of {w}");
+            asked += 1;
+            past += usize::from(setup.cyls[0].beside(w) != side);
+        }
+    }
+    assert!(
+        asked > 0 && past > 0,
+        "{asked} asked, {past} past the faces"
+    );
+}

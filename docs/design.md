@@ -1858,12 +1858,12 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
 
 - **세계 서술이 없는 클래스(돌린 벽)는 말 없는 기록으로만 통과한다**(`Silence`, 묻는 순서는 `class_meet` doc). 먼저
   «원통 전체가 한쪽인가»를 묻는다(`nameless_stance` — 증인 둘, 돌리기 전 틀의 정확한 물음; 쪽은 `WorkingPlane::misses` 한
-  곳에서 만들고, 한 원통의 옆면은 함께 묻는다 — `WorkingCyl::clear_of`). 쪽은 더 강한 증명이라 `Apart` 보다 먼저 묻고
-  기록해, 그 원통의 관통점·호의 쪽을 구간 판 대신 그 기록이 답한다. 기록(`WorkingCyl::records` — `is_silent`·`beside`)을
+  곳에서 만들고, 한 원통의 옆면은 함께 묻는다 — `WorkingCyl::clear_of`). 쪽은 더 강한 증명이라 `Apart` 보다 먼저 묻고,
+  옆면과 호의 쪽은 구간 대신 그 기록이 답한다. 기록(`WorkingCyl::records` — `is_silent`·`beside`)을
   읽는 자리는 원 싣기(`circle_on_class`), 현(`chord_stations`), 선분과 원·룰링의 교차(`split_circles`·`split_rulings`),
-  원판과 꼭짓점의 포함(`nesting`), 광선(`curved_count`·좌표 도로)이다. 상자는 그런 클래스가 있을 때만 짓는다.
-  - `Silence::Beside` — 관통점·호를 그 평면에 대해 세우는 자리가 계수 없이 기록된 쪽을 읽는다(`side_of`, `PierceAt`,
-    `arc_crossings_of` 의 doc).
+  원판과 꼭짓점의 포함(`nesting`), 광선(`curved_count`·좌표 도로)이다.
+  - `Silence::Beside` — 옆면의 호를 그 평면에 대해 세우는 자리가 계수 없이 기록된 쪽을 읽는다(`arc_crossings_of` 의
+    doc). 점은 아니다: 면에서 먼 곡면 위의 점은 반대쪽일 수 있어 제 자리로 읽는다(`side_of`).
   - `Silence::Apart` — 면이 옆면 상자와 떨어지고(`faces_apart`) 원통이 남긴 것이 통째로 사라지면(`rims_of`)
     그 클래스 위에서 원통을 구멍을 메운 / 보스를 걷어낸 단면으로 읽고, 다른 기록이 있어도 선다. 논증·측정과 다른 기록과의
     교선을 묻지 않는 위험은 `Silence::Apart` doc 과 `cylinder_gate` 본문.

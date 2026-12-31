@@ -175,7 +175,7 @@ pub(crate) fn end_on_line(
 /// neighbour across the edge does not.
 ///
 /// Each plane answers as [`side_of`]'s pierce arm does, the point solved once per node into
-/// `points` ([`PierceAt`]) — the subdivision asks one point against many lines. A zero is proved
+/// `points` ([`PiercePoint`]) — the subdivision asks one point against many lines. A zero is proved
 /// exactly or by the name; a side read off intervals ([`PiercePoint::side`] says where it reads
 /// one) is a sign or nothing, never a zero. So where one side is unproved and the other is no
 /// proved nonzero the point is not known to be on the line (`None`), and the caller leaves the edge
@@ -183,7 +183,7 @@ pub(crate) fn end_on_line(
 pub(crate) fn pierce_on_line(
     jd: &Judge<'_, WorkingPlane>,
     cyls: &[crate::planes::WorkingCyl],
-    points: &mut HashMap<NodeId, Option<Box<PierceAt>>>,
+    points: &mut HashMap<NodeId, Option<Box<PiercePoint>>>,
     n: NodeId,
     a: usize,
     b: usize,
@@ -205,7 +205,7 @@ pub(crate) fn pierce_on_line(
         .entry(n)
         .or_insert_with(|| {
             let (_, cyl, _) = pierce_name(n)?;
-            PierceAt::of(jd, cyls.get(cyl)?, cyl, n)
+            pierce_meet(jd, cyl, &cyls.get(cyl)?.def, n).map(Box::new)
         })
         .as_deref()?;
     match (at.side(jd, a), at.side(jd, b)) {
@@ -352,43 +352,7 @@ pub(crate) enum OnLine {
     /// path is a plane pin. Unboxed it moved `split_at_crossings` from 23.2% of a rotated fold to
     /// 28.2%, and 12.1% of an axis-aligned one to 19.0% — with the *same trip counts*, so the cost
     /// was the width and nothing else. One allocation on the cold road buys that back.
-    Pierce { name: NodeId, at: Box<PierceAt> },
-}
-
-/// **What a pierce point carries to be ordered** — the cold payload of [`OnLine::Pierce`] and
-/// [`Located::Pierce`].
-pub(crate) struct PierceAt {
-    /// The meet line of the name's two planes and the root along it.
-    pub(crate) meet: PiercePoint,
-    /// The classes the gate proved the point's whole cylinder beside, with the side
-    /// ([`crate::planes::WorkingCyl::beside`]) — the side of such a class this point lies on, which
-    /// its coefficients cannot say: the class has no world statement. Empty, and unallocated,
-    /// unless the boolean has one.
-    pub(crate) beside: Vec<(usize, i8)>,
-}
-
-impl PierceAt {
-    fn of(
-        jd: &Judge<'_, WorkingPlane>,
-        cy: &crate::planes::WorkingCyl,
-        cyl: usize,
-        name: NodeId,
-    ) -> Option<Box<PierceAt>> {
-        Some(Box::new(PierceAt {
-            meet: pierce_meet(jd, cyl, &cy.def, name)?,
-            beside: cy.beside_all().collect(),
-        }))
-    }
-
-    /// The side of plane `q` this point lies on, in [`side_of`]'s convention — the gate's record
-    /// where it holds one, else `q`'s statement ([`PiercePoint::side`]); one reading, as `side_of`'s
-    /// pierce arm makes it.
-    fn side(&self, jd: &Judge<'_, WorkingPlane>, q: usize) -> Option<i8> {
-        match self.beside.iter().find(|&&(c, _)| c == q) {
-            Some(&(_, side)) => Some(side),
-            None => self.meet.side(jd, q),
-        }
-    }
+    Pierce { name: NodeId, at: Box<PiercePoint> },
 }
 
 /// A point in the form a comparison's **first** argument needs: an [`OnLine`] plus the Cramer
@@ -413,7 +377,7 @@ pub(crate) enum Located<'a> {
     },
     Pierce {
         name: NodeId,
-        at: Box<PierceAt>,
+        at: Box<PiercePoint>,
     },
 }
 
@@ -563,7 +527,7 @@ fn pierce_on(
     name: NodeId,
     p: usize,
     q: usize,
-) -> Option<Box<PierceAt>> {
+) -> Option<Box<PiercePoint>> {
     // A `match` and not a fallback: a further variant must light this up rather than
     // fall in with the three-plane one (`winding`'s `coord_key` states the rule).
     let stated = match name.kind() {
@@ -576,7 +540,7 @@ fn pierce_on(
         "{stated:?} is not on {p} ∩ {q}"
     );
     let (_, cyl, _) = pierce_name(stated)?;
-    PierceAt::of(jd, cyls.get(cyl)?, cyl, stated)
+    pierce_meet(jd, cyl, &cyls.get(cyl)?.def, stated).map(Box::new)
 }
 
 /// Put a point into the **first**-argument form — an [`on_line`] with the Cramer handle beside it.
@@ -660,11 +624,11 @@ fn order_located_quad(
             return Some(-at.side(jd, *pin)? * dir_sign(jd, p, q, *pin));
         }
         (Located::Pierce { at: a1, .. }, OnLine::Pierce { at: a2, .. }) => {
-            match (a1.meet.exact(), a2.meet.exact()) {
-                (Some(m1), Some(m2)) => (m1, m2, (&a1.meet, &a2.meet)),
+            match (a1.exact(), a2.exact()) {
+                (Some(m1), Some(m2)) => (m1, m2, (a1, a2)),
                 // A point with no exact meet is ordered by its interval box along the line's
                 // stored direction — the same `sign((a − b)·d)` the exact arm reads per axis.
-                _ => return jd.line_order(p, q, &a1.meet, &a2.meet),
+                _ => return jd.line_order(p, q, a1, a2),
             }
         }
     };

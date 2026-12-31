@@ -63,7 +63,7 @@ pub(crate) fn name_result_vertices(
         // Per line and node, whether it holds the node; per node, its solved point — one point is
         // asked against every line its faces' edges ride.
         let mut on_line: HashMap<([usize; 2], NodeId), bool> = HashMap::new();
-        let mut points: HashMap<NodeId, Option<Box<combinatorics::PierceAt>>> = HashMap::new();
+        let mut points: HashMap<NodeId, Option<Box<combinatorics::PiercePoint>>> = HashMap::new();
         let mut v = faces.to_vec();
         for lf in &mut v {
             let ClassIx::Plane(own) = lf.surf else {

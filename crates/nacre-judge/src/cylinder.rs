@@ -222,6 +222,24 @@ impl<W: PlaneWitness> Judge<'_, W> {
         })
     }
 
+    /// The side of plane `q` the stated point `at` lies on, in the convention of
+    /// [`Self::orient3d`], as a pierce point is read ([`PiercePoint::side`]): exactly from `q`'s
+    /// narrow world statement, off interval boxes where `q` has no world name, and `None` where the
+    /// boxes do not part the two or the name is wide.
+    pub fn stated_side(&self, q: usize, at: &[nacre_exact::NumDef; 3]) -> Option<i8> {
+        if let Some(w) = self.world_rat(q) {
+            let side = nacre_exact::plane_side_stated(&w, at);
+            return Some(self.outward_fix(q)? * side.signum());
+        }
+        if self.planes[q].world_name().is_some() {
+            return None;
+        }
+        let prec = self.standard.prec;
+        let at = nacre_exact::NumDef::hp_all(at, prec)?;
+        let [n @ .., d] = &self.outward_hp(q, prec);
+        sign_i8(&nacre_exact::dot3_hp(n, at.first_chunk()?, prec).add(d, prec))
+    }
+
     /// Plane `k` facing **outward** (`n_out = frame_sign · n_P`, the frame `orient3d` answers in)
     /// as an interval — exactly from the world statement where there is one, else the witness
     /// triangle, which runs outward by construction.

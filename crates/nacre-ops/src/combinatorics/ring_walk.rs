@@ -1,13 +1,5 @@
 use super::*;
 
-/// [`side_of`] at a point of two cylinders' curve — out of line: `side_of` is every ring's inner read.
-#[cold]
-#[inline(never)]
-fn pair_point_side(jd: &Judge<'_, WorkingPlane>, n: NodeId, q: usize) -> Option<i8> {
-    let side = nacre_exact::plane_side_stated(&jd.world_rat(q)?, pair_point_at(jd, n)?);
-    Some(jd.outward_fix(q)? * side.signum())
-}
-
 /// The exact side of plane `q` that the implicit point `t` lies on: `0` means *on* it.
 ///
 /// `+1` is the side the witness triangle's right-hand normal points to — that is `n_out(q)`, the face's
@@ -24,8 +16,10 @@ fn pair_point_side(jd: &Judge<'_, WorkingPlane>, n: NodeId, q: usize) -> Option<
 /// such a class**; multiply by `orient_sign(q)` if that is what you are computing. Reading a sign
 /// *difference* (does this edge cross `W`?) is frame-free and needs no correction.
 /// **A three-plane node reads `orient3d`; a [`NodeKind::Pierce`] reads one `a + b√c` sign** (its arm
-/// below), and a [`NodeKind::PairPoint`] the point as a class states it ([`pair_point_at`]). `None` is a
-/// missing description, which callers turn
+/// below), and a [`NodeKind::PairPoint`] the point as a class states it ([`Judge::stated_side`]).
+/// **Each is the side of the point's own place**: what the gate proved of a cylinder's lateral faces
+/// ([`crate::planes::WorkingCyl::beside`]) says nothing of a point of its surface past them. `None` is
+/// a missing description, which callers turn
 /// into their own vocabulary (the tracer a [`crate::DeclineKind`], the ray caster a reject) —
 /// which is why it is not a reject here.
 ///
@@ -42,28 +36,13 @@ pub(crate) fn side_of(
 ) -> Option<i8> {
     match n.kind() {
         NodeKind::ThreePlane(t) => Some(jd.orient3d(t[0], t[1], t[2], q)),
-        // A class the gate proved beside either cylinder's lateral faces has the point on that side —
-        // the names asked here are ends of edges and points of faces, so on those faces. (A vertex of
-        // the curve off them has a place in the table, and no edge or ring is named by it.)
-        NodeKind::PairPoint { cyls: on, .. } => on
-            .iter()
-            .find_map(|&c| cyls.get(c)?.beside(q))
-            .or_else(|| pair_point_side(jd, n, q)),
+        NodeKind::PairPoint { .. } => jd.stated_side(q, pair_point_at(jd, n)?),
         // **A pierce point's side of a plane is one `a + b√c` sign.** The point is
         // `line.base() + s·line.dir()`, the plane's coefficients are rational, and
-        // `quad::plane_side` is that sign — the same predicate `ruling_side` reads. A class the
-        // gate passed as silent about the cylinder answers from its record. `None` is a missing
-        // description (a class with no world name and no such record, a cylinder with no world
-        // statement), never a shape this cannot answer.
-        NodeKind::Pierce { cyl, .. } => {
-            // A class the gate proved the whole cylinder clear of has the point on the side it
-            // recorded — in this function's convention already, so no bridge applies.
-            let cy = cyls.get(cyl)?;
-            if let Some(side) = cy.beside(q) {
-                return Some(side);
-            }
-            pierce_meet(jd, cyl, &cy.def, n)?.side(jd, q)
-        }
+        // `quad::plane_side` is that sign — the same predicate `ruling_side` reads. `None` is a
+        // missing description (a name with no narrow statement, a box that straddles a class with no
+        // world name, a cylinder with no world statement), never a shape this cannot answer.
+        NodeKind::Pierce { cyl, .. } => pierce_meet(jd, cyl, &cyls.get(cyl)?.def, n)?.side(jd, q),
     }
 }
 

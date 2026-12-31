@@ -1110,9 +1110,9 @@ pub(crate) enum CylRecord {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Silence {
     /// Every lateral face of the cylinder lies strictly on this side of the class's plane — in
-    /// [`crate::combinatorics::side_of`]'s convention ([`WorkingPlane::misses`] mints it). A pierce
-    /// point or an arc of the cylinder is on that side too, so the roads that side such a point
-    /// against the class read it here.
+    /// [`crate::combinatorics::side_of`]'s convention ([`WorkingPlane::misses`] mints it). It is of
+    /// the faces: a point of the surface past them can lie on the other side, so a point is read by
+    /// its own place ([`crate::combinatorics::side_of`]).
     Beside(i8),
     /// The class's plane may cut the cylinder but is not shown to run along its axis within the
     /// radius (it is oblique to the axis, or the intervals and the reading before its turn cannot
@@ -1127,8 +1127,8 @@ pub(crate) enum Silence {
     /// [`Silence::Sectioned`] class.
     ///
     /// Measured over the suite and the kit: of the sites that read such a point on the interval
-    /// road, the two asking a pierce point's side (`PierceAt::side`, the pierce arm of
-    /// [`crate::combinatorics::side_of`]) and the vertex-witness arm of `nesting`'s ring-box question
+    /// road, the two asking a pierce point's side ([`crate::combinatorics::pierce_on_line`], the pierce
+    /// arm of [`crate::combinatorics::side_of`]) and the vertex-witness arm of `nesting`'s ring-box question
     /// answer 0 times, and the coordinate-witness arm (`outside_ring_box`) 28 times — all 28 from
     /// the shape where a filled reading and a true one stand on one cylinder (a bored plate with an
     /// oblique cube fused on, and a box whose wall runs through the bore —
@@ -1244,21 +1244,13 @@ impl WorkingCyl {
         })
     }
 
-    /// Every class the gate proved this whole cylinder beside, with the side.
-    pub(crate) fn beside_all(&self) -> impl Iterator<Item = (usize, i8)> + '_ {
-        self.records.iter().filter_map(|&(c, r)| match r {
-            CylRecord::Silent(Silence::Beside(side)) => Some((c, side)),
-            CylRecord::Silent(Silence::Apart | Silence::Sectioned | Silence::Grazes)
-            | CylRecord::Cuts
-            | CylRecord::Sections
-            | CylRecord::Touches => None,
-        })
-    }
-
-    /// The side of class `wc`'s plane this whole cylinder lies on, when the gate proved one.
+    /// The side of class `wc`'s plane every lateral face of this cylinder lies on, when the gate
+    /// proved one.
     pub(crate) fn beside(&self, wc: usize) -> Option<i8> {
-        self.beside_all()
-            .find_map(|(c, side)| (c == wc).then_some(side))
+        self.records.iter().find_map(|&(c, r)| match r {
+            CylRecord::Silent(Silence::Beside(side)) if c == wc => Some(side),
+            _ => None,
+        })
     }
 }
 
