@@ -55,6 +55,7 @@ mod orient;
 mod plane_name;
 mod rat;
 mod realize;
+mod scalar;
 mod sqrt;
 #[doc(hidden)]
 pub mod turn;

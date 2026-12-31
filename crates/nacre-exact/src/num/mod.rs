@@ -311,9 +311,10 @@ impl NumDef {
     #[allow(clippy::should_implement_trait)]
     pub fn add(&self, o: &NumDef) -> NumDef {
         match (self.as_rat(), o.as_rat()) {
+            // A term that is nought leaves the other as it stands: no fraction is worked out.
+            (Some(a), _) if a.is_zero() => o.clone(),
+            (_, Some(b)) if b.is_zero() => self.clone(),
             (Some(a), Some(b)) => NumDef::rat(BigRat(&a.0 + &b.0)),
-            (Some(a), None) if a.is_zero() => o.clone(),
-            (None, Some(b)) if b.is_zero() => self.clone(),
             _ => NumDef::node(Node::Add(self.clone(), o.clone())),
         }
     }
@@ -321,8 +322,8 @@ impl NumDef {
     #[allow(clippy::should_implement_trait)]
     pub fn sub(&self, o: &NumDef) -> NumDef {
         match (self.as_rat(), o.as_rat()) {
+            (_, Some(b)) if b.is_zero() => self.clone(),
             (Some(a), Some(b)) => NumDef::rat(BigRat(&a.0 - &b.0)),
-            (None, Some(b)) if b.is_zero() => self.clone(),
             _ => NumDef::node(Node::Sub(self.clone(), o.clone())),
         }
     }
@@ -330,11 +331,12 @@ impl NumDef {
     #[allow(clippy::should_implement_trait)]
     pub fn mul(&self, o: &NumDef) -> NumDef {
         match (self.as_rat(), o.as_rat()) {
+            // Nought or one times a number is one of the two as it stands.
+            (Some(a), _) if a.is_zero() => self.clone(),
+            (_, Some(b)) if b.is_zero() => o.clone(),
+            (Some(a), _) if a.0.is_one() => o.clone(),
+            (_, Some(b)) if b.0.is_one() => self.clone(),
             (Some(a), Some(b)) => NumDef::rat(BigRat(&a.0 * &b.0)),
-            (Some(a), None) if a.is_zero() => self.clone(),
-            (None, Some(b)) if b.is_zero() => o.clone(),
-            (Some(a), None) if a.0.is_one() => o.clone(),
-            (None, Some(b)) if b.0.is_one() => self.clone(),
             _ => NumDef::node(Node::Mul(self.clone(), o.clone())),
         }
     }
@@ -508,8 +510,7 @@ pub fn cylinder_radial_side(
 /// exactly — [`crate::quad::plane_side`] for a point whose coordinates are [`NumDef`]s.
 #[doc(hidden)]
 pub fn plane_side(plane: &[Rat; 4], p: &[NumDef; 3]) -> Orient {
-    let [a, b, c, d] = plane.map(NumDef::from);
-    NumDef::dot(&[a, b, c], p).add(&d).sign()
+    crate::scalar::point_side(&plane.map(NumDef::from), p)
 }
 
 /// **Which of `wall`'s rulings of a cylinder a stated point is on**: the sign of
@@ -518,15 +519,9 @@ pub fn plane_side(plane: &[Rat; 4], p: &[NumDef; 3]) -> Orient {
 #[doc(hidden)]
 pub fn ruling_side(wall: &[Rat; 4], c: &crate::CylinderRat, p: &[NumDef; 3]) -> Orient {
     let [n0, n1, n2, _] = wall.map(NumDef::from);
-    let ([m0, m1, m2], o) = (c.dir().map(NumDef::from), c.origin());
-    let minor = |a: &NumDef, b: &NumDef, c: &NumDef, d: &NumDef| a.mul(b).sub(&c.mul(d));
-    let across = [
-        minor(&m1, &n2, &m2, &n1),
-        minor(&m2, &n0, &m0, &n2),
-        minor(&m0, &n1, &m1, &n0),
-    ];
-    let w: [NumDef; 3] = core::array::from_fn(|k| p[k].sub(&NumDef::from(o[k])));
-    NumDef::dot(&across, &w).sign()
+    let (m, o) = (c.dir().map(NumDef::from), c.origin().map(NumDef::from));
+    let w = core::array::from_fn(|k| p[k].sub(&o[k]));
+    crate::scalar::turn_sign(&m, &[n0, n1, n2], &w)
 }
 
 #[cfg(test)]

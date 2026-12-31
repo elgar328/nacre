@@ -70,14 +70,11 @@ pub fn plane_residual_sign(name: &PlaneName, p: [Rat; 3]) -> i8 {
     }
 }
 
-/// **Which side of the plane `c·(x, 1) = 0` the point `p` is on** — the sign of
-/// `c₀·x + c₁·y + c₂·z + c₃`, for coefficients as they come: any scale, any denominators, a name
-/// or a plane nobody canonicalized. [`Orient::Zero`] exactly when `p` is on the plane.
-///
-/// Total: the dot product of `c` with `(p, 1)`, which is [`dot_sign_rat`]'s question.
+/// **Which side of the plane `c·(x, 1) = 0` the point `p` is on**, for coefficients as they come —
+/// `scalar::point_side` over [`Rat`]. Total.
 #[doc(hidden)]
 pub fn plane_side_rat(c: &[Rat; 4], p: &[Rat; 3]) -> Orient {
-    dot_sign_rat(c, &[p[0], p[1], p[2], Rat::from_int(1)])
+    scalar::point_side(c, p)
 }
 
 /// [`plane_residual_sign`]'s unbounded arm — integer coefficients (which both name forms reduce
@@ -93,78 +90,25 @@ fn residual_sign_big(ci: &[num_bigint::BigInt; 4], p: [Rat; 3]) -> i8 {
     big_sign(&res)
 }
 
-/// **Whether two rational directions are parallel** — `a × b = 0`, exactly and always.
-///
-/// The cross is homogeneous in each argument, so each vector's own denominator is a positive
-/// factor of the result and clearing it cannot move the zero test.
-///
-/// **A zero vector is parallel to everything**, this predicate included: `0 × b = 0`. Callers
-/// that mean "these two span a plane" therefore get the answer they want — a zero direction
-/// spans nothing — without a separate zero check.
-///
-/// The checked cross runs first and an overflow falls through to [`parallel_big`] — the shape of
-/// every sign here: the `Rat` road answers the common input at a fraction of the cost of lifting
-/// it.
+/// **Whether two rational directions are parallel** — `scalar::parallel` over [`Rat`]. Total; a zero
+/// vector is parallel to everything.
 #[doc(hidden)]
 pub fn parallel_rat(a: &[Rat; 3], b: &[Rat; 3]) -> bool {
-    match cross3_rat(a, b) {
-        Some(c) => c.iter().all(|v| v.numer() == 0),
-        None => parallel_big(a, b),
-    }
+    scalar::parallel(a, b)
 }
 
-/// [`parallel_rat`]'s unbounded arm, always taken — `pub(crate)` so the differential test can
-/// call it on inputs the `Rat` road answers (as [`orient2d_big`] is).
-pub(crate) fn parallel_big(a: &[Rat; 3], b: &[Rat; 3]) -> bool {
-    use num_traits::Zero;
-    let (x, _) = lift(a);
-    let (y, _) = lift(b);
-    let term = |i: usize, j: usize| &x[i] * &y[j] - &x[j] * &y[i];
-    term(1, 2).is_zero() && term(2, 0).is_zero() && term(0, 1).is_zero()
-}
-
-/// **The sign of `a · b`** for rational arrays of any length, exactly and always —
-/// [`Orient::Zero`] exactly when they are perpendicular.
-///
-/// The checked [`dot_rat`] runs first; an overflow falls through to [`dot_sign_big`], which
-/// cannot overflow. A caller that asks only the sign asks this, not `dot_rat` and a comparison
-/// with zero — that comparison has no answer where the value leaves `i128`.
+/// **The sign of `a · b`** for rational arrays of any length — `scalar::dot_sign` over [`Rat`].
+/// Total: a caller that asks only the sign asks this, not [`dot_rat`] and a comparison with zero.
 #[doc(hidden)]
 pub fn dot_sign_rat<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Orient {
-    match dot_rat(a, b) {
-        Some(d) => d.sign(),
-        None => dot_sign_big(a, b),
-    }
+    scalar::dot_sign(a, b)
 }
 
-/// [`dot_sign_rat`]'s unbounded arm, always taken. Bilinear, so each array's positive denominator
-/// factors out of the answer and the lift's scales are dropped.
-pub(crate) fn dot_sign_big<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Orient {
-    let (x, _) = lift(a);
-    let (y, _) = lift(b);
-    big_orient(&(0..N).map(|i| &x[i] * &y[i]).sum::<num_bigint::BigInt>())
-}
-
-/// **The sign of `(u × v) · m`** — positive when `v` turns counter-clockwise from `u` about `m` by
-/// less than a half turn, [`Orient::Zero`] when the three are coplanar (`u ∥ v` included).
-/// Exactly and always: the checked product first, then [`turn_sign_big`].
+/// **The sign of `(u × v) · m`** — `scalar::turn_sign` over [`Rat`]. Total; [`Orient::Zero`] when the
+/// three are coplanar.
 #[doc(hidden)]
 pub fn turn_sign_rat(u: &[Rat; 3], v: &[Rat; 3], m: &[Rat; 3]) -> Orient {
-    match cross3_rat(u, v).and_then(|c| dot_rat(&c, m)) {
-        Some(t) => t.sign(),
-        None => turn_sign_big(u, v, m),
-    }
-}
-
-/// [`turn_sign_rat`]'s unbounded arm, always taken — the determinant of the three rows, linear in
-/// each, so each row's positive denominator factors out.
-pub(crate) fn turn_sign_big(u: &[Rat; 3], v: &[Rat; 3], m: &[Rat; 3]) -> Orient {
-    let (a, b, c) = (lift(u).0, lift(v).0, lift(m).0);
-    big_orient(&det3_big([
-        [&a[0], &a[1], &a[2]],
-        [&b[0], &b[1], &b[2]],
-        [&c[0], &c[1], &c[2]],
-    ]))
+    scalar::turn_sign(u, v, m)
 }
 
 /// **How a plane stands to a cylinder's axis** — the one relation a plane × cylinder section
@@ -314,91 +258,42 @@ pub fn int_cmp_coord(
     big_sign(&(&na[axis] * &db - &nb[axis] * &da)) * big_sign(&da) * big_sign(&db)
 }
 
-/// `x·y` in checked [`Rat`], for rational arrays of any length — `None` is overflow, which every
-/// reader takes as "not stated".
-///
-/// The terms are added left to right, so a partial sum that leaves `i128` is `None` even when the
-/// whole would fit back in it. The value twin of [`dot_sign_rat`], which answers only the sign and
-/// never overflows. A caller that needs the number takes this and handles the `None`; a caller
-/// that compares it with zero asks the sign instead.
-// The one home of the rational dot product, as the component-wise operations below are theirs:
-// the scan in `nacre-ops/tests/instruments/vec_arith.rs` catches the ordinary spellings of a copy.
+/// `x·y` in checked [`Rat`], for rational arrays of any length — `scalar::dot`; `None` is overflow,
+/// which every reader takes as "not stated".
 #[doc(hidden)]
 pub fn dot_rat<const N: usize>(x: &[Rat; N], y: &[Rat; N]) -> Option<Rat> {
-    let Some(first) = x.first() else {
-        return Some(Rat::from_int(0));
-    };
-    // Starting from the first term saves one `Rat` addition, a gcd.
-    let mut acc = first.checked_mul(y[0])?;
-    for (k, xk) in x.iter().enumerate().skip(1) {
-        acc = acc.checked_add(xk.checked_mul(y[k])?)?;
-    }
-    Some(acc)
+    scalar::dot(x, y)
 }
 
-/// `x × y` in checked [`Rat`] — `None` is overflow.
-///
-/// Exact and in ℚ, so the result is a normal of the plane the two vectors span whenever they are
-/// independent; a zero vector back means they are parallel, which [`parallel_rat`] answers
-/// without the multiplications.
+/// `x × y` in checked [`Rat`] — `scalar::cross3`; `None` is overflow.
 #[doc(hidden)]
 pub fn cross3_rat(x: &[Rat; 3], y: &[Rat; 3]) -> Option<[Rat; 3]> {
-    Some([
-        x[1].checked_mul(y[2])?
-            .checked_sub(x[2].checked_mul(y[1])?)?,
-        x[2].checked_mul(y[0])?
-            .checked_sub(x[0].checked_mul(y[2])?)?,
-        x[0].checked_mul(y[1])?
-            .checked_sub(x[1].checked_mul(y[0])?)?,
-    ])
+    scalar::cross3(x, y)
 }
 
-// The component-wise arithmetic of rational arrays has this one home, and the bodies below are the
-// only spelled-out copies `nacre-ops/tests/instruments/vec_arith.rs` allows. Any length — the
-// operations do not care how many components there are, and a rule with a dimension in it would be
-// one with a count.
-
-/// `a + b` component-wise in checked [`Rat`] — `None` when any component overflows.
+/// `a + b` component-wise in checked [`Rat`] — `scalar::vec_add`; `None` when a component overflows.
 #[doc(hidden)]
 pub fn vec_add_rat<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Option<[Rat; N]> {
-    let mut out = *a;
-    for (k, x) in out.iter_mut().enumerate() {
-        *x = a[k].checked_add(b[k])?;
-    }
-    Some(out)
+    scalar::vec_add(a, b)
 }
 
-/// `a − b` component-wise in checked [`Rat`] — `None` when any component overflows.
+/// `a − b` component-wise in checked [`Rat`] — `scalar::vec_sub`; `None` when a component overflows.
 #[doc(hidden)]
 pub fn vec_sub_rat<const N: usize>(a: &[Rat; N], b: &[Rat; N]) -> Option<[Rat; N]> {
-    let mut out = *a;
-    for (k, x) in out.iter_mut().enumerate() {
-        *x = a[k].checked_sub(b[k])?;
-    }
-    Some(out)
+    scalar::vec_sub(a, b)
 }
 
-/// `k·v` component-wise in checked [`Rat`] — `None` when any component overflows.
+/// `k·v` component-wise in checked [`Rat`] — `scalar::vec_scale`; `None` when a component overflows.
 #[doc(hidden)]
 pub fn vec_scale_rat<const N: usize>(v: &[Rat; N], k: Rat) -> Option<[Rat; N]> {
-    let mut out = *v;
-    for (i, x) in out.iter_mut().enumerate() {
-        *x = v[i].checked_mul(k)?;
-    }
-    Some(out)
+    scalar::vec_scale(v, &k)
 }
 
-/// `−v` component-wise in checked [`Rat`] — `None` exactly when a component's numerator is
-/// `i128::MIN`, whose negation is not an `i128`. Spelled `0 − x`, which fails on the same inputs as
-/// `x·(−1)` ([`vec_scale_rat`] by `−1`): both overflow only in the numerator.
+/// `−v` component-wise in checked [`Rat`] — `scalar::vec_neg`; `None` exactly when a component's
+/// numerator is `i128::MIN`.
 #[doc(hidden)]
 pub fn vec_neg_rat<const N: usize>(v: &[Rat; N]) -> Option<[Rat; N]> {
-    let zero = Rat::from_int(0);
-    let mut out = *v;
-    for (i, x) in out.iter_mut().enumerate() {
-        *x = zero.checked_sub(v[i])?;
-    }
-    Some(out)
+    scalar::vec_neg(v)
 }
 
 /// `sign(det[n₀; n₁; n₂])` over the three planes' integer normals — how the line `p ∩ a` runs

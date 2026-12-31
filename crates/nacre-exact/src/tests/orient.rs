@@ -88,11 +88,11 @@ proptest! {
         let r = |i: usize| Rat::new(xs[i] as i128, ds[i] as i128).unwrap();
         let (u, v, m) = ([r(0), r(1), r(2)], [r(3), r(4), r(5)], [r(6), r(7), r(8)]);
         let c = [r(0), r(1), r(2), r(9)];
-        prop_assert_eq!(dot_sign_rat(&u, &v), dot_sign_big(&u, &v));
-        prop_assert_eq!(dot_sign_rat(&c, &[r(3), r(4), r(5), r(10)]), dot_sign_big(&c, &[r(3), r(4), r(5), r(10)]));
-        prop_assert_eq!(parallel_rat(&u, &v), parallel_big(&u, &v));
-        prop_assert_eq!(turn_sign_rat(&u, &v, &m), turn_sign_big(&u, &v, &m));
-        prop_assert_eq!(plane_side_rat(&c, &v), dot_sign_big(&c, &[v[0], v[1], v[2], Rat::from_int(1)]));
+        prop_assert_eq!(dot_sign_rat(&u, &v), scalar::dot_sign_whole(&u, &v));
+        prop_assert_eq!(dot_sign_rat(&c, &[r(3), r(4), r(5), r(10)]), scalar::dot_sign_whole(&c, &[r(3), r(4), r(5), r(10)]));
+        prop_assert_eq!(parallel_rat(&u, &v), scalar::parallel_whole(&u, &v));
+        prop_assert_eq!(turn_sign_rat(&u, &v, &m), scalar::turn_sign_whole(&u, &v, &m));
+        prop_assert_eq!(plane_side_rat(&c, &v), scalar::dot_sign_whole(&c, &[v[0], v[1], v[2], Rat::from_int(1)]));
     }
 }
 

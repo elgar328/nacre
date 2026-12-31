@@ -1,11 +1,11 @@
-//! **Arithmetic of `Rat` arrays has one home** — the components in `nacre_exact`'s `vec_add_rat`,
-//! `vec_sub_rat`, `vec_scale_rat` and `vec_neg_rat`, the dot product in `dot_rat`, the plane
-//! through a point in `plane_coeffs_at_rat` — and product code calls it rather than spelling it
-//! out again.
+//! **Arithmetic of number arrays has one home** — `nacre_exact`'s `scalar`: the components in
+//! `vec_add`, `vec_sub`, `vec_scale` and `vec_neg`, the dot product in `dot`, the plane through a
+//! point in `plane_coeffs_at`, each with its `_rat` name over `Rat` — and product code calls it
+//! rather than spelling it out again.
 //!
 //! For the components the scan ([`copies_in`]) reads the places where one element's value is
-//! written, and catches a value that starts directly with a checked `add`, `sub` or `mul` on that
-//! same element:
+//! written, and catches a value that starts directly with a checked `add`, `sub` or `mul`, or a
+//! `negated`, on that same element:
 //!
 //! - an array literal's element `i` — `[a[0].checked_sub(b[0])?, …]` — counted when an element
 //!   beside it is caught too, as one changed element among copied ones (`[n₀, n₁, n₂, d − t]`) is
@@ -20,13 +20,14 @@
 //! The element is `X[i]` (the position's own index, `X` a name or field path) or the walk's or
 //! closure's own `x`. The value is caught when it is `E.checked_op(…)` or `S.checked_op(E…)` — the
 //! scalar on the left, as `zero.checked_sub(v[k])` and `mm.checked_mul(e[k])` are — where `E…` may
-//! itself go on into one of the three (`s.checked_mul(a[k].checked_sub(b[k])?)`).
+//! itself go on into one of them (`s.checked_mul(a[k].checked_sub(b[k])?)`). An argument is read past
+//! its `&`: a kernel over any number passes one, a `Rat` is passed by value.
 //!
 //! For the dot product and the plane ([`dot_copies_in`]) it catches a product of elements
-//! accumulated in a loop, a sum of products unrolled, and zero minus a `dot_rat`.
+//! accumulated in a loop, a sum of products unrolled, and a `dot` negated or taken from zero.
 //!
-//! **A sign is asked of the sign functions** — `dot_sign_rat`, `plane_side_rat`, `turn_sign_rat`,
-//! `parallel_rat`, `orient2d_rat` — which answer at any width; a checked `dot_rat` or `cross3_rat`
+//! **A sign is asked of the sign functions** — `dot_sign`, `point_side`, `turn_sign`, `parallel`
+//! and their `_rat` names, `orient2d_rat` — which answer at any width; a checked `dot` or `cross3`
 //! compared with zero has no answer where its value leaves `i128`. [`sign_reads_in`] catches the
 //! call compared on the spot and the call bound to a name that is only ever compared; a value
 //! bound by `let mut` or `if let Some(…)`, unpacked from a tuple, matched on, or carried through
@@ -51,21 +52,24 @@
 use std::collections::BTreeMap;
 
 /// The files allowed to spell the arithmetic out, with how many places and why.
-const ALLOWED: &[(&str, usize, &str)] = &[
-    (
-        "nacre-exact/src/orient.rs",
-        5,
-        "the home: the four component functions and `dot_rat`",
-    ),
-    (
-        "nacre-exact/src/plane_name.rs",
-        1,
-        "the home: `plane_coeffs_at_rat`",
-    ),
+const ALLOWED: &[(&str, usize, &str)] = &[(
+    "nacre-exact/src/scalar.rs",
+    6,
+    "the home: the four component functions, `dot` and `plane_coeffs_at`",
+)];
+
+/// The operations a component-wise copy spells.
+const OPS: [&str; 4] = [
+    ".checked_add(",
+    ".checked_sub(",
+    ".checked_mul(",
+    ".negated(",
 ];
 
-/// The checked operations a component-wise copy spells.
-const OPS: [&str; 3] = [".checked_add(", ".checked_sub(", ".checked_mul("];
+/// An argument past the `&` a kernel over any number passes it by.
+fn past_ref(arg: &str) -> &str {
+    arg.strip_prefix('&').unwrap_or(arg)
+}
 
 /// A file's code as one string: comments and string contents dropped ([`crate::lex::split_line`]),
 /// whitespace runs to one space, and no space beside `.` or inside a bracket, or before `,` `?` —
@@ -454,6 +458,7 @@ fn element_len(t: &str, e: &Element) -> Option<usize> {
 /// Whether the receiver is the element itself, or the argument starts with it and ends there or
 /// goes on into a checked operation on it.
 fn on_element(receiver: &str, arg: &str, e: &Element) -> bool {
+    let arg = past_ref(arg);
     element_len(receiver, e) == Some(receiver.len())
         || element_len(arg, e).is_some_and(|n| {
             arg[n..].starts_with([')', ',', '?', ' '])
@@ -540,6 +545,7 @@ fn past_path_prefix(t: &str) -> &str {
 /// The value `arg` starts with is a product on element `X[k]`: `X[k].checked_mul(…)`, or
 /// `S.checked_mul(X[k]…)` with the scalar on the left.
 fn product_on_index(arg: &str, k: &str) -> bool {
+    let arg = past_ref(arg);
     let e = Element::Index(k.to_string());
     if element_len(arg, &e).is_some_and(|n| arg[n..].starts_with(".checked_mul(")) {
         return true;
@@ -548,42 +554,71 @@ fn product_on_index(arg: &str, k: &str) -> bool {
     n > 0
         && arg[n..]
             .strip_prefix(".checked_mul(")
-            .is_some_and(|rest| element_len(rest, &e).is_some())
+            .is_some_and(|rest| element_len(past_ref(rest), &e).is_some())
 }
 
 /// The term `X[i].checked_mul(Y[i])` at the start of `t`: its two bases, `i`, and its length.
 fn index_product(t: &str) -> Option<([&str; 2], usize, usize)> {
     let n = path_len(t);
     let (x, i) = indexed_by_number(&t[..n])?;
-    let rest = t[n..].strip_prefix(".checked_mul(")?;
+    let arg = t[n..].strip_prefix(".checked_mul(")?;
+    let rest = past_ref(arg);
     let m = path_len(rest);
     let (y, j) = indexed_by_number(&rest[..m])?;
-    (i == j && rest[m..].starts_with(')')).then_some(([x, y], i, n + ".checked_mul(".len() + m + 1))
+    let close = t.len() - rest.len() + m;
+    (i == j && rest[m..].starts_with(')')).then_some(([x, y], i, close + 1))
 }
 
 /// What follows a term when it goes on into a sum: `?.checked_add(` or
 /// `.and_then(|v| v.checked_add(`, for any name `v` — the rest after it.
 fn into_a_sum(t: &str) -> Option<&str> {
     if let Some(rest) = t.strip_prefix("?.checked_add(") {
-        return Some(rest);
+        return Some(past_ref(rest));
     }
     let rest = t.strip_prefix(".and_then(|")?;
     let (v, rest) = rest.split_once('|')?;
     let rest = rest.trim_start().strip_prefix(v.trim())?;
-    rest.strip_prefix(".checked_add(")
+    rest.strip_prefix(".checked_add(").map(past_ref)
 }
 
-/// How many dot products `text` spells out instead of calling `nacre_exact::dot_rat`, and how
-/// many planes through a point it spells as `0 − dot_rat(n, p)` instead of calling
-/// `nacre_exact::plane_coeffs_at_rat`:
+/// The checked dot products and crosses, by the name a call spells — over any number, and over
+/// `Rat`.
+const DOTS: [&str; 2] = ["dot(", "dot_rat("];
+const CROSSES: [&str; 2] = ["cross3(", "cross3_rat("];
+
+/// The byte after each call's opening bracket, for the calls of `names` in `code`: not a longer
+/// name's tail, a definition, a method (`a.dot(b)`) or a type's own function (`NumDef::dot(a, b)`)
+/// — those are other functions.
+fn calls_of(code: &str, names: &[&str]) -> Vec<usize> {
+    let mut out: Vec<usize> = names
+        .iter()
+        .flat_map(|name| code.match_indices(name).map(|(at, n)| (at, at + n.len())))
+        .filter(|(at, _)| {
+            let before = &code[..*at];
+            let of_a_type = before.strip_suffix("::").is_some_and(|b| {
+                trailing_name(b).is_some_and(|t| t.starts_with(|c: char| c.is_ascii_uppercase()))
+            });
+            !before.ends_with(|c: char| ident(c) || c == '.')
+                && !before.ends_with("fn ")
+                && !of_a_type
+        })
+        .map(|(_, open)| open)
+        .collect();
+    out.sort_unstable();
+    out
+}
+
+/// How many dot products `text` spells out instead of calling `nacre_exact`'s `dot`, and how
+/// many planes through a point it spells as `0 − dot(n, p)` instead of calling its
+/// `plane_coeffs_at` (each also by its `_rat` name):
 ///
 /// - an **accumulation** — `x = x.checked_add(V)` or `checked_sub`, in a loop that binds `k`, where
 ///   `V` is a product on element `X[k]` ([`product_on_index`]);
 /// - an **unrolled sum** — `X[i].checked_mul(Y[i])` going on into a sum ([`into_a_sum`]) whose
 ///   argument starts with the next index's product of the same two arrays, in either order —
 ///   counted once per chain, at its first term;
-/// - **zero minus a dot** — `.checked_sub(` on `Rat::from_int(0)` or on a name `zero`, its
-///   argument a call of `dot_rat` (path prefixes read past).
+/// - **zero minus a dot** — `.checked_sub(` on `Rat::from_int(0)`, `N::int(0)` or a name `zero`, its
+///   argument a call of `dot` or `dot_rat` (path prefixes read past); or such a call `.negated()`.
 fn dot_copies_in(text: &str) -> usize {
     let code = code_of(text);
     let s: Vec<char> = code.chars().collect();
@@ -600,8 +635,10 @@ fn dot_copies_in(text: &str) -> usize {
             let receiver: String = s[start..dot].iter().collect();
             let arg = &code[from..];
             if op == ".checked_sub("
-                && (receiver == "zero" || receiver.ends_with("Rat::from_int(0)"))
-                && past_path_prefix(arg).starts_with("dot_rat(")
+                && (receiver == "zero" || receiver.ends_with("int(0)"))
+                && DOTS
+                    .iter()
+                    .any(|d| past_path_prefix(past_ref(arg)).starts_with(d))
             {
                 count += 1;
                 continue;
@@ -628,6 +665,17 @@ fn dot_copies_in(text: &str) -> usize {
             }
         }
     }
+    count += calls_of(&code, &DOTS)
+        .into_iter()
+        .filter(|open| {
+            closer(&s, code[..*open].chars().count() - 1).is_some_and(|c| {
+                let rest: String = s[c + 1..].iter().collect();
+                rest.strip_prefix('?')
+                    .unwrap_or(&rest)
+                    .starts_with(".negated(")
+            })
+        })
+        .count();
     // Unrolled sums: a link from one index's product to the next; a chain counts at its first.
     let mut links: Vec<(usize, usize)> = Vec::new();
     let mut from = 0;
@@ -685,10 +733,19 @@ fn zero_at(t: &str) -> Option<usize> {
 const COMPARISONS: [&str; 6] = [" == ", " != ", " <= ", " >= ", " < ", " > "];
 
 /// `t` starts with a comparison of the value just read against zero: ` == Z` (or `!=`, `<`, `>`,
-/// `<=`, `>=`), `.cmp(&Z)`, `.sign()`, `.numer()` against `0` by any of those, or a component walk
-/// `.iter().all/any(|x| *x == Z)`.
+/// `<=`, `>=`), `.cmp(&Z)`, `.sign()`, `.orient()`, `.is_nought()`, `.numer()` against `0` by any of
+/// those, or a component walk `.iter().all/any(|x| *x == Z)` or `.iter().all/any(N::is_nought)`.
 fn compared_with_zero(t: &str) -> bool {
-    if t.starts_with(".sign()") {
+    if [".sign()", ".orient()", ".is_nought()"]
+        .iter()
+        .any(|p| t.starts_with(p))
+    {
+        return true;
+    }
+    if [".iter().all(", ".iter().any("].iter().any(|walk| {
+        t.strip_prefix(walk)
+            .is_some_and(|f| past_path_prefix(f).starts_with("is_nought)"))
+    }) {
         return true;
     }
     for op in COMPARISONS {
@@ -806,8 +863,8 @@ fn closure_tests_zero(closure: &str) -> bool {
         && body.strip_prefix(d).is_some_and(compared_with_zero)
 }
 
-/// How many places in `text` compute a checked `dot_rat` or `cross3_rat` only to compare it with
-/// zero — a question the sign functions answer at any width:
+/// How many places in `text` compute a checked `dot` or `cross3` (or its `_rat`) only to compare it
+/// with zero — a question the sign functions answer at any width:
 ///
 /// - **read on the spot** — the call, carried through `?`, `ok_or`, `ok_or_else` and the
 ///   residual's `.checked_add(…)` (or through `and_then`), then compared with zero
@@ -820,16 +877,9 @@ fn sign_reads_in(text: &str) -> usize {
     let code = code_of(text);
     let s: Vec<char> = code.chars().collect();
     let mut count = 0;
-    for name in ["dot_rat(", "cross3_rat("] {
-        let mut from = 0;
-        while let Some(at) = code[from..].find(name) {
-            let byte = from + at;
-            from = byte + name.len();
-            let before = &code[..byte];
-            if before.ends_with(|c: char| ident(c)) || before.ends_with("fn ") {
-                continue;
-            }
-            let lead = before.trim_end_matches(|c: char| ident(c) || c == ':');
+    for names in [DOTS, CROSSES] {
+        for from in calls_of(&code, &names) {
+            let lead = code[..from - 1].trim_end_matches(|c: char| ident(c) || c == ':');
             let start = lead.chars().count();
             let open = code[..from].chars().count() - 1;
             let Some(close) = closer(&s, open) else {
@@ -1287,9 +1337,9 @@ fn rat_array_arithmetic_calls_its_one_home() {
         .collect();
     assert_eq!(
         found, allowed,
-        "`Rat` array arithmetic is spelled out outside the list -- call \
-         `nacre_exact::vec_add_rat`, `vec_sub_rat`, `vec_scale_rat` or `vec_neg_rat` for \
-         components, `dot_rat` for a sum of products, `plane_coeffs_at_rat` for `[n, -n.p]`"
+        "number array arithmetic is spelled out outside the list -- call \
+         `nacre_exact`'s `vec_add`, `vec_sub`, `vec_scale` or `vec_neg` for components, `dot` for a \
+         sum of products, `plane_coeffs_at` for `[n, -n.p]` (each has a `_rat` name)"
     );
 }
 
@@ -1475,6 +1525,21 @@ fn the_scan_reads_what_it_should() {
         0,
         "a comparison"
     );
+    // Over any number: an argument by reference, a negation by name.
+    assert_eq!(
+        one("[a[0].checked_sub(&b[0])?, a[1].checked_sub(&b[1])?]"),
+        2
+    );
+    assert_eq!(
+        one("[k.checked_mul(&v[0])?, k.checked_mul(&v[1])?]"),
+        2,
+        "the scalar on the left of a borrowed element"
+    );
+    assert_eq!(
+        one("for (i, x) in out.iter_mut().enumerate() {\n    *x = v[i].negated()?;\n}"),
+        1
+    );
+    assert_eq!(one("v.map(|c| c.negated())"), 1);
     // Closures.
     assert_eq!(
         one(
@@ -1656,6 +1721,22 @@ fn the_dot_scan_reads_what_it_should() {
         0,
         "a loop that closed before it"
     );
+    // Over any number: arguments by reference.
+    assert_eq!(
+        one(
+            "for (k, xk) in x.iter().enumerate() {\n    acc = acc.checked_add(&xk.checked_mul(&y[k])?)?;\n}"
+        ),
+        1
+    );
+    assert_eq!(
+        one("a[0].checked_mul(&b[0])?.checked_add(&a[1].checked_mul(&b[1])?)"),
+        1
+    );
+    assert_eq!(
+        one("a[1].checked_mul(&b[2])?.checked_sub(&a[2].checked_mul(&b[1])?)"),
+        0,
+        "a cross product's crossed factors"
+    );
     // Unrolled sums.
     assert_eq!(
         one("a[0].checked_mul(b[0])?.checked_add(a[1].checked_mul(b[1])?)"),
@@ -1722,6 +1803,17 @@ fn the_dot_scan_reads_what_it_should() {
         1,
         "in the literal, from a zero bound to a name"
     );
+    assert_eq!(one("Some([a, b, c, dot(n, p)?.negated()?])"), 1);
+    assert_eq!(one("let d = N::int(0).checked_sub(&dot(n, p)?)?;"), 1);
+    assert_eq!(
+        one("let d = N::int(0).checked_sub(&crate::scalar::dot(n, p)?)?;"),
+        1
+    );
+    assert_eq!(
+        one("let s = u.dot(v).negated();"),
+        0,
+        "a method of another type"
+    );
     assert_eq!(
         one("dot_rat(o1, o1)?.checked_sub(dot_rat(o2, o2)?)"),
         0,
@@ -1751,9 +1843,9 @@ fn a_sign_is_asked_of_the_sign_functions() {
     }
     assert!(
         found.is_empty(),
-        "a checked `dot_rat` or `cross3_rat` is compared with zero -- ask \
-         `nacre_exact::dot_sign_rat`, `plane_side_rat`, `turn_sign_rat`, `parallel_rat` or \
-         `orient2d_rat`, which answer at any width: {found:?}"
+        "a checked `dot` or `cross3` is compared with zero -- ask `nacre_exact`'s `dot_sign`, \
+         `point_side`, `turn_sign`, `parallel` (each has a `_rat` name) or `orient2d_rat`, which \
+         answer at any width: {found:?}"
     );
 }
 
@@ -1761,6 +1853,27 @@ fn a_sign_is_asked_of_the_sign_functions() {
 #[test]
 fn the_sign_scan_reads_what_it_should() {
     let one = |t: &str| sign_reads_in(t);
+    // Over any number.
+    assert_eq!(one("if dot(&d, r)?.orient() == Orient::Positive {}"), 1);
+    assert_eq!(one("if crate::scalar::dot(&d, r)?.is_nought() {}"), 1);
+    assert_eq!(one("if cross3(u, v)?.iter().all(N::is_nought) {}"), 1);
+    assert_eq!(one("if cross3(u, v)?.iter().all(Num::is_nought) {}"), 1);
+    assert_eq!(
+        one("fn f() { let c = cross3(u, v)?; if c.iter().all(N::is_nought) {} }"),
+        1,
+        "bound to a name"
+    );
+    assert_eq!(
+        one("if NumDef::dot(&a, &b).sign() == Orient::Zero {}"),
+        0,
+        "a type's own dot, which is total"
+    );
+    assert_eq!(one("if u.dot(v).sign() < 0 {}"), 0, "a method");
+    assert_eq!(
+        one("if my_dot(&d, r)?.is_nought() {}"),
+        0,
+        "a longer name's tail"
+    );
     // Read on the spot.
     assert_eq!(
         one("if nacre_exact::dot_rat(&n1, &n2).ok_or_else(wide)? != zero {}"),
