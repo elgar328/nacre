@@ -237,7 +237,7 @@ where
 pub(super) const RUNGS: [usize; 2] = [128, 512];
 
 /// The value of `x` as an interval at `RUNGS[rung]` bits, or `None` where a generator has none.
-fn near<S, X>(s: &S, x: &[X], rung: usize) -> Option<HpBounded>
+pub(super) fn near<S, X>(s: &S, x: &[X], rung: usize) -> Option<HpBounded>
 where
     S: Storeys,
     X: Borrow<S::N>,

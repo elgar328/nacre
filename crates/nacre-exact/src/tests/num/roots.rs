@@ -4,6 +4,13 @@
 
 use super::super::tower::Tower;
 use super::*;
+use crate::{Angle, Rat};
+use std::cell::Cell;
+
+thread_local! {
+    /// How many remainder sequences this thread has worked out to count roots by.
+    pub(super) static SEQUENCES: Cell<usize> = const { Cell::new(0) };
+}
 
 fn ints(v: &[i64]) -> El {
     v.iter().map(|&c| BigInt::from(c)).collect()
@@ -264,5 +271,182 @@ proptest::proptest! {
         // x·y − x·y spelled through a value that is zero without a zero coefficient.
         let d = sub(&b.mul(&x, &y), &a.mul(&y, &x));
         proptest::prop_assert_eq!(b.sign(&d), Orient::Zero);
+    }
+}
+
+fn num(n: i64, d: i64) -> NumDef {
+    NumDef::rat(crate::BigRat(q(n, d)))
+}
+
+/// `2^-k·x`.
+fn down(k: u32, x: &NumDef) -> NumDef {
+    x.mul(&NumDef::rat(crate::BigRat(Q::new(
+        BigInt::one(),
+        BigInt::one() << k,
+    ))))
+}
+
+/// The coefficients of `p·q`.
+fn times(p: &[NumDef], q: &[NumDef]) -> Vec<NumDef> {
+    let mut out = vec![num(0, 1); p.len() + q.len() - 1];
+    for (i, a) in p.iter().enumerate() {
+        for (j, b) in q.iter().enumerate() {
+            out[i + j] = out[i + j].add(&a.mul(b));
+        }
+    }
+    out
+}
+
+/// `lead·Π(x − root)`.
+fn with_roots(lead: &NumDef, roots: &[NumDef]) -> Vec<NumDef> {
+    let one = num(1, 1);
+    (roots.iter()).fold(vec![lead.clone()], |p, r| {
+        times(&p, &[r.neg(), one.clone()])
+    })
+}
+
+fn cos_sin(deg: i128) -> (NumDef, NumDef) {
+    let angle = Angle::from_deg(Rat::from_int(deg)).expect("an angle");
+    NumDef::cos_sin(angle).expect("an angle the door takes")
+}
+
+/// **Where intervals tell the roots apart, they are the ones the remainder sequence counts**: as
+/// many, one to an interval, no end a root, every point one.
+#[test]
+fn the_roots_intervals_tell_apart_are_the_ones_that_are_counted() {
+    let (c, s) = cos_sin(50);
+    let i = |v| num(v, 1);
+    let third = num(1, 3);
+    let deep = down(300, &third);
+    let beside = |k| c.add(&down(k, &i(1)));
+    let polys = [
+        with_roots(&c, &[third.clone(), i(-2), i(5)]),
+        with_roots(&i(1), &[c.clone(), c.neg(), i(2)]),
+        with_roots(&c.neg(), &[s.clone(), c.clone(), third.neg(), i(7)]),
+        with_roots(&down(200, &c), &[third.clone(), i(-7), i(2)]),
+        with_roots(&c, &[i(1 << 40), i(-(1 << 40)).add(&third), i(2)]),
+        // Beside one another, 2⁻⁶⁰ apart.
+        with_roots(&i(1), &[c.clone(), beside(60), i(2)]),
+        with_roots(&i(3), &[beside(60), beside(59), c.clone(), i(-1)]),
+        // Pairs that are not real, near the axis and not.
+        times(
+            &with_roots(&c, &[third.clone(), i(-2)]),
+            &[i(1), i(1), i(1)],
+        ),
+        times(&[c.clone(), i(0), i(1)], &[down(40, &i(1)), i(0), i(1)]),
+        // A root halving lands on: 1/2, and it with others about it.
+        with_roots(&c, &[num(1, 2), i(2), i(-3)]),
+        with_roots(&c, &[num(1, 2), beside(8), i(1), i(-1), num(3, 4)]),
+        // A root nearer the halving point 2 than the precision, and not on it.
+        with_roots(&c, &[i(2).add(&down(250, &i(1))), num(1, 2), i(-3)]),
+        // Zero and nothing else, or one more.
+        with_roots(&c, &[i(0), i(0), i(0)]),
+        with_roots(&c, &[i(0), i(0), i(-5)]),
+        // Zero, once and twice, with roots about it.
+        with_roots(&c, &[i(0), i(-7), i(2)]),
+        with_roots(&c, &[i(0), i(0), third.clone()]),
+        with_roots(&c, &[i(0), down(130, &i(1)), down(130, &i(-1)), i(1)]),
+        // Two nearer zero and one another than the precision, on one side.
+        with_roots(&c, &[down(250, &third), down(250, &i(1)), i(2)]),
+        // A root nearer zero than the precision, zero no root.
+        with_roots(&c, &[deep.clone(), i(-7), i(2)]),
+    ];
+    // Zero with others nearer it than the precision, real and not: nothing clears what is about it.
+    for p in [
+        with_roots(&c, &[i(0), deep, i(2)]),
+        times(&[i(0), c.clone()], &[down(900, &i(1)), i(0), i(1)]),
+    ] {
+        let stated = Stated::<Int>::new(&p);
+        assert!(stated.near_places().is_none());
+        assert_eq!(Stated::<Int>::roots(&p).len(), stated.rooted().total());
+    }
+    for (row, p) in polys.iter().enumerate() {
+        let stated = Stated::<Int>::new(p);
+        SEQUENCES.set(0);
+        let near = stated.near_places();
+        let near = near.unwrap_or_else(|| panic!("row {row}: the intervals tell nothing"));
+        assert_eq!(SEQUENCES.get(), 0, "row {row}");
+        let rooted = stated.rooted();
+        assert_eq!(near.len(), rooted.total(), "row {row}: the count");
+        // A point is after what is before it and before what is after it; two intervals may share
+        // an end.
+        let mut past: Option<(Q, bool)> = None;
+        for place in near {
+            let (lo, hi, point) = match place {
+                Place::Point(x) => {
+                    assert!(rooted.is_root(&x), "row {row}: {x}");
+                    (x.clone(), x, true)
+                }
+                Place::Open(lo, hi) => {
+                    for end in [&lo, &hi] {
+                        assert!(!rooted.is_root(end), "row {row}: {end} is an end");
+                    }
+                    assert_eq!(rooted.count(&lo, &hi), 1, "row {row}: ({lo}, {hi})");
+                    (lo, hi, false)
+                }
+            };
+            let apart = |(past, was): (Q, bool)| past < lo || (past == lo && !was && !point);
+            assert!(past.is_none_or(apart), "row {row}: the order");
+            past = Some((hi, point));
+        }
+    }
+}
+
+/// A root of higher multiplicity off zero is told by the sequence and by nothing else, and simple
+/// roots ask it for nothing.
+#[test]
+fn a_remainder_sequence_is_for_a_root_of_higher_multiplicity() {
+    let (c, _) = cos_sin(50);
+    let i = |v| num(v, 1);
+    for (roots, distinct, sequences, leaf) in [
+        (vec![c.clone(), c.neg(), i(2)], 3, 0, 0),
+        (vec![i(0), i(0), c.clone()], 2, 0, 1),
+        (vec![num(1, 2), i(2), i(-3)], 3, 0, 1),
+        (vec![c.clone(), c.clone(), i(-2)], 2, 1, 0),
+        (vec![num(1, 2), num(1, 2), c.clone()], 2, 1, 0),
+        (vec![c.clone(), c.clone(), c.clone(), i(3)], 2, 1, 0),
+    ] {
+        let p = with_roots(&c, &roots);
+        SEQUENCES.set(0);
+        let got = Stated::<Int>::roots(&p);
+        assert_eq!(SEQUENCES.get(), sequences, "{roots:?}");
+        assert_eq!(got.len(), distinct, "{roots:?}");
+        for (k, x) in got.iter().enumerate() {
+            let one = Stated::<Int>::root(&p, k).expect("a root");
+            assert!(one.same_statement(x), "{roots:?}: {k}");
+            let same = |r: &&NumDef| r.cmp_value(x) == core::cmp::Ordering::Equal;
+            assert_eq!(
+                roots.iter().filter(same).count().min(1),
+                1,
+                "{roots:?}: {k}"
+            );
+        }
+        // A root the halving lands on is the leaf it is.
+        let leaves = got.iter().filter(|x| x.as_rat().is_some()).count();
+        assert!(leaves >= leaf, "{roots:?}: {leaves}");
+        assert!(Stated::<Int>::root(&p, distinct).is_none(), "{roots:?}");
+        assert!(got.windows(2).all(|w| w[0].cmp_value(&w[1]).is_lt()));
+    }
+}
+
+/// A simple root on a point halving asks at is narrowed as any other is.
+#[test]
+fn a_root_at_a_halving_point_is_narrowed() {
+    let (c, _) = cos_sin(50);
+    let p = with_roots(&c, &[num(3, 1)]);
+    let p = times(&p, &[c.clone(), num(1, 1), num(1, 1)]);
+    let coeffs: Vec<HpBounded> = (p.iter())
+        .map(|x| x.hp(128 + GUARD).expect("a value"))
+        .collect();
+    for at in [(q(0, 1), q(6, 1)), (q(2, 1), q(4, 1)), (q(-1, 1), q(5, 1))] {
+        let x = near_root(&coeffs, &at, 128).expect("a simple root");
+        let gap = |far: i64| {
+            let past = Q::new(BigInt::from(far), BigInt::one() << 120);
+            x.sub(
+                &descartes::read(&(q(3, 1) + past), 192).expect("a value"),
+                192,
+            )
+        };
+        assert_eq!((gap(1).sign(), gap(-1).sign()), (Some(false), Some(true)));
     }
 }

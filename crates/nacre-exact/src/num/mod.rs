@@ -42,6 +42,7 @@
 //! statement and not for each time it is asked.
 
 mod compile;
+mod descartes;
 mod realize;
 mod ring;
 mod roots;

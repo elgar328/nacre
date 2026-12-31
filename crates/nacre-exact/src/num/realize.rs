@@ -93,7 +93,7 @@ fn hp_root<N: Ring>(
 
 /// A root of a stated polynomial and the bits it is asked at. The interval that holds the root alone
 /// comes along to be narrowed and is left out of the equality: the polynomial and the index
-/// determine it ([`super::roots`] isolates a root one way).
+/// determine it ([`super::roots`] asks one polynomial's roots one way).
 struct RootAsked {
     coeffs: Box<[Statement]>,
     index: usize,

@@ -23,10 +23,16 @@
 //! root is the Sturm count of each half: a polynomial does not change sign across a root of even
 //! multiplicity (`(x² − 2)²`). A reader with another way to its answer narrows by the sign of the
 //! polynomial read as intervals ([`near_root`]), which finds nothing at such a root.
+//!
+//! **Where a number has turns in it, the roots are told apart by intervals first**
+//! ([`super::descartes`]): there the sequence is what a root costs, and it earns that only at a root
+//! of higher multiplicity, where intervals tell nothing and the sequence answers. Over whole
+//! numbers the sequence is cheap, and it is asked at once.
 
 use super::compile::Compiler;
+use super::descartes;
 use super::ring::Ring;
-use super::tower::{El, Storeys, Tower, add, mul_in, neg, sign_of, sub};
+use super::tower::{El, RUNGS, Storeys, Tower, add, mul_in, near, neg, sign_of, sub};
 use super::{Node, NumDef, Statement};
 use crate::memo::{Memo, recall};
 use crate::turn::Int;
@@ -252,6 +258,8 @@ pub(super) struct Rooted<'a, S: Storeys> {
 impl<'a, S: Storeys> Rooted<'a, S> {
     /// `poly` has degree one at least and a leading value that is not zero.
     pub(super) fn new(s: &'a S, poly: &'a [El<S::N>]) -> Self {
+        #[cfg(test)]
+        tests::SEQUENCES.set(tests::SEQUENCES.get() + 1);
         let seq = sturm(s, poly.to_vec(), derivative(poly));
         Rooted {
             s,
@@ -486,16 +494,63 @@ impl<N: Ring> Stated<N> {
         self.poly.len().checked_sub(1)
     }
 
-    /// Is zero a root — the constant term's value.
-    pub(super) fn zero_is_root(&self) -> bool {
-        self.poly
-            .first()
-            .is_none_or(|c| self.compiler.tower.sign(c) == Orient::Zero)
-    }
-
     /// The root-counting view; the degree is one at least.
     pub(super) fn rooted(&self) -> Rooted<'_, Tower<N>> {
         Rooted::new(&self.compiler.tower, &self.poly)
+    }
+
+    /// The distinct real roots ascending, told apart by intervals ([`descartes::isolated`]) read at
+    /// the first of [`RUNGS`]. One precision and no second: what the first does not tell is nearly
+    /// always a root of higher multiplicity, which no precision tells.
+    fn near_places(&self) -> Option<Vec<Place>> {
+        let t = &self.compiler.tower;
+        let low = (self.poly.iter()).position(|c| t.sign(c) != Orient::Zero)?;
+        let poly = &self.poly[low..];
+        let coeffs = poly.iter().map(|c| near(t, c, 0));
+        let coeffs: Vec<HpBounded> = coeffs.collect::<Option<_>>()?;
+        let is_root = |x: &Q| sign_at(t, poly, x) == Orient::Zero;
+        descartes::isolated(&coeffs, low > 0, RUNGS[0] + GUARD, &is_root)
+    }
+
+    /// The `index`-th of the distinct real roots told apart by counting, for a degree of three at
+    /// least. `rational` says whether every coefficient is a rational leaf.
+    fn counted(
+        &self,
+        rooted: &Rooted<'_, Tower<N>>,
+        index: usize,
+        rational: bool,
+    ) -> Option<Place> {
+        let (lo, hi) = match rooted.isolate(index)? {
+            Place::Open(lo, hi) => (lo, hi),
+            point => return Some(point),
+        };
+        // An interval with one root does not have to be halved onto zero to hold it.
+        let zero = || self.compiler.tower.sign(&self.poly[0]) == Orient::Zero;
+        Some(if lo.is_negative() && hi.is_positive() && zero() {
+            Place::Point(Q::zero())
+        } else if rational {
+            rooted.rational(lo, hi)
+        } else {
+            Place::Open(lo, hi)
+        })
+    }
+
+    /// The distinct real roots ascending of a polynomial of degree three at least: all of them, or
+    /// the one at `index`.
+    fn isolated(&self, index: Option<usize>, rational: bool) -> Vec<(usize, Place)> {
+        let asked = |k: usize| index.is_none_or(|index| index == k);
+        if N::TURNS
+            && let Some(all) = self.near_places()
+        {
+            return (all.into_iter().enumerate())
+                .filter(|(k, _)| asked(*k))
+                .collect();
+        }
+        let rooted = self.rooted();
+        (0..rooted.total())
+            .filter(|&k| asked(k))
+            .filter_map(|k| Some((k, self.counted(&rooted, k, rational)?)))
+            .collect()
     }
 
     /// [`NumDef::root_of`] over these integers.
@@ -505,7 +560,7 @@ impl<N: Ring> Stated<N> {
             0 => None,
             1 => (index == 0).then(|| linear_root(coeffs)).flatten(),
             2 => quadratic_roots(coeffs).into_iter().nth(index),
-            _ => stated_root(&stated, &stated.rooted(), coeffs, index),
+            _ => stated.stated(coeffs, Some(index)).pop(),
         }
     }
 
@@ -516,13 +571,24 @@ impl<N: Ring> Stated<N> {
             None | Some(0) => Vec::new(),
             Some(1) => linear_root(coeffs).into_iter().collect(),
             Some(2) => quadratic_roots(coeffs),
-            Some(_) => {
-                let rooted = stated.rooted();
-                (0..rooted.total())
-                    .filter_map(|index| stated_root(&stated, &rooted, coeffs, index))
-                    .collect()
-            }
+            Some(_) => stated.stated(coeffs, None),
         }
+    }
+
+    /// The roots [`Stated::isolated`] finds, each as the leaf it shows itself to be or as the root's
+    /// statement.
+    fn stated(&self, coeffs: &[NumDef], index: Option<usize>) -> Vec<NumDef> {
+        let rational = coeffs.iter().all(|c| c.as_rat().is_some());
+        let state = |(index, place)| match place {
+            Place::Point(q) => NumDef::rat(crate::BigRat(q)),
+            Place::Open(lo, hi) => NumDef::node(Node::Root {
+                coeffs: coeffs.into(),
+                index,
+                at: (crate::BigRat(lo), crate::BigRat(hi)),
+            }),
+        };
+        let places = self.isolated(index, rational);
+        places.into_iter().map(state).collect()
     }
 }
 
@@ -531,21 +597,12 @@ pub(super) const GUARD: usize = 64;
 
 /// **The one root in `at` of a polynomial read as intervals**, as an interval `2^-prec` of its own
 /// size wide — or `None`: an interval polynomial has no sign to halve by beside a root of even
-/// multiplicity, at a point that is the root, or where it is flatter than its coefficients are
-/// narrow. No exact arithmetic is asked for.
+/// multiplicity, or where it is flatter than its coefficients are narrow. No exact arithmetic is
+/// asked for.
 pub(super) fn near_root(coeffs: &[HpBounded], at: &(Q, Q), prec: usize) -> Option<HpBounded> {
     let within = prec + GUARD;
-    let read = |x: &Q| {
-        HpBounded::of_bigint(x.numer(), within)
-            .div_exact(&HpBounded::of_bigint(x.denom(), within), within)
-    };
-    let sign = |x: &Q| -> Option<bool> {
-        let x = read(x)?;
-        let (lead, rest) = coeffs.split_last()?;
-        (rest.iter().rev())
-            .fold(lead.clone(), |acc, c| acc.mul(&x, within).add(c, within))
-            .sign()
-    };
+    let read = |x: &Q| descartes::read(x, within);
+    let sign = |x: &Q| descartes::sign_at(coeffs, x, within);
     let (mut lo, mut hi) = at.clone();
     let below = sign(&lo)?;
     if sign(&hi)? == below {
@@ -562,7 +619,7 @@ pub(super) fn near_root(coeffs: &[HpBounded], at: &(Q, Q), prec: usize) -> Optio
                 return Some(HpBounded::new(v.value, error));
             }
         }
-        let c = (&lo + &hi) / BigInt::from(2);
+        let c = descartes::beside(&lo, &hi, |x| sign(x).is_some())?;
         if sign(&c)? == below {
             lo = c;
         } else {
@@ -595,9 +652,10 @@ impl NumDef {
     /// one point are stated over one root, each an expression in it, and not as a root apiece.
     /// Where a coefficient holds a cosine too, a value that mixes two quartic roots and is not
     /// zero but nearer it than `1e-140` can take minutes.
-    /// Finding the root is slow where the coefficients hold cosines of angles that have little to
-    /// do with each other. The angles count, however few coefficients hold them: seconds for five
-    /// at degree four, minutes for more of them or for a higher degree.
+    /// Finding a root that is simple is quick, whatever angles the coefficients hold. One of higher
+    /// multiplicity, or a pair nearer each other than about `1e-27`, is slow where they hold angles
+    /// that have little to do with each other, however few coefficients hold them: at degree four,
+    /// half a second for three angles and half a minute for five.
     ///
     /// ```
     /// use nacre_exact::{NumDef, Rat};
@@ -709,38 +767,6 @@ fn quadratic_roots(coeffs: &[NumDef]) -> Vec<NumDef> {
         return Vec::new();
     };
     ascending(t.div(c2), c0.div(&t))
-}
-
-/// **The `index`-th distinct real root of a polynomial of degree three at least**, as the leaf it
-/// shows itself to be or as the root's statement.
-fn stated_root<N: Ring>(
-    stated: &Stated<N>,
-    rooted: &Rooted<'_, Tower<N>>,
-    coeffs: &[NumDef],
-    index: usize,
-) -> Option<NumDef> {
-    let leaf = |q: Q| NumDef::rat(crate::BigRat(q));
-    let (lo, hi) = match rooted.isolate(index)? {
-        Place::Point(q) => return Some(leaf(q)),
-        Place::Open(lo, hi) => (lo, hi),
-    };
-    // An interval with one root does not have to be halved onto zero to hold it.
-    if lo.is_negative() && hi.is_positive() && stated.zero_is_root() {
-        return Some(leaf(Q::zero()));
-    }
-    let (lo, hi) = if coeffs.iter().all(|c| c.as_rat().is_some()) {
-        match rooted.rational(lo, hi) {
-            Place::Point(q) => return Some(leaf(q)),
-            Place::Open(lo, hi) => (lo, hi),
-        }
-    } else {
-        (lo, hi)
-    };
-    Some(NumDef::node(Node::Root {
-        coeffs: coeffs.into(),
-        index,
-        at: (crate::BigRat(lo), crate::BigRat(hi)),
-    }))
 }
 
 #[cfg(test)]
