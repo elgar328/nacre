@@ -32,6 +32,7 @@ fn realize(e: &NumDef, prec: usize) -> Option<HpBounded> {
     Some(match &e.0.node {
         Node::Rat(r) => HpBounded::of_bigint(r.numer(), prec)
             .div_exact(&HpBounded::of_bigint(r.denom(), prec), prec)?,
+        Node::Cos(angle) => angle.cos_sin_hp(prec).0,
         Node::Add(a, b) => realize(a, prec)?.add(&realize(b, prec)?, prec),
         Node::Sub(a, b) => realize(a, prec)?.sub(&realize(b, prec)?, prec),
         Node::Mul(a, b) => realize(a, prec)?.mul(&realize(b, prec)?, prec),
@@ -89,7 +90,7 @@ fn interval_sign(e: &NumDef) -> Option<Orient> {
 }
 
 fn generators(e: &NumDef) -> usize {
-    let mut c = Compiler::default();
+    let mut c = Compiler::<BigInt>::default();
     c.frac(e);
     c.tower.height()
 }
@@ -114,7 +115,7 @@ fn idle_free(e: &NumDef) -> bool {
         }
         let (zero, one) = (|x: &NumDef| is_leaf(x, 0, 1), |x: &NumDef| is_leaf(x, 1, 1));
         let (idle, operands): (bool, Vec<&NumDef>) = match &e.0.node {
-            Node::Rat(_) => (false, vec![]),
+            Node::Rat(_) | Node::Cos(_) => (false, vec![]),
             Node::Add(a, b) => (zero(a) || zero(b), vec![a, b]),
             Node::Sub(a, b) => (zero(b), vec![a, b]),
             Node::Mul(a, b) => (zero(a) || zero(b) || one(a) || one(b), vec![a, b]),
@@ -299,7 +300,7 @@ fn a_sum_stands_on_the_least_common_multiple() {
     ];
     for (a, b, want, sum, difference) in cases {
         for (e, lead) in [(a.add(&b), sum), (a.sub(&b), difference)] {
-            let mut c = Compiler::default();
+            let mut c = Compiler::<BigInt>::default();
             let (n, d) = c.frac(&e);
             assert!(tower::same(&d, &want), "{e:?}: {d:?}");
             assert_eq!(c.tower.sign(&d), Orient::Positive, "{e:?}");
@@ -309,7 +310,7 @@ fn a_sum_stands_on_the_least_common_multiple() {
     }
     // Rational denominators under two radicals: √2/6 + √3/4 is (2√2 + 3√3)/12.
     let e = quot(&s2, &int(6)).add(&quot(&root(&int(3)), &int(4)));
-    let (n, d) = Compiler::default().frac(&e);
+    let (n, d) = Compiler::<BigInt>::default().frac(&e);
     assert!(tower::same(&d, &big(&[12])) && tower::same(&n, &big(&[0, 2, 3, 0])));
 
     // The ratio is the elements', whatever storey each was written at.
@@ -335,6 +336,7 @@ fn a_digest_does_not_make_two_statements_one() {
         };
         NumDef(Arc::new(Held {
             digest,
+            turned: false,
             node: Node::Sub(a.clone(), b.clone()),
         }))
     };

@@ -1,6 +1,6 @@
 //! **The real roots of a polynomial over a tower** — counted, isolated, narrowed, and the sign of
-//! an element at one of them. Integer arithmetic only: every decision (is this leading
-//! coefficient zero, what is this value's sign) is the tower's own exact sign one storey down.
+//! an element at one of them. Every decision (is this leading coefficient zero, what is this
+//! value's sign) is the tower's own exact sign one storey down.
 //!
 //! A polynomial is its coefficients, low degree first, each an element of the tower. The
 //! machinery is the signed remainder sequence (Sturm, and Tarski's query for the sign of a second
@@ -21,15 +21,17 @@
 //!
 //! **Narrowing reads counts, not the polynomial's sign.** Which half of an interval holds the
 //! root is the Sturm count of each half: a polynomial does not change sign across a root of even
-//! multiplicity (`(x² − 2)²`).
+//! multiplicity (`(x² − 2)²`). A reader with another way to its answer narrows by the sign of the
+//! polynomial read as intervals ([`near_root`]), which finds nothing at such a root.
 
 use super::compile::Compiler;
-use super::tower::{El, Storeys, add, mul_in, neg, sign_of, sub};
+use super::ring::Ring;
+use super::tower::{El, Storeys, Tower, add, mul_in, neg, sign_of, sub};
 use super::{Node, NumDef, Statement};
-use crate::Orient;
 use crate::memo::{Memo, recall};
+use crate::turn::Int;
+use crate::{HpBounded, Mag, Orient};
 use num_bigint::BigInt;
-use num_integer::Integer;
 use num_rational::Ratio;
 use num_traits::{One, Signed, Zero};
 use std::cell::RefCell;
@@ -37,16 +39,16 @@ use std::cell::RefCell;
 pub(crate) type Q = Ratio<BigInt>;
 
 /// A polynomial over a tower: coefficients low degree first, the leading one not zero in value.
-pub(crate) type Poly = Vec<El>;
+pub(crate) type Poly<N = BigInt> = Vec<El<N>>;
 
 /// **A storey whose generator is a real root.** With `poly = Σ Bᵢxⁱ`, `Bₙ > 0`, the generator is
 /// `y = Bₙ·x` for `x` the one root of `poly` in the open interval `at` — a root of the monic
 /// `yⁿ + Σ monic[i]·yⁱ`, and its `index`-th distinct real root ascending. `(monic, index)` is
 /// what the generator *is*; `poly` and `at` are how its sign questions are asked.
-pub(crate) struct RootStorey {
-    pub(super) monic: Poly,
+pub(crate) struct RootStorey<N: Ring> {
+    pub(super) monic: Poly<N>,
     pub(super) index: usize,
-    pub(super) poly: Poly,
+    pub(super) poly: Poly<N>,
     pub(super) at: (Q, Q),
 }
 
@@ -56,16 +58,16 @@ pub(super) enum Place {
     Open(Q, Q),
 }
 
-fn scale(x: &[BigInt], c: &BigInt) -> El {
-    x.iter().map(|v| v * c).collect()
+fn scale<N: Ring>(x: &[N], c: &BigInt) -> El<N> {
+    x.iter().map(|v| v.scaled(c)).collect()
 }
 
-fn pneg(p: &[El]) -> Poly {
+fn pneg<N: Ring>(p: &[El<N>]) -> Poly<N> {
     p.iter().map(|c| neg(c)).collect()
 }
 
 /// `p` without the leading coefficients whose *value* is zero.
-pub(super) fn ptrim<S: Storeys>(s: &S, mut p: Poly) -> Poly {
+pub(super) fn ptrim<S: Storeys>(s: &S, mut p: Poly<S::N>) -> Poly<S::N> {
     while p.last().is_some_and(|c| sign_of(s, c) == Orient::Zero) {
         p.pop();
     }
@@ -73,23 +75,23 @@ pub(super) fn ptrim<S: Storeys>(s: &S, mut p: Poly) -> Poly {
 }
 
 /// `p` divided by the greatest integer that divides every coefficient of every element.
-pub(super) fn pprim(mut p: Poly) -> Poly {
+pub(super) fn pprim<N: Ring>(mut p: Poly<N>) -> Poly<N> {
     let mut g = BigInt::zero();
     for v in p.iter().flatten() {
-        g = g.gcd(v);
+        g = v.common(&g);
         if g.is_one() {
             return p;
         }
     }
     if g > BigInt::one() {
         for v in p.iter_mut().flatten() {
-            *v /= &g;
+            v.shrink(&g);
         }
     }
     p
 }
 
-pub(super) fn derivative(p: &[El]) -> Poly {
+pub(super) fn derivative<N: Ring>(p: &[El<N>]) -> Poly<N> {
     p.iter()
         .enumerate()
         .skip(1)
@@ -97,11 +99,11 @@ pub(super) fn derivative(p: &[El]) -> Poly {
         .collect()
 }
 
-fn pmul<S: Storeys>(s: &S, a: &[El], b: &[El]) -> Poly {
+fn pmul<S: Storeys>(s: &S, a: &[El<S::N>], b: &[El<S::N>]) -> Poly<S::N> {
     if a.is_empty() || b.is_empty() {
         return Vec::new();
     }
-    let mut out = vec![vec![BigInt::zero()]; a.len() + b.len() - 1];
+    let mut out = vec![vec![S::N::nought()]; a.len() + b.len() - 1];
     for (i, x) in a.iter().enumerate() {
         for (j, y) in b.iter().enumerate() {
             out[i + j] = add(&out[i + j], &mul_in(s, x, y));
@@ -111,7 +113,7 @@ fn pmul<S: Storeys>(s: &S, a: &[El], b: &[El]) -> Poly {
 }
 
 /// A positive multiple of the remainder of `a` by `b`, whose leading value is not zero.
-fn signed_rem<S: Storeys>(s: &S, mut a: Poly, b: &[El]) -> Poly {
+fn signed_rem<S: Storeys>(s: &S, mut a: Poly<S::N>, b: &[El<S::N>]) -> Poly<S::N> {
     let Some((lead, tail)) = b.split_last() else {
         return a;
     };
@@ -119,7 +121,7 @@ fn signed_rem<S: Storeys>(s: &S, mut a: Poly, b: &[El]) -> Poly {
     let mut flipped = false;
     while a.len() >= b.len() {
         let Some(top) = a.pop() else { break };
-        if top.iter().all(Zero::is_zero) {
+        if top.iter().all(Ring::is_nought) {
             continue;
         }
         // a := lead·a − top·x^shift·b, which cancels the term just taken off.
@@ -141,7 +143,7 @@ fn signed_rem<S: Storeys>(s: &S, mut a: Poly, b: &[El]) -> Poly {
 
 /// The signed remainder sequence of `s0`, `s1`, each member a positive multiple of the true one.
 /// Both have leading values that are not zero.
-pub(super) fn sturm<S: Storeys>(s: &S, s0: Poly, s1: Poly) -> Vec<Poly> {
+pub(super) fn sturm<S: Storeys>(s: &S, s0: Poly<S::N>, s1: Poly<S::N>) -> Vec<Poly<S::N>> {
     let mut seq = vec![pprim(s0), pprim(s1)];
     loop {
         let n = seq.len();
@@ -155,7 +157,7 @@ pub(super) fn sturm<S: Storeys>(s: &S, s0: Poly, s1: Poly) -> Vec<Poly> {
 }
 
 /// The sign of `p` at the rational `x`.
-fn sign_at<S: Storeys>(s: &S, p: &[El], x: &Q) -> Orient {
+fn sign_at<S: Storeys>(s: &S, p: &[El<S::N>], x: &Q) -> Orient {
     let Some((lead, rest)) = p.split_last() else {
         return Orient::Zero;
     };
@@ -183,12 +185,12 @@ fn changes(signs: impl Iterator<Item = Orient>) -> usize {
     v
 }
 
-fn variations<S: Storeys>(s: &S, seq: &[Poly], x: &Q) -> usize {
+fn variations<S: Storeys>(s: &S, seq: &[Poly<S::N>], x: &Q) -> usize {
     changes(seq.iter().map(|p| sign_at(s, p, x)))
 }
 
 /// The sign variations of the sequence at `+∞` (`plus`) or `−∞`.
-fn variations_inf<S: Storeys>(s: &S, seq: &[Poly], plus: bool) -> usize {
+fn variations_inf<S: Storeys>(s: &S, seq: &[Poly<S::N>], plus: bool) -> usize {
     changes(seq.iter().map(|p| {
         let lead = p.last().map_or(Orient::Zero, |c| sign_of(s, c));
         if !plus && p.len() % 2 == 0 {
@@ -201,7 +203,7 @@ fn variations_inf<S: Storeys>(s: &S, seq: &[Poly], plus: bool) -> usize {
 
 /// **The sign of `h(y)` at a root storey's generator** — `h`'s coefficients are elements of the
 /// storeys below, low degree first. Tarski's query, asked in the storey's `x`: `h(y) = h(Bₙ·x)`.
-pub(super) fn sign_at_root<S: Storeys>(s: &S, r: &RootStorey, h: Poly) -> Orient {
+pub(super) fn sign_at_root<S: Storeys>(s: &S, r: &RootStorey<S::N>, h: Poly<S::N>) -> Orient {
     let h = ptrim(s, h);
     // No coefficient left is the zero polynomial; one is an element of the storeys below. (The
     // trim is a shortcut to those two: a leading coefficient that is zero in value is a term the
@@ -212,7 +214,7 @@ pub(super) fn sign_at_root<S: Storeys>(s: &S, r: &RootStorey, h: Poly) -> Orient
     if h.len() == 1 {
         return sign_of(s, constant);
     }
-    let mut pw = vec![BigInt::one()];
+    let mut pw = vec![S::N::unit()];
     let mut hx = Vec::with_capacity(h.len());
     for c in &h {
         hx.push(mul_in(s, c, &pw));
@@ -240,8 +242,8 @@ fn pow2(e: i64) -> Q {
 /// one of its roots asks.
 pub(super) struct Rooted<'a, S: Storeys> {
     s: &'a S,
-    poly: &'a [El],
-    seq: Vec<Poly>,
+    poly: &'a [El<S::N>],
+    seq: Vec<Poly<S::N>>,
     /// How many counts were asked.
     #[cfg(test)]
     asked: core::cell::Cell<usize>,
@@ -249,7 +251,7 @@ pub(super) struct Rooted<'a, S: Storeys> {
 
 impl<'a, S: Storeys> Rooted<'a, S> {
     /// `poly` has degree one at least and a leading value that is not zero.
-    pub(super) fn new(s: &'a S, poly: &'a [El]) -> Self {
+    pub(super) fn new(s: &'a S, poly: &'a [El<S::N>]) -> Self {
         let seq = sturm(s, poly.to_vec(), derivative(poly));
         Rooted {
             s,
@@ -353,7 +355,8 @@ impl<'a, S: Storeys> Rooted<'a, S> {
     /// `k`: the interval is narrowed until `(A·lo, A·hi)` holds one integer at most, and that one
     /// is tried. Otherwise the interval as far as it was narrowed.
     pub(super) fn rational(&self, mut lo: Q, mut hi: Q) -> Place {
-        let Some(lead) = self.poly.last().and_then(|c| c.first()) else {
+        let lead = self.poly.last().and_then(|c| c.first());
+        let Some(lead) = lead.and_then(Ring::whole) else {
             return Place::Open(lo, hi);
         };
         loop {
@@ -466,13 +469,13 @@ impl<'a, S: Storeys> Rooted<'a, S> {
 
 /// **A stated polynomial compiled over its own tower** — `Σ coeffs[i]·xⁱ` with the coefficients'
 /// generators as the storeys, ready to count and narrow its roots.
-pub(super) struct Stated {
-    compiler: Compiler,
-    poly: Poly,
+pub(super) struct Stated<N: Ring> {
+    compiler: Compiler<N>,
+    poly: Poly<N>,
 }
 
-impl Stated {
-    pub(super) fn new(coeffs: &[NumDef]) -> Stated {
+impl<N: Ring> Stated<N> {
+    pub(super) fn new(coeffs: &[NumDef]) -> Self {
         let mut compiler = Compiler::default();
         let poly = compiler.poly(coeffs);
         Stated { compiler, poly }
@@ -491,9 +494,82 @@ impl Stated {
     }
 
     /// The root-counting view; the degree is one at least.
-    pub(super) fn rooted(&self) -> Rooted<'_, super::tower::Tower> {
+    pub(super) fn rooted(&self) -> Rooted<'_, Tower<N>> {
         Rooted::new(&self.compiler.tower, &self.poly)
     }
+
+    /// [`NumDef::root_of`] over these integers.
+    fn root(coeffs: &[NumDef], index: usize) -> Option<NumDef> {
+        let stated = Self::new(coeffs);
+        match stated.degree()? {
+            0 => None,
+            1 => (index == 0).then(|| linear_root(coeffs)).flatten(),
+            2 => quadratic_roots(coeffs).into_iter().nth(index),
+            _ => stated_root(&stated, &stated.rooted(), coeffs, index),
+        }
+    }
+
+    /// [`NumDef::real_roots`] over these integers.
+    fn roots(coeffs: &[NumDef]) -> Vec<NumDef> {
+        let stated = Self::new(coeffs);
+        match stated.degree() {
+            None | Some(0) => Vec::new(),
+            Some(1) => linear_root(coeffs).into_iter().collect(),
+            Some(2) => quadratic_roots(coeffs),
+            Some(_) => {
+                let rooted = stated.rooted();
+                (0..rooted.total())
+                    .filter_map(|index| stated_root(&stated, &rooted, coeffs, index))
+                    .collect()
+            }
+        }
+    }
+}
+
+/// The bits past those a root is narrowed to that its polynomial's coefficients are read at.
+pub(super) const GUARD: usize = 64;
+
+/// **The one root in `at` of a polynomial read as intervals**, as an interval `2^-prec` of its own
+/// size wide — or `None`: an interval polynomial has no sign to halve by beside a root of even
+/// multiplicity, at a point that is the root, or where it is flatter than its coefficients are
+/// narrow. No exact arithmetic is asked for.
+pub(super) fn near_root(coeffs: &[HpBounded], at: &(Q, Q), prec: usize) -> Option<HpBounded> {
+    let within = prec + GUARD;
+    let read = |x: &Q| {
+        HpBounded::of_bigint(x.numer(), within)
+            .div_exact(&HpBounded::of_bigint(x.denom(), within), within)
+    };
+    let sign = |x: &Q| -> Option<bool> {
+        let x = read(x)?;
+        let (lead, rest) = coeffs.split_last()?;
+        (rest.iter().rev())
+            .fold(lead.clone(), |acc, c| acc.mul(&x, within).add(c, within))
+            .sign()
+    };
+    let (mut lo, mut hi) = at.clone();
+    let below = sign(&lo)?;
+    if sign(&hi)? == below {
+        return None;
+    }
+    // A root this many halvings do not reach is left to the exact counts.
+    for _ in 0..4 * prec {
+        let width = &hi - &lo;
+        if lo.is_positive() || hi.is_negative() {
+            let near = lo.abs().min(hi.abs());
+            if &width * (BigInt::one() << prec) <= near {
+                let (v, w) = (read(&lo)?, read(&width)?);
+                let error = v.error.plus(Mag::above(&w.value)).plus(w.error);
+                return Some(HpBounded::new(v.value, error));
+            }
+        }
+        let c = (&lo + &hi) / BigInt::from(2);
+        if sign(&c)? == below {
+            lo = c;
+        } else {
+            hi = c;
+        }
+    }
+    None
 }
 
 impl NumDef {
@@ -502,7 +578,7 @@ impl NumDef {
     /// the zero polynomial included), or has fewer distinct real roots. Both are decided
     /// exactly, so the number returned is one real number like any other.
     ///
-    /// The coefficients are any stated numbers — rationals, radicals, other roots — and are read
+    /// The coefficients are any stated numbers — rationals, cosines, radicals, other roots — and are read
     /// by value: a leading coefficient that is zero is no leading coefficient. Roots are counted
     /// without multiplicity, so the index does not move when the polynomial is multiplied by a
     /// constant (a negative one included) or by itself.
@@ -517,6 +593,11 @@ impl NumDef {
     /// **Cost.** The sign of an expression over one root is cheap. One that mixes two
     /// independent roots is slow, and steeply slower as their degrees grow. So the coordinates of
     /// one point are stated over one root, each an expression in it, and not as a root apiece.
+    /// Where a coefficient holds a cosine too, a value that mixes two quartic roots and is not
+    /// zero but nearer it than `1e-140` can take minutes.
+    /// Finding the root is slow where the coefficients hold cosines of angles that have little to
+    /// do with each other. The angles count, however few coefficients hold them: seconds for five
+    /// at degree four, minutes for more of them or for a higher degree.
     ///
     /// ```
     /// use nacre_exact::{NumDef, Rat};
@@ -528,12 +609,10 @@ impl NumDef {
     /// assert!(NumDef::root_of(&[int(-2), int(0), int(0), int(1)], 1).is_none());
     /// ```
     pub fn root_of(coeffs: &[NumDef], index: usize) -> Option<NumDef> {
-        let stated = Stated::new(coeffs);
-        match stated.degree()? {
-            0 => None,
-            1 => (index == 0).then(|| linear_root(coeffs)).flatten(),
-            2 => quadratic_roots(coeffs).into_iter().nth(index),
-            _ => stated_root(&stated, &stated.rooted(), coeffs, index),
+        if NumDef::any_turned(coeffs) {
+            Stated::<Int>::root(coeffs, index)
+        } else {
+            Stated::<BigInt>::root(coeffs, index)
         }
     }
 
@@ -565,17 +644,10 @@ impl NumDef {
     }
 
     pub(super) fn real_roots_uncached(coeffs: &[NumDef]) -> Vec<NumDef> {
-        let stated = Stated::new(coeffs);
-        match stated.degree() {
-            None | Some(0) => Vec::new(),
-            Some(1) => linear_root(coeffs).into_iter().collect(),
-            Some(2) => quadratic_roots(coeffs),
-            Some(_) => {
-                let rooted = stated.rooted();
-                (0..rooted.total())
-                    .filter_map(|index| stated_root(&stated, &rooted, coeffs, index))
-                    .collect()
-            }
+        if NumDef::any_turned(coeffs) {
+            Stated::<Int>::roots(coeffs)
+        } else {
+            Stated::<BigInt>::roots(coeffs)
         }
     }
 }
@@ -641,9 +713,9 @@ fn quadratic_roots(coeffs: &[NumDef]) -> Vec<NumDef> {
 
 /// **The `index`-th distinct real root of a polynomial of degree three at least**, as the leaf it
 /// shows itself to be or as the root's statement.
-fn stated_root(
-    stated: &Stated,
-    rooted: &Rooted<'_, super::tower::Tower>,
+fn stated_root<N: Ring>(
+    stated: &Stated<N>,
+    rooted: &Rooted<'_, Tower<N>>,
     coeffs: &[NumDef],
     index: usize,
 ) -> Option<NumDef> {

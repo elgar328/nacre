@@ -322,6 +322,89 @@ fn positive() -> impl proptest::strategy::Strategy<Value = Rat> {
     (1i128..2000, 1i128..300).prop_map(|(n, d)| Rat::new(n, d).expect("a test rational"))
 }
 
+/// `2cos` of so many degrees.
+fn two_cos(deg: i128) -> NumDef {
+    let angle = crate::Angle::from_deg(Rat::from_int(deg)).expect("an angle");
+    int(2).mul(&NumDef::cos_sin(angle).expect("a decimal angle").0)
+}
+
+/// The statement's coefficients, index and interval.
+fn stated(x: &NumDef) -> (&[NumDef], usize, &(BigRat, BigRat)) {
+    let Node::Root { coeffs, index, at } = &x.0.node else {
+        panic!("a root");
+    };
+    (coeffs, *index, at)
+}
+
+#[test]
+fn a_root_narrowed_by_intervals_is_the_root() {
+    let c = two_cos(36);
+    let cases: Vec<(Vec<NumDef>, usize)> = vec![
+        // x³ − x − 2cos 36°, alone and with coefficients of no turn.
+        (vec![c.neg(), int(-1), int(0), int(1)], 0),
+        (vec![int(-3), int(-1), int(0), int(1)], 0),
+        // x³ + 2⁸⁰x − c: a root about 2⁻⁸⁰, in an interval that holds zero.
+        (vec![c.neg(), pow2(80), int(0), int(1)], 0),
+    ];
+    for (coeffs, index) in cases {
+        let x = NumDef::root_of(&coeffs, index).expect("a real root");
+        let (coeffs, index, at) = stated(&x);
+        for prec in [40, 192] {
+            let v = near_root_of(coeffs, index, at, prec)
+                .unwrap_or_else(|| panic!("{coeffs:?} at {prec} bits"));
+            let (lo, hi) = crate::realize::interval_ends(&v.value, v.error).expect("an interval");
+            // The exact counts put the root where the intervals do.
+            let exact = hp_root::<Int>(coeffs, at, 400).unwrap_or_else(|_| panic!("narrowed"));
+            assert_eq!(v.sub(&exact, 400).sign(), None);
+            // As narrow as was asked, and the exact order puts the root inside.
+            assert!(
+                v.error
+                    .lt(Mag::above(&v.value).times(Mag::pow2(3 - prec as i64)))
+            );
+            let (lo, hi) = (of_f64(beside(&lo, false)), of_f64(beside(&hi, true)));
+            assert_ne!(lo.cmp_value(&x), Ordering::Greater);
+            assert_ne!(hi.cmp_value(&x), Ordering::Less);
+        }
+    }
+}
+
+#[test]
+fn intervals_do_not_narrow_a_root_of_higher_multiplicity() {
+    // (x² − c)² has one sign beside its root, and (x² − c)³ is too flat there to show its two.
+    let of = |c: &NumDef, times: usize| {
+        let mut coeffs = vec![int(1)];
+        for _ in 0..times {
+            let mut next = vec![int(0); coeffs.len() + 2];
+            for (i, k) in coeffs.iter().enumerate() {
+                next[i] = next[i].sub(&k.mul(c));
+                next[i + 2] = next[i + 2].add(k);
+            }
+            coeffs = next;
+        }
+        NumDef::root_of(&coeffs, 1).expect("the upper root")
+    };
+    for (deg, times, near_first) in [(36, 2, true), (34, 2, false), (33, 3, true)] {
+        let c = two_cos(deg);
+        let x = of(&c, times);
+        let (coeffs, index, at) = stated(&x);
+        let near = || assert!(near_root_of(coeffs, index, at, 128).is_none());
+        // Whichever is asked first, the value is there for a reader that is owed it.
+        if near_first {
+            near();
+        }
+        let v = x.hp(128).expect("the exact counts narrow it");
+        near();
+        let square = v.mul(&v, 128).sub(&c.hp(128).expect("realized"), 128);
+        assert_eq!(square.sign(), None);
+        assert!(square.error.lt(Mag::pow2(-110)));
+        // A sign over it is asked of the tower, and no interval sends it to the exact counts.
+        ROOTS_NARROWED.with(|n| n.set(0));
+        assert_eq!(x.sub(&int(1)).sign(), crate::Orient::Positive);
+        assert_eq!(x.mul(&x).cmp_value(&c), Ordering::Equal);
+        assert_eq!(ROOTS_NARROWED.with(core::cell::Cell::get), 0);
+    }
+}
+
 proptest::proptest! {
     #![proptest_config(proptest::test_runner::Config::with_failure_persistence(
         proptest::test_runner::FileFailurePersistence::WithSource("proptest-regressions")
@@ -578,7 +661,7 @@ fn a_root_under_the_floor_is_refused_once() {
     });
     // No precision follows it, and the first try says so.
     assert!(matches!(
-        hp_at(&x, 128, &mut HashMap::new()),
+        hp_at(&x, 128, Roots::Sure, &mut HashMap::new()),
         Err(Miss::Never)
     ));
     assert!(x.hp(128).is_none());

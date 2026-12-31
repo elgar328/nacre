@@ -322,6 +322,84 @@ fn a_boolean_on_a_stated_cylinder_is_refused_at_the_gate() {
     }
 }
 
+/// `x·cos θ` and `x·sin θ`, stated, at `θ` a decimal number of degrees.
+fn polar(x: i128, deg: Rat) -> [NumDef; 2] {
+    let angle = Angle::from_deg(deg).expect("an angle");
+    let (cos, sin) = NumDef::cos_sin(angle).expect("a decimal angle");
+    [num(x).mul(&cos), num(x).mul(&sin)]
+}
+
+/// **A centre written with an angle is the centre its radicals write.** The disc about
+/// `(10·cos 30°, 10·sin 30°)` and the disc about `(5√3, 5)` are one body: the same bytes in a STEP
+/// file, the same volume to the bit and the same corners.
+#[test]
+fn a_centre_stated_by_an_angle_builds_the_body_its_radicals_do() {
+    let turned = || polar(10, Rat::from_int(30));
+    let radical = || [num(5).mul(&root(3)), num(5)];
+    let built = |centre: [NumDef; 2]| {
+        let mut m = Model::new();
+        let frame = xy_frame(&mut m, 0.0);
+        let ring = Ring2d::circle_def(centre, num(4)).expect("a circle");
+        let s = extruded(&mut m, frame, ring, 3.0);
+        clean(&m, "the disc");
+        assert_eq!(
+            m.surface_cache_standing(lateral(&m, s)),
+            CacheStanding::Realized
+        );
+        let text = nacre_step::to_step(&m, fixtures::STAMP).expect("a STEP file");
+        (text, volume(&m, s).to_bits(), corners(&m, s))
+    };
+    assert!(built(turned()) == built(radical()));
+}
+
+/// **Bolt holes stand at the angles asked for.** Three holes on a circle of radius 20 at
+/// 50°, 172.3° and 300.0625° — no square root writes the first two — in one plate: it extrudes,
+/// validates, has the plate's volume less three holes', and reaches a STEP file with each axis on
+/// the nearest `f64`s of its centre. A boolean with it is refused at the gate, as with any
+/// cylinder no rational states.
+#[test]
+fn bolt_holes_at_stated_angles_extrude_and_are_exported() {
+    let degrees = [(50, 1), (1723, 10), (300_0625, 10_000)].map(|(n, d)| Rat::new(n, d).unwrap());
+    let centres = degrees.map(|deg| polar(20, deg));
+    let hole = |c: &[NumDef; 2]| Ring2d::circle_def(c.clone(), num(4)).expect("a hole");
+    let mut rings = vec![Ring2d::circle(Point2::from_array([0.0, 0.0]), 30.0).expect("a plate")];
+    rings.extend(centres.iter().map(hole));
+    let profile = from_paths(rings).expect("a profile").remove(0);
+    let mut m = Model::new();
+    let frame = xy_frame(&mut m, 0.0);
+    let made = apply(
+        &mut m,
+        &Operation::Extrude {
+            frame,
+            profile,
+            dist: 5.0,
+        },
+    );
+    let Ok(OpOutput::Extrude { solid, .. }) = made else {
+        panic!("the plate: {made:?}")
+    };
+    clean(&m, "the plate");
+    let exact = std::f64::consts::PI * (900.0 - 12.0) * 5.0;
+    assert!((volume(&m, solid) - exact).abs() <= 1e-12 * exact);
+    let text = nacre_step::to_step(&m, fixtures::STAMP).expect("a STEP file");
+    assert_eq!(text.matches("CYLINDRICAL_SURFACE").count(), 4);
+    for (c, deg) in centres.iter().zip(degrees) {
+        let [x, y] = c.each_ref().map(|v| v.nearest_f64().expect("a double"));
+        let turn = deg.to_f64().to_radians();
+        assert!((x - 20.0 * turn.cos()).abs() < 1e-13 && (y - 20.0 * turn.sin()).abs() < 1e-13);
+        assert!(text.contains(&format!("({x:E},{y:E},")), "({x:E}, {y:E})");
+    }
+    let bar = crate::fixtures::cuboid(&mut m, [-40.0, -1.0, 1.0], [40.0, 1.0, 2.0]);
+    assert_eq!(
+        boolean(&mut m, BoolKind::Cut, solid, bar),
+        Err(BoolError::Rejected {
+            reason: RejectReason::CylinderGateUndecided,
+            at: None
+        })
+    );
+    clean(&m, "after the refusal");
+}
+
 /// **An operation that changes nothing is in no truth.** One circle about `(√2, 1)`, its centre
 /// written three ways, is one surface, and what stands on the axis-aligned frame is what was
 /// sketched: placing a point adds `0·y` and multiplies by `1`.

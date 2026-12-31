@@ -56,7 +56,12 @@ fn degrees(n: i128, d: i128) -> Angle {
 }
 
 fn cos_sin(n: i128, d: i128) -> (Int, Int) {
-    Int::two_cos_sin(degrees(n, d)).expect("an angle the door answers")
+    let angle = degrees(n, d);
+    // sin θ = cos(θ − 90°).
+    let back = angle.checked_add(Rat::from_int(-90)).expect("an angle");
+    [angle, back]
+        .map(|a| Int::two_cos(a).expect("an angle the door takes"))
+        .into()
 }
 
 /// Twice the cosine of `360·t` degrees, for any `t`.
@@ -280,13 +285,13 @@ fn the_sign_is_a_deep_realizations() {
 
 #[test]
 fn the_door_refuses_only_what_would_spread_too_far() {
-    let door = |n, d| Int::two_cos_sin(degrees(n, d));
+    let door = |n, d| Int::two_cos(degrees(n, d));
     for (n, d) in [(1, 1009), (1, 101), (360, 37), (360, 77)] {
         assert!(door(n, d).is_none(), "{n}/{d}°");
     }
     let decimal = degrees(12_345_678_901_234_567, 1_000_000_000_000_000);
-    let (c, s) = Int::two_cos_sin(decimal).expect("a decimal angle");
-    assert!(c.terms() <= 16 && s.terms() <= 16);
+    let c = Int::two_cos(decimal).expect("a decimal angle");
+    assert!(c.terms() <= 16);
     for n in [7, 11, 13, 17, 19, 23, 29, 31, 49, 60, 62, 93, 155] {
         assert!(door(360, n).is_some(), "360/{n}°");
     }
@@ -329,6 +334,10 @@ fn a_ratio_is_rational_or_none() {
     assert_eq!(of(&int(-6), &int(4)), Some((Some(2), Some(-3))));
     assert_eq!(of(&c, &s), None);
     assert_eq!(of(&c, &plus(&c, &int(1))), None);
+    // One number's terms are the first of the other's.
+    let (few, many) = (cos_sin(4, 1).0, plus(&cos_sin(4, 1).0, &cos_sin(3, 2).0));
+    assert_eq!(of(&few, &many), None);
+    assert_eq!(of(&many, &few), None);
     assert_eq!(of(&c, &int(2)), None);
     assert_eq!(six.content(), 6.into());
     assert_eq!(six.over(&6.into()), c);

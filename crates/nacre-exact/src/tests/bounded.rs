@@ -460,3 +460,40 @@ fn the_interval_products_keep_one_order_of_operations() {
         same(got, want);
     }
 }
+
+#[test]
+fn a_value_under_the_least_exponent_stays_in_its_interval() {
+    // `small` is 2^-(2^30), so a product of three is under the least exponent.
+    let prec = 192;
+    let e = 1i64 << 30;
+    let one = HpBounded::of_rat(Rat::from_int(1), prec);
+    let mut small = HpBounded::of_rat(Rat::new(1, 2).unwrap(), prec);
+    for _ in 0..30 {
+        small = small.mul(&small, prec);
+    }
+    let large = HpBounded::exact(one.div(&small, prec).expect("not zero").value);
+    let square = small.mul(&small, prec);
+    let ways = [
+        (square.mul(&small, prec), 3 * e),
+        (square.mul(&square, prec), 4 * e),
+        (square.div(&large, prec).expect("not zero"), 3 * e),
+        (square.div_exact(&large, prec).expect("not zero"), 3 * e),
+    ];
+    for (i, (lost, truth)) in ways.iter().enumerate() {
+        assert!(lost.value.is_zero(), "way {i}");
+        assert!(lost.error.exp2().is_some_and(|r| r >= -truth), "way {i}");
+    }
+    // Past the least exponent by less than the mantissa: some bits are left, and the radius is
+    // that exponent whole.
+    let mut edge = square.clone();
+    let third = HpBounded::of_rat(Rat::new(1, 3).unwrap(), prec);
+    while edge.value.exponent().is_some_and(|x| x > EXPONENT_MIN) {
+        edge = edge.mul(&third, prec);
+    }
+    assert!(!edge.value.is_zero());
+    assert_eq!(edge.sign(), None);
+    // An operand that is zero makes an exact zero.
+    let zero = HpBounded::of_rat(Rat::from_int(0), prec);
+    assert!(zero.mul(&small, prec).error.is_zero());
+    assert!(zero.div(&small, prec).expect("not zero").error.is_zero());
+}

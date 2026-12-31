@@ -6,7 +6,8 @@
 //! is a value, so any of them may read the answer another one worked out.
 //!
 //! The solver is handed the question and can hold nothing else (a `fn`, not a closure): an input
-//! left out of the question could not reach the answer.
+//! left out of the question could not reach the answer. A question may carry what its other parts
+//! determine and leave that out of its equality; the type that does says what determines it.
 //!
 //! **Bounded, by entries.** A table is two generations of at most [`GENERATION`] entries. When the
 //! young one is full it becomes the old one and the old one is dropped; an old answer that is

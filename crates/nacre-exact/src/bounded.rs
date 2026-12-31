@@ -22,7 +22,7 @@
 //! zero, and a zero radius claims exactness — the same failure in new clothes. See [`Mag`]'s own
 //! doc.
 
-use astro_float::BigFloat;
+use astro_float::{BigFloat, EXPONENT_MIN};
 
 use crate::{HP_RM, Mag, MagLo, Rat};
 
@@ -209,9 +209,23 @@ impl HpBounded {
     }
 
     /// The rounding a `prec`-bit operation adds to its own result: at most a half-ulp,
-    /// `|result| · 2⁻ᵖʳᵉᶜ` — [`Mag::ZERO`] for an exact zero, which rounding cannot move.
+    /// `|result| · 2⁻ᵖʳᵉᶜ` — [`Mag::ZERO`] for an exact zero, which rounding cannot move. A result
+    /// at the least exponent has lost bits off its end, and is charged that exponent whole.
     pub(crate) fn round_off(value: &BigFloat, prec: usize) -> Mag {
+        if value.exponent() == Some(EXPONENT_MIN) && !value.is_zero() {
+            return Mag::pow2(EXPONENT_MIN.into());
+        }
         Mag::above(value).times(Mag::pow2(-(prec as i64)))
+    }
+
+    /// [`Self::round_off`] of a product or a quotient. A zero is exact where an operand made it
+    /// (`nought`, asked of a zero alone); any other is a result under the least exponent, and is
+    /// charged that exponent.
+    fn round_off_scaled(value: &BigFloat, nought: impl FnOnce() -> bool, prec: usize) -> Mag {
+        if value.is_zero() && !nought() {
+            return Mag::pow2(EXPONENT_MIN.into());
+        }
+        Self::round_off(value, prec)
     }
 
     pub fn sub(&self, o: &HpBounded, prec: usize) -> HpBounded {
@@ -228,12 +242,13 @@ impl HpBounded {
 
     pub fn mul(&self, o: &HpBounded, prec: usize) -> HpBounded {
         let value = self.value.mul(&o.value, prec, HP_RM);
+        let nought = || self.value.is_zero() || o.value.is_zero();
         // `|a|·rad_b + |b|·rad_a + rad_a·rad_b`, then the rounding of the product itself.
         let error = Mag::above(&self.value)
             .times(o.error)
             .plus(Mag::above(&o.value).times(self.error))
             .plus(self.error.times(o.error))
-            .plus(Self::round_off(&value, prec));
+            .plus(Self::round_off_scaled(&value, nought, prec));
         HpBounded::new(value, error)
     }
 
@@ -255,7 +270,11 @@ impl HpBounded {
         let error = self
             .error
             .times(Mag::pow2(1 - e))
-            .plus(Self::round_off(&value, prec));
+            .plus(Self::round_off_scaled(
+                &value,
+                || self.value.is_zero(),
+                prec,
+            ));
         Some(HpBounded::new(value, error))
     }
 
@@ -337,7 +356,7 @@ impl HpBounded {
     pub fn div(&self, b: &HpBounded, prec: usize) -> Option<HpBounded> {
         let lo = b.mag_lo()?;
         let value = self.value.div(&b.value, prec, HP_RM);
-        let ro = Self::round_off(&value, prec);
+        let ro = Self::round_off_scaled(&value, || self.value.is_zero(), prec);
         let q = Mag::above(&value).plus(ro);
         let error = self.error.plus(q.times(b.error)).over(lo)?.plus(ro);
         Some(HpBounded::new(value, error))

@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::HpBounded;
+use num_traits::Zero;
 
 fn ints(v: &[i64]) -> El {
     v.iter().map(|&c| BigInt::from(c)).collect()

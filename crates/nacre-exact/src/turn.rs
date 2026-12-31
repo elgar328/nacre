@@ -17,7 +17,7 @@
 //! is approximated: an `f64` interval, and where that does not decide, intervals of doubled
 //! precision, which end because the value is not zero. No interval ever answers "zero".
 //!
-//! **Every element is real.** The doors give `2cos θ` and `2sin θ`, and the operations keep a real
+//! **Every element is real.** The door gives `2cos θ`, and the operations keep a real
 //! number real; the sum of the cosines is then the value.
 
 use crate::bounded::Bounded;
@@ -30,7 +30,7 @@ use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
-/// The primes a denominator may hold ([`Int::two_cos_sin`]).
+/// The primes a denominator may hold ([`takes`]).
 const PRIMES: [u8; 11] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
 
 /// **How many terms the primes from 7 up may spread one part of a turn into.** A part over a
@@ -57,6 +57,14 @@ impl Part {
             (Some(n), Some(d)) => Part::Fit(n, d),
             _ => Part::Wide(Box::new((n, d))),
         }
+    }
+
+    fn of(angle: Angle) -> Part {
+        let deg = angle.deg();
+        Part::new(
+            deg.numer().unsigned_abs().into(),
+            BigUint::from(deg.denom().unsigned_abs()) * 360u32,
+        )
     }
 
     fn wide(&self) -> (BigUint, BigUint) {
@@ -195,6 +203,24 @@ impl Prime {
 
 type Terms = BTreeMap<Part, BigInt>;
 
+/// **Is the angle taken?** Not where the primes from 7 up of its part of a turn would spread it into
+/// more than [`SPREAD`] terms, nor where one is past the last of [`PRIMES`]: a decision about cost, never about the value. Every decimal number of degrees
+/// is taken, and so is `360/n` where 2, 3, 5 and at most one prime from 7 to 31 are the primes of
+/// `n`. An angle a quarter turn away is taken with it.
+pub fn takes(angle: Angle) -> bool {
+    let (mut rest, mut terms) = (Part::of(angle).wide().1, 1);
+    for p in PRIMES {
+        let divides = |rest: &BigUint| (rest % p).is_zero();
+        if divides(&rest) && p >= 7 {
+            terms *= u64::from(p) - 1;
+        }
+        while divides(&rest) {
+            rest /= p;
+        }
+    }
+    rest.is_one() && terms <= SPREAD
+}
+
 /// `terms += c·e(t)`, `t` one of the basis.
 fn put(terms: &mut Terms, t: Part, c: BigInt) {
     match terms.entry(t) {
@@ -269,36 +295,13 @@ impl Int {
         }
     }
 
-    /// **`(2cos θ, 2sin θ)`** — `None` where the primes of `θ`'s part of a turn would spread it
-    /// into more than [`SPREAD`] terms: a decision about cost, never about the value. Every decimal
-    /// number of degrees is answered, and so is `360/n` where 2, 3, 5 and at most one
-    /// prime from 7 to 31 are the primes of `n`.
-    pub fn two_cos_sin(angle: Angle) -> Option<(Int, Int)> {
-        let deg = angle.deg();
-        let t = Part::new(
-            deg.numer().unsigned_abs().into(),
-            BigUint::from(deg.denom().unsigned_abs()) * 360u32,
-        );
-        let (mut rest, mut terms) = (t.wide().1, 1);
-        for p in PRIMES {
-            let divides = |rest: &BigUint| (rest % p).is_zero();
-            if divides(&rest) && p >= 7 {
-                terms *= u64::from(p) - 1;
-            }
-            while divides(&rest) {
-                rest /= p;
-            }
-        }
-        if !rest.is_one() || terms > SPREAD {
-            return None;
-        }
-        let two_cos = |t: Part| {
+    /// **`2cos θ`** — `None` where the door does not take the angle ([`takes`]).
+    pub fn two_cos(angle: Angle) -> Option<Int> {
+        takes(angle).then(|| {
+            let t = Part::of(angle);
             let back = t.undone();
             spread([(t, BigInt::one()), (back, BigInt::one())])
-        };
-        // sin θ = cos(θ − 90°).
-        let quarter_back = t.plus(&Part::Fit(3, 4));
-        Some((two_cos(t), two_cos(quarter_back)))
+        })
     }
 
     /// The integer this is, where it is one.

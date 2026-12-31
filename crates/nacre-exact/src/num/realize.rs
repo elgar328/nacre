@@ -10,15 +10,24 @@
 //! proved — exactly — that a stored radicand is positive and a stored divisor is not zero, so a
 //! narrower interval is certain to clear it, and the working precision is doubled until it does.
 //!
-//! **A polynomial's root is narrowed by exact counts.** Its stored interval is closed in to one
+//! **A polynomial's root is narrowed by exact counts** where its coefficients hold no turn. Its stored interval is closed in to one
 //! binade first and then halved to the precision asked, each step a Sturm count — no rounding
 //! decides which half. The realization is the narrowed interval, so its width is relative to
-//! the root as a radical's is.
+//! the root as a radical's is. Where a coefficient holds a turn the counts are costly, so
+//! intervals narrow the root ([`near_root`]) and the counts do where intervals do not.
+//!
+//! **A sign read here is a proof.** [`near_sign`] answers only where the interval leaves zero out;
+//! it is asked of statements with turns, and nothing it cannot tell is worked out exactly for it.
 
-use super::roots::{Place, Q, Stated};
-use super::{Held, Node, NumDef};
-use crate::{BigRat, HpBounded, Mag};
+use super::ring::Ring;
+use super::roots::{GUARD, Place, Q, Stated, near_root};
+use super::{Held, Node, NumDef, Statement};
+use crate::memo::{Memo, recall};
+use crate::turn::Int;
+use crate::{BigRat, HpBounded, Mag, Orient};
 use astro_float::BigFloat;
+use num_bigint::BigInt;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -49,15 +58,19 @@ fn hp_rat(q: &Q, prec: usize) -> Result<HpBounded, Miss> {
 /// The root stated by `coeffs` and held alone in `at`, as an interval whose width is relative
 /// to the root: the rational interval is narrowed to `2^-prec` of the root's magnitude, and the
 /// rounding of its two ends is charged on top.
-fn hp_root(coeffs: &[NumDef], at: &(BigRat, BigRat), prec: usize) -> Result<HpBounded, Miss> {
+fn hp_root<N: Ring>(
+    coeffs: &[NumDef],
+    at: &(BigRat, BigRat),
+    prec: usize,
+) -> Result<HpBounded, Miss> {
     #[cfg(test)]
     ROOTS_NARROWED.with(|n| n.set(n.get() + 1));
-    let stated = Stated::new(coeffs);
+    let stated = Stated::<N>::new(coeffs);
     let rooted = stated.rooted();
     let mut place = rooted
         .binade(&at.0.0, &at.1.0, PREC_CEILING as i64)
         .ok_or(Miss::Never)?;
-    let scale = num_bigint::BigInt::from(1) << prec;
+    let scale = BigInt::from(1) << prec;
     loop {
         match place {
             Place::Point(q) => return hp_rat(&q, prec),
@@ -78,9 +91,82 @@ fn hp_root(coeffs: &[NumDef], at: &(BigRat, BigRat), prec: usize) -> Result<HpBo
     }
 }
 
+/// A root of a stated polynomial and the bits it is asked at. The interval that holds the root alone
+/// comes along to be narrowed and is left out of the equality: the polynomial and the index
+/// determine it ([`super::roots`] isolates a root one way).
+struct RootAsked {
+    coeffs: Box<[Statement]>,
+    index: usize,
+    prec: usize,
+    at: (Q, Q),
+}
+
+impl PartialEq for RootAsked {
+    fn eq(&self, o: &RootAsked) -> bool {
+        (self.index, self.prec, &self.coeffs) == (o.index, o.prec, &o.coeffs)
+    }
+}
+
+impl Eq for RootAsked {}
+
+impl std::hash::Hash for RootAsked {
+    fn hash<H: std::hash::Hasher>(&self, state: &mut H) {
+        (self.index, self.prec, &self.coeffs).hash(state);
+    }
+}
+
+/// **The root narrowed by intervals alone** ([`near_root`]), as wide as [`hp_root`] gives it — or
+/// `None`. Remembered: one root is under many of the statements one model asks about.
+fn near_root_of(
+    coeffs: &[NumDef],
+    index: usize,
+    at: &(BigRat, BigRat),
+    prec: usize,
+) -> Option<HpBounded> {
+    thread_local! {
+        static NEAR: RefCell<Memo<RootAsked, Option<HpBounded>>> = RefCell::default();
+    }
+    let asked = RootAsked {
+        coeffs: coeffs.iter().cloned().map(Statement).collect(),
+        index,
+        prec,
+        at: (at.0.0.clone(), at.1.0.clone()),
+    };
+    recall(&NEAR, asked, |q| {
+        let mut memo = HashMap::new();
+        let mut read = |c: &Statement| hp_at(&c.0, q.prec + GUARD, Roots::Near, &mut memo).ok();
+        let coeffs: Vec<HpBounded> = q.coeffs.iter().map(&mut read).collect::<Option<_>>()?;
+        near_root(&coeffs, &q.at, q.prec)
+    })
+}
+
+/// The bits a statement's interval is read at before its sign is asked exactly.
+const SIGN_PREC: usize = 192;
+
+/// **The sign of a statement as its interval tells it**, or `None`. Never zero, and no exact
+/// arithmetic is asked for: a root that intervals do not narrow leaves the sign untold.
+pub(super) fn near_sign(e: &NumDef) -> Option<Orient> {
+    let v = hp_at(e, SIGN_PREC, Roots::Near, &mut HashMap::new()).ok()?;
+    let positive = v.sign()?;
+    #[cfg(test)]
+    super::answered(0);
+    Some(Orient::from_positive(positive))
+}
+
+/// How a polynomial's root is read.
+#[derive(Clone, Copy)]
+enum Roots {
+    /// By intervals, or not at all: the reader has another way to its answer.
+    Near,
+    /// By the exact counts, after intervals where a coefficient holds a turn: the reader is owed
+    /// the value.
+    Sure,
+}
+
 fn hp_at(
     e: &NumDef,
     prec: usize,
+    roots: Roots,
     memo: &mut HashMap<*const Held, HpBounded>,
 ) -> Result<HpBounded, Miss> {
     let key = Arc::as_ptr(&e.0);
@@ -89,17 +175,28 @@ fn hp_at(
     }
     let v = match &e.0.node {
         Node::Rat(r) => hp_rat(&r.0, prec)?,
-        Node::Add(a, b) => hp_at(a, prec, memo)?.add(&hp_at(b, prec, memo)?, prec),
-        Node::Sub(a, b) => hp_at(a, prec, memo)?.sub(&hp_at(b, prec, memo)?, prec),
-        Node::Mul(a, b) => hp_at(a, prec, memo)?.mul(&hp_at(b, prec, memo)?, prec),
-        Node::Div(a, b) => hp_at(a, prec, memo)?
-            .div(&hp_at(b, prec, memo)?, prec)
+        Node::Cos(angle) => angle.cos_sin_hp(prec).0,
+        Node::Add(a, b) => hp_at(a, prec, roots, memo)?.add(&hp_at(b, prec, roots, memo)?, prec),
+        Node::Sub(a, b) => hp_at(a, prec, roots, memo)?.sub(&hp_at(b, prec, roots, memo)?, prec),
+        Node::Mul(a, b) => hp_at(a, prec, roots, memo)?.mul(&hp_at(b, prec, roots, memo)?, prec),
+        Node::Div(a, b) => hp_at(a, prec, roots, memo)?
+            .div(&hp_at(b, prec, roots, memo)?, prec)
             .ok_or(Miss::Deeper)?,
         Node::Sqrt(a) => {
-            let x = hp_at(a, prec, memo)?;
+            let x = hp_at(a, prec, roots, memo)?;
             x.mul(&x.inv_sqrt(prec).ok_or(Miss::Deeper)?, prec)
         }
-        Node::Root { coeffs, at, .. } => hp_root(coeffs, at, prec)?,
+        Node::Root { coeffs, index, at } => {
+            let near = || near_root_of(coeffs, *index, at, prec);
+            match roots {
+                Roots::Near => near().ok_or(Miss::Never)?,
+                Roots::Sure if NumDef::any_turned(coeffs) => match near() {
+                    Some(v) => v,
+                    None => hp_root::<Int>(coeffs, at, prec)?,
+                },
+                Roots::Sure => hp_root::<BigInt>(coeffs, at, prec)?,
+            }
+        }
     };
     memo.insert(key, v.clone());
     Ok(v)
@@ -132,8 +229,7 @@ fn beside(x: &BigFloat, up: bool) -> f64 {
 }
 
 /// A finite `f64` as the rational it is.
-fn ratio_of_f64(x: f64) -> num_rational::Ratio<num_bigint::BigInt> {
-    use num_bigint::BigInt;
+fn ratio_of_f64(x: f64) -> num_rational::Ratio<BigInt> {
     let bits = x.to_bits();
     let (frac, biased) = (bits & ((1 << 52) - 1), ((bits >> 52) & 0x7ff) as i64);
     // A subnormal has no implicit leading bit and the lowest exponent.
@@ -175,8 +271,10 @@ impl NumDef {
         let mut p = prec.max(1);
         loop {
             let mut memo = HashMap::new();
-            let read: Result<Vec<HpBounded>, Miss> =
-                xs.iter().map(|x| hp_at(x, p, &mut memo)).collect();
+            let read: Result<Vec<HpBounded>, Miss> = xs
+                .iter()
+                .map(|x| hp_at(x, p, Roots::Sure, &mut memo))
+                .collect();
             match read {
                 Ok(v) => return Some(v),
                 Err(Miss::Never) => return None,
@@ -255,7 +353,7 @@ impl NumDef {
                 (Some(Some(a)), Some(b)) if a == b => return Some(sign * a),
                 (Some(Some(a)), Some(b)) if a.next_up() == b => {
                     let mid = NumDef::rat(BigRat(
-                        (ratio_of_f64(a) + ratio_of_f64(b)) / num_bigint::BigInt::from(2),
+                        (ratio_of_f64(a) + ratio_of_f64(b)) / BigInt::from(2),
                     ));
                     let pick = match mag.cmp_value(&mid) {
                         Ordering::Less => a,
@@ -270,14 +368,14 @@ impl NumDef {
                 // Astride the bottom edge: the subnormal grid's midpoint under `MIN_POSITIVE`.
                 (Some(None), Some(b)) if b == f64::MIN_POSITIVE => {
                     let edge = ratio_of_f64(f64::MIN_POSITIVE)
-                        - ratio_of_f64(f64::from_bits(1)) / num_bigint::BigInt::from(2);
+                        - ratio_of_f64(f64::from_bits(1)) / BigInt::from(2);
                     let reaches = mag.cmp_value(&NumDef::rat(BigRat(edge))) != Ordering::Less;
                     return reaches.then_some(sign * f64::MIN_POSITIVE);
                 }
                 // Astride the top edge: half a step past `MAX`.
                 (Some(Some(a)), None) if a == f64::MAX => {
                     let step = ratio_of_f64(f64::MAX) - ratio_of_f64(f64::MAX.next_down());
-                    let edge = ratio_of_f64(f64::MAX) + step / num_bigint::BigInt::from(2);
+                    let edge = ratio_of_f64(f64::MAX) + step / BigInt::from(2);
                     let holds = mag.cmp_value(&NumDef::rat(BigRat(edge))) == Ordering::Less;
                     return holds.then_some(sign * f64::MAX);
                 }

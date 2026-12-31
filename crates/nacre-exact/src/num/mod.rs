@@ -1,6 +1,6 @@
-//! **A number that is stated, not computed** — [`NumDef`], an expression over rationals with
-//! `+ − × ÷ √` and «the j-th real root of a polynomial», and the one question asked of it: its
-//! sign.
+//! **A number that is stated, not computed** — [`NumDef`], an expression over rationals and the
+//! cosines of rational angles with `+ − × ÷ √` and «the j-th real root of a polynomial», and the
+//! one question asked of it: its sign.
 //!
 //! A value with a radical in it has no finite spelling in a rational, so a type that stores the
 //! *value* has to refuse somewhere — a coefficient outgrows its width, or a root is rounded and
@@ -35,23 +35,27 @@
 //! multiplies that by `d`. The number of generators is set by how deep the modelling operations
 //! nest them, not by how much arithmetic is piled on them. A radical's sign step is a few
 //! products; a root's is a remainder sequence, and a sign that mixes two independent roots of
-//! high degree is slow — the answer stays exact. A thread remembers the signs and the roots it
+//! high degree is slow — the answer stays exact. A statement that holds the cosine of an angle
+//! ([`NumDef::cos_sin`]) is asked over larger integers ([`ring`]), so intervals are tried first
+//! and the tower answers what they do not decide ([`compile::sign`]). A thread remembers the signs and the roots it
 //! worked out last by the statement they were asked of (`memo.rs`), so the price is paid for a
 //! statement and not for each time it is asked.
 
 mod compile;
 mod realize;
+mod ring;
 mod roots;
 pub(crate) mod tower;
 
 use crate::memo::{Memo, recall};
-use crate::{BigRat, Orient, QuadVal, Rat};
+use crate::{Angle, BigRat, Orient, QuadVal, Rat};
 use num_traits::{One, Signed};
 use std::cell::RefCell;
 use std::sync::Arc;
 
-/// **A real number as its definition** — an expression over rationals with `+ − × ÷ √` and
-/// «the j-th real root of a polynomial» ([`NumDef::root_of`]), stated and not computed.
+/// **A real number as its definition** — an expression over rationals and the cosines and sines of
+/// rational angles ([`NumDef::cos_sin`]) with `+ − × ÷ √` and «the j-th real root of a polynomial»
+/// ([`NumDef::root_of`]), stated and not computed.
 ///
 /// A value with a radical in it has no finite spelling as a rational, so this stores the
 /// *definition*: forming one never overflows and never rounds, and a reader derives what it
@@ -75,6 +79,9 @@ pub struct NumDef(Arc<Held>);
 /// A node, and the digest of the statement it is the head of.
 struct Held {
     digest: u64,
+    /// Does the statement hold the cosine of an angle? It chooses the integers its sign is asked
+    /// over, which is a matter of cost and not of the answer.
+    turned: bool,
     node: Node,
 }
 
@@ -106,6 +113,11 @@ fn digest_of(node: &Node) -> u64 {
             let ends = n.iter_u64_digits().len() as u64;
             let digits = n.iter_u64_digits().chain(d.iter_u64_digits());
             over(1, [negative, ends].into_iter().chain(digits))
+        }
+        Node::Cos(angle) => {
+            let deg = angle.deg();
+            let halves = |v: i128| [v as u64, (v >> 64) as u64];
+            over(8, [deg.numer(), deg.denom()].into_iter().flat_map(halves))
         }
         Node::Add(a, b) => two(2, a, b),
         Node::Sub(a, b) => two(3, a, b),
@@ -144,9 +156,28 @@ thread_local! {
     static SIGNS: RefCell<Memo<Statement, Orient>> = RefCell::default();
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many signs each way answered on this thread, over integers with turns: the statement's
+    /// interval, an element's interval at each of [`tower::RUNGS`], and the tower's recursion.
+    static ANSWERED: std::cell::Cell<[usize; 4]> = const { std::cell::Cell::new([0; 4]) };
+}
+
+#[cfg(test)]
+fn answered(by: usize) {
+    ANSWERED.with(|n| {
+        let mut to = n.get();
+        to[by] += 1;
+        n.set(to);
+    });
+}
+
 #[derive(Debug)]
 enum Node {
     Rat(BigRat),
+    /// The cosine of an angle in `(0°, 180°)` whose cosine is not rational, one a door has let in
+    /// ([`NumDef::cos_sin`]).
+    Cos(Angle),
     Add(NumDef, NumDef),
     Sub(NumDef, NumDef),
     Mul(NumDef, NumDef),
@@ -184,10 +215,77 @@ impl From<&QuadVal> for NumDef {
 
 impl NumDef {
     fn node(n: Node) -> NumDef {
+        let turned = match &n {
+            Node::Rat(_) => false,
+            Node::Cos(_) => true,
+            Node::Add(a, b) | Node::Sub(a, b) | Node::Mul(a, b) | Node::Div(a, b) => {
+                a.0.turned || b.0.turned
+            }
+            Node::Sqrt(a) => a.0.turned,
+            Node::Root { coeffs, .. } => NumDef::any_turned(coeffs),
+        };
         NumDef(Arc::new(Held {
             digest: digest_of(&n),
+            turned,
             node: n,
         }))
+    }
+
+    fn any_turned(xs: &[NumDef]) -> bool {
+        xs.iter().any(|x| x.0.turned)
+    }
+
+    /// **`(cos θ, sin θ)`, exactly.** The angle is a rational number of degrees, so both are
+    /// algebraic numbers, and what is built from them has an exact sign like any other statement.
+    ///
+    /// The angle is what is stated: `cos 30°`, `cos 330°` and `sin 120°` are one statement, and the
+    /// cosines that are rational (`cos 60°`) are the rational.
+    ///
+    /// `None` for an angle that has a cosine and a sine but is not taken here: written out, its
+    /// cosine alone would have too many terms. That is an angle whose part of a full turn
+    /// is over a prime past 31, or over two different primes past 5. Every decimal number of
+    /// degrees is taken, and so is `360/7`.
+    ///
+    /// **Cost.** Most signs are read off intervals. One that is zero, or nearer zero than those
+    /// tell, is worked out in full, and there angles over different primes multiply: a product of
+    /// the cosines of `360/7`, `360/11`, `360/13`, … degrees is quick up to four such primes and
+    /// takes gigabytes at six. Decimal numbers of degrees have no such prime.
+    ///
+    /// ```
+    /// use nacre_exact::{Angle, NumDef, Rat};
+    /// let thirty = Angle::from_deg(Rat::from_int(30)).expect("in range");
+    /// let (cos, sin) = NumDef::cos_sin(thirty).expect("a decimal angle");
+    /// let int = |v| NumDef::from(Rat::from_int(v));
+    /// // 2cos 30° is √3, and sin 30° is one half.
+    /// let root = int(3).sqrt().expect("3 is not negative");
+    /// assert_eq!(cos.mul(&int(2)).cmp_value(&root), core::cmp::Ordering::Equal);
+    /// assert_eq!(sin.as_rat().and_then(|r| r.narrow()), Rat::new(1, 2));
+    /// ```
+    pub fn cos_sin(angle: Angle) -> Option<(NumDef, NumDef)> {
+        if !crate::turn::takes(angle) {
+            return None;
+        }
+        // sin θ = cos(θ − 90°).
+        let back = angle.checked_add(Rat::from_int(-90))?;
+        Some((NumDef::cos(angle)?, NumDef::cos(back)?))
+    }
+
+    /// The cosine of an angle a door lets in, as the one statement of it.
+    fn cos(angle: Angle) -> Option<NumDef> {
+        let half_turn = Rat::from_int(180);
+        let deg = angle.deg();
+        let deg = if deg > half_turn {
+            Rat::from_int(360).checked_sub(deg)?
+        } else {
+            deg
+        };
+        // The rational cosines, of 0°, 60°, 90°, 120° and 180° (Niven).
+        for (at, twice) in [(0, 2), (60, 1), (90, 0), (120, -1), (180, -2)] {
+            if deg == Rat::from_int(at) {
+                return Rat::new(twice, 2).map(NumDef::from);
+            }
+        }
+        Some(NumDef::node(Node::Cos(Angle::from_deg(deg)?)))
     }
 
     /// The rational `r`.
@@ -199,9 +297,10 @@ impl NumDef {
         NumDef::node(Node::Rat(r))
     }
 
-    /// The rational this is, when it is stated as one — a leaf. A radical that an operation leaves
-    /// out (`0·√2`) is not in the statement; an expression with one still in it answers `None` even
-    /// where its value is rational (`√2·√2`).
+    /// The rational this is, when it is stated as one — a rational leaf. A radical that an operation
+    /// leaves out (`0·√2`) is not in the statement; an expression with a radical, a polynomial's
+    /// root or an angle's cosine still in it answers `None` even where its value is rational
+    /// (`√2·√2`).
     pub fn as_rat(&self) -> Option<&BigRat> {
         match &self.0.node {
             Node::Rat(r) => Some(r),
@@ -323,7 +422,7 @@ impl NumDef {
     }
 
     /// **Are the two the same statement** — the same operations on the same operands in the same
-    /// order, down to the same rational leaves (for a root of a polynomial of degree three or more:
+    /// order, down to the same rationals and angles (for a root of a polynomial of degree three or more:
     /// the same coefficients as written and the same index)? This is the equality of *definitions*: `√8` and
     /// `2√2` are two statements of one value, and [`NumDef::cmp_value`] is what says so. An
     /// operation that changes nothing is in no statement, so `√2 + 0` is `√2`. A
@@ -343,6 +442,7 @@ impl NumDef {
             }
             match (&a.0.node, &b.0.node) {
                 (Node::Rat(x), Node::Rat(y)) => x == y,
+                (Node::Cos(x), Node::Cos(y)) => x == y,
                 (Node::Add(a0, a1), Node::Add(b0, b1))
                 | (Node::Sub(a0, a1), Node::Sub(b0, b1))
                 | (Node::Mul(a0, a1), Node::Mul(b0, b1))
@@ -432,3 +532,7 @@ pub fn ruling_side(wall: &[Rat; 4], c: &crate::CylinderRat, p: &[NumDef; 3]) -> 
 #[cfg(test)]
 #[path = "../tests/num/def.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/num/turned.rs"]
+mod turned_tests;

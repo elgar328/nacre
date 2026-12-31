@@ -898,9 +898,9 @@ impl CylinderDef {
     /// leaf, and the point and the seam direction ones [`Rat`] holds.
     ///
     /// The two causes are asked in [`Carry`]'s order: whether the statement is rational at all
-    /// (`Irrational` — some number is written with a radical, even one whose value is rational),
-    /// then whether `Rat` holds it (`Width`). So a statement with a radical in it is never named
-    /// for a width.
+    /// (`Irrational` — some number is written with a radical, a polynomial's root or an angle's
+    /// cosine, even one whose value is rational), then whether `Rat` holds it (`Width`). So such a
+    /// statement is never named for a width.
     #[doc(hidden)]
     pub fn rat(&self) -> Result<CylinderRat, Carry> {
         fn leaves(v: &[NumDef; 3]) -> Option<[&BigRat; 3]> {

@@ -50,6 +50,7 @@ function exact::Mag::upper_f64
 function exact::NumDef::add
 function exact::NumDef::as_rat
 function exact::NumDef::cmp_value
+function exact::NumDef::cos_sin
 function exact::NumDef::div
 function exact::NumDef::dot
 function exact::NumDef::lower_f64
