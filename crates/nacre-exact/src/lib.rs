@@ -56,6 +56,8 @@ mod plane_name;
 mod rat;
 mod realize;
 mod sqrt;
+#[doc(hidden)]
+pub mod turn;
 mod winding;
 
 pub use axis_affine::*;

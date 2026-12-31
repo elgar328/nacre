@@ -1,4 +1,25 @@
 use super::*;
+
+/// `(cos, sin)` of an angle in radians held within a relative `rel` of its true value, at `prec`
+/// bits with the error each carries — the terms [`Angle::cos_sin_hp`] derives.
+pub(crate) fn cos_sin_of_radians(
+    rad: &BigFloat,
+    rel: Mag,
+    prec: usize,
+    cc: &mut Consts,
+) -> (HpBounded, HpBounded) {
+    let u = Mag::pow2(-(prec as i64));
+    // `|θ|` in radians, over-estimated from its exponent (`|x| < 2^exponent`).
+    let d_theta = Mag::above(rad).times(rel);
+    let (c, s) = (rad.cos(prec, HP_RM, cc), rad.sin(prec, HP_RM, cc));
+    // `|x| < 2^exponent` — the slope of the *other* function, and the scale of the half-ulp of
+    // this one.
+    let (uc, us) = (Mag::above(&c), Mag::above(&s));
+    let err_cos = us.times(d_theta).plus(uc.times(u));
+    let err_sin = uc.times(d_theta).plus(us.times(u));
+    (HpBounded::new(c, err_cos), HpBounded::new(s, err_sin))
+}
+
 impl Angle {
     /// Normalize `deg` into `[0, 360)` (exact), in one division: the numerator's
     /// remainder modulo one turn (`360·denom`), so any number of turns reduces in
@@ -78,19 +99,10 @@ impl Angle {
                 .div(&d, prec, HP_RM)
                 .mul(&pi, prec, HP_RM)
                 .div(&d180, prec, HP_RM);
-            let u = Mag::pow2(-(prec as i64));
             // Four rounded operations build the argument (the division, the product, the
             // division, and π itself). The integers contribute nothing — they go in exactly.
-            let rel = u.times(Mag::of(4.0));
-            // `|θ|` in radians, over-estimated from its exponent (`|x| < 2^exponent`).
-            let d_theta = Mag::above(&rad).times(rel);
-            let (c, s) = (rad.cos(prec, HP_RM, cc), rad.sin(prec, HP_RM, cc));
-            // `|x| < 2^exponent` — the slope of the *other* function, and the scale of the
-            // half-ulp of this one.
-            let (uc, us) = (Mag::above(&c), Mag::above(&s));
-            let err_cos = us.times(d_theta).plus(uc.times(u));
-            let err_sin = uc.times(d_theta).plus(us.times(u));
-            (HpBounded::new(c, err_cos), HpBounded::new(s, err_sin))
+            let rel = Mag::pow2(-(prec as i64)).times(Mag::of(4.0));
+            cos_sin_of_radians(&rad, rel, prec, cc)
         })
     }
 
