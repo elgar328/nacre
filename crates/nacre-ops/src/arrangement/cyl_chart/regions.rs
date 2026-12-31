@@ -640,7 +640,7 @@ pub(crate) fn faces(
             for run in &runs {
                 if stretch_of(chart, crossings, run[0]).is_some() {
                     let (name, forward) = along_stretch(k, chart, crossings, run)?;
-                    match crate::combinatorics::piece_nodes(name, forward) {
+                    match crate::combinatorics::piece_nodes(crossings, name, forward) {
                         Some([a, b]) => pieces.push(Piece {
                             wall: Wall::Piece { name, forward },
                             ends: (a, b),

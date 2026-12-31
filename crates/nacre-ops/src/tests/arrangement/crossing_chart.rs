@@ -2055,10 +2055,10 @@ fn faces_that_disagree_on_a_piece_are_refused() {
             let Some(which) = which else { return };
             let mut rings = faces.iter_mut().filter_map(ring_of_pieces);
             for n in &mut rings.nth(which).expect("a ring of pieces").nodes {
-                let combinatorics::NodeKind::PairPoint { cyls, rank } = n.kind() else {
+                let combinatorics::NodeKind::PairPoint(point) = n.kind() else {
                     panic!("a point of the curve")
                 };
-                *n = NodeId::pair_point(cyls, 1 - rank);
+                *n = NodeId::pair_point(1 - point);
             }
             let ring = faces.iter_mut().filter_map(ring_of_pieces).nth(which);
             for w in &mut ring.expect("a ring of pieces").walls {
@@ -2133,7 +2133,7 @@ fn a_point_the_curve_crosses_itself_at_has_its_own_figure() {
         |_| {},
         |_, setup, jd, _, _| {
             [0, 1].map(|rank| {
-                let node = NodeId::pair_point([0, 1], rank);
+                let node = NodeId::pair_point(rank);
                 let at = node_figure(jd, &setup.cyls, node).expect("a figure");
                 at.as_array()
             })
@@ -2498,6 +2498,7 @@ fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
                 pieces: Vec::new(),
                 sheets: Vec::new(),
                 named: Default::default(),
+                points: Vec::new(),
                 own: Default::default(),
             };
             let mut loops_seen = 0;
@@ -2651,14 +2652,14 @@ fn every_name_of_a_point_of_the_curve_is_folded() {
         let (k, x, rank, planes) = (setup.cyls.iter().enumerate())
             .flat_map(|(k, c)| c.crossings.iter().map(move |x| (k, x)))
             .flat_map(|(k, x)| (x.named.iter().enumerate()).map(move |(r, n)| (k, x, r, &n.planes)))
-            .find(|&(k, x, rank, planes)| {
-                let at = &setup.points[&([k, x.other], rank)];
+            .find(|&(_, x, rank, planes)| {
+                let at = &setup.points[x.points[rank]].at;
                 planes.len() == held
                     && (0..2).all(|i| zero(at[i].sub(&place[i])))
                     && at[2].sign() == nacre_exact::Orient::Positive
             })
             .expect("the block's planes pass the curve there");
-        let point = combinatorics::NodeId::pair_point([k, x.other], rank);
+        let point = combinatorics::NodeId::pair_point(x.points[rank]);
         let mut pairs = Vec::new();
         for (i, &a) in planes.iter().enumerate() {
             pairs.extend(planes[i + 1..].iter().map(|&b| [a.min(b), a.max(b)]));

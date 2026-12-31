@@ -503,7 +503,7 @@ fn circle_crosses_ruling(
     let unstated = |ns: &[NodeId]| {
         let named: Vec<usize> = ns
             .iter()
-            .flat_map(|&n| combinatorics::name_planes(n))
+            .flat_map(|&n| combinatorics::name_planes(jd, n))
             .collect();
         combinatorics::undecided_reason(cyls, &named)
     };
@@ -513,12 +513,12 @@ fn circle_crosses_ruling(
             .ok_or_else(|| unstated(&[n]))
     };
     let named = |at: &[NumDef; 3]| {
-        jd.planes[wc].pair_points.iter().any(|p| {
-            p.cyls.contains(&circle.cyl)
-                && p.cyls.contains(&ruling.cyl)
+        jd.planes[wc].pair_points.iter().any(|&p| {
+            jd.point_on(p, circle.cyl)
+                && jd.point_on(p, ruling.cyl)
                 && jd
-                    .pair_point(p.cyls, p.rank)
-                    .is_some_and(|p| combinatorics::same_place(p, at))
+                    .pair_point(p)
+                    .is_some_and(|p| combinatorics::same_place(&p.at, at))
         })
     };
     // The ends are stated last: a meeting off the ruling's line, or off the arc, needs neither.

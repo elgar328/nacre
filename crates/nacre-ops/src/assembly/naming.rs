@@ -205,10 +205,10 @@ pub(crate) fn name_result_vertices(
     // the same cylinder, so with no lateral of it here and fewer than three planes there is no name
     // the vertex's own faces give: the fence refuses the vertex by that symptom, not the cause.
     //
-    // **A point of two cylinders' curve is named by the surfaces that are there, the same way**: its
-    // own name says both cylinders, so it stands where a lateral of each meets the vertex; otherwise
-    // the canonical triple of its planes, else its pierce of the one cylinder that is there, by the
-    // first pair of them ([`combinatorics::pierce_of_pair`]).
+    // **A point on two or more cylinders is named by the surfaces that are there, the same way**: by
+    // two of the cylinders where a lateral of each meets the vertex ([`Def::on_two`]); else, where one
+    // does, by its pierce of that one, at the first pair of planes that has it
+    // ([`combinatorics::pierce_of_pair`]); else by the canonical triple of its planes.
     let pairs_of = |at: &[usize]| -> Vec<(usize, usize)> {
         at.iter()
             .enumerate()
@@ -244,33 +244,23 @@ pub(crate) fn name_result_vertices(
     for key in keys {
         let mut at = planes_at.remove(&key).unwrap_or_default();
         at.sort_unstable();
-        if let Def::PairPoint { cyls: on, rank, .. } = Def::of_name(key.1) {
-            let named = crate::draft::named_point(cyls, on, rank)
-                .ok_or_else(|| reject(RejectReason::CylinderStagesDisagree))?;
-            let plane = at.iter().copied().find(|c| named.planes.contains(c));
-            let own_def = Def::PairPoint {
-                cyls: on,
-                rank,
-                plane,
-            };
-            let here: Vec<usize> = on
-                .into_iter()
+        if let combinatorics::NodeKind::PairPoint(point) = key.1.kind() {
+            let stages = || reject(RejectReason::CylinderStagesDisagree);
+            let p = jd.pair_point(point).ok_or_else(stages)?;
+            let here: Vec<usize> = (p.on.iter().copied())
                 .filter(|&k| cyls_at.contains(&(key.0, key.1, k)))
                 .collect();
-            let def = if here.len() == 2 {
-                own_def
-            } else if let Some(t) = combinatorics::canonical_triple(jd, &at) {
-                Def::Three(t)
-            } else {
-                here.first()
-                    .and_then(|&k| {
-                        pairs_of(&at).into_iter().find_map(|(a, b)| {
-                            combinatorics::pierce_of_pair(jd, cyls, k, key.1, a, b)
-                        })
-                    })
+            let on_one = |&k: &usize| {
+                pairs_of(&at)
+                    .into_iter()
+                    .find_map(|(a, b)| combinatorics::pierce_of_pair(jd, cyls, k, key.1, a, b))
                     .and_then(Def::of_pierce_name)
-                    .unwrap_or(own_def)
             };
+            let def = Def::on_two(jd, cyls, point, &here, &at)
+                .or_else(|| here.first().and_then(on_one))
+                .or_else(|| combinatorics::canonical_triple(jd, &at).map(Def::Three))
+                .or_else(|| Def::of_name(jd, cyls, key.1))
+                .ok_or_else(stages)?;
             def_triple.insert(key, def);
             continue;
         }

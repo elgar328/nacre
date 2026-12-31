@@ -364,7 +364,7 @@ fn ruling_side_of(
     // the chart disagreeing. What is left is `pierce_meet`'s and the side's `None`: an overflow.
     let stages = RejectReason::CylinderStagesDisagree;
     let on = match n.kind() {
-        combinatorics::NodeKind::PairPoint { cyls, .. } => cyls.contains(&k),
+        combinatorics::NodeKind::PairPoint(p) => jd.point_on(p, k),
         _ => combinatorics::pierce_name(n).ok_or(stages)?.1 == k,
     };
     if !on {
@@ -637,9 +637,7 @@ pub(crate) fn chart_of(
             let (Some(_), Some(ends)) = (p.run.upright(), p.ends) else {
                 continue;
             };
-            let mut on_two = [k, x.other];
-            on_two.sort_unstable();
-            let [a, b] = ends.map(|r| combinatorics::NodeId::pair_point(on_two, r));
+            let [a, b] = ends.map(|r| combinatorics::NodeId::pair_point(x.points[r]));
             let end = if p.same { [a, b] } else { [b, a] };
             let on = [line_of(end[0])?, line_of(end[1])?];
             if height(on[0], on[1], &generator(jd, &cyls[k], k, end)?)? != Ordering::Less {
@@ -686,9 +684,9 @@ fn generator(
 /// meet at the point either is the place. A point on no line is width where a plane of its name has no
 /// world statement and the stages disagreeing otherwise.
 ///
-/// A named point of two cylinders is on the section of a plane that holds it, or on the leg of a
-/// stretch that ends at it. With neither, two side faces touch in the middle of the ruling, where no
-/// line of the chart is: `CylinderPairContact`.
+/// A point of two or more cylinders is on the section of a class with something there, or on the leg
+/// of a stretch that ends at it. With neither, two side faces touch in the middle of the ruling, where
+/// no line of the chart is: `CylinderPairContact`.
 fn line_at(
     jd: &Judge<'_, WorkingPlane>,
     (cylinders, k): (&[WorkingCyl], usize),
@@ -697,16 +695,11 @@ fn line_at(
 ) -> Result<usize, BoolError> {
     let cyl = &cylinders[k];
     let stages = || reject(RejectReason::CylinderStagesDisagree);
-    if let combinatorics::NodeKind::PairPoint { cyls, rank } = n.kind() {
-        let section = cyl
-            .crossings
-            .iter()
-            .find(|x| cyls.contains(&x.other))
-            .and_then(|x| x.named.get(rank))
-            .and_then(|p| {
-                let on = |c: &usize| lines.iter().position(|&l| l == Line::Section(*c));
-                p.planes.iter().find_map(on)
-            });
+    if let combinatorics::NodeKind::PairPoint(id) = n.kind() {
+        let section = jd.pair_point(id).and_then(|p| {
+            let on = |c: &usize| lines.iter().position(|&l| l == Line::Section(*c));
+            p.planes.iter().find_map(on)
+        });
         if let Some(l) = section {
             return Ok(l);
         }
@@ -732,9 +725,8 @@ fn line_at(
                 if !last.same {
                     ends.reverse();
                 }
-                cyls.contains(&x.other)
-                    && (leg == 0 && ends[0] == rank
-                        || leg + 1 == last.run.legs().len() && ends[1] == rank)
+                leg == 0 && x.points[ends[0]] == id
+                    || leg + 1 == last.run.legs().len() && x.points[ends[1]] == id
             })
             .ok_or_else(|| reject(RejectReason::CylinderPairContact));
     }
@@ -826,7 +818,7 @@ fn events_of(
             ))
         })
         .collect::<Result<_, BoolError>>()?;
-    for r in branches::rulings_of(cyl, frame) {
+    for r in branches::rulings_of(jd, k, cyl, frame) {
         let place = at.binary_search_by(|(g, _)| g.ruling(frame).about_seam(&r));
         if let Err(p) = place {
             let turn = branches::Generator::new(Some(EventAt::Turn(r)));
@@ -897,16 +889,26 @@ fn events_of(
             for &j in &rulings[x + 1..] {
                 let ([a0, a1], [b0, b1]) = (theta[i].on, theta[j].on);
                 if h[a0] < h[b1] && h[b0] < h[a1] {
-                    let one_name = match (theta[i].wall(), theta[j].wall()) {
-                        (Some(a), Some(b)) => {
+                    let one_name = match (&theta[i].by, &theta[j].by) {
+                        (Vertical::Wall(a), Vertical::Wall(b)) => {
                             let name = |w: &WallRuling, t: &ThetaSeg| -> Result<_, BoolError> {
                                 let side = ruling_side_of(jd, k, def, w.wall, t.end[0]);
                                 Ok((w.wall, side.or_reject()?))
                             };
                             name(a, &theta[i])? == name(b, &theta[j])?
                         }
-                        // One stretch is recorded once, whatever side faces are about it.
-                        (None, None) => true,
+                        (
+                            Vertical::Stretch { crossing: a, .. },
+                            Vertical::Stretch { crossing: b, .. },
+                        ) => {
+                            // A length of a line three cylinders share: a vertical says one other.
+                            if a != b {
+                                return Err(reject(RejectReason::CylinderPairEdge));
+                            }
+                            // Another cylinder's stretch is recorded once, whatever side faces are
+                            // about it.
+                            true
+                        }
                         _ => false,
                     };
                     return Err(reject(if one_name {

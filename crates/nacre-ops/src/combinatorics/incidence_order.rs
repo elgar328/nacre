@@ -196,7 +196,7 @@ pub(crate) fn pierce_on_line(
         let on = [a, b].map(|c| side_of(jd, cyls, n, c));
         return match on {
             // Known to be on the line only as the point the line names, which is how it is ordered.
-            [Some(0), Some(0)] => pair_point_on_line(jd, n, a, b).map(|_| true),
+            [Some(0), Some(0)] => pin_for(jd, a, b, n).map(|_| true),
             [Some(s), _] | [_, Some(s)] if s != 0 => Some(false),
             _ => None,
         };
@@ -304,7 +304,7 @@ impl PointOn {
         match pt.1 {
             EndPin::Class(r) => PointOn::Class(r),
             EndPin::Cylinder => match pt.0.kind() {
-                NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => PointOn::Pierce(pt.0),
+                NodeKind::Pierce { .. } | NodeKind::PairPoint(_) => PointOn::Pierce(pt.0),
                 NodeKind::ThreePlane(_) => {
                     unreachable!(
                         "a cylinder pin was written beside a name that is no pierce point: {:?}",
@@ -532,7 +532,7 @@ fn pierce_on(
     // fall in with the three-plane one (`winding`'s `coord_key` states the rule).
     let stated = match name.kind() {
         NodeKind::Pierce { .. } => name,
-        NodeKind::PairPoint { .. } => pair_point_on_line(jd, name, p, q)?,
+        NodeKind::PairPoint(_) => pair_point_on_line(jd, name, p, q)?,
         NodeKind::ThreePlane(_) => return None,
     };
     debug_assert!(

@@ -417,37 +417,48 @@ fn a_corner_on_both_cylinders_is_built() {
             [1, 1, 1, 1],
         );
     }
+
+    // The tooth's corner `(24/25, 7/25, 2.2)` inside the window, on the boss's cylinder, and on the
+    // pin's side past the boss.
+    let segment = 0.0625 * 0.6_f64.acos() - 0.03;
+    let window = 0.48 + 0.6_f64.asin() - 0.6;
+    assert_builds(
+        "a tooth in the window",
+        &|m| {
+            let a = boss_less(m, [-1.0, 0.0, 0.0], &[RIGHT_WINDOW]);
+            let t = cuboid(m, [0.5, -0.2, 1.7], [0.96, 0.28, 2.2]);
+            let a = one(m, BoolKind::Fuse, a, t);
+            (a, pin(m, [1.11, -0.1, 2.0], Y, 0.25, 0.6))
+        },
+        [
+            4.0 * PI - window + 0.46 * 0.48 * 0.5,
+            PI * 0.0625 * 0.6,
+            0.38 * segment,
+        ],
+        [1, 1, 1, 1],
+    );
 }
 
-/// **What two cylinders' extensions share is refused by the pair's name** where the arrangement
-/// meets it, though the side faces do not: a ruling piece whose end is named on the other cylinder,
-/// and an edge standing on a ruling of both.
+/// **A line two cylinders' extensions share is refused by the pair's name** where the arrangement
+/// meets it, though the side faces do not: an edge standing on a ruling of both.
 #[test]
-fn a_point_or_a_line_the_faces_do_not_share_is_refused_by_the_pairs_name() {
+fn a_line_the_faces_do_not_share_is_refused_by_the_pairs_name() {
     type Build = fn(&mut Model) -> (Handle<Solid>, Handle<Solid>);
-    let rows: [(&str, Build); 2] = [
-        ("a corner on both", |m| {
-            let a = boss_less(m, [-1.0, 0.0, 0.0], &[RIGHT_WINDOW]);
-            let tooth = cuboid(m, [0.5, -0.2, 1.7], [0.96, 0.28, 2.2]);
-            let a = one(m, BoolKind::Fuse, a, tooth);
-            (a, pin(m, [1.11, -0.1, 2.0], Y, 0.25, 0.6))
-        }),
-        ("an edge on a ruling of both", |m| {
-            let window = [[0.45, -0.35, 1.5], [2.0, 0.75, 2.5]];
-            let a = boss_less(m, [-1.0, 0.0, 0.0], &[window]);
-            let b = pin_seamed(m, [0.5, 0.2, 1.7], Z, [0.0, -1.0, 0.0], 0.5, 0.6);
-            [
-                [[0.5, 0.3, 1.95], [1.5, 0.4, 2.1]],
-                [[1.15, 0.25, 1.9], [1.7, 0.5, 3.3]],
-                [[0.8, 0.1, 3.0], [1.6, 0.6, 3.4]],
-            ]
-            .into_iter()
-            .fold((a, b), |(a, b), [min, max]| {
-                let c = cuboid(m, min, max);
-                (a, one(m, BoolKind::Fuse, b, c))
-            })
-        }),
-    ];
+    let rows: [(&str, Build); 1] = [("an edge on a ruling of both", |m| {
+        let window = [[0.45, -0.35, 1.5], [2.0, 0.75, 2.5]];
+        let a = boss_less(m, [-1.0, 0.0, 0.0], &[window]);
+        let b = pin_seamed(m, [0.5, 0.2, 1.7], Z, [0.0, -1.0, 0.0], 0.5, 0.6);
+        [
+            [[0.5, 0.3, 1.95], [1.5, 0.4, 2.1]],
+            [[1.15, 0.25, 1.9], [1.7, 0.5, 3.3]],
+            [[0.8, 0.1, 3.0], [1.6, 0.6, 3.4]],
+        ]
+        .into_iter()
+        .fold((a, b), |(a, b), [min, max]| {
+            let c = cuboid(m, min, max);
+            (a, one(m, BoolKind::Fuse, b, c))
+        })
+    })];
     for (name, build) in rows {
         for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
             let mut m = Model::new();

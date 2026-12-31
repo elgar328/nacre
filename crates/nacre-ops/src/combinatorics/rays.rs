@@ -17,7 +17,7 @@ pub(crate) fn every_ray(
     v: NodeId,
     ring: &[RingEdge],
 ) -> Result<Vec<bool>, BoolError> {
-    let rays: Vec<usize> = name_planes(v).into_iter().filter(|&x| x != p).collect();
+    let rays: Vec<usize> = name_planes(jd, v).into_iter().filter(|&x| x != p).collect();
     if ring_below_floor(ring) {
         return Err(reject(RejectReason::DegenerateRing));
     }

@@ -730,6 +730,9 @@ pub(crate) struct LateralCrossing {
     /// **The named points of the curve**, by their rank: the vertices of the lower class's reading
     /// as it counts them, then the points the plane classes cut it at. One table for the two classes.
     pub(crate) named: std::sync::Arc<Vec<NamedPoint>>,
+    /// Each named point's row among the operation's shared points; none until that table is made
+    /// (`arrangement::pair_contact`).
+    pub(crate) points: Vec<usize>,
 }
 
 /// **What the operands' own edges and vertices on a pair of cylinder classes are named**
@@ -754,19 +757,13 @@ pub(crate) fn own_run(cyls: &[WorkingCyl], e: Handle<nacre_topo::Edge>) -> Optio
     (cyls.iter().flat_map(|c| &c.crossings)).find_map(|x| x.own.edges.get(&e))
 }
 
-/// The name of an operand's vertex of two cylinders: the two classes, the lower first, and the rank.
-/// `None` for another vertex.
-pub(crate) fn own_point(
-    cyls: &[WorkingCyl],
-    v: Handle<nacre_topo::Vertex>,
-) -> Option<PairPointName> {
-    cyls.iter().enumerate().find_map(|(k, c)| {
-        c.crossings.iter().find_map(|x| {
-            Some(PairPointName {
-                cyls: [k.min(x.other), k.max(x.other)],
-                rank: *x.own.verts.get(&v)?,
-            })
-        })
+/// The row of an operand's vertex of two cylinders among the operation's shared points; `None` for
+/// another vertex.
+pub(crate) fn own_point(cyls: &[WorkingCyl], v: Handle<nacre_topo::Vertex>) -> Option<usize> {
+    cyls.iter().find_map(|c| {
+        c.crossings
+            .iter()
+            .find_map(|x| x.points.get(*x.own.verts.get(&v)?).copied())
     })
 }
 
@@ -845,7 +842,7 @@ impl From<nacre_exact::quad::QuadVal> for AxisParam {
 #[derive(Clone, Debug)]
 pub(crate) struct NamedPoint {
     pub(crate) at: [nacre_exact::NumDef; 3],
-    /// The plane classes through it, ascending.
+    /// The plane classes through it with something there, ascending.
     pub(crate) planes: Vec<usize>,
 }
 

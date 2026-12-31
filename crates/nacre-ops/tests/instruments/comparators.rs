@@ -37,9 +37,9 @@ const ALLOWED: &[(&str, usize, &str)] = &[
     ),
     (
         "nacre-ops/src/arrangement/pair_contact.rs",
-        2,
+        3,
         "places on one piece of a curve, which its one reading always orders, and heights on one \
-         ruling, which are ordered exactly",
+         ruling and stated points by their coordinates, which are ordered exactly",
     ),
     (
         "nacre-ops/src/arrangement/rulings.rs",

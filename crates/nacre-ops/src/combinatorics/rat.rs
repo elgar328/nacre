@@ -244,7 +244,7 @@ pub(crate) fn node_coords_rat(
     n: NodeId,
 ) -> Option<[nacre_exact::Rat; 3]> {
     match n.kind() {
-        NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
+        NodeKind::Pierce { .. } | NodeKind::PairPoint(_) => None,
         NodeKind::ThreePlane(t) => nacre_exact::three_planes_rat([
             jd.world_rat(t[0])?,
             jd.world_rat(t[1])?,
@@ -259,10 +259,10 @@ pub(crate) fn pair_point_at<'a>(
     jd: &Judge<'a, WorkingPlane>,
     n: NodeId,
 ) -> Option<&'a [nacre_exact::NumDef; 3]> {
-    let NodeKind::PairPoint { cyls, rank } = n.kind() else {
+    let NodeKind::PairPoint(p) = n.kind() else {
         return None;
     };
-    jd.pair_point(cyls, rank)
+    Some(&jd.pair_point(p)?.at)
 }
 
 /// Whether two stated points are one point.
@@ -272,7 +272,7 @@ pub(crate) fn same_place(p: &[nacre_exact::NumDef; 3], q: &[nacre_exact::NumDef;
 
 /// Whether `n` is a point of two cylinders' curve.
 pub(crate) fn is_pair_point(n: NodeId) -> bool {
-    matches!(n.kind(), NodeKind::PairPoint { .. })
+    matches!(n.kind(), NodeKind::PairPoint(_))
 }
 
 /// The ruling of the cylinder `def`, class `cyl`, that `n` is on ([`stated_coords`]).
@@ -322,7 +322,7 @@ pub(crate) fn stated_coords(
             let (meet, s) = pierce_meet(jd, cyl, def, n)?.into_exact()?;
             Some(meet.stated_at(&s))
         }
-        NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => stated_off_pierce(jd, n),
+        NodeKind::ThreePlane(_) | NodeKind::PairPoint(_) => stated_off_pierce(jd, n),
     }
 }
 
@@ -330,7 +330,7 @@ pub(crate) fn stated_coords(
 fn stated_off_pierce(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Option<[nacre_exact::NumDef; 3]> {
     match n.kind() {
         NodeKind::ThreePlane(_) => Some(node_coords_rat(jd, n)?.map(nacre_exact::NumDef::from)),
-        NodeKind::PairPoint { .. } => pair_point_at(jd, n).cloned(),
+        NodeKind::PairPoint(_) => pair_point_at(jd, n).cloned(),
         NodeKind::Pierce { .. } => None,
     }
 }
@@ -548,7 +548,7 @@ pub(crate) fn node_point_hp(
 ) -> Option<[nacre_exact::HpBounded; 3]> {
     match n.kind() {
         NodeKind::ThreePlane(t) => jd.three_hp(t, jd.standard.prec),
-        NodeKind::PairPoint { .. } => {
+        NodeKind::PairPoint(_) => {
             nacre_exact::NumDef::hp_all(pair_point_at(jd, n)?, jd.standard.prec)?
                 .try_into()
                 .ok()
@@ -604,7 +604,7 @@ pub(crate) fn node_point_approx(
         )
         .map(|p| p.as_array()),
         NodeKind::Pierce { cyl, .. } => pierce_point(jd, cyl, &cyls[cyl].def, n),
-        NodeKind::PairPoint { .. } => None,
+        NodeKind::PairPoint(_) => None,
     }
 }
 
@@ -938,7 +938,7 @@ pub(crate) fn pierce_meet(
             );
             (planes, root)
         }
-        NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => return None,
+        NodeKind::ThreePlane(_) | NodeKind::PairPoint(_) => return None,
     };
     jd.pierce(planes, cyl, def, root)
 }
@@ -981,10 +981,10 @@ impl NodePoint {
             NodeKind::Pierce { cyl: c, .. } if c == cyl => {
                 pierce_meet(jd, cyl, def, n).map(|p| NodePoint::Pierce(Box::new(p)))
             }
-            NodeKind::PairPoint { cyls, .. } if cyls.contains(&cyl) => {
+            NodeKind::PairPoint(p) if jd.point_on(p, cyl) => {
                 Some(NodePoint::Stated(Box::new(pair_point_at(jd, n)?.clone())))
             }
-            NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
+            NodeKind::Pierce { .. } | NodeKind::PairPoint(_) => None,
         }
     }
 
@@ -1031,7 +1031,7 @@ pub(crate) fn height_order_on_generator(
 ) -> Option<core::cmp::Ordering> {
     if [a, b]
         .iter()
-        .any(|n| matches!(n.kind(), NodeKind::PairPoint { .. }))
+        .any(|n| matches!(n.kind(), NodeKind::PairPoint(_)))
     {
         // The points stand on one generator, so along the axis is along it.
         let m = def.dir().map(nacre_exact::NumDef::from);

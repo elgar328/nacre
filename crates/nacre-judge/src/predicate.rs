@@ -381,10 +381,10 @@ pub struct Judge<'a, W> {
     /// Two workers racing to fill one cell compute the same value, so the answer does not depend on
     /// who won — the same argument `HpCell` rests on.
     iv: Vec<BoundedCell>,
-    /// **Where the points of two cylinders' curves are** ([`Judge::stating`]). A point of three
-    /// planes is stated by its planes, which are the table; one of a curve is stated by its own
+    /// **The points on two or more cylinders' surfaces** ([`Judge::stating`]). A point of three
+    /// planes is stated by its planes, which are the table; one of two cylinders is stated by its own
     /// numbers, and may be on no plane at all, so it is stated beside them.
-    points: Option<&'a PairPoints>,
+    points: &'a [SharedPoint],
     /// **Each plane's known exact zeros of its world normal**, filled on first use —
     /// [`Judge::world_normal_zeros`].
     ///
@@ -428,30 +428,41 @@ type ZerosCell = std::sync::OnceLock<[bool; 3]>;
 #[cfg(not(feature = "parallel"))]
 type ZerosCell = std::cell::OnceCell<[bool; 3]>;
 
-/// The points of two cylinders' curves an operation names, by the two cylinder classes — the lower
-/// first — and the point's rank among the curve's.
-pub type PairPoints = std::collections::HashMap<([usize; 2], usize), [nacre_exact::NumDef; 3]>;
+/// **A point on two or more cylinders' surfaces**, whether or not a face is there: a row of an
+/// operation's one table of them, and the row's number is the point's name.
+#[derive(Clone, Debug)]
+pub struct SharedPoint {
+    /// Where it is.
+    pub at: [nacre_exact::NumDef; 3],
+    /// Every cylinder class whose surface holds it, ascending.
+    pub on: Vec<usize>,
+    /// The plane classes that have something at it, ascending — not every class it lies on: one
+    /// that draws nothing there has no line for it to cut.
+    pub planes: Vec<usize>,
+}
 
 impl<'a, W> Judge<'a, W> {
-    /// This judge, stating the points of two cylinders' curves by `points`.
-    pub fn stating(self, points: &'a PairPoints) -> Judge<'a, W> {
-        Judge {
-            points: Some(points),
-            ..self
-        }
+    /// This judge, stating the points on two or more cylinders by `points`.
+    pub fn stating(self, points: &'a [SharedPoint]) -> Judge<'a, W> {
+        Judge { points, ..self }
     }
 
-    /// Where the point `rank` of the curve of the classes `cyls` is. `None` for a name the table does
-    /// not state, or a judge that was given none: a name is made off the table, so either is a caller
-    /// that dropped it.
-    pub fn pair_point(
-        &self,
-        cyls: [usize; 2],
-        rank: usize,
-    ) -> Option<&'a [nacre_exact::NumDef; 3]> {
-        let at = self.points?.get(&(cyls, rank));
-        debug_assert!(at.is_some(), "no table states point {rank} of {cyls:?}");
+    /// Row `point` of the table. `None` for a row it does not have: a name is made off the table, so
+    /// that is a caller that dropped it.
+    pub fn pair_point(&self, point: usize) -> Option<&'a SharedPoint> {
+        let at = self.points.get(point);
+        debug_assert!(at.is_some(), "no table states point {point}");
         at
+    }
+
+    /// Whether the surface of cylinder class `cyl` holds the point.
+    pub fn point_on(&self, point: usize, cyl: usize) -> bool {
+        self.pair_point(point).is_some_and(|p| p.on.contains(&cyl))
+    }
+
+    /// The table.
+    pub fn shared_points(&self) -> &'a [SharedPoint] {
+        self.points
     }
 
     pub fn new(planes: &'a [W], standard: ProofStandard, notes: &'a Notes) -> Judge<'a, W> {
@@ -459,7 +470,7 @@ impl<'a, W> Judge<'a, W> {
             planes,
             standard,
             notes,
-            points: None,
+            points: &[],
             iv: (0..planes.len()).map(|_| BoundedCell::new()).collect(),
             zeros: (0..planes.len()).map(|_| ZerosCell::new()).collect(),
             #[cfg(debug_assertions)]

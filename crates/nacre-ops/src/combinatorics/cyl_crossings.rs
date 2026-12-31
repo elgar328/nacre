@@ -109,7 +109,7 @@ pub(crate) fn theta_groups(
     use nacre_exact::quad::{SeamOrder, circular_order_about_seam};
     if nodes
         .iter()
-        .any(|n| matches!(n.kind(), NodeKind::PairPoint { .. }))
+        .any(|n| matches!(n.kind(), NodeKind::PairPoint(_)))
     {
         // A point of two cylinders' curve is a point and no meet of a line: every node by its ruling.
         let frame = nacre_exact::cylinder_pair::Frame::new(def);

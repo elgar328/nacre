@@ -161,7 +161,7 @@ enum Meet {
 ///    at it: the bound ends at the point, and so does the piece. A third cylinder: the other operand's
 ///    through an edge or vertex of this one's two is refused (`own_pairs::no_three`,
 ///    `CylinderPairEdge`), and one of this operand's own is there only at a vertex of three
-///    cylinders, which no solid built here has.
+///    cylinders — a named point, which all their curves end at.
 ///
 /// What cannot be decided is held, as the self-touch arms hold it: a proven meet anywhere is the
 /// answer, as a reading that decides one question is that question's though another of its readings
@@ -479,7 +479,7 @@ fn side_on(
     n: NodeId,
     w: usize,
 ) -> Option<i8> {
-    if n.holds_plane(w) {
+    if n.holds_plane(jd, w) {
         return Some(0);
     }
     node_side(jd, cyls, n, w)

@@ -380,7 +380,7 @@ fn a_pierce_named_point_is_read_against_a_disk_by_its_name_and_a_polygon_by_its_
     let other = crate::combinatorics::pierce_of_pair(&jd, &cyls, 0, n, x05, slant)
         .expect("the pencil names the point");
     assert_eq!(
-        name_planes(other),
+        name_planes(&jd, other),
         vec![x05.min(slant), x05.max(slant)],
         "the name is the other pair's"
     );

@@ -20,7 +20,7 @@ fn coord_key(
         // this `else` unnamed.
         return match node.kind() {
             NodeKind::ThreePlane(t) => Ok(NodePoint::Three(t)),
-            NodeKind::PairPoint { .. } => match pair_point_at(jd, node) {
+            NodeKind::PairPoint(_) => match pair_point_at(jd, node) {
                 Some(at) => Ok(NodePoint::Stated(Box::new(at.clone()))),
                 None => Err(reject(RejectReason::RingNaming)),
             },

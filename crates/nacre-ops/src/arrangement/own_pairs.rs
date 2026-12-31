@@ -7,8 +7,8 @@
 //! faces whether they share a point there — what is asked of two solids — would need the names the
 //! faces' loops are read by, and the names come from this record.
 //!
-//! **A point three cylinders share on the faces of both solids is refused** ([`no_three`]): the names
-//! of a vertex state it on two cylinders at most.
+//! **A point three cylinders share on the faces of both solids is refused** ([`no_three`]): a vertex
+//! of the result states two cylinders at most, and a plane to pin it need not be there.
 
 use super::pair_contact::{faces_hold, lateral_faces_of};
 use super::*;
@@ -103,6 +103,10 @@ pub(super) fn own_of(
         let mut edges: Vec<_> = inc.iter().collect();
         edges.sort_unstable_by_key(|(e, _)| e.index());
         for (&e, (vs, fs)) in edges {
+            let between = match (setup.plane_ix[fs[0]], setup.plane_ix[fs[1]]) {
+                (ClassIx::Cyl(x), ClassIx::Cyl(y)) if x != y => Some((x, y)),
+                _ => None,
+            };
             for &v in vs {
                 let Some((cylinders, point)) = pair_vertex(model, v) else {
                     continue;
@@ -110,22 +114,19 @@ pub(super) fn own_of(
                 let [Some(i), Some(j)] = cylinders.map(class) else {
                     return Err(stages());
                 };
-                let own = of_pair(&mut out, cyls, (i, j));
-                if own.at(v).is_some() {
-                    continue;
+                // A vertex of three cylinders states two of them, and ends the edge of any two.
+                for pair in std::iter::once((i, j)).chain(between) {
+                    let own = of_pair(&mut out, cyls, pair);
+                    if own.at(v).is_some() {
+                        continue;
+                    }
+                    let Some(PairPoint::Point(p, None)) = &point else {
+                        return Err(reject(RejectReason::WitnessNotRational));
+                    };
+                    own.verts.push((v, p.clone()));
                 }
-                let Some(PairPoint::Point(p, None)) = point else {
-                    return Err(reject(RejectReason::WitnessNotRational));
-                };
-                own.verts.push((v, p));
             }
-            let (ClassIx::Cyl(x), ClassIx::Cyl(y)) = (setup.plane_ix[fs[0]], setup.plane_ix[fs[1]])
-            else {
-                continue;
-            };
-            if x == y {
-                continue;
-            }
+            let Some((x, y)) = between else { continue };
             // The two faces, the lower class's first.
             let faces = if x < y {
                 [fs[0], fs[1]]
@@ -240,8 +241,8 @@ fn read_edge(
 /// too, which no plane need hold. `pairs` are the pairs of classes the gate could not part: a point
 /// of a third face is on both of the pairs it makes with the two. Where the three axes are parallel
 /// they share points only where the pair's ruling is on the third: a vertex of the edge says it, and a
-/// third face that ends inside the edge's span is refused where its plane names one point on two pairs
-/// ([`super::pair_contact::state_pair_points`]).
+/// third face that ends inside the edge's span is refused by the chart, where two other cylinders draw
+/// one length of a vertical (`cyl_chart::events_of`).
 pub(super) fn no_three(
     model: &Model,
     setup: &PlaneSetup,

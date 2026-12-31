@@ -282,7 +282,7 @@ fn arc_at(
     // rejected under a name that is not its own (`winding`'s `coord_key` states the rule).
     match node.kind() {
         NodeKind::Pierce { .. } => {}
-        NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => {
+        NodeKind::ThreePlane(_) | NodeKind::PairPoint(_) => {
             return Err(reject(RejectReason::RingNaming));
         }
     }

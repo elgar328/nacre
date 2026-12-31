@@ -23,7 +23,7 @@ pub(super) enum Split {
         root: crate::combinatorics::QuadRoot,
     },
     /// A point of two cylinders' curve, its name narrowed as a pierce name's is.
-    Pair { cyls: [u32; 2], rank: u32 },
+    Pair { point: u32 },
 }
 
 // **Sixteen bytes, as a plane split point is.** These vectors are rebuilt per wall, and widening
@@ -64,10 +64,9 @@ impl Split {
                     root,
                 }
             }
-            (NodeKind::PairPoint { cyls, rank }, combinatorics::EndPin::Cylinder) => Split::Pair {
-                cyls: cyls.map(narrow),
-                rank: narrow(rank),
-            },
+            (NodeKind::PairPoint(p), combinatorics::EndPin::Cylinder) => {
+                Split::Pair { point: narrow(p) }
+            }
             (n, combinatorics::EndPin::Cylinder) => unreachable!(
                 "a cylinder pin was written beside a three-plane name: {n:?} — the producer that \
                  made this segment set its two halves apart"
@@ -96,9 +95,7 @@ impl Split {
                 let [p, q] = planes.map(|i| i as usize);
                 NodeId::pierce(p, q, cyl as usize, root)
             }
-            Split::Pair { cyls, rank } => {
-                NodeId::pair_point(cyls.map(|i| i as usize), rank as usize)
-            }
+            Split::Pair { point } => NodeId::pair_point(point as usize),
         }
     }
 }

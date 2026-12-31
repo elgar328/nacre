@@ -41,9 +41,9 @@ pub(crate) struct PlaneSetup {
     /// the record's own proposition false and break the `debug_assert`s that lean on it. See
     /// [`Tangency`].
     pub(crate) tangencies: Vec<Tangency>,
-    /// **Where the points of two cylinders' curves are** — every named point of every recorded
-    /// crossing ([`crate::planes::NamedPoint`]), for the [`Judge`] that reads a name of one.
-    pub(crate) points: nacre_judge::predicate::PairPoints,
+    /// **The points on two or more cylinders' surfaces** ([`pair_contact::state_pair_points`]), for the
+    /// [`Judge`] that reads a name of one.
+    pub(crate) points: Vec<nacre_judge::predicate::SharedPoint>,
     /// How this operation judges, and where its evidence goes — the two facts that belong to the
     /// operation rather than to any one plane. The caller pairs them with a table to make a
     /// [`Judge`].
@@ -78,14 +78,18 @@ pub(crate) fn plane_index_setup(
         // The operands' own edges of two cylinders first, alone: the faces are read by the names of
         // their edges, and the names of a pair's points are its record's.
         let own = own_pairs::own_of(model, &setup, &cyls)?;
+        let surfaces = pair_contact::Surfaces::of(&setup, &cyls);
+        let corners = pair_contact::operand_points(model, &setup, &cyls, &surfaces);
         if !own.is_empty() {
             pair_contact::record_crossings(model, &setup, &mut cyls, &[], &own)?;
-            setup.points = pair_contact::state_pair_points(&cyls, &mut setup.geom)?;
+            setup.points =
+                pair_contact::state_pair_points(&mut cyls, &mut setup.geom, &surfaces, &corners);
             own_pairs::no_three(model, &setup, &cyls, &pairs, &own)?;
         }
         pair_contact::record_crossings(model, &setup, &mut cyls, &pairs, &own)?;
-        setup.points = pair_contact::state_pair_points(&cyls, &mut setup.geom)?;
-        pair_contact::state_pair_lines(&cyls, &mut setup)?;
+        setup.points =
+            pair_contact::state_pair_points(&mut cyls, &mut setup.geom, &surfaces, &corners);
+        pair_contact::state_pair_lines(&cyls, &mut setup);
         setup.cyls = cyls;
         setup.tangencies = tangencies;
     }

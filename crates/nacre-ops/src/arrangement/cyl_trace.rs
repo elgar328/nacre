@@ -197,9 +197,9 @@ fn trace_by_points(
             }
         }
     }
-    for p in &jd.planes[wc].pair_points {
-        if p.cyls.contains(&cyl) {
-            names.push(NodeId::pair_point(p.cyls, p.rank));
+    for &p in &jd.planes[wc].pair_points {
+        if jd.point_on(p, cyl) {
+            names.push(NodeId::pair_point(p));
         }
     }
     names.sort_unstable();

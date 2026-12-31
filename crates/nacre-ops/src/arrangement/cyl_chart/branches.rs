@@ -3,9 +3,10 @@
 //! over the slabs between its two ends.
 //!
 //! A stretch ends at a named point: a point a plane class holds — where it meets that class's section
-//! or ruling, cut at the same point — or one the curve crosses itself at. No two crossings with
-//! different cylinders share a point (`pair_contact` refuses one that does), so what meets a leg away
-//! from its own curve is a section or a ruling at a named point.
+//! or ruling, cut at the same point — or one the curve crosses itself at. Two crossings with
+//! different cylinders meet at a point of three, which is one row of the operation's table
+//! (`pair_contact`) and an end of both legs where a plane class holds it; where none does
+//! `own_pairs::no_three` refuses it. So a leg is met at its ends alone.
 
 use super::*;
 use crate::planes::Leg;
@@ -143,17 +144,26 @@ pub(crate) fn ruling_at(frame: &Frame, at: &EventAt) -> Ruling {
     }
 }
 
-/// **The generators the crossings make events of**: every end of a leg, and every point a plane class
-/// holds.
-pub(super) fn rulings_of(cyl: &WorkingCyl, frame: &Frame) -> Vec<Ruling> {
+/// **The generators the crossings make events of**: every end of a leg, and every point of two or more
+/// cylinders on class `k` a plane class has something at.
+pub(super) fn rulings_of(
+    jd: &Judge<'_, WorkingPlane>,
+    k: usize,
+    cyl: &WorkingCyl,
+    frame: &Frame,
+) -> Vec<Ruling> {
     cyl.crossings
         .iter()
         .flat_map(|x| {
             let ends = x.pieces.iter().flat_map(|p| p.run.legs());
-            let ends = ends.filter_map(|l| l.ends.clone()).flatten();
-            let held = x.named.iter().filter(|n| !n.planes.is_empty());
-            ends.chain(held.map(|n| frame.ruling_of(&n.at).0))
+            ends.filter_map(|l| l.ends.clone()).flatten()
         })
+        .chain(
+            jd.shared_points()
+                .iter()
+                .filter(|p| !p.planes.is_empty() && p.on.contains(&k))
+                .map(|p| frame.ruling_of(&p.at).0),
+        )
         .collect()
 }
 

@@ -579,8 +579,8 @@ fn a_wedge_between_cylinders_stated_opposite_ways() {
 /// **What a boolean leaves on the line is an operand like another** — bodies whose own edge the two
 /// cylinders touch along, and pairs that touch with none, each run again against a box and a rod over
 /// the line, and against rods whose own side runs along it: the volumes satisfy the identities of the
-/// four operations. What is refused is a third cylinder along an operand's own edge, by one name where
-/// it reaches an end of the edge and by another inside it.
+/// four operations. What is refused is a third cylinder along an operand's own edge, whether it reaches
+/// an end of the edge or not.
 #[test]
 fn a_result_on_the_line_is_an_operand() {
     let volume = |m: &Model, s: &[Handle<Solid>]| -> f64 {
@@ -609,7 +609,6 @@ fn a_result_on_the_line_is_an_operand() {
         ] {
             for (body, tool) in (0..bodies).flat_map(|i| tools.map(|t| (i, t))) {
                 let refused = match tool {
-                    Tool::Rod(0.4, _, [_, 1.25]) if edge => Some(RejectReason::CylinderPairContact),
                     Tool::Rod(0.4, ..) if edge => Some(RejectReason::CylinderPairEdge),
                     _ => None,
                 };

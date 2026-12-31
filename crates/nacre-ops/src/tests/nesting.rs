@@ -36,7 +36,7 @@ fn the_ray_roads_refusals_are_read_by_whose_they_are() {
 #[test]
 fn a_lens_of_two_circles_is_neither() {
     use nacre_exact::Rat;
-    let at = |k: usize| NodeId::pair_point([0, 1], k);
+    let at = |k: usize| NodeId::pair_point(k);
     let ring = |cyls: [usize; 2]| -> Vec<combinatorics::RingEdge> {
         (0..2)
             .map(|k| combinatorics::RingEdge {

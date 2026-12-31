@@ -1,4 +1,5 @@
 use super::*;
+use nacre_judge::predicate::SharedPoint;
 /// Sort a triple and reject it if two of its planes coincide.
 ///
 /// The triples already carry dense plane ids — `loop_triples` maps face indices through `plane_ix`
@@ -38,7 +39,7 @@ pub(super) fn decline_to_reject(kind: DeclineKind, face: Option<Handle<Face>>) -
 /// as `NamedRing::concurrencies` — is recorded before any class is traced. The representative the
 /// ring already named the vertex by (`canonical_triple`) is then the representative the
 /// arrangement's own discoveries (`{wc} ∪ t` at a run vertex, a wall family's line) fold onto.
-/// So is every point of two cylinders' curve that two plane classes hold, on both its cylinders: the
+/// So is every point of two or more cylinders that two plane classes hold, on each of them: the
 /// names the planes' lines give it are one point from the first round. `Err` is such a point the table
 /// cannot hold as one ([`Aliases::join_points`]).
 pub(super) fn seed_from_operands(
@@ -50,19 +51,12 @@ pub(super) fn seed_from_operands(
     aliases.nameless = (0..jd.planes.len())
         .map(|c| jd.world_rat(c).is_none())
         .collect();
-    for (k, cyl) in cyls.iter().enumerate() {
-        for x in cyl.crossings.iter().filter(|x| k < x.other) {
-            for (rank, p) in x.named.iter().enumerate() {
-                if p.planes.len() < 2 {
-                    continue;
-                }
-                let n = NodeId::pair_point([k, x.other], rank);
-                let mut s = p.planes.clone();
-                s.sort_unstable();
-                for c in [k, x.other] {
-                    aliases.record_cylinder_point(jd, cyls, c, n, &s)?;
-                }
-            }
+    for (id, p) in jd.shared_points().iter().enumerate() {
+        if p.planes.len() < 2 {
+            continue;
+        }
+        for &c in &p.on {
+            aliases.record_cylinder_point(jd, cyls, c, NodeId::pair_point(id), &p.planes)?;
         }
     }
     let mut corners: Vec<(NodeId, [usize; 2])> = Vec::new();
@@ -255,8 +249,11 @@ impl Aliases {
                             self.learn_line(jd, &t, cut);
                         }
                     } else if let Some(rep) = rep
-                        && let Err(e) =
-                            self.union_point(rep, NodeId::three_planes(Canon3::three(t)))
+                        && let Err(e) = self.union_point(
+                            jd.shared_points(),
+                            rep,
+                            NodeId::three_planes(Canon3::three(t)),
+                        )
                     {
                         out = Err(e);
                     }
@@ -296,7 +293,7 @@ impl Aliases {
     /// **Two names a round proved one point, recorded** — the record a tie inside the fixed-point
     /// loop makes instead of a refusal: the tie was an exact proof (an interval never orders two
     /// names equal), and whether two names are one point is the converged table's question, not a
-    /// round's. Every plane of either name passes through the point ([`planes_through`]), so the set
+    /// round's. Every plane of either name passes through the point ([`combinatorics::name_planes`]), so the set
     /// is recorded as a concurrency ([`Aliases::record`] — a pencil among them is learnt as a line), a
     /// point on a cylinder gets every name that set gives it there, on each cylinder a name of it
     /// stands on ([`Aliases::record_cylinder_point`]), and the two names are joined. A union the table
@@ -319,15 +316,15 @@ impl Aliases {
         {
             return Err(RejectReason::CoincidentNodes);
         }
-        self.union_point(a, b)?;
-        let mut s: Vec<usize> = planes_through(jd, a);
-        s.extend(planes_through(jd, b));
+        self.union_point(jd.shared_points(), a, b)?;
+        let mut s: Vec<usize> = combinatorics::name_planes(jd, a);
+        s.extend(combinatorics::name_planes(jd, b));
         s.sort_unstable();
         s.dedup();
         self.record(jd, &s)?;
         let mut done: Vec<usize> = Vec::new();
         for n in [a, b] {
-            for cyl in name_cylinders(n) {
+            for cyl in name_cylinders(jd, n) {
                 if !done.contains(&cyl) {
                     done.push(cyl);
                     self.record_cylinder_point(jd, cyls, cyl, n, &s)?;
@@ -369,7 +366,7 @@ impl Aliases {
         // The set itself first: a pencil among it is a line the table learns ([`Aliases::record`]).
         let mut out = self.record(jd, s);
         for n in combinatorics::names_on_cylinder(jd, cyls, cyl, at, s) {
-            if let Err(e) = self.union_point(at, n) {
+            if let Err(e) = self.union_point(jd.shared_points(), at, n) {
                 out = Err(e);
             }
         }
@@ -521,13 +518,13 @@ impl Aliases {
     /// interval alone can place: a road that reads the representative on a line of two named
     /// classes reads an exact name as that line's crossing, and an interval name there as a second
     /// point it cannot order against the first. An interval name still outranks a three-plane one:
-    /// it says which cylinder the point is on. A point of two cylinders' curve outranks them all: it
-    /// alone says both cylinders, and the names its planes' lines give it are read back from the
+    /// it says which cylinder the point is on. A row of the shared points outranks them all: it
+    /// alone says every cylinder, and the names its planes' lines give it are read back from the
     /// class ([`combinatorics::pair_point_on_line`]). Among names of one rank the least. Either way
     /// the representative is a function of the class alone.
     fn rep_rank(&self, n: NodeId) -> (u8, NodeId) {
         let rank = match n.kind() {
-            NodeKind::PairPoint { .. } => 0,
+            NodeKind::PairPoint(_) => 0,
             NodeKind::Pierce { planes, .. }
                 if planes.iter().any(|&p| self.nameless.get(p) == Some(&true)) =>
             {
@@ -539,39 +536,51 @@ impl Aliases {
         (rank, n)
     }
 
-    fn union_point(&mut self, a: NodeId, b: NodeId) -> Result<(), TwoCylinders> {
-        self.join_points(self.lines.restate(a), self.lines.restate(b))
+    /// Join the points `a` and `b` name, which are one; `points` is the operation's table
+    /// ([`Aliases::join_points`]).
+    fn union_point(
+        &mut self,
+        points: &[SharedPoint],
+        a: NodeId,
+        b: NodeId,
+    ) -> Result<(), TwoCylinders> {
+        self.join_points(points, self.lines.restate(a), self.lines.restate(b))
     }
 
     /// [`Aliases::union_point`] for a test outside this module that builds a table by hand.
     #[cfg(test)]
     pub(super) fn union_for_test(&mut self, a: NodeId, b: NodeId) -> Result<(), TwoCylinders> {
-        self.union_point(a, b)
+        self.union_point(&[], a, b)
     }
 
     /// [`Aliases::union_point`] of the names as given — the table's keys are restated names
     /// ([`Lines::restate`]), and this is what puts a key learnt before its line was in the
     /// component of its restatement.
     ///
-    /// **Every union of the table is made here, and here a point on two cylinders is refused, but the
-    /// one name that says both.** A component's representative says every cylinder a name of it stands
-    /// on: a named point of two cylinders' curve says two and comes first (`rep_rank`), a pierce name
-    /// one and comes before every three-plane name — and this refusal is what keeps it so. So two
+    /// **Every union of the table is made here, and here a point on two cylinders is refused, but
+    /// under the one name that says both.** A component's representative says every cylinder a name of
+    /// it stands on: a row of `points` says all the point is on and comes first (`rep_rank`), a pierce
+    /// name one and comes before every three-plane name — and this refusal is what keeps it so. So two
     /// components can be one exactly when the cylinders one representative says are among the
-    /// other's; two named points are two, the record having one per place. Any other point of two
-    /// cylinders has no name that says so: the union is not made and does not count as learnt, and the
-    /// caller says what that means — a seed keeps the names apart, a road that proved them one point
-    /// refuses the boolean.
-    fn join_points(&mut self, a: NodeId, b: NodeId) -> Result<(), TwoCylinders> {
+    /// other's; two rows are two points, the table having one per place. Two pierce names on two
+    /// cylinders are one point only where a row says so: the union is not made before it and does not
+    /// count as learnt, and the caller says what that means — a seed keeps the names apart, a road that
+    /// proved them one point refuses the boolean.
+    fn join_points(
+        &mut self,
+        points: &[SharedPoint],
+        a: NodeId,
+        b: NodeId,
+    ) -> Result<(), TwoCylinders> {
         let (ra, rb) = (self.find_point(a), self.find_point(b));
         if ra == rb {
             return Ok(());
         }
         let two_cylinders = match (ra.kind(), rb.kind()) {
-            (NodeKind::PairPoint { .. }, NodeKind::PairPoint { .. }) => true,
-            (NodeKind::PairPoint { cyls, .. }, NodeKind::Pierce { cyl, .. })
-            | (NodeKind::Pierce { cyl, .. }, NodeKind::PairPoint { cyls, .. }) => {
-                !cyls.contains(&cyl)
+            (NodeKind::PairPoint(_), NodeKind::PairPoint(_)) => true,
+            (NodeKind::PairPoint(p), NodeKind::Pierce { cyl, .. })
+            | (NodeKind::Pierce { cyl, .. }, NodeKind::PairPoint(p)) => {
+                !points.get(p).is_some_and(|p| p.on.contains(&cyl))
             }
             (NodeKind::Pierce { cyl: ca, .. }, NodeKind::Pierce { cyl: cb, .. }) => ca != cb,
             _ => false,
@@ -632,7 +641,7 @@ impl Aliases {
         let mut left: Vec<(NodeId, NodeId)> = other.point.iter().map(|(&k, &v)| (k, v)).collect();
         loop {
             let before = left.len();
-            left.retain(|&(k, v)| self.union_point(k, v).is_err());
+            left.retain(|&(k, v)| self.union_point(jd.shared_points(), k, v).is_err());
             if left.is_empty() {
                 return Ok(());
             }
@@ -648,12 +657,13 @@ impl Aliases {
     fn learn_line(&mut self, jd: &Judge<'_, WorkingPlane>, held: &[usize], cut: usize) {
         let named = |c: usize| jd.world_rat(c).is_some();
         let sense = |p, q, cut| combinatorics::line_sense(jd, p, q, cut);
-        self.learn_line_by(held, cut, named, sense);
+        self.learn_line_by(jd.shared_points(), held, cut, named, sense);
     }
 
     /// [`Aliases::learn_line`] with the planes' facts handed in ([`Lines::learn`]).
     fn learn_line_by(
         &mut self,
+        points: &[SharedPoint],
         held: &[usize],
         cut: usize,
         named: impl Fn(usize) -> bool,
@@ -671,7 +681,7 @@ impl Aliases {
             .collect();
         for k in stale {
             // A restatement keeps the name's cylinder, so this union is never refused.
-            let joined = self.join_points(self.lines.restate(k), k);
+            let joined = self.join_points(points, self.lines.restate(k), k);
             debug_assert!(
                 joined.is_ok(),
                 "a key and its restatement stand on one cylinder"
@@ -897,24 +907,12 @@ impl Lines {
 }
 
 /// The cylinder classes the name `n` stands on.
-fn name_cylinders(n: NodeId) -> Vec<usize> {
+fn name_cylinders(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Vec<usize> {
     match n.kind() {
         NodeKind::ThreePlane(_) => Vec::new(),
         NodeKind::Pierce { cyl, .. } => vec![cyl],
-        NodeKind::PairPoint { cyls, .. } => cyls.to_vec(),
+        NodeKind::PairPoint(p) => jd.pair_point(p).map_or_else(Vec::new, |p| p.on.clone()),
     }
-}
-
-/// The plane classes known to hold the point `n`: its name's own, and for a point of two cylinders'
-/// curve those whose table has it ([`WorkingPlane::pair_points`]).
-fn planes_through(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Vec<usize> {
-    let NodeKind::PairPoint { cyls, rank } = n.kind() else {
-        return combinatorics::name_planes(n);
-    };
-    let name = crate::planes::PairPointName { cyls, rank };
-    (0..jd.planes.len())
-        .filter(|&c| jd.planes[c].pair_points.contains(&name))
-        .collect()
 }
 
 #[cfg(test)]

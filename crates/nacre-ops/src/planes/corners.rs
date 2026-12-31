@@ -268,7 +268,7 @@ fn world_point(
 
 /// **A vertex's point as stated numbers, in the world** — by the surfaces that name it, which need
 /// not be the ones of the face that asks. `Shape` for a vertex that pins no point.
-pub(super) fn point_of(
+pub(crate) fn point_of(
     model: &Model,
     vh: Handle<Vertex>,
 ) -> Result<[nacre_exact::NumDef; 3], CornerFail> {

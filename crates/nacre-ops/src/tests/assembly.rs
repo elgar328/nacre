@@ -802,7 +802,7 @@ fn a_piece_held_whole_by_one_face_and_in_a_ring_by_the_other_is_an_open_shell() 
     use crate::planes::{ClassIx, PieceName};
     let name = PieceName::new([0, 1], 0, None);
     let ringed = |forward| {
-        let start = NodeId::pair_point([0, 1], 0);
+        let start = NodeId::pair_point(0);
         Bound::Ring(Ring::new(vec![start], vec![Wall::Piece { name, forward }]))
     };
     let whole = |forward| Bound::Piece { name, forward };

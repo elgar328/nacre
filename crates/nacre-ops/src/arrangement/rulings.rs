@@ -231,9 +231,10 @@ fn rulings_by_points(
         for p in jd.planes[wc]
             .pair_points
             .iter()
-            .filter(|p| p.cyls.contains(&k))
+            .copied()
+            .filter(|&p| jd.point_on(p, k))
         {
-            let n = NodeId::pair_point(p.cyls, p.rank);
+            let n = NodeId::pair_point(p);
             let on = combinatorics::node_ruling_side(jd, def, wc, n).ok_or(DeclineKind::Ruling)?;
             if on == side {
                 nodes.push(n);

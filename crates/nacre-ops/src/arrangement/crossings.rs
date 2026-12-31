@@ -52,10 +52,10 @@ pub(super) fn split_circles(
         }
     }
     // The points of two cylinders' curves on this class are vertices of both cylinders' traces.
-    for p in &jd.planes[wc].pair_points {
+    for &p in &jd.planes[wc].pair_points {
         for (ci, circ) in circles.iter().enumerate() {
-            if p.cyls.contains(&circ.cyl) {
-                on_circle[ci].push(NodeId::pair_point(p.cyls, p.rank));
+            if jd.point_on(p, circ.cyl) {
+                on_circle[ci].push(NodeId::pair_point(p));
             }
         }
     }
@@ -611,7 +611,7 @@ fn lateral_crossings(
         NodeKind::ThreePlane(t) => Some(nacre_judge::cylinder::AxisLine::Through(
             nacre_judge::cylinder::CylPoint::Three(t),
         )),
-        NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
+        NodeKind::Pierce { .. } | NodeKind::PairPoint(_) => None,
     });
     match jd.line_meet(wc, sg.wall, def, along_axis) {
         LineMeet::Pair(roots) => {
@@ -701,7 +701,7 @@ impl AxisCoord {
                 }
                 Some(Self::across_axis(jd, def, &t)?.unwrap_or(Self::Three(t)))
             }
-            NodeKind::PairPoint { .. } => {
+            NodeKind::PairPoint(_) => {
                 let at = combinatorics::pair_point_at(jd, n)?;
                 let m = def.dir().map(nacre_exact::NumDef::from);
                 Some(Self::Stated(nacre_exact::NumDef::dot(&m, at)))
@@ -831,9 +831,7 @@ pub(super) fn split_rulings(
     // of both: a corner of one solid can stand on both surfaces where their faces do not meet, and
     // the table keeps one of its names.
     let pierce_of = |n: NodeId, cyl: usize| match combinatorics::pierce_name(n) {
-        None if matches!(n.kind(), NodeKind::PairPoint { cyls, .. } if cyls.contains(&cyl)) => {
-            Ok(())
-        }
+        None if matches!(n.kind(), NodeKind::PairPoint(p) if jd.point_on(p, cyl)) => Ok(()),
         Some((_, c, _)) if c == cyl => Ok(()),
         Some(_) => Err(reject(RejectReason::CylinderPairContact)),
         None => Err(reject(RejectReason::CylinderStagesDisagree)),
@@ -939,9 +937,9 @@ pub(super) fn split_rulings(
         on_ruling[ri].push(n);
     }
     // The points of two cylinders' curves on this class are vertices of both cylinders' traces.
-    for p in &jd.planes[wc].pair_points {
-        let n = NodeId::pair_point(p.cyls, p.rank);
-        for cyl in p.cyls.into_iter().filter(|c| cyl_list.contains(c)) {
+    for &p in &jd.planes[wc].pair_points {
+        let n = NodeId::pair_point(p);
+        for cyl in cyl_list.iter().copied().filter(|&c| jd.point_on(p, c)) {
             let def = &cyls[cyl].def;
             let side = combinatorics::node_ruling_side(jd, def, wc, n).ok_or_else(undecided)?;
             let c = AxisCoord::of(jd, cyls, cyl, n).ok_or_else(undecided)?;
@@ -1094,7 +1092,7 @@ pub(super) fn cut_lines_at_their_vertices(
     // A point of two cylinders' curve on the line is a vertex of its rulings ([`split_rulings`]), and
     // of the segments along them: the line's other class holds it too.
     for t in &jd.planes[wc].pair_lines {
-        let (other, n) = (t.other, NodeId::pair_point(t.name.cyls, t.name.rank));
+        let (other, n) = (t.other, NodeId::pair_point(t.point));
         let on = shared.map(|lines| combinatorics::line_along(lines, other));
         if let Some(l) = on.transpose().or_reject()?.flatten() {
             let line = (l.cyl, l.side);

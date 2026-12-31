@@ -519,7 +519,7 @@ pub(crate) fn named_point_in_disk(
     n: NodeId,
     def: &nacre_topo::CylinderRat,
 ) -> Option<RingSide> {
-    let planes = name_planes(n);
+    let planes = name_planes(jd, n);
     if cyls
         .iter()
         .find(|cy| cy.def == *def)
@@ -535,7 +535,8 @@ pub(crate) fn named_point_in_disk(
     use nacre_judge::cylinder::CylPoint;
     let side = match n.kind() {
         NodeKind::ThreePlane(t) => jd.radial_side(CylPoint::Three(t), def),
-        NodeKind::PairPoint { cyls: pair, .. } => {
+        NodeKind::PairPoint(p) => {
+            let pair = &jd.pair_point(p)?.on;
             if pair
                 .iter()
                 .any(|&k| cyls.get(k).is_some_and(|cy| cy.def == *def))
@@ -569,7 +570,7 @@ fn named_point_on_lateral(
     loops: &[LateralLoop],
 ) -> Result<RingSide, RejectReason> {
     match named_point_in_disk(jd, cyls, n, def)
-        .ok_or_else(|| undecided_reason(cyls, &name_planes(n)))?
+        .ok_or_else(|| undecided_reason(cyls, &name_planes(jd, n)))?
     {
         RingSide::OnBoundary => {}
         RingSide::Inside | RingSide::Outside => return Ok(RingSide::Outside),
@@ -604,7 +605,7 @@ fn point_on_cylinder(
         // statement only as silent.
         debug_assert_eq!(
             name_undecided(jd, n),
-            undecided_reason(cyls, &name_planes(n)),
+            undecided_reason(cyls, &name_planes(jd, n)),
             "a class with no world statement the gate did not pass as silent"
         );
         let section = section_of(jd, def, n).ok_or_else(|| section_unread(jd, n))?;
@@ -616,7 +617,7 @@ fn point_on_cylinder(
     }
     let p = node_coords_rat(jd, n)
         .or_else(|| pierce_coords_rat(jd, cyls, n))
-        .ok_or_else(|| undecided_reason(cyls, &name_planes(n)))?;
+        .ok_or_else(|| undecided_reason(cyls, &name_planes(jd, n)))?;
     let (o, m) = (def.origin(), def.dir());
     let w = nacre_exact::vec_sub_rat(&p, &o).ok_or(width)?;
     let t = (|| {
@@ -633,7 +634,10 @@ fn point_on_cylinder(
 /// ([`name_undecided`]); a name whose planes are all stated has none across the axis — both run
 /// along it — so nothing in the name pins the point's height.
 fn section_unread(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> RejectReason {
-    if name_planes(n).iter().all(|&c| jd.world_rat(c).is_some()) {
+    if name_planes(jd, n)
+        .iter()
+        .all(|&c| jd.world_rat(c).is_some())
+    {
         RejectReason::RingNaming
     } else {
         name_undecided(jd, n)
@@ -646,7 +650,10 @@ fn section_unread(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> RejectReason {
 /// the cause is the gate's undecidedness; else the world holds the planes and `Rat` does not (a
 /// `Wide` name, an overflow).
 fn name_undecided(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> RejectReason {
-    if name_planes(n).iter().any(|&c| jd.planes[c].world.is_err()) {
+    if name_planes(jd, n)
+        .iter()
+        .any(|&c| jd.planes[c].world.is_err())
+    {
         RejectReason::CylinderGateUndecided
     } else {
         RejectReason::WitnessNotRational
@@ -1407,7 +1414,7 @@ pub(crate) fn ruling_meets_lateral(
     // An end's height: a plane of its name across the ruling meets it at the end.
     let z_of = |n: NodeId| -> Result<NumDef, RejectReason> {
         let mut why = RejectReason::RingNaming;
-        for c in name_planes(n) {
+        for c in name_planes(jd, n) {
             match on_ruling(c) {
                 Ok(Some(t)) => return Ok(NumDef::from(t)),
                 Ok(None) => {}
@@ -1621,7 +1628,7 @@ pub(crate) fn named_point_in_face(
 ) -> Result<RingRead, BoolError> {
     // What keeps a point with no reading of its own from being placed — the gate's silence where
     // its name holds a class the gate passed silent, else a value past the rational vessel.
-    let unstated = || RingRead::Cannot(Said::undecided(cyls, &name_planes(n)));
+    let unstated = || RingRead::Cannot(Said::undecided(cyls, &name_planes(jd, n)));
     // The face's surface picks the reading, not the shape of its bound: a plane face can carry a
     // rim placeholder (`BoundEdges::Lateral` with no loops), which the loops would read as a
     // confident «outside».
@@ -1643,7 +1650,7 @@ pub(crate) fn named_point_in_face(
             };
         }
     };
-    let silent = crate::planes::silent_among(cyls, &name_planes(n));
+    let silent = crate::planes::silent_among(cyls, &name_planes(jd, n));
     // A ring by the point's rational coordinates, then by its rays, then — for a name holding a
     // silent class — by the ring's box; what none could say is named by the strongest cause.
     let ring_read = |r: &[RingEdge]| -> Result<RingRead, BoolError> {

@@ -790,7 +790,7 @@ pub(super) fn self_touch_reject(
                     continue;
                 }
                 if su != Some(0) || sv != Some(0) {
-                    hold(Touch::Edge([u, v]), unread(cyls, &[u, v], &[q]));
+                    hold(Touch::Edge([u, v]), unread(jd, cyls, &[u, v], &[q]));
                     continue;
                 }
                 if let std::collections::hash_map::Entry::Vacant(slot) = read.entry(j) {
@@ -833,12 +833,11 @@ pub(super) fn self_touch_reject(
         // pressing a face of its own body through. The reading is `named_point_in_face`'s; what it
         // cannot read is held.
         //
-        // A named point of two cylinders' curve on a plane class is among them where it is still a
-        // corner of a plane face, and the named-point arm below asks it either way. One the curve
-        // crosses itself at with no plane class through it is on side faces
-        // alone, so it is not, here or in the lateral arms, and there is nothing to ask: no flat
-        // face is there, and a side face on a third cylinder there is refused before a class is
-        // traced (`own_pairs::no_three`).
+        // A point of two or more cylinders on a plane class is among them where it is still a corner
+        // of a plane face, and the named-point arm below asks it either way. One the curve crosses
+        // itself at with no plane class through it is on side faces alone, so it is not, here or in
+        // the lateral arms, and there is nothing to ask: no flat face is there, and a third side face
+        // there is refused before a class is traced (`own_pairs::no_three`).
         visits.sort_unstable();
         for at in visits.chunk_by(|x, y| x.0 == y.0) {
             let n = at[0].0;
@@ -853,7 +852,7 @@ pub(super) fn self_touch_reject(
                     Some(0) => {}
                     Some(_) => continue,
                     None => {
-                        hold(Touch::Point(n), unread(cyls, &[n], &[q]));
+                        hold(Touch::Point(n), unread(jd, cyls, &[n], &[q]));
                         continue;
                     }
                 }
@@ -899,11 +898,12 @@ pub(super) fn self_touch_reject(
         }
         // **The named-point arm** — a face that has the point and no corner there has it inside, and
         // then no other face of the solid has it, or inside one of its edges, and then the edge's other
-        // face alone does. More faces than that is the boundary touching itself. A point a plane class shares with the curve of two cylinders may be no vertex: a rim that only
-        // touches the other side there runs smoothly through it, and the clean-up joined its two arcs.
-        // The record of the pair names it all the same, so it is asked of the faces on its surfaces —
-        // the two cylinders and the plane classes through it. A point no plane class holds is where the
-        // curve crosses itself, always cut, or the point a closed piece is given, no contact.
+        // face alone does. More faces than that is the boundary touching itself. A point of two or
+        // more cylinders may be no vertex: a rim that only touches the other side there runs smoothly
+        // through it, and the clean-up joined its two arcs. The operation's table names it all the
+        // same, so it is asked of the faces on its surfaces — the cylinders and the plane classes its
+        // row says. A point no plane class holds is where the curve crosses itself, always cut, or the
+        // point a closed piece is given, no contact.
         //
         // **A surface with a face the point is a corner of is not read**: that face has the point, and
         // no other face there has it inside, the result's faces on one class being cells of that
@@ -914,51 +914,44 @@ pub(super) fn self_touch_reject(
         // curve, and pass a point of it once — but where the curve crosses itself, which is a corner.
         // Two edges of other pairs that touch there have three surfaces or more. Where every face that
         // has the point has it as a corner, the faces round it are `NonManifoldVertex`'s to count.
-        let pairs: Vec<(usize, &crate::planes::LateralCrossing)> = cyls
-            .iter()
-            .enumerate()
-            .flat_map(|(k, c)| c.crossings.iter().map(move |x| (k, x)))
-            .filter(|(k, x)| *k < x.other)
-            .collect();
-        let corners: std::collections::HashSet<(NodeId, ClassIx)> = if pairs.is_empty() {
+        let points = jd.shared_points();
+        let corners: std::collections::HashSet<(NodeId, ClassIx)> = if points.is_empty() {
             std::collections::HashSet::new()
         } else {
             let of =
                 |lf| rings_of(lf).flat_map(move |r| r.nodes.iter().map(move |&n| (n, lf.surf)));
             all.iter().flat_map(|lf| of(lf)).collect()
         };
-        for (k, x) in pairs {
-            for (rank, p) in x.named.iter().enumerate() {
-                if p.planes.is_empty() {
+        for (id, p) in points.iter().enumerate() {
+            if p.planes.is_empty() {
+                continue;
+            }
+            let n = NodeId::pair_point(id);
+            let (mut held_by, mut inside, mut smooth) = (0, false, false);
+            let sides = p.on.iter().map(|&k| ClassIx::Cyl(k));
+            for surf in sides.chain(p.planes.iter().map(|&q| ClassIx::Plane(q))) {
+                if corners.contains(&(n, surf)) {
+                    held_by += 1;
                     continue;
                 }
-                let n = NodeId::pair_point([k, x.other], rank);
-                let (mut held_by, mut inside, mut smooth) = (0, false, false);
-                let sides = [k, x.other].map(ClassIx::Cyl).into_iter();
-                for surf in sides.chain(p.planes.iter().map(|&q| ClassIx::Plane(q))) {
-                    if corners.contains(&(n, surf)) {
-                        held_by += 1;
-                        continue;
-                    }
-                    for lf in all.iter().filter(|lf| lf.surf == surf) {
-                        let at = super::grouping::comp_face(jd, cyls, lf)
-                            .and_then(|cf| combinatorics::named_point_in_face(jd, cyls, n, &cf));
-                        match at {
-                            Ok(RingRead::At(at)) => {
-                                held_by += usize::from(at != RingSide::Outside);
-                                inside |= at == RingSide::Inside;
-                                smooth |= at == RingSide::OnBoundary;
-                            }
-                            Ok(RingRead::Cannot(why)) => {
-                                hold(Touch::Point(n), reject(why.reason()));
-                            }
-                            Err(err) => hold(Touch::Point(n), err),
+                for lf in all.iter().filter(|lf| lf.surf == surf) {
+                    let at = super::grouping::comp_face(jd, cyls, lf)
+                        .and_then(|cf| combinatorics::named_point_in_face(jd, cyls, n, &cf));
+                    match at {
+                        Ok(RingRead::At(at)) => {
+                            held_by += usize::from(at != RingSide::Outside);
+                            inside |= at == RingSide::Inside;
+                            smooth |= at == RingSide::OnBoundary;
                         }
+                        Ok(RingRead::Cannot(why)) => {
+                            hold(Touch::Point(n), reject(why.reason()));
+                        }
+                        Err(err) => hold(Touch::Point(n), err),
                     }
                 }
-                if inside && held_by > 1 || smooth && held_by > 2 {
-                    found_at(Touch::Point(n));
-                }
+            }
+            if inside && held_by > 1 || smooth && held_by > 2 {
+                found_at(Touch::Point(n));
             }
         }
         let mut nodes: Vec<NodeId> = visits.iter().map(|&(n, _)| n).collect();
@@ -1116,7 +1109,7 @@ pub(super) fn self_touch_reject(
         // offending vertex, or the named point that is none, which no table holds.
         let at = match touch {
             Touch::Edge(e) => pt.witness_segment(e),
-            Touch::Point(n) => pt.witness_point(n).or_else(|| named_witness(cyls, n)),
+            Touch::Point(n) => pt.witness_point(n).or_else(|| named_witness(jd, n)),
         };
         return Err(match at {
             Some(at) => crate::reject_at(RejectReason::SelfTouchingResult, at),
@@ -1131,11 +1124,8 @@ pub(super) fn self_touch_reject(
 
 /// The witness a refusal names at a point of two cylinders' curve no table of the result's nodes
 /// holds: its exact place, each coordinate the nearest `f64`.
-fn named_witness(cyls: &[crate::planes::WorkingCyl], n: NodeId) -> Option<crate::RejectWhere> {
-    let combinatorics::NodeKind::PairPoint { cyls: on, rank } = n.kind() else {
-        return None;
-    };
-    let [x, y, z] = &crate::draft::named_point(cyls, on, rank)?.at;
+fn named_witness(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Option<crate::RejectWhere> {
+    let [x, y, z] = combinatorics::pair_point_at(jd, n)?;
     let at = [x.nearest_f64()?, y.nearest_f64()?, z.nearest_f64()?];
     Some(crate::RejectWhere::Point(Point3::from_array(at)))
 }
@@ -1145,10 +1135,15 @@ fn named_witness(cyls: &[crate::planes::WorkingCyl], n: NodeId) -> Option<crate:
 /// refused by ([`combinatorics::undecided_reason`]), over the classes that reading read — the planes
 /// of the nodes' names and the ones asked of them. A face's reading names its own failure
 /// ([`combinatorics::RingRead::Cannot`]).
-fn unread(cyls: &[crate::planes::WorkingCyl], nodes: &[NodeId], planes: &[usize]) -> BoolError {
+fn unread(
+    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl],
+    nodes: &[NodeId],
+    planes: &[usize],
+) -> BoolError {
     let classes: Vec<usize> = nodes
         .iter()
-        .flat_map(|&n| combinatorics::name_planes(n))
+        .flat_map(|&n| combinatorics::name_planes(jd, n))
         .chain(planes.iter().copied())
         .collect();
     reject(combinatorics::undecided_reason(cyls, &classes))

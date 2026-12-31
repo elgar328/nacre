@@ -211,17 +211,17 @@ fn the_net_reads_the_two_edges_and_the_table() {
     let table = |keep: usize| {
         let mut geom = setup.geom.clone();
         let mut points = setup.points.clone();
-        for (rank, at) in met
+        for at in met
             .iter()
             .filter(|p| nacre_exact::ruling_side_stated(&w, &cyls[1].def, p).signum() == 1)
             .take(keep)
-            .enumerate()
         {
-            let cyls = [0, 1];
-            points.insert((cyls, rank), at.clone());
-            geom[wc]
-                .pair_points
-                .push(crate::planes::PairPointName { cyls, rank });
+            geom[wc].pair_points.push(points.len());
+            points.push(nacre_judge::predicate::SharedPoint {
+                at: at.clone(),
+                on: vec![0, 1],
+                planes: vec![wc],
+            });
         }
         assert_eq!(geom[wc].pair_points.len(), keep);
         let jd = Judge::new(&geom, setup.standard, &setup.notes).stating(&points);

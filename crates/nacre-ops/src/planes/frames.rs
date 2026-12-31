@@ -72,33 +72,24 @@ pub(crate) struct WorkingPlane {
     /// measured, a box whose corner lies on a wall exactly (`3·0.1 = 0.3`) was judged off it and
     /// the common refused.
     pub(crate) name_ints: Option<nacre_judge::predicate::NameInts>,
-    /// **The points of two cylinders' curves on this class** ([`super::NamedPoint`]), by name; where
-    /// each is, the operation's one table says ([`crate::combinatorics::pair_point_at`]).
-    pub(crate) pair_points: Vec<PairPointName>,
+    /// **The points on two or more cylinders with something of this class at them**, by row of the
+    /// operation's table ([`nacre_judge::predicate::SharedPoint`]): where the class's traces are cut.
+    pub(crate) pair_points: Vec<usize>,
     /// The names the class's lines give those points: one per point and per further class through it.
     pub(crate) pair_lines: Vec<PairLineName>,
 }
 
-/// **A point of two cylinders' curve on the line of two plane classes, as that line names it** — a
-/// pierce of one of the two cylinders ([`crate::combinatorics::pair_point_on_line`] gives the name).
+/// **A point on two or more cylinders on the line of two plane classes, as that line names it** — a
+/// pierce of one of them ([`crate::combinatorics::pair_point_on_line`] gives the name).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct PairLineName {
     /// The line's other class.
     pub(crate) other: usize,
-    /// The point.
-    pub(crate) name: PairPointName,
-    /// The cylinder the pierce is of.
-    pub(crate) cyl: usize,
-    /// Which of the line's crossings with it, along the line of the two classes in ascending order.
-    pub(crate) root: nacre_exact::quad::QuadRoot,
-}
-
-/// The name of a point of two cylinders' curve — a [`crate::combinatorics::NodeKind::PairPoint`]'s
-/// cylinder classes, the lower first, and rank.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PairPointName {
-    pub(crate) cyls: [usize; 2],
-    pub(crate) rank: usize,
+    /// The point's row.
+    pub(crate) point: usize,
+    /// The cylinder the pierce is of, and which of the line's crossings with it, along the line of
+    /// the two classes in ascending order. `None` where it crosses none: it is a ruling of each.
+    pub(crate) pierce: Option<(usize, nacre_exact::quad::QuadRoot)>,
 }
 
 impl WorkingPlane {

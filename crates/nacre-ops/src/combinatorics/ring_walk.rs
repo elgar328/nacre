@@ -36,7 +36,7 @@ pub(crate) fn side_of(
 ) -> Option<i8> {
     match n.kind() {
         NodeKind::ThreePlane(t) => Some(jd.orient3d(t[0], t[1], t[2], q)),
-        NodeKind::PairPoint { .. } => jd.stated_side(q, pair_point_at(jd, n)?),
+        NodeKind::PairPoint(_) => jd.stated_side(q, pair_point_at(jd, n)?),
         // **A pierce point's side of a plane is one `a + b√c` sign.** The point is
         // `line.base() + s·line.dir()`, the plane's coefficients are rational, and
         // `quad::plane_side` is that sign — the same predicate `ruling_side` reads. `None` is a

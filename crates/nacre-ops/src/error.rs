@@ -518,12 +518,9 @@ pub enum RejectReason {
     /// and by [`Self::SelfTouchingResult`] where it is none.
     /// What is refused:
     ///
-    /// - a point of a flat face's plane where the curves of two such pairs meet;
     /// - side faces that touch at a point where the two cylinders themselves only touch, whether or not
     ///   the faces share a stretch elsewhere; and a curve so near a touch that the cylinders' `f64`
     ///   numbers cannot tell the two apart;
-    /// - a side face along an edge where two cylinders of the other operand meet, reaching neither end
-    ///   of it;
     /// - parallel cylinders that are one in their `f64` numbers, one radius on one axis: what stands
     ///   between them has no width there;
     /// - a round flat face, parallel to the other cylinder's axis, whose circle just reaches that
@@ -557,18 +554,17 @@ pub enum RejectReason {
     /// cannot show apart from either cylinder.
     ///
     /// Also raised where a point the boolean computes is proved to stand on two cylinders' surfaces
-    /// and is none of the points it found their faces to share, or a straight edge to run along a line
+    /// and is none of the points it named as standing on both, or a straight edge to run along a line
     /// of both: the two surfaces meet there, though the faces need not reach it.
     CylinderPairContact,
-    // Raised by `arrangement::own_pairs::no_three` alone; its doc says what leans on it.
+    // Raised by `arrangement::own_pairs::no_three`, whose doc says what leans on it, and for a length
+    // of a line by the chart (`cyl_chart::events_of`).
     /// **A side face of one operand passes through an edge or a vertex where two cylinders of the other
     /// meet** — so three cylinders share a point there, on a side face of each: three bores of a block
-    /// that meet in one place, a drill through the curve where a branch leaves its pipe. The kernel has
-    /// no name for such a point. Where one of the three side faces does not reach the point there is no
-    /// such refusal.
-    ///
-    /// A side face along a straight edge of the two that reaches neither of its ends is refused as
-    /// [`Self::CylinderPairContact`].
+    /// that meet in one place, a drill through the curve where a branch leaves its pipe. The result has
+    /// no way to state such a point where no flat face's plane goes through it, and every one is refused.
+    /// The same where three parallel cylinders share a line and a length of it is on a side face of each:
+    /// an edge states two cylinders. Where one of the three side faces does not reach the point there is no such refusal.
     CylinderPairEdge,
     // The gate's own name, and past the gate only where its record reaches: a class with no world
     // name that the gate passed as silent about the cylinders (`WorkingCyl::is_silent`) and that a

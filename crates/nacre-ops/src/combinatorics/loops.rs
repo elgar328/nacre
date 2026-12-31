@@ -361,7 +361,7 @@ fn loop_triples(
             Vertex::CylinderPair { .. } | Vertex::PairCurve { .. } => {
                 let at = crate::planes::own_point(cyls, corner)
                     .ok_or_else(|| reject(RejectReason::CurvedOperandBoundary))?;
-                Some(NodeId::pair_point(at.cyls, at.rank))
+                Some(NodeId::pair_point(at))
             }
             // A corner a cylinder did not make, on a lateral or beside one, is not this road's.
             _ if laterals.clone().next().is_some() => {
@@ -379,7 +379,8 @@ fn loop_triples(
                 names.reverse();
             }
             for name in names {
-                let [a, _] = piece_nodes(name, forward)
+                let [lo, _] = name.cyls();
+                let [a, _] = piece_nodes(&cyls[lo].crossings, name, forward)
                     .ok_or_else(|| reject(RejectReason::CurvedOperandBoundary))?;
                 out.push(a);
                 walls.push(crate::combinatorics::Wall::Piece { name, forward });
@@ -523,7 +524,7 @@ pub(crate) fn arc_departure(
     let wp = jd.world_rat(p);
     let nq = jd.world_rat(q)?;
     let node = match node.kind() {
-        NodeKind::PairPoint { .. } => pierce_of_pair(jd, cyls, cyl, node, p, q)?,
+        NodeKind::PairPoint(_) => pierce_of_pair(jd, cyls, cyl, node, p, q)?,
         _ => node,
     };
     let (line, sv) = pierce_meet(jd, cyl, def, node)?.into_exact()?;
@@ -659,7 +660,7 @@ fn curved_wall(
             // heights are read off them, the other end's off its section on that end's generator.
             let pair = edge.vertices.map(|v| {
                 let at = crate::planes::own_point(cyls, v)?;
-                jd.pair_point(at.cyls, at.rank)
+                Some(&jd.pair_point(at)?.at)
             });
             if let Some(p) = pair.iter().flatten().next() {
                 let frame = nacre_exact::cylinder_pair::Frame::new(&def);

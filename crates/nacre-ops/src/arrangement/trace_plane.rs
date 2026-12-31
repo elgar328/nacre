@@ -240,7 +240,7 @@ fn trace_transversal_face(
             // named by the pair its definition chose, which need not be this line's.
             let (n, t) = match n.kind() {
                 NodeKind::ThreePlane(t) => (n, t),
-                NodeKind::PairPoint { .. } => {
+                NodeKind::PairPoint(_) => {
                     return combinatorics::pin_for(jd, wc, fc, n)
                         .map(|pin| (n, pin))
                         .ok_or(DeclineKind::NoPinOnLine);

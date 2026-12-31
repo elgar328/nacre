@@ -120,6 +120,7 @@ fn a_walk_short_of_a_whole_piece_is_refused() {
         other: 1,
         own: Default::default(),
         named: Default::default(),
+        points: Vec::new(),
         pieces: vec![of_piece(0), of_piece(1)],
         sheets: vec![Default::default(); 2],
         pair,

@@ -6,11 +6,11 @@ use crate::fixtures::cuboid;
 use nacre_exact::{Angle, Axis, Isometry, Rat, Rotation};
 
 /// The rod of radius `r` about the `x`, `y` or `z` direction from `o`.
-fn along(d: V, o: V, r: f64, h: f64) -> Prim {
+pub(super) fn along(d: V, o: V, r: f64, h: f64) -> Prim {
     Prim::Rod(o, d, if d == Z { X } else { Z }, r, h)
 }
 
-fn with(p: Prim, more: &[(BoolKind, Prim)]) -> Body {
+pub(super) fn with(p: Prim, more: &[(BoolKind, Prim)]) -> Body {
     Body(p, more.to_vec())
 }
 
@@ -76,7 +76,7 @@ fn bodies() -> Vec<(&'static str, Body)> {
 /// the solids' own statements give, and satisfy the two identities to the last places a volume has; the
 /// model is valid. Where the order of the operands changes the answer of `A∪B` or `A∩B`, both stand in
 /// brackets.
-fn said(name: &str, a: &Body, b: &Body, refusal: Option<RejectReason>) -> String {
+pub(super) fn said(name: &str, a: &Body, b: &Body, refusal: Option<RejectReason>) -> String {
     let [_, _, both] = volumes(a, b);
     said_of(name, both, refusal, |m| (a.build(m), b.build(m)))
 }
@@ -268,12 +268,11 @@ fn a_point_of_three_cylinders_is_refused_where_all_three_faces_are() {
             None,
             "1121",
         ),
-        // The third is on the ruling's inside alone: its ends are two pairs' points at one place.
         (
             "three rods, inside",
             two(&[]),
             third(1.0, 2.0),
-            Some(RejectReason::CylinderPairContact),
+            edge,
             "----",
         ),
         ("three rods, over", two(&[]), third(-1.0, 5.0), edge, "----"),
@@ -326,11 +325,11 @@ fn a_point_of_two_cylinders_is_placed_on_the_circle() {
         .expect("the post");
     let near = |n: &nacre_exact::NumDef| n.nearest_f64().expect("a figure");
     // The points at the feet, with their angles.
-    let mut on: Vec<(f64, NodeId)> = (setup.points.iter())
-        .filter(|((cyls, _), at)| cyls.contains(&cyl) && near(&at[2]) == 0.0)
-        .map(|((cyls, rank), at)| {
-            let angle = near(&at[1]).atan2(near(&at[0]));
-            (angle, NodeId::pair_point(*cyls, *rank))
+    let mut on: Vec<(f64, NodeId)> = (setup.points.iter().enumerate())
+        .filter(|(_, p)| p.on.contains(&cyl) && near(&p.at[2]) == 0.0)
+        .map(|(id, p)| {
+            let angle = near(&p.at[1]).atan2(near(&p.at[0]));
+            (angle, NodeId::pair_point(id))
         })
         .collect();
     on.sort_by(|x, y| x.0.total_cmp(&y.0));

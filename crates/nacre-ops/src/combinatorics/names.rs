@@ -48,16 +48,12 @@ pub(crate) enum NodeKind {
         /// Which crossing, along the meet line of `planes` in stored order.
         root: QuadRoot,
     },
-    /// A named point of the curve two cylinders share ([`crate::planes::NamedPoint`]) — one it crosses
-    /// itself at, or one plane classes hold. The name says no plane, so what is asked of a name in the
-    /// terms of its two or three planes has no answer here: on the line of two classes the point is
-    /// read by the name that line gives it ([`pair_point_on_line`]).
-    PairPoint {
-        /// The two cylinder classes, the lower first.
-        cyls: [usize; 2],
-        /// Its index among the curve's points in the lower class's reading.
-        rank: usize,
-    },
+    /// **A point on two or more cylinders' surfaces** — its row in the operation's table
+    /// ([`nacre_judge::predicate::SharedPoint`]), which says every cylinder it is on and the plane
+    /// classes with something there. It is no meet of two or three of its planes, so on the line of
+    /// two classes it is read by the name that line gives it ([`pair_point_on_line`]) or by a class
+    /// that cuts the line there ([`pin_for`]).
+    PairPoint(usize),
 }
 
 /// Delegated so the newtype is invisible in output — `{n:?}` still reads `ThreePlane([0, 1, 2])`,
@@ -74,20 +70,19 @@ impl NodeId {
         self.0
     }
 
-    /// **Whether plane `w` is one this name is spelled with** — [`name_planes`] asked of one
-    /// plane, without building the list (a point named by a plane lies on it).
-    pub(crate) fn holds_plane(self, w: usize) -> bool {
+    /// **Whether this name says plane `w`** — [`name_planes`] asked of one plane, without building
+    /// the list (a point lies on every plane its name says).
+    pub(crate) fn holds_plane(self, jd: &Judge<'_, WorkingPlane>, w: usize) -> bool {
         match self.0 {
             NodeKind::ThreePlane(t) => t.contains(&w),
             NodeKind::Pierce { planes, .. } => planes.contains(&w),
-            NodeKind::PairPoint { .. } => false,
+            NodeKind::PairPoint(p) => jd.pair_point(p).is_some_and(|p| p.planes.contains(&w)),
         }
     }
 
-    /// The name of point `rank` of the curve of `cyls`, as the lower class counts them.
-    pub(crate) fn pair_point(cyls: [usize; 2], rank: usize) -> NodeId {
-        debug_assert!(cyls[0] < cyls[1], "the lower class first");
-        NodeId(NodeKind::PairPoint { cyls, rank })
+    /// The name of row `point` of the points on two or more cylinders.
+    pub(crate) fn pair_point(point: usize) -> NodeId {
+        NodeId(NodeKind::PairPoint(point))
     }
 
     /// The canonical name of the point where three plane classes meet.
@@ -118,12 +113,13 @@ impl NodeId {
     }
 }
 
-/// The plane classes a name holds — the three of a three-plane name, a pierce point's pair.
-pub(crate) fn name_planes(n: NodeId) -> Vec<usize> {
+/// The plane classes a name says, ascending — the three of a three-plane name, a pierce point's pair,
+/// those of a shared point's row.
+pub(crate) fn name_planes(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Vec<usize> {
     match n.kind() {
         NodeKind::ThreePlane(t) => t.to_vec(),
         NodeKind::Pierce { planes, .. } => planes.to_vec(),
-        NodeKind::PairPoint { .. } => Vec::new(),
+        NodeKind::PairPoint(p) => jd.pair_point(p).map_or_else(Vec::new, |p| p.planes.clone()),
     }
 }
 
@@ -155,7 +151,7 @@ pub(crate) fn name_planes(n: NodeId) -> Vec<usize> {
 pub(crate) fn three_plane_name(n: NodeId) -> Option<[usize; 3]> {
     match n.kind() {
         NodeKind::ThreePlane(t) => Some(t),
-        NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
+        NodeKind::Pierce { .. } | NodeKind::PairPoint(_) => None,
     }
 }
 
@@ -168,7 +164,7 @@ pub(crate) fn three_plane_name(n: NodeId) -> Option<[usize; 3]> {
 /// silent fall-through at each call site.
 pub(crate) fn pierce_name(n: NodeId) -> Option<([usize; 2], usize, QuadRoot)> {
     match n.kind() {
-        NodeKind::ThreePlane(_) | NodeKind::PairPoint { .. } => None,
+        NodeKind::ThreePlane(_) | NodeKind::PairPoint(_) => None,
         NodeKind::Pierce { planes, cyl, root } => Some((planes, cyl, root)),
     }
 }
@@ -270,14 +266,14 @@ pub(crate) fn pierce_of_pair(
     use nacre_exact::quad::{CylinderMeet, QuadVal};
     let def = &cyls.get(cyl)?.def;
     let (o, m, r2) = (def.origin(), def.dir(), def.r2());
-    let own = name_planes(at);
+    let own = name_planes(jd, at);
     if let Some((planes, c, _)) = pierce_name(at)
         && c == cyl
         && planes == [a.min(b), a.max(b)]
     {
         return Some(at); // the name is the pair's own
     }
-    if let NodeKind::PairPoint { .. } = at.kind() {
+    if let NodeKind::PairPoint(_) = at.kind() {
         let place = pair_point_at(jd, at)?;
         return [QuadRoot::Lo, QuadRoot::Hi, QuadRoot::Double]
             .map(|r| NodeId::pierce(a, b, cyl, r))
@@ -305,7 +301,7 @@ pub(crate) fn pierce_of_pair(
                 nacre_judge::cylinder::CylPoint::Pierce(&p),
             )
         }
-        NodeKind::Pierce { .. } | NodeKind::PairPoint { .. } => None,
+        NodeKind::Pierce { .. } | NodeKind::PairPoint(_) => None,
         NodeKind::ThreePlane(t) => root_through(
             jd,
             cyl,
@@ -680,7 +676,7 @@ impl SharedLines {
                 let on = [k, x.other];
                 (0..x.named.len())
                     .filter(move |&r| is_curve_end(cyls, on, r))
-                    .map(move |r| NodeId::pair_point(on, r))
+                    .map(move |r| NodeId::pair_point(x.points[r]))
             })
             .collect();
         Self {
@@ -933,7 +929,7 @@ pub(crate) fn ring_edges(
                 _ => Ok(EndPin::Cylinder),
             },
             // On its two cylinders; on a plane edge it is pinned where that line names it.
-            NodeKind::PairPoint { .. } => match (wall, p) {
+            NodeKind::PairPoint(_) => match (wall, p) {
                 (Wall::Plane(c), Some(p)) => {
                     pin_for(jd, p, *c, n).ok_or_else(|| reject(RejectReason::RingNaming))
                 }
@@ -1156,10 +1152,10 @@ pub(crate) fn canonical_triple(jd: &Judge<'_, WorkingPlane>, s: &[usize]) -> Opt
 /// a corner the line passes through — and by its cylinder ([`EndPin::Cylinder`] — the quadric's
 /// root along the line) where neither does: then both hold the line, the pair *is* the line's or
 /// another pair of the classes holding it (a pencil), and the name's own pair solves the point on
-/// it. A point of two cylinders' curve is pinned by a cylinder: the line's own name of it is a
-/// pierce ([`pair_point_on_line`]). A pierce name always has a pin; `None` is a three-plane name none
-/// of whose planes cuts the line, or a point of the curve the line does not name, neither of which is
-/// a point on it.
+/// it. A point on two or more cylinders is pinned by one of them where the line has a pierce name of
+/// it ([`pair_point_on_line`]); where the line is a ruling of each, by a class of its row that cuts
+/// the line. A pierce name always has a pin; `None` is a name none of whose planes cuts the line, or a
+/// shared point the line has no name of: neither is a point on it.
 ///
 /// Why it exists: a segment's endpoint travels as a (name, pin) pair, and the alias table can
 /// fold the name onto a representative of another **variant** — a tangent corner's `Pierce` onto
@@ -1176,30 +1172,48 @@ pub(crate) fn pin_for(
         NodeKind::Pierce { planes, .. } => {
             Some(pin_on_line(jd, a, b, &planes).map_or(EndPin::Cylinder, EndPin::Class))
         }
-        NodeKind::PairPoint { .. } => pair_point_on_line(jd, name, a, b).map(|_| EndPin::Cylinder),
+        NodeKind::PairPoint(p) => match line_name(jd, p, a, b)?.pierce {
+            Some(_) => Some(EndPin::Cylinder),
+            None => pin_on_line(jd, a, b, &jd.pair_point(p)?.planes).map(EndPin::Class),
+        },
     }
 }
 
-/// **The pierce name the line `a ∩ b` gives the point `n` of two cylinders' curve** — read off what
-/// class `a` states of its lines ([`WorkingPlane::pair_lines`]). `None` for a point not on the line,
-/// and for a name of another kind.
+/// What the line `a ∩ b` calls row `point` of the shared points; `None` where the two classes have not
+/// both something there.
+fn line_name<'a>(
+    jd: &Judge<'a, WorkingPlane>,
+    point: usize,
+    a: usize,
+    b: usize,
+) -> Option<&'a crate::planes::PairLineName> {
+    (jd.planes[a].pair_lines.iter()).find(|t| t.other == b && t.point == point)
+}
+
+/// **The pierce name the line `a ∩ b` gives the shared point `n`** — read off what class `a` states of
+/// its lines ([`WorkingPlane::pair_lines`]). `None` where it has none, and for a name of another kind.
 pub(crate) fn pair_point_on_line(
     jd: &Judge<'_, WorkingPlane>,
     n: NodeId,
     a: usize,
     b: usize,
 ) -> Option<NodeId> {
-    jd.planes[a]
-        .pair_lines
-        .iter()
-        .find(|t| t.other == b && NodeId::pair_point(t.name.cyls, t.name.rank) == n)
-        .map(|t| NodeId::pierce(a.min(b), a.max(b), t.cyl, t.root))
+    let NodeKind::PairPoint(point) = n.kind() else {
+        return None;
+    };
+    let (cyl, root) = line_name(jd, point, a, b)?.pierce?;
+    Some(NodeId::pierce(a.min(b), a.max(b), cyl, root))
 }
 
 /// The nodes an edge on the piece `name` runs between, `forward` the way the lower reading runs it;
-/// `None` for a closed piece nothing cuts.
-pub(crate) fn piece_nodes(name: crate::planes::PieceName, forward: bool) -> Option<[NodeId; 2]> {
+/// `crossings` are those of either of its two cylinders. `None` for a closed piece nothing cuts.
+pub(crate) fn piece_nodes(
+    crossings: &[crate::planes::LateralCrossing],
+    name: crate::planes::PieceName,
+    forward: bool,
+) -> Option<[NodeId; 2]> {
     let [a, b] = name.ends()?;
     let [a, b] = if forward { [a, b] } else { [b, a] };
-    Some([a, b].map(|r| NodeId::pair_point(name.cyls(), r)))
+    let x = (crossings.iter()).find(|x| name.cyls().contains(&x.other))?;
+    Some([a, b].map(|r| NodeId::pair_point(x.points[r])))
 }

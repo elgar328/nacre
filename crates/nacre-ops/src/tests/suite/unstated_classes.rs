@@ -1935,13 +1935,59 @@ fn a_corner_past_a_rods_faces_is_on_its_own_side_of_a_turned_wall() {
     score(&[fam(tool)], true);
 }
 
+/// A block with two rods in its walls, both rods' surfaces running on to the block's corner
+/// `(3, 4, 1.5)`, and a box turned 45° about `z` through that corner.
+fn two_rods_in_walls_and_a_turned_box(m: &mut Model) -> (Handle<Solid>, Handle<Solid>) {
+    let mut a = cuboid(m, [-4.0, -3.0, 1.5], [3.0, 4.0, 8.5]);
+    for (foot, along, r) in [
+        ([1.0, -9.0, 1.5], [0.0, 1.0, 0.0], 2.0),
+        ([-9.0, 2.0, 0.0], [1.0, 0.0, 0.0], 2.5),
+    ] {
+        let (foot, along) = (Point3::from_array(foot), Vector3::from_array(along));
+        let rod = crate::fixtures::cylinder(m, foot, along, r, 6.0).solid;
+        a = op(m, BoolKind::Fuse, a, rod);
+    }
+    let b = cuboid(m, [2.0, 2.0, 0.5], [4.0, 3.7, 2.5]);
+    (a, turn(m, b, Axis::Z, 45, [3, 4, 0]))
+}
+
 /// **[`side_of`](crate::combinatorics::side_of) reads a point by its own place**: every pierce name
-/// two stated classes give the rod of [`rod_in_a_wall_and_a_turned_box`] is asked its side of the
-/// turned walls, against the point's coordinates and the wall's witness triangle in `f64`. Some of
-/// the points are past the rod's faces, on the other side from them.
+/// two stated classes give the rod of [`rod_in_a_wall_and_a_turned_box`], and every point the two rods
+/// of [`two_rods_in_walls_and_a_turned_box`] share, is asked its side of the turned walls, against the
+/// point's coordinates and the wall's witness triangle in `f64`. Some of the points are past the rods'
+/// faces, on the other side from them.
 #[test]
 fn a_point_of_a_cylinder_is_sided_by_its_own_place() {
     use crate::combinatorics::{NodeId, QuadRoot, pierce_point, side_of};
+    /// The points `names` asked their sides, `at` where they stand.
+    fn sided(
+        setup: &crate::arrangement::PlaneSetup,
+        jd: &Judge<'_, crate::planes::WorkingPlane>,
+        turned: &[usize],
+        names: impl Iterator<Item = (NodeId, [f64; 3], Vec<usize>)>,
+    ) {
+        let (mut asked, mut past) = (0, 0);
+        for (n, at, on) in names {
+            for &w in turned {
+                let [o, u, v] = [0, 1, 2].map(|i| setup.geom[w].tri_pt3[i].coord_approx());
+                let [u, v, d] =
+                    [u, v, at].map(|p| Vector3::from_array([0, 1, 2].map(|i| p[i] - o[i])));
+                let far = u.cross(v).dot(d);
+                if far.abs() < 1e-6 {
+                    continue;
+                }
+                let side = side_of(jd, &setup.cyls, n, w);
+                assert_eq!(side, Some(if far > 0.0 { 1 } else { -1 }), "{n:?} of {w}");
+                asked += 1;
+                past += usize::from(on.iter().any(|&k| setup.cyls[k].beside(w) != side));
+            }
+        }
+        assert!(
+            asked > 0 && past > 0,
+            "{asked} asked, {past} past the faces"
+        );
+    }
+
     let mut m = Model::new();
     let (a, b) = rod_in_a_wall_and_a_turned_box(&mut m);
     let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
@@ -1955,26 +2001,26 @@ fn a_point_of_a_cylinder_is_sided_by_its_own_place() {
             names.extend([QuadRoot::Lo, QuadRoot::Hi].map(|r| NodeId::pierce(p, q, 0, r)));
         }
     }
-    let (mut asked, mut past) = (0, 0);
-    for n in names {
-        let Some(at) = pierce_point(&jd, 0, &setup.cyls[0].def, n) else {
-            continue;
-        };
-        for &w in &turned {
-            let [o, u, v] = [0, 1, 2].map(|i| setup.geom[w].tri_pt3[i].coord_approx());
-            let [u, v, d] = [u, v, at].map(|p| Vector3::from_array([0, 1, 2].map(|i| p[i] - o[i])));
-            let far = u.cross(v).dot(d);
-            if far.abs() < 1e-6 {
-                continue;
-            }
-            let side = side_of(&jd, &setup.cyls, n, w);
-            assert_eq!(side, Some(if far > 0.0 { 1 } else { -1 }), "{n:?} of {w}");
-            asked += 1;
-            past += usize::from(setup.cyls[0].beside(w) != side);
-        }
-    }
-    assert!(
-        asked > 0 && past > 0,
-        "{asked} asked, {past} past the faces"
-    );
+    let placed = names.into_iter().filter_map(|n| {
+        let at = pierce_point(&jd, 0, &setup.cyls[0].def, n)?;
+        Some((n, at, vec![0]))
+    });
+    sided(&setup, &jd, &turned, placed);
+
+    let mut m = Model::new();
+    let (a, b) = two_rods_in_walls_and_a_turned_box(&mut m);
+    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
+    let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
+    let turned: Vec<usize> = (0..setup.geom.len())
+        .filter(|&c| jd.world_rat(c).is_none())
+        .collect();
+    assert_eq!(turned.len(), 4, "the turned walls");
+    let placed = setup.points.iter().enumerate().map(|(p, point)| {
+        let at = point
+            .at
+            .each_ref()
+            .map(|x| x.nearest_f64().expect("a coordinate"));
+        (NodeId::pair_point(p), at, point.on.clone())
+    });
+    sided(&setup, &jd, &turned, placed);
 }

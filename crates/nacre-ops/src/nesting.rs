@@ -436,7 +436,7 @@ fn ask(
                     // interval it has no rational ray plane to solve an arc step against — the
                     // filter the coordinate arm below asks first.
                     Said::Abstain | Said::Unformed
-                        if crate::planes::silent_among(cyls, &name_planes(*n)) =>
+                        if crate::planes::silent_among(cyls, &name_planes(jd, *n)) =>
                     {
                         combinatorics::silent_name_by_box(jd, cyls, wc, *n, rb)
                     }

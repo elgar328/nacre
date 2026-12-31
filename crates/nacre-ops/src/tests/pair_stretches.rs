@@ -410,6 +410,7 @@ fn a_joined_piece_is_its_stretches_one_after_another() {
                     pieces: pieces.clone(),
                     sheets: vec![Default::default(); pieces.len()],
                     named: named.clone(),
+                    points: Vec::new(),
                 };
                 f.cyls[k].crossings = vec![x];
             }
@@ -478,69 +479,70 @@ fn a_joined_piece_is_its_stretches_one_after_another() {
     assert!(met.iter().all(|&n| n > 0), "{met:?}");
 }
 
-/// **A plane class has each point of two cylinders' curve on it once, and a place two curves share is
-/// refused**: the points of two crossings of one cylinder, stated on the class a plane of theirs
-/// names. The other cylinder of a crossing records it too, and adds nothing.
+/// **A place is one row of the operation's table, whatever curves pass it**, and the row says every
+/// cylinder through the place and every class a curve named it by. Of three cylinders on `(3, 4, 1.5)`
+/// the first makes a crossing with each of the others: the rows stand in the order of their places, a
+/// class has each of its points once, and each crossing's points are the rows of its places, on both of
+/// its cylinders.
 #[test]
-fn a_place_two_curves_share_on_a_class_is_refused() {
+fn a_place_two_curves_share_is_one_point() {
     let Fixture {
-        setup,
-        cyls,
+        mut setup,
         low,
         high,
         ..
     } = Fixture::of(PAIRS[0]);
-    let q = |v: i128| NumDef::from(Rat::from_int(v));
-    let point = |x: i128, planes: &[usize]| NamedPoint {
-        at: [q(x), q(1), q(2)],
+    let q = |v: f64| Rat::from_decimal(v).unwrap();
+    let defs = [
+        ([0.0; 3], [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], 5.0),
+        ([0.0, 2.0, 0.0], [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], 2.5),
+        ([1.0, 0.0, 1.5], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0], 2.0),
+    ]
+    .map(|(o, m, e, r)| {
+        let [o, m, e] = [o, m, e].map(|v: V| v.map(q));
+        CylinderRat::new(o, m, e, nacre_exact::BigRat::square_of(q(r))).unwrap()
+    });
+    let mut cyls = crate::tests::hand_stated_cyls(&defs);
+    let point = |at: V, planes: &[usize]| NamedPoint {
+        at: at.map(|v| NumDef::from(q(v))),
         planes: planes.to_vec(),
     };
-    // Class 0 against 1 and against 2, by the points of each.
-    let stated = |one: Vec<NamedPoint>, two: Vec<NamedPoint>| {
-        let mut geom = setup.geom.clone();
-        let defs = [0, 1, 1].map(|k| cyls[k].def.clone());
-        let mut cyls = crate::tests::hand_stated_cyls(&defs);
-        for (other, named) in [(1, one), (2, two)] {
-            let named = std::sync::Arc::new(named);
-            for (k, other, r) in [(0, other, &low), (other, 0, &high)] {
-                cyls[k].crossings.push(LateralCrossing {
-                    other,
-                    own: Default::default(),
-                    pair: r.pair.clone(),
-                    curve: r.curve.clone(),
-                    pieces: Vec::new(),
-                    sheets: Vec::new(),
-                    named: named.clone(),
-                });
-            }
+    let shared = [3.0, 4.0, 1.5];
+    let one = vec![point(shared, &[1]), point([-3.0, 4.0, 1.5], &[0])];
+    let two = vec![point([3.0, -4.0, 1.5], &[0]), point(shared, &[0])];
+    for (other, named) in [(1, one), (2, two)] {
+        let named = std::sync::Arc::new(named);
+        for (k, other, r) in [(0, other, &low), (other, 0, &high)] {
+            cyls[k].crossings.push(LateralCrossing {
+                other,
+                own: Default::default(),
+                pair: r.pair.clone(),
+                curve: r.curve.clone(),
+                pieces: Vec::new(),
+                sheets: Vec::new(),
+                named: named.clone(),
+                points: Vec::new(),
+            });
         }
-        state_pair_points(&cyls, &mut geom).map(|at| {
-            geom.iter()
-                .map(|p| {
-                    p.pair_points
-                        .iter()
-                        .map(|p| {
-                            let [x, ..] = &at[&(p.cyls, p.rank)];
-                            (p.cyls, p.rank, x.nearest_f64().unwrap())
-                        })
-                        .collect::<Vec<_>>()
-                })
-                .collect::<Vec<_>>()
-        })
-    };
-    let on = stated(
-        vec![point(1, &[]), point(2, &[0]), point(3, &[1])],
-        vec![point(4, &[0]), point(3, &[0])],
-    )
-    .expect("no place is shared on one class");
+    }
+    let surfaces = Surfaces::of(&setup, &cyls);
+    let points = state_pair_points(&mut cyls, &mut setup.geom, &surfaces, &[]);
+    let said: Vec<_> = (points.iter())
+        .map(|p| (approx(&p.at), p.on.clone(), p.planes.clone()))
+        .collect();
     assert_eq!(
-        on[0],
-        [([0, 1], 1, 2.0), ([0, 2], 0, 4.0), ([0, 2], 1, 3.0)]
+        said,
+        [
+            ([-3.0, 4.0, 1.5], vec![0, 1], vec![0]),
+            ([3.0, -4.0, 1.5], vec![0, 2], vec![0]),
+            (shared, vec![0, 1, 2], vec![0, 1]),
+        ]
     );
-    assert_eq!(on[1], [([0, 1], 2, 3.0)]);
+    let on: Vec<_> = setup.geom.iter().map(|p| p.pair_points.clone()).collect();
+    assert_eq!(on[..2], [vec![0, 1, 2], vec![2]]);
     assert!(on[2..].iter().all(Vec::is_empty));
-    assert_eq!(
-        stated(vec![point(2, &[0])], vec![point(2, &[0])]),
-        Err(reject(RejectReason::CylinderPairContact))
-    );
+    let of =
+        |k: usize| -> Vec<&[usize]> { cyls[k].crossings.iter().map(|x| &x.points[..]).collect() };
+    assert_eq!(of(0), [[2, 0], [1, 2]]);
+    assert_eq!((of(1), of(2)), (vec![&[2, 0][..]], vec![&[1, 2][..]]));
 }

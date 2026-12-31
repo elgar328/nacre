@@ -309,7 +309,7 @@ pub(crate) enum CanonNode {
         root: crate::combinatorics::QuadRoot,
     },
     /// A named point of the curve two cylinders share.
-    PairPoint { cyls: [usize; 2], rank: usize },
+    PairPoint(usize),
     /// A whole circle, by its cylinder class.
     Circle(usize),
     /// A lateral's whole rim, by its plane class and the way it is walked.
@@ -328,7 +328,7 @@ impl CanonNode {
         match n.kind() {
             NodeKind::ThreePlane(t) => CanonNode::Three(t),
             NodeKind::Pierce { planes, cyl, root } => CanonNode::Pierce { planes, cyl, root },
-            NodeKind::PairPoint { cyls, rank } => CanonNode::PairPoint { cyls, rank },
+            NodeKind::PairPoint(p) => CanonNode::PairPoint(p),
         }
     }
 }
