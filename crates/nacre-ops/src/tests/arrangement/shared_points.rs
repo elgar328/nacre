@@ -112,3 +112,54 @@ fn a_shared_point_is_on_a_line_that_runs_along_its_cylinders() {
     }
     assert!(along_both > 0, "a line along both cylinders");
 }
+
+/// Two rods on `(3, 4, z)`, one below `z = 3/2` and one above, and a third on it through both heights.
+fn three_rods([below, above, through]: [([f64; 2], f64); 3]) -> [Body; 2] {
+    let rod = |([x, y], r): ([f64; 2], f64), [lo, hi]: [f64; 2]| along(Z, [x, y, lo], r, hi - lo);
+    let a = with(
+        rod(below, [-9.0, 1.5]),
+        &[(BoolKind::Fuse, rod(above, [1.5, 9.0]))],
+    );
+    [a, Body(rod(through, [-9.0, 9.0]), Vec::new())]
+}
+
+/// **Three parallel rods on one line are refused only where a length of it is on a side face of each**:
+/// where they meet at a point of it they build, or the result is refused for what it is — a body that
+/// touches itself, or is pinched, there.
+#[test]
+fn three_rods_on_one_line_meet_at_a_point_of_it() {
+    use RejectReason::{NonManifoldVertex, SelfTouchingResult};
+    let (shaft, beside, inside) = (([0.0, 0.0], 5.0), ([6.0, 0.0], 5.0), ([1.5, 2.0], 2.5));
+    let (across, over) = (([6.0, 8.0], 5.0), ([3.0, 8.0], 4.0));
+    for (name, rods, refusal, want) in [
+        ("one inside", [shaft, inside, beside], None, "1111"),
+        (
+            "one across",
+            [shaft, beside, across],
+            Some(SelfTouchingResult),
+            "-111",
+        ),
+        (
+            "one over",
+            [beside, over, shaft],
+            Some(NonManifoldVertex),
+            "-112",
+        ),
+    ] {
+        let [a, b] = three_rods(rods);
+        assert_eq!(said(name, &a, &b, refusal), want, "{name}");
+    }
+
+    // What they leave is an operand: its vertex on three cylinders ends an edge of each two of them.
+    let mut m = Model::new();
+    let [a, b] = three_rods([shaft, inside, beside]).map(|x| x.build(&mut m));
+    let volume = |m: &Model, s| nacre_props::mass_props(m, s).expect("props").volume;
+    let mut one = |kind, x, y| match boolean(&mut m, kind, x, y).as_deref() {
+        Ok(&[one]) => (one, volume(&m, one)),
+        out => panic!("{kind:?}: {out:?}"),
+    };
+    let (_, cut) = one(BoolKind::Cut, a, b);
+    let (common, _) = one(BoolKind::Common, a, b);
+    let (_, again) = one(BoolKind::Cut, a, common);
+    assert!((again - cut).abs() < 1e-9, "{again}, {cut}");
+}

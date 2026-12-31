@@ -118,7 +118,8 @@ impl<'a> Both<'a> {
 /// point exactly where one of these is on both.** What the two share is a closed part of the
 /// curve. Where that part ends, a face ends: the end is on its boundary, and so on a plane of it —
 /// or on an edge of two cylinders, the face's and another of its solid: the end is then a point of
-/// three cylinders on three faces, refused before this is asked ([`super::own_pairs::no_three`]), or
+/// three cylinders on three faces, refused before this is asked ([`super::own_pairs::no_three`]) — three
+/// parallel ones share a line, and the edge along it ends no part of it — or
 /// the other cylinder is `b`'s own, and the edge ends the part where it ends itself, at a vertex of
 /// the curve or on a plane that bounds the face too. A part that ends nowhere is a whole component of the curve, and every component has a vertex —
 /// but a ruling of parallel axes, which leaves both faces.

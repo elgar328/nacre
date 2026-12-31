@@ -215,7 +215,8 @@ fn a_solid_whose_own_cylinders_meet_is_an_operand() {
 }
 
 /// **A point three cylinders share on the faces of both solids is refused; where one of the three faces
-/// is not there, it is no such point.**
+/// is not there, it is no such point.** Of three parallel rods it is a length of a line: one on the other
+/// two's end meets them at a point, and their union is pinched there.
 #[test]
 fn a_point_of_three_cylinders_is_refused_where_all_three_faces_are() {
     use BoolKind::{Cut, Fuse};
@@ -294,8 +295,8 @@ fn a_point_of_three_cylinders_is_refused_where_all_three_faces_are() {
             "three rods, stacked",
             two(&[]),
             third(4.0, 5.0),
-            edge,
-            "----",
+            Some(RejectReason::NonManifoldVertex),
+            "-110",
         ),
         ("three rods, above", two(&[]), third(4.5, 5.0), None, "2110"),
         (

@@ -8,7 +8,8 @@
 //! faces' loops are read by, and the names come from this record.
 //!
 //! **A point three cylinders share on the faces of both solids is refused** ([`no_three`]): a vertex
-//! of the result states two cylinders at most, and a plane to pin it need not be there.
+//! of the result states two cylinders at most, and a plane to pin it need not be there. Three parallel
+//! ones share lines, whose points on the faces' ends are on planes.
 
 use super::pair_contact::{faces_hold, lateral_faces_of};
 use super::*;
@@ -239,10 +240,12 @@ fn read_edge(
 /// Every reader after this leans on it: what two side faces share ends on a plane of a boundary or at
 /// a named point ([`super::pair_contact::faces_share_a_point`]), and it could end at such a point
 /// too, which no plane need hold. `pairs` are the pairs of classes the gate could not part: a point
-/// of a third face is on both of the pairs it makes with the two. Where the three axes are parallel
-/// they share points only where the pair's ruling is on the third: a vertex of the edge says it, and a
-/// third face that ends inside the edge's span is refused by the chart, where two other cylinders draw
-/// one length of a vertical (`cyl_chart::events_of`).
+/// of a third face is on both of the pairs it makes with the two.
+///
+/// **Three parallel cylinders are not asked**: they share whole lines, and what three faces share of one
+/// ends on planes of their boundaries, which name the ends. A length of it on all three has no edge to be
+/// — an edge states two cylinders — and the chart, where two others then draw one length of a vertical,
+/// refuses it by the same name (`cyl_chart::events_of`).
 pub(super) fn no_three(
     model: &Model,
     setup: &PlaneSetup,
@@ -258,27 +261,12 @@ pub(super) fn no_three(
         let (i, j) = o.pair;
         for m in (0..cyls.len()).filter(|&m| m != i && m != j && near(i, m) && near(j, m)) {
             let def = &cyls[m].def;
-            let points = match triple_points(&cyls[i].def, &cyls[j].def, def) {
-                Some(points) => points,
-                None if matches!(o.readings[0].curve, PairCurve::Lines(_))
-                    && nacre_exact::parallel_rat(&cyls[i].def.dir(), &def.dir()) =>
-                {
-                    o.verts
-                        .iter()
-                        .map(|(_, p)| p)
-                        .filter(|p| {
-                            nacre_exact::cylinder_radial_side_stated(
-                                p,
-                                &def.origin(),
-                                &def.dir(),
-                                def.r2(),
-                            ) == Orient::Zero
-                        })
-                        .cloned()
-                        .collect()
-                }
-                None => return Err(three()),
-            };
+            if matches!(o.readings[0].curve, PairCurve::Lines(_))
+                && nacre_exact::parallel_rat(&cyls[i].def.dir(), &def.dir())
+            {
+                continue;
+            }
+            let points = triple_points(&cyls[i].def, &cyls[j].def, def).ok_or_else(three)?;
             if points.is_empty() {
                 continue;
             }

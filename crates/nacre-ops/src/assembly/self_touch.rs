@@ -670,7 +670,8 @@ pub(super) fn self_touch_reject(
         // it whether or not it is still a vertex. An edge along two
         // cylinders' curve is the same: where it meets a face it does not bound, that
         // point is on a plane class, so a named point the edge ends at, or on a third cylinder, whose
-        // points on the curve are refused (`own_pairs::no_three`). A vertex resting on
+        // points on the curve are refused (`own_pairs::no_three`) — or, all three parallel, a length of
+        // the edge, refused too where it is on a face of the third (`cyl_chart::events_of`). A vertex resting on
         // a rim: the arrangement cuts the rim's two faces at it, so it bounds both, and the result
         // check names the pinch (`NonManifoldVertex`). An edge
         // meeting a lateral's boundary where a face it bounds shares that curve with the lateral:
