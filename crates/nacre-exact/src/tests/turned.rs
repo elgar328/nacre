@@ -28,7 +28,7 @@ pub(crate) fn leaves<const K: usize>(v: [Rat; K]) -> [NumDef; K] {
 }
 
 pub(crate) fn same_point(a: &V<NumDef>, b: &V<NumDef>) -> bool {
-    a.iter().zip(b).all(|(a, b)| a.same(b))
+    a.iter().zip(b).all(|(a, b)| Num::same(a, b))
 }
 
 // ---------------------------------------------------------------- what was asked, and the answers
@@ -72,6 +72,8 @@ macro_rules! say {
     };
 }
 
+pub(crate) use {ask, say};
+
 /// An answer, kept so that a turn can be read into it.
 #[derive(Clone, Debug)]
 enum Said {
@@ -83,6 +85,16 @@ enum Said {
     Point(V<NumDef>),
     /// A direction: a turn carries it, whatever it turns about.
     Dir(V<NumDef>),
+}
+
+impl Said {
+    fn numbers(&self) -> &[NumDef] {
+        match self {
+            Said::Word(_) => &[],
+            Said::Value(x) => core::slice::from_ref(x),
+            Said::Point(x) | Said::Dir(x) => x,
+        }
+    }
 }
 
 #[derive(Default)]
@@ -118,7 +130,7 @@ impl Answers {
             assert_eq!(tag, tag_got, "{scene}");
             let same = match (want, got) {
                 (Said::Word(w), Said::Word(g)) => w == g,
-                (Said::Value(w), Said::Value(g)) => w.same(g),
+                (Said::Value(w), Said::Value(g)) => Num::same(w, g),
                 (Said::Point(w), Said::Point(g)) => same_point(&turn.point(w), g),
                 (Said::Dir(w), Said::Dir(g)) => same_point(&turn.dir(w), g),
                 _ => false,
@@ -130,8 +142,10 @@ impl Answers {
         }
     }
 
-    /// These answers, asked of the exact arrangement, against two near it in rationals: where the
-    /// two agree on a word, the exact word is theirs. Gives the number of words held.
+    /// These answers, asked of the exact arrangement, against two near it in rationals, one to
+    /// either side: where the two answer in kind, the exact answer is of that kind; where they
+    /// agree on a word, it is theirs; and a number is no further off than they are apart, a
+    /// thousand times over. Gives the number of words held.
     pub(crate) fn hold_near(&self, near: [&Answers; 2], scene: &str) -> usize {
         let [a, b] = near;
         if a.0.len() != b.0.len() {
@@ -139,12 +153,27 @@ impl Answers {
         }
         assert_eq!(self.0.len(), a.0.len(), "{scene}: the questions differ");
         let mut held = 0;
+        let kind = core::mem::discriminant::<Said>;
         for (((tag, e), (_, a)), (_, b)) in self.0.iter().zip(&a.0).zip(&b.0) {
-            if let (Said::Word(e), Said::Word(a), Said::Word(b)) = (e, a, b)
-                && a == b
-            {
-                assert_eq!(e, a, "{scene}: {tag}");
-                held += 1;
+            if kind(a) != kind(b) {
+                continue;
+            }
+            assert_eq!(kind(e), kind(a), "{scene}: {tag}: {e:?}");
+            if let (Said::Word(e), Said::Word(a), Said::Word(b)) = (e, a, b) {
+                if a == b {
+                    assert_eq!(e, a, "{scene}: {tag}");
+                    held += 1;
+                }
+                continue;
+            }
+            for ((e, a), b) in e.numbers().iter().zip(a.numbers()).zip(b.numbers()) {
+                let size = |x: &NumDef| x.hp(100).and_then(|x| x.abs_upper_f64()).expect("read");
+                let apart = size(&a.sub(b)) + 1e-12 * (1.0 + size(a));
+                let off = size(&e.sub(a));
+                assert!(
+                    off <= 1e3 * apart,
+                    "{scene}: {tag}: off by {off:e} of {apart:e}"
+                );
             }
         }
         held
@@ -843,24 +872,106 @@ fn as_a_whole_by_12_3_and_45_6_degrees() {
     as_a_whole(vec![twice(&degrees(123, 10), &degrees(456, 10))], SEED, 3);
 }
 
-/// A rational within `2⁻⁶⁰` of the number, or a few parts in `10¹⁵` of it, to either side.
-pub(crate) fn near(x: &NumDef, up: bool) -> NumDef {
+/// A rational of `bits` bits past the point, near the number to either side: off by a part in
+/// `2^(bits − 12)` above it, or half that below.
+pub(crate) fn near(x: &NumDef, up: bool, bits: i32) -> NumDef {
     if let Some(q) = x.as_rat() {
         return NumDef::rat(q.clone());
     }
-    let f = x.nearest_f64().expect("in range") * if up { 1.0 + 3e-15 } else { 1.0 - 2e-15 };
-    NumDef::from(r((f * 2f64.powi(60)).round() as i128, 1 << 60))
+    let off = 2f64.powi(12 - bits);
+    let f = x.nearest_f64().expect("in range") * if up { 1.0 + off } else { 1.0 - off / 2.0 };
+    NumDef::from(r((f * 2f64.powi(bits)).round() as i128, 1 << bits))
 }
 
-pub(crate) fn near_cylinder(c: &Cylinder<NumDef>, up: bool) -> Cylinder<NumDef> {
-    let near = |x: V<NumDef>| x.map(|x| near(&x, up));
+pub(crate) fn near_cylinder(c: &Cylinder<NumDef>, up: bool, bits: i32) -> Cylinder<NumDef> {
+    let near = |x: V<NumDef>| x.map(|x| near(&x, up, bits));
     let (o, m, e) = (near(c.origin()), near(c.dir()), near(c.ref_dir()));
     Cylinder::stated_in(o, m, e, c.squared_radius().clone()).expect("a cylinder")
 }
 
+/// Whether an arrangement stands off every tie its numbers fall on easily, read in `f64` and not
+/// by the kernels: no plane along an axis, no two planes or axes parallel, no point on a surface or
+/// a radius off a plane, and nothing touching a cylinder: no line of two planes, no other cylinder,
+/// and not another's seam ruling or the one opposite.
+pub(crate) fn apart(
+    planes: &[[NumDef; 4]],
+    cylinders: &[Cylinder<NumDef>],
+    points: &[V<NumDef>],
+) -> bool {
+    type F = [f64; 3];
+    let read = |v: &V<NumDef>| v.each_ref().map(|x| x.nearest_f64().expect("in range"));
+    let dot = |a: &F, b: &F| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+    let cross = |a: &F, b: &F| [(1, 2), (2, 0), (0, 1)].map(|(i, j)| a[i] * b[j] - a[j] * b[i]);
+    let size = |a: &F| dot(a, a).sqrt();
+    let by = |a: &F, k: f64| a.map(|x| x * k);
+    let less = |a: &F, b: &F| core::array::from_fn(|k| a[k] - b[k]);
+    let off = |x: f64| x.abs() > 1e-9;
+    let planes: Vec<(F, f64)> = planes
+        .iter()
+        .map(|p| {
+            let n = read(normal(p));
+            let d = p[3].nearest_f64().expect("in range");
+            (by(&n, size(&n).recip()), d / size(&n))
+        })
+        .collect();
+    let rods: Vec<(F, F, f64)> = cylinders
+        .iter()
+        .map(|c| {
+            let m = read(&c.dir());
+            let r2 = c.squared_radius().nearest_f64().expect("in range");
+            (read(&c.origin()), by(&m, size(&m).recip()), r2.sqrt())
+        })
+        .collect();
+    // How far apart two lines are that are not parallel.
+    let between = |(o, u): (&F, &F), (p, v): (&F, &F)| {
+        let w = cross(u, v);
+        dot(&less(o, p), &w).abs() / size(&w)
+    };
+    let points: Vec<F> = points.iter().map(read).collect();
+    let plane_apart = |k: usize, (n, d): &(F, f64)| {
+        rods.iter().all(|(_, m, _)| off(dot(n, m)))
+            && points.iter().all(|x| {
+                let away = (dot(n, x) + d).abs();
+                off(away) && rods.iter().all(|(_, _, r)| off(away - r))
+            })
+            && planes[..k].iter().all(|(n2, d2)| {
+                let u = cross(n, n2);
+                let across = cross(&less(&by(n2, *d), &by(n, *d2)), &u);
+                let at = by(&across, -dot(&u, &u).recip());
+                off(size(&u))
+                    && rods
+                        .iter()
+                        .all(|(o, m, r)| off(between((&at, &u), (o, m)) - r))
+            })
+    };
+    (planes.iter().enumerate()).all(|(k, p)| plane_apart(k, p))
+        && rods.iter().enumerate().all(|(k, (o, m, r))| {
+            let reach = |x: &F| size(&cross(&less(x, o), m));
+            points.iter().all(|x| off(reach(x) - r))
+                && rods[..k].iter().all(|(o2, m2, r2)| {
+                    let d = between((o, m), (o2, m2));
+                    off(size(&cross(m, m2))) && off(d - r - r2) && off(d - (r - r2).abs())
+                })
+        })
+        && cylinders
+            .iter()
+            .zip(&rods)
+            .enumerate()
+            .all(|(k, (c, (o, m, r)))| {
+                let e = read(&c.ref_dir());
+                let e = less(&e, &by(m, dot(&e, m)));
+                [*r, -r].iter().all(|r| {
+                    let seam = less(o, &by(&e, r / size(&e)));
+                    (rods.iter().enumerate())
+                        .all(|(j, (o2, m2, r2))| j == k || off(between((&seam, m), (o2, m2)) - r2))
+                })
+            })
+}
+
 /// **Some of the arrangement turned about an axis of no cylinder in it, the rest not** — what no
 /// rational arrangement is an image of. The witness is two rational arrangements beside it: what
-/// both say, it says. A tie the exact arrangement alone answers is red, so no tie is built here.
+/// both say, it says. A tie the exact arrangement alone answers is red, so an arrangement is drawn
+/// again until it stands [`apart`] from one.
 fn mixed(turned_by: &Matrix, seed: u64, rows: usize) -> usize {
     let turn = Turn::new(
         vec![turned_by.clone()],
@@ -869,22 +980,27 @@ fn mixed(turned_by: &Matrix, seed: u64, rows: usize) -> usize {
     let mut draw = Draw(seed);
     let mut held = 0;
     for k in 0..rows {
-        let mut s = draw.scattered().stated();
-        s.cylinders[1] = turn.cylinder(&s.cylinders[1]);
-        s.planes[0] = turn.plane(&s.planes[0]);
-        s.planes[2] = turn.plane(&s.planes[2]);
-        s.points[0] = turn.point(&s.points[0]);
+        let s = loop {
+            let mut s = draw.scattered().stated();
+            s.cylinders[1] = turn.cylinder(&s.cylinders[1]);
+            s.planes[0] = turn.plane(&s.planes[0]);
+            s.planes[2] = turn.plane(&s.planes[2]);
+            s.points[0] = turn.point(&s.points[0]);
+            if apart(&s.planes, &s.cylinders, &s.points) {
+                break s;
+            }
+        };
         let beside = [false, true].map(|up| {
             read(&Scene {
-                cylinders: s.cylinders.each_ref().map(|c| near_cylinder(c, up)),
+                cylinders: s.cylinders.each_ref().map(|c| near_cylinder(c, up, 60)),
                 planes: s
                     .planes
                     .each_ref()
-                    .map(|p| p.each_ref().map(|x| near(x, up))),
+                    .map(|p| p.each_ref().map(|x| near(x, up, 60))),
                 points: s
                     .points
                     .each_ref()
-                    .map(|p| p.each_ref().map(|x| near(x, up))),
+                    .map(|p| p.each_ref().map(|x| near(x, up, 60))),
             })
         });
         held += read(&s).hold_near(beside.each_ref(), &format!("drawn {k}"));
@@ -1051,4 +1167,47 @@ fn every_door_is_asked() {
     }
     let heard: BTreeSet<String> = heard.into_keys().collect();
     assert_eq!(heard, want);
+}
+
+/// [`apart`] sees each tie it names, and an arrangement with none.
+#[test]
+fn an_arrangement_at_a_tie_is_not_apart() {
+    let rod =
+        |o: [i128; 3], m| stated(&cylinder(o.map(Rat::from_int), m, [1, 0, 0], 25).expect("one"));
+    let (a, b) = (rod([1, 2, 0], [0, 0, 1]), rod([12, 0, 1], [0, 1, 1]));
+    let plane = |p: [i128; 4]| p.map(n);
+    let [p, q] = [plane([1, 2, 3, 4]), plane([3, -1, 2, 1])];
+    let x = [n(9), n(2), n(1)];
+    let on = |p: &[[NumDef; 4]], c: &[Cylinder<NumDef>], x: &V<NumDef>| {
+        apart(p, c, core::slice::from_ref(x))
+    };
+    assert!(on(&[p.clone(), q.clone()], &[a.clone(), b.clone()], &x));
+    let planes = |q: [i128; 4]| on(&[p.clone(), plane(q)], &[a.clone(), b.clone()], &x);
+    for (tie, q) in [
+        ("along an axis", [1, 2, 0, 3]),
+        ("parallel", [2, 4, 6, 1]),
+        ("through the point", [1, 1, 1, -12]),
+        ("a radius off the point", [2, 1, 2, -7]),
+    ] {
+        assert!(!planes(q), "{tie}");
+    }
+    // The line `x = 6, y + z = 1`, beside the first cylinder.
+    let touching = [plane([1, 1, 1, -7]), plane([2, 1, 1, -13])];
+    assert!(
+        !on(&touching, core::slice::from_ref(&a), &x),
+        "a touching line"
+    );
+    for (tie, c, x) in [
+        ("parallel axes", rod([20, 2, 0], [0, 0, 2]), x.clone()),
+        ("touching cylinders", rod([11, 2, 1], [0, 1, 1]), x.clone()),
+        (
+            "crossing axes, one radius",
+            rod([1, 2, 1], [1, 0, 1]),
+            x.clone(),
+        ),
+        ("a seam that touches", rod([5, 9, 0], [3, 4, 0]), x.clone()),
+        ("a point on one", b.clone(), [n(4), n(6), n(1)]),
+    ] {
+        assert!(!on(&[], &[a.clone(), c], &x), "{tie}");
+    }
 }

@@ -2,9 +2,8 @@
 
 use super::height::Conic;
 use super::plane::{PairMeet, meet_on};
-use super::{Pair, Q, Ruling, rat_leaf};
-use crate::{CylinderRat, NumDef, Orient};
-use num_traits::{One, Zero};
+use super::{Pair, Q, Ruling, as_def};
+use crate::{Cylinder, Num, NumDef, Orient};
 
 /// **How two cylinders meet**, read on the first one.
 ///
@@ -164,11 +163,11 @@ struct Touch {
 
 /// **The curve two cylinders share**: what it is made of, and where it gets its vertices.
 /// Exact and total.
-pub fn pair_curve(c0: &CylinderRat, c1: &CylinderRat) -> PairCurve {
+pub fn pair_curve<N: Num>(c0: &Cylinder<N>, c1: &Cylinder<N>) -> PairCurve {
     Pair::new(c0, c1).curve()
 }
 
-impl Pair {
+impl<N: Num> Pair<N> {
     /// **Whether piece `local` of `curve`, this pair's, runs along the cross product of the two
     /// outward normals** — this cylinder's first — or against it. A ruling of a parallel pair runs up
     /// the first axis. `Zero` on the one ruling two parallel cylinders touch along, where the two
@@ -186,9 +185,9 @@ impl Pair {
             // `((p − o) × (p − o′))·m = (p − o)·((o − o′) × m)`.
             PairCurve::Lines(feet) => {
                 let n = super::cross(&self.w0, &self.frame.m);
-                let from_origin = rat_leaf(&-super::dot(&n, &self.frame.o));
+                let from_origin = as_def(&-super::dot(&n, &self.frame.o));
                 let product = (n.iter().zip(feet.get(local)?))
-                    .fold(from_origin, |sum, (n, p)| sum.add(&rat_leaf(n).mul(p)));
+                    .fold(from_origin, |sum, (n, p)| sum.add(&as_def(n).mul(p)));
                 Some(product.sign())
             }
         }
@@ -201,7 +200,7 @@ impl Pair {
 }
 
 /// [`pair_curve`] for a pair already read.
-fn curve_of(pair: &Pair) -> PairCurve {
+fn curve_of<N: Num>(pair: &Pair<N>) -> PairCurve {
     let frame = &pair.frame;
     let (ee1, ee2, cc) = (&frame.ee1, &frame.ee2, &pair.form[3][3]);
     if cc.is_zero() {
@@ -217,9 +216,7 @@ fn curve_of(pair: &Pair) -> PairCurve {
     let spread = &l1 * &l1 / ee1 + &l2 * &l2 / ee2;
     let rho2 = &frame.r2 * &spread;
     let k2 = &pair.rb2 * cc;
-    let k = rat_leaf(&k2)
-        .sqrt()
-        .expect("a positive rational has a root");
+    let k = as_def(&k2).sqrt().expect("a positive number has a root");
 
     let touching = |a: NumDef, b: NumDef| {
         let ruling = Ruling::new(a, b);
@@ -229,19 +226,19 @@ fn curve_of(pair: &Pair) -> PairCurve {
     // A line `L = ±K` over the circle: its nearest point to the centre is `κ·(l₁/E₁, l₂/E₂)`
     // for `κ = (±K − l₀)/spread`, and its two points are that `∓ τ·(l₂, −l₁)`.
     let (toward_a, toward_b) = (
-        rat_leaf(&(&l1 / ee1 / &spread)),
-        rat_leaf(&(&l2 / ee2 / &spread)),
+        as_def(&(&l1 / ee1 / &spread)),
+        as_def(&(&l2 / ee2 / &spread)),
     );
-    let along = rat_leaf(&(&spread * (ee1 * &l2 * &l2 + ee2 * &l1 * &l1)).recip());
-    let (l1n, l2n) = (rat_leaf(&l1), rat_leaf(&l2));
+    let along = as_def(&(&spread * (ee1 * &l2 * &l2 + ee2 * &l1 * &l1)).recip());
+    let (l1n, l2n) = (as_def(&l1), as_def(&l2));
     let mut touches: Vec<Touch> = Vec::new();
     for upper_line in [true, false] {
         let level = if upper_line {
-            k.sub(&rat_leaf(&l0))
+            k.sub(&as_def(&l0))
         } else {
-            k.neg().sub(&rat_leaf(&l0))
+            k.neg().sub(&as_def(&l0))
         };
-        let reach = rat_leaf(&rho2).sub(&level.mul(&level));
+        let reach = as_def(&rho2).sub(&level.mul(&level));
         let (fa, fb) = (level.mul(&toward_a), level.mul(&toward_b));
         match reach.sign() {
             Orient::Negative => {}
@@ -288,7 +285,7 @@ fn curve_of(pair: &Pair) -> PairCurve {
 
     // The seam's place in the same round.
     let seam_ruling = frame.seam();
-    let at_seam = rat_leaf(&l0).add(&l1n.mul(seam_ruling.a()));
+    let at_seam = as_def(&l0).add(&l1n.mul(seam_ruling.a()));
     let (over, under) = (at_seam.sub(&k).sign(), at_seam.add(&k).sign());
     let seam: u8 = match l2n.sign() {
         Orient::Negative => match (over, under) {
@@ -326,7 +323,7 @@ fn curve_of(pair: &Pair) -> PairCurve {
     let count = touches.len();
     if count == 0 {
         // No ruling touches: every one cuts twice or none does, and `L` is `l₀` somewhere.
-        if rat_leaf(&(&k2 - &l0 * &l0)).sign() != Orient::Positive {
+        if as_def(&(&k2 - &l0 * &l0)).sign() != Orient::Positive {
             return PairCurve::Curve {
                 points: Vec::new(),
                 arcs: Vec::new(),

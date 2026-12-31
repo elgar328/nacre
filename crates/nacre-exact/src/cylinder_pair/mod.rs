@@ -8,7 +8,8 @@
 //! **The frame.** With the first cylinder's origin `O`, axis `m`, `e₁` the part of its `ref_dir`
 //! across the axis and `e₂ = m × e₁`, a point is `O + a·e₁ + b·e₂ + z·m` and the cylinder is
 //! `E₁a² + E₂b² = r²` (`Eᵢ = |eᵢ|²`). The second cylinder is one quadratic form in `(1, a, b, z)`.
-//! All of it is rational ([`Frame`], [`Pair`]).
+//! All of it is in the numbers the cylinders are stated in ([`Frame`], [`Pair`]): rationals, or
+//! numbers that may hold an angle ([`Num`]). Points and heights take roots, and are [`NumDef`]s.
 //!
 //! **Heights on one ruling.** [`Pair::section_beside_branch`] and [`Pair::branch_beside_branch`]
 //! say which of two curves of the first cylinder is higher on a ruling, or just beside it.
@@ -33,37 +34,39 @@ mod plane;
 mod restate;
 mod triple;
 
+pub(crate) use chart::Rulings;
 pub use chart::{Frame, Ruling};
 pub use curve::{
     AnchorAt, Arc, ArcEnd, Branch, CurvePoint, PairCurve, Piece, PieceEnds, PointKind, pair_curve,
 };
 pub use place::{PiecePlace, PlaceKind, Stretch};
 pub use plane::{PairMeet, plane_cylinder_pair};
+pub(crate) use plane::{plane_cylinder_pair_recalled, plane_cylinder_pair_uncached};
 pub use restate::{Restated, chart_ranks, exchanged, restate};
 pub use triple::triple_points;
 
 use height::Conic;
 
-use crate::{BigRat, CylinderRat, NumDef, Orient, Rat};
-use num_bigint::BigInt;
-use num_traits::{One, Zero};
+use crate::scalar::{Field, Q};
+use crate::{Cylinder, Num, NumDef, Orient, Rat};
 
-type Q = num_rational::Ratio<BigInt>;
-type V3 = [Q; 3];
+type V3<N> = [Q<N>; 3];
 
-fn q(r: Rat) -> Q {
-    BigRat::from_rat(r).0
+#[inline]
+fn q<N: Num>(x: N) -> Q<N> {
+    Q::of(&x)
 }
 
-fn rat_leaf(x: &Q) -> NumDef {
-    NumDef::rat(BigRat(x.clone()))
+#[inline]
+fn as_def<N: Num>(x: &Q<N>) -> NumDef {
+    x.0.stated()
 }
 
-fn dot(a: &V3, b: &V3) -> Q {
+fn dot<N: Num>(a: &V3<N>, b: &V3<N>) -> Q<N> {
     &a[0] * &b[0] + &a[1] * &b[1] + &a[2] * &b[2]
 }
 
-fn cross(a: &V3, b: &V3) -> V3 {
+fn cross<N: Num>(a: &V3<N>, b: &V3<N>) -> V3<N> {
     [
         &a[1] * &b[2] - &a[2] * &b[1],
         &a[2] * &b[0] - &a[0] * &b[2],
@@ -72,34 +75,34 @@ fn cross(a: &V3, b: &V3) -> V3 {
 }
 
 /// `s·u − t·v`.
-fn comb(s: &Q, u: &V3, t: &Q, v: &V3) -> V3 {
+fn comb<N: Num>(s: &Q<N>, u: &V3<N>, t: &Q<N>, v: &V3<N>) -> V3<N> {
     core::array::from_fn(|k| s * &u[k] - t * &v[k])
 }
 
 /// `Σ p[i]·xⁱ` at a stated `x`.
-fn at(p: &[Q], x: &NumDef) -> NumDef {
+fn at<N: Num>(p: &[Q<N>], x: &NumDef) -> NumDef {
     let mut coeffs = p.iter().rev();
     let Some(top) = coeffs.next() else {
-        return rat_leaf(&Q::zero());
+        return as_def(&Q::<N>::zero());
     };
-    coeffs.fold(rat_leaf(top), |acc, c| acc.mul(x).add(&rat_leaf(c)))
+    coeffs.fold(as_def(top), |acc, c| acc.mul(x).add(&as_def(c)))
 }
 
-fn poly_mul(a: &[Q], b: &[Q]) -> Vec<Q> {
+fn poly_mul<N: Num>(a: &[Q<N>], b: &[Q<N>]) -> Vec<Q<N>> {
     let mut out = vec![Q::zero(); (a.len() + b.len()).saturating_sub(1)];
     for (i, x) in a.iter().enumerate() {
         for (j, y) in b.iter().enumerate() {
-            out[i + j] += x * y;
+            out[i + j] = &out[i + j] + x * y;
         }
     }
     out
 }
 
 /// `s·a + t·b`.
-fn poly_comb(s: &Q, a: &[Q], t: &Q, b: &[Q]) -> Vec<Q> {
+fn poly_comb<N: Num>(s: &Q<N>, a: &[Q<N>], t: &Q<N>, b: &[Q<N>]) -> Vec<Q<N>> {
     (0..a.len().max(b.len()))
         .map(|k| {
-            let term = |c: &Q, p: &[Q]| p.get(k).map_or_else(Q::zero, |x| c * x);
+            let term = |c: &Q<N>, p: &[Q<N>]| p.get(k).map_or_else(Q::zero, |x| c * x);
             term(s, a) + term(t, b)
         })
         .collect()
@@ -109,23 +112,23 @@ fn poly_comb(s: &Q, a: &[Q], t: &Q, b: &[Q]) -> Vec<Q> {
 /// as one form over it. A plane's conic, a ruling's heights and the height where a ruling
 /// touches are readings of that form.
 #[derive(Clone, Debug)]
-pub struct Pair {
-    frame: Frame,
+pub struct Pair<N: Num = Rat> {
+    frame: Frame<N>,
     /// The first origin from the second, and the second axis.
-    w0: V3,
-    mb: V3,
+    w0: V3<N>,
+    mb: V3<N>,
     /// The second squared radius.
-    rb2: Q,
+    rb2: Q<N>,
     /// Symmetric: `Σ form[i][j]·xᵢxⱼ` at `x = (1, a, b, z)` is `|w|²|m′|² − (w·m′)² − r′²|m′|²`
     /// for the point's offset `w` from the second origin and the second axis `m′` — zero on the
     /// second cylinder. `form[3][3] = |m × m′|²`, zero exactly where the axes are parallel, and
     /// the rest of its row is zero with it.
-    form: [[Q; 4]; 4],
+    form: [[Q<N>; 4]; 4],
 }
 
-impl Pair {
+impl<N: Num> Pair<N> {
     /// The frame of the first cylinder.
-    pub fn frame(&self) -> &Frame {
+    pub fn frame(&self) -> &Frame<N> {
         &self.frame
     }
 
@@ -134,22 +137,22 @@ impl Pair {
         Some(self.frame.point(at, &self.height_on(upper, at)?))
     }
 
-    pub fn new(c0: &CylinderRat, c1: &CylinderRat) -> Pair {
+    pub fn new(c0: &Cylinder<N>, c1: &Cylinder<N>) -> Pair<N> {
         let frame = Frame::new(c0);
         let w0 = comb(&Q::one(), &frame.o, &Q::one(), &c1.origin().map(q));
         let mb = c1.dir().map(q);
         let mbmb = dot(&mb, &mb);
         let basis = [&w0, &frame.e1, &frame.e2, &frame.m];
         let along = basis.map(|v| dot(v, &mb));
-        let mut form: [[Q; 4]; 4] = Default::default();
+        let mut form = [(); 4].map(|()| [(); 4].map(|()| Q::zero()));
         for i in 0..4 {
             for j in i..4 {
                 form[i][j] = &mbmb * dot(basis[i], basis[j]) - &along[i] * &along[j];
                 form[j][i] = form[i][j].clone();
             }
         }
-        let rb2 = c1.r2().0.clone();
-        form[0][0] -= &rb2 * &mbmb;
+        let rb2 = Q(c1.squared_radius().clone());
+        form[0][0] = &form[0][0] - &rb2 * &mbmb;
         Pair {
             frame,
             w0,
@@ -161,9 +164,9 @@ impl Pair {
 
     /// `form[i]` against `(1, a, b, 0)`.
     fn row(&self, i: usize, at: &Ruling) -> NumDef {
-        rat_leaf(&self.form[i][0])
-            .add(&rat_leaf(&self.form[i][1]).mul(at.a()))
-            .add(&rat_leaf(&self.form[i][2]).mul(at.b()))
+        as_def(&self.form[i][0])
+            .add(&as_def(&self.form[i][1]).mul(at.a()))
+            .add(&as_def(&self.form[i][2]).mul(at.b()))
     }
 
     /// **The heights at which a ruling meets the second cylinder**, ascending:
@@ -177,17 +180,17 @@ impl Pair {
             return (q0.sign() != Orient::Zero).then(Vec::new);
         }
         let half = self.row(3, at);
-        Some(NumDef::real_roots(&[q0, half.add(&half), rat_leaf(q2)]))
+        Some(NumDef::real_roots(&[q0, half.add(&half), as_def(q2)]))
     }
 
     /// `(q₁/2) + q₂·z`, half the derivative of the form along the ruling: at a height of the second
     /// cylinder, positive at the upper of the two and negative at the lower.
     fn steepness(&self, at: &Ruling, z: &NumDef) -> NumDef {
-        self.row(3, at).add(&rat_leaf(&self.form[3][3]).mul(z))
+        self.row(3, at).add(&as_def(&self.form[3][3]).mul(z))
     }
 
     /// `L = u·(m × m′)` for the ruling's foot `u` from the second origin ([`PairCurve`]).
-    fn offset(&self) -> Conic {
+    fn offset(&self) -> Conic<N> {
         let c = cross(&self.frame.m, &self.mb);
         let along = [&self.w0, &self.frame.e1, &self.frame.e2].map(|v| dot(v, &c));
         Conic::linear(|i| along[i].clone())
@@ -197,7 +200,7 @@ impl Pair {
     /// touches, where the two are one. Nothing is decided here — the caller knows it touches.
     /// The axes are not parallel.
     fn middle(&self, at: &Ruling) -> NumDef {
-        self.row(3, at).mul(&rat_leaf(&-self.form[3][3].recip()))
+        self.row(3, at).mul(&as_def(&-self.form[3][3].recip()))
     }
 }
 

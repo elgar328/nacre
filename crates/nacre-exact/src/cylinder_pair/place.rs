@@ -17,8 +17,8 @@
 //! returning piece comes back to starts its first leg and ends its last. Each is placed where it
 //! starts a leg; the one point of a piece that starts none is the far end of an open one.
 
-use super::{AnchorAt, Arc, ArcEnd, Pair, PairCurve, Piece, PieceEnds, Ruling, rat_leaf};
-use crate::{NumDef, Orient};
+use super::{AnchorAt, Arc, ArcEnd, Pair, PairCurve, Piece, PieceEnds, Ruling, as_def};
+use crate::{Num, NumDef, Orient};
 use core::cmp::Ordering;
 
 /// The place of a point on one piece of a [`PairCurve`]: which of its branches, and which ruling.
@@ -123,7 +123,12 @@ impl PairCurve {
     /// The branch is read, not sought: the arc from the ruling's place between the arc's ends, and
     /// the crossing from the sign of the form's derivative along the ruling, which is zero exactly
     /// where the ruling touches.
-    pub fn place(&self, pair: &Pair, piece: usize, p: &[NumDef; 3]) -> Option<PiecePlace> {
+    pub fn place<N: Num>(
+        &self,
+        pair: &Pair<N>,
+        piece: usize,
+        p: &[NumDef; 3],
+    ) -> Option<PiecePlace> {
         let PairCurve::Curve {
             points,
             arcs,
@@ -245,13 +250,13 @@ impl PairCurve {
     }
 }
 
-impl Pair {
+impl<N: Num> Pair<N> {
     /// Is the point at `(a, b, z)` of the frame on both cylinders?
     fn shares(&self, at: &Ruling, z: &NumDef) -> bool {
-        let square = |x: &NumDef, over| x.mul(x).mul(&rat_leaf(over));
+        let square = |x: &NumDef, over| x.mul(x).mul(&as_def(over));
         let circle = square(at.a(), &self.frame.ee1)
             .add(&square(at.b(), &self.frame.ee2))
-            .sub(&rat_leaf(&self.frame.r2));
+            .sub(&as_def(&self.frame.r2));
         let form = || {
             let slope = self.row(3, at).add(&self.steepness(at, z));
             self.at_zero().at(at).add(&slope.mul(z))

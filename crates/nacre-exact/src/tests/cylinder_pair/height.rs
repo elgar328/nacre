@@ -7,7 +7,7 @@ const SIDES: [Toward; 3] = [Toward::Before, Toward::At, Toward::After];
 
 /// The height of `plane` on a ruling, in the frame's `z`.
 fn section_height(plane: &[Rat; 4], ruling: &Ruling, frame: &Frame) -> NumDef {
-    let p = frame.plane(plane).map(|x| rat_leaf(&x));
+    let p = frame.plane(plane).map(|x| as_def(&x));
     p[0].add(&p[1].mul(ruling.a()))
         .add(&p[2].mul(ruling.b()))
         .neg()

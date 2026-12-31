@@ -7,16 +7,16 @@
 //! to the comparison: it is most of the cost, and a sweep about the axis asks one ruling many
 //! times.
 
-use super::{Q, V3, comb, cross, dot, q, rat_leaf};
+use super::{Q, V3, as_def, comb, cross, dot, q};
 use crate::memo::{Memo, recall};
 use crate::num::Statement;
 use crate::quad::{SeamClass, seam_class};
-use crate::{CylinderRat, HpBounded, NumDef, Orient, Rat};
+use crate::scalar::Field;
+use crate::{Cylinder, HpBounded, Num, NumDef, Orient, Rat};
 use core::cmp::Ordering;
-use num_bigint::BigInt;
-use num_traits::{One, Zero};
 use std::cell::RefCell;
 use std::sync::{Arc, OnceLock};
+use std::thread::LocalKey;
 
 /// The bits a ruling's place is read to before a sign is asked exactly.
 const NEAR_BITS: usize = 32;
@@ -129,28 +129,47 @@ impl Ruling {
 }
 
 /// **The frame of a cylinder**: its origin `o` and axis `m`, `e₁` the part of its `ref_dir` across
-/// the axis and `e₂ = m × e₁`, as the module doc has them. All of it is rational.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Frame {
-    pub(super) o: V3,
-    pub(super) m: V3,
-    pub(super) e1: V3,
-    pub(super) e2: V3,
+/// the axis and `e₂ = m × e₁`, as the module doc has them. All of it is in the numbers the cylinder
+/// is stated in, no root among them.
+#[derive(Clone, Debug)]
+pub struct Frame<N: Num = Rat> {
+    pub(super) o: V3<N>,
+    pub(super) m: V3<N>,
+    pub(super) e1: V3<N>,
+    pub(super) e2: V3<N>,
     /// `E₁` and `E₂`.
-    pub(super) ee1: Q,
-    pub(super) ee2: Q,
+    pub(super) ee1: Q<N>,
+    pub(super) ee2: Q<N>,
     /// The squared radius.
-    pub(super) r2: Q,
+    pub(super) r2: Q<N>,
 }
 
+// The same frame is the same numbers, however each is spelled; `e₂`, `E₁` and `E₂` follow from the
+// rest.
+impl<N: Num> PartialEq for Frame<N> {
+    fn eq(&self, o: &Self) -> bool {
+        let same = |a: &V3<N>, b: &V3<N>| a.iter().zip(b).all(|(a, b)| a.same(b));
+        same(&self.o, &o.o) && same(&self.m, &o.m) && same(&self.e1, &o.e1) && self.r2.same(&o.r2)
+    }
+}
+
+impl<N: Num> Eq for Frame<N> {}
+
 /// A stated point of a frame's cylinder — what [`Frame::ruling_of`] is asked of.
-#[derive(PartialEq, Eq)]
-struct PointOn {
-    frame: Frame,
+pub(crate) struct PointOn<N: Num> {
+    frame: Frame<N>,
     at: [Statement; 3],
 }
 
-impl core::hash::Hash for PointOn {
+impl<N: Num> PartialEq for PointOn<N> {
+    fn eq(&self, o: &Self) -> bool {
+        self.at == o.at && self.frame == o.frame
+    }
+}
+
+impl<N: Num> Eq for PointOn<N> {}
+
+impl<N: Num> core::hash::Hash for PointOn<N> {
     /// Of the point alone: one boolean has few cylinders and many points. The equality reads the
     /// frame too.
     fn hash<H: core::hash::Hasher>(&self, state: &mut H) {
@@ -158,15 +177,18 @@ impl core::hash::Hash for PointOn {
     }
 }
 
-impl Frame {
-    pub fn new(c: &CylinderRat) -> Frame {
+/// The rulings found of points, a table for each kind of number a frame is written in.
+pub(crate) type Rulings<N> = RefCell<Memo<PointOn<N>, (Ruling, NumDef)>>;
+
+impl<N: Num> Frame<N> {
+    pub fn new(c: &Cylinder<N>) -> Frame<N> {
         let (o, m, f) = (c.origin().map(q), c.dir().map(q), c.ref_dir().map(q));
         let e1 = comb(&dot(&m, &m), &f, &dot(&f, &m), &m);
         let e2 = cross(&m, &e1);
         Frame {
             ee1: dot(&e1, &e1),
             ee2: dot(&e2, &e2),
-            r2: c.r2().0.clone(),
+            r2: Q(c.squared_radius().clone()),
             o,
             m,
             e1,
@@ -177,16 +199,16 @@ impl Frame {
     /// The point `O + a·e₁ + b·e₂ + z·m`.
     pub fn point(&self, at: &Ruling, z: &NumDef) -> [NumDef; 3] {
         core::array::from_fn(|i| {
-            rat_leaf(&self.o[i])
-                .add(&rat_leaf(&self.e1[i]).mul(&at.a))
-                .add(&rat_leaf(&self.e2[i]).mul(&at.b))
-                .add(&rat_leaf(&self.m[i]).mul(z))
+            as_def(&self.o[i])
+                .add(&as_def(&self.e1[i]).mul(&at.a))
+                .add(&as_def(&self.e2[i]).mul(&at.b))
+                .add(&as_def(&self.m[i]).mul(z))
         })
     }
 
     /// `plane` over the frame: `p₀ + p₁a + p₂b + p₃z = 0`.
-    pub(super) fn plane(&self, plane: &[Rat; 4]) -> [Q; 4] {
-        let [n0, n1, n2, d] = plane.map(q);
+    pub(super) fn plane(&self, plane: &[N; 4]) -> [Q<N>; 4] {
+        let [n0, n1, n2, d] = plane.clone().map(q);
         let n = [n0, n1, n2];
         [
             dot(&n, &self.o) + d,
@@ -199,23 +221,29 @@ impl Frame {
     /// **The ruling a stated point of the cylinder is on, and the point's height along the axis**
     /// — `z` of the frame, in lengths of the stated axis direction. The point is on the cylinder.
     pub fn ruling_of(&self, p: &[NumDef; 3]) -> (Ruling, NumDef) {
-        thread_local! {
-            static RULINGS: RefCell<Memo<PointOn, (Ruling, NumDef)>> = RefCell::default();
-        }
+        N::ruling_of(self, p)
+    }
+
+    /// [`Frame::ruling_of`] by `table`, the one its kind of number has.
+    pub(crate) fn ruling_recalled(
+        &self,
+        table: &'static LocalKey<Rulings<N>>,
+        p: &[NumDef; 3],
+    ) -> (Ruling, NumDef) {
         let question = PointOn {
             frame: self.clone(),
             at: p.clone().map(Statement),
         };
-        recall(&RULINGS, question, |PointOn { frame, at }| {
+        recall(table, question, |PointOn { frame, at }| {
             frame.ruling_of_uncached(&at.each_ref().map(|x| &x.0))
         })
     }
 
     fn ruling_of_uncached(&self, p: &[&NumDef; 3]) -> (Ruling, NumDef) {
-        let w: [NumDef; 3] = core::array::from_fn(|k| p[k].sub(&rat_leaf(&self.o[k])));
-        let along = |v: &V3, square: &Q| {
-            (0..3).fold(rat_leaf(&Q::zero()), |sum, k| {
-                sum.add(&rat_leaf(&(&v[k] / square)).mul(&w[k]))
+        let w: [NumDef; 3] = core::array::from_fn(|k| p[k].sub(&as_def(&self.o[k])));
+        let along = |v: &V3<N>, square: &Q<N>| {
+            (0..3).fold(as_def(&Q::<N>::zero()), |sum, k| {
+                sum.add(&as_def(&(&v[k] / square)).mul(&w[k]))
             })
         };
         (
@@ -226,33 +254,33 @@ impl Frame {
 
     /// `a` of the seam ruling; the ruling opposite has its negative.
     fn rim(&self) -> NumDef {
-        rat_leaf(&(&self.r2 / &self.ee1))
+        as_def(&(&self.r2 / &self.ee1))
             .sqrt()
-            .expect("a positive rational has a root")
+            .expect("a positive number has a root")
     }
 
     pub(super) fn seam(&self) -> Ruling {
-        Ruling::new(self.rim(), rat_leaf(&Q::zero()))
+        Ruling::new(self.rim(), as_def(&Q::<N>::zero()))
     }
 
     /// The plane along the axis that holds `at`, square to the first of the frame's axes — so it
     /// holds the ruling's mirror in that axis too. `None` where `a` is not stated as a rational
     /// ([`Frame::ruling_between`] states it so) or a coefficient does not fit.
-    pub fn wall_of(&self, at: &Ruling) -> Option<[Rat; 4]> {
-        let d = -(dot(&self.e1, &self.o) + &at.a.as_rat()?.0 * &self.ee1);
+    pub fn wall_of(&self, at: &Ruling) -> Option<[N; 4]> {
+        let d = -(dot(&self.e1, &self.o) + Q(Field::of_rational(at.a.as_rat()?)) * &self.ee1);
         let [x, y, z] = &self.e1;
-        let fit = |v: &Q| crate::BigRat(v.clone()).narrow();
+        let fit = |v: &Q<N>| N::square_num(&v.0);
         Some([fit(x)?, fit(y)?, fit(z)?, fit(&d)?])
     }
 
     /// The height at which `plane` cuts the ruling, along the axis from its origin in lengths of its
     /// stated direction. `None` for a plane along the axis.
-    pub fn height_of(&self, plane: &[Rat; 4], at: &Ruling) -> Option<NumDef> {
+    pub fn height_of(&self, plane: &[N; 4], at: &Ruling) -> Option<NumDef> {
         let [p0, pa, pb, pz] = self.plane(plane);
         if pz.is_zero() {
             return None;
         }
-        let over = |p: Q| rat_leaf(&(-p / &pz));
+        let over = |p: Q<N>| as_def(&(-p / &pz));
         Some(over(p0).add(&over(pa).mul(&at.a)).add(&over(pb).mul(&at.b)))
     }
 
@@ -290,19 +318,28 @@ impl Frame {
             floor.cmp_value(&ceiling) == Ordering::Less,
             "halving an empty interval would not end"
         );
-        // Past the rim: `x ≤ 1 + x²`.
-        let reach = Q::one() + &self.r2 / &self.ee1;
+        // Past the rim: `x ≤ 1 + x²` — a rational, so that every middle is one.
+        let past = Q::one() + &self.r2 / &self.ee1;
+        let reach = if as_def(&past).as_rat().is_some() {
+            past
+        } else {
+            let mut power = Q::int(2);
+            while power.order(&past) == Ordering::Less {
+                power = &power + &power;
+            }
+            power
+        };
         let (mut low, mut high) = (-&reach, reach);
-        let two = Q::from_integer(BigInt::from(2));
+        let two = Q::int(2);
         loop {
             let middle = (&low + &high) / &two;
-            let a = rat_leaf(&middle);
+            let a = as_def(&middle);
             if a.cmp_value(&floor) != Ordering::Greater {
                 low = middle;
             } else if a.cmp_value(&ceiling) != Ordering::Less {
                 high = middle;
             } else {
-                let b = rat_leaf(&((&self.r2 - &self.ee1 * &middle * &middle) / &self.ee2))
+                let b = as_def(&((&self.r2 - &self.ee1 * &middle * &middle) / &self.ee2))
                     .sqrt()
                     .expect("inside the rim");
                 return Ruling::new(a, if upper { b } else { b.neg() });

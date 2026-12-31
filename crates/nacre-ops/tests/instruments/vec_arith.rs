@@ -864,7 +864,8 @@ fn closure_tests_zero(closure: &str) -> bool {
 }
 
 /// How many places in `text` compute a checked `dot` or `cross3` (or its `_rat`) only to compare it
-/// with zero — a question the sign functions answer at any width:
+/// with zero — a question the sign functions answer at any width. One read with nothing unwrapped,
+/// `dot(…).orient()`, is not checked and not counted:
 ///
 /// - **read on the spot** — the call, carried through `?`, `ok_or`, `ok_or_else` and the
 ///   residual's `.checked_add(…)` (or through `and_then`), then compared with zero
@@ -887,6 +888,14 @@ fn sign_reads_in(text: &str) -> usize {
             };
             let end = past_carriers(&s, close + 1);
             let rest: String = s[end..].iter().collect();
+            // A sign read with nothing unwrapped: no `Option` has one, so this dot always answers.
+            if end == close + 1
+                && [".orient()", ".is_nought()"]
+                    .iter()
+                    .any(|p| rest.starts_with(p))
+            {
+                continue;
+            }
             let lead_text: String = s[..start].iter().collect();
             let on_the_spot = compared_with_zero(&rest)
                 || (zero_before(&lead_text) && operand_ends(&rest))
@@ -1863,6 +1872,11 @@ fn the_sign_scan_reads_what_it_should() {
         "a type's own dot, which is total"
     );
     assert_eq!(one("if u.dot(v).sign() < 0 {}"), 0, "a method");
+    assert_eq!(
+        one("if dot(&u, &v).orient() == Orient::Positive {}"),
+        0,
+        "a dot with no width, which is no `Option`"
+    );
     assert_eq!(
         one("if my_dot(&d, r)?.is_nought() {}"),
         0,

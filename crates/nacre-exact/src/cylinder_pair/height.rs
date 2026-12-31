@@ -17,21 +17,20 @@
 //! a quadratic one where it and its first four are.
 
 use super::chart::NEAR_WORK_BITS;
-use super::{Frame, Pair, Q, Ruling, rat_leaf};
+use super::{Frame, Pair, Q, Ruling, as_def};
 use crate::quad::Toward;
-use crate::{HpBounded, NumDef, Orient, Rat};
+use crate::scalar::Field;
+use crate::{Num, NumDef, Orient};
 use core::cmp::Ordering;
-use num_bigint::BigInt;
-use num_traits::Zero;
 
 /// A polynomial in the place `(a, b)` of a ruling: the coefficients of `1, a, b, a², ab, b²`.
 #[derive(Clone, Debug)]
-pub(super) struct Conic(pub(super) [Q; 6]);
+pub(super) struct Conic<N: Num>(pub(super) [Q<N>; 6]);
 
-impl Conic {
+impl<N: Num> Conic<N> {
     /// `Σ g(i, j)·xᵢxⱼ` at `x = (1, a, b)`, for `g` symmetric.
-    fn symmetric(g: impl Fn(usize, usize) -> Q) -> Conic {
-        let two = Q::from_integer(BigInt::from(2));
+    fn symmetric(g: impl Fn(usize, usize) -> Q<N>) -> Conic<N> {
+        let two = Q::int(2);
         Conic([
             g(0, 0),
             &two * g(0, 1),
@@ -42,26 +41,23 @@ impl Conic {
         ])
     }
 
-    pub(super) fn linear(g: impl Fn(usize) -> Q) -> Conic {
+    pub(super) fn linear(g: impl Fn(usize) -> Q<N>) -> Conic<N> {
         Conic([g(0), g(1), g(2), Q::zero(), Q::zero(), Q::zero()])
     }
 
     pub(super) fn at(&self, ruling: &Ruling) -> NumDef {
         let [one, a, b, aa, ab, bb] = &self.0;
         let (x, y) = (ruling.a(), ruling.b());
-        let over_a = rat_leaf(a).add(&rat_leaf(aa).mul(x));
-        let over_b = rat_leaf(b)
-            .add(&rat_leaf(ab).mul(x))
-            .add(&rat_leaf(bb).mul(y));
-        rat_leaf(one).add(&over_a.mul(x)).add(&over_b.mul(y))
+        let over_a = as_def(a).add(&as_def(aa).mul(x));
+        let over_b = as_def(b).add(&as_def(ab).mul(x)).add(&as_def(bb).mul(y));
+        as_def(one).add(&over_a.mul(x)).add(&over_b.mul(y))
     }
 
     /// The sign the ruling's reading gives, where it gives one.
     pub(super) fn read(&self, ruling: &Ruling) -> Option<Orient> {
         let bits = NEAR_WORK_BITS;
         let [x, y] = ruling.near()?;
-        let whole = |n: &BigInt| HpBounded::of_bigint(n, bits);
-        let leaf = |k: usize| whole(self.0[k].numer()).div_exact(&whole(self.0[k].denom()), bits);
+        let leaf = |k: usize| self.0[k].0.near(bits);
         let over_a = leaf(1)?.add(&leaf(3)?.mul(x, bits), bits);
         let over_b = leaf(2)?
             .add(&leaf(4)?.mul(x, bits), bits)
@@ -74,10 +70,10 @@ impl Conic {
     }
 
     /// The derivative about the axis, times `√(E₁E₂)`.
-    pub(super) fn turned(&self, frame: &Frame) -> Conic {
+    pub(super) fn turned(&self, frame: &Frame<N>) -> Conic<N> {
         let [_, a, b, aa, ab, bb] = &self.0;
         let (ee1, ee2) = (&frame.ee1, &frame.ee2);
-        let two = Q::from_integer(BigInt::from(2));
+        let two = Q::int(2);
         Conic([
             Q::zero(),
             b * ee1,
@@ -90,7 +86,7 @@ impl Conic {
 
     /// The sign on the ruling, or just past it or just before. Beside a ruling, zero says the
     /// polynomial is zero on every ruling.
-    fn sign(&self, frame: &Frame, ruling: &Ruling, toward: Toward) -> Orient {
+    fn sign(&self, frame: &Frame<N>, ruling: &Ruling, toward: Toward) -> Orient {
         let mut form = self.clone();
         // An odd derivative has the other sign before the ruling.
         let mut other_way = false;
@@ -121,15 +117,15 @@ fn beside(upper: bool, from_middle: Orient, form: impl FnOnce() -> Orient) -> Or
     if upper { side } else { -side }.into()
 }
 
-impl Pair {
+impl<N: Num> Pair<N> {
     /// `q₀`: the form at height zero.
-    pub(super) fn at_zero(&self) -> Conic {
+    pub(super) fn at_zero(&self) -> Conic<N> {
         Conic::symmetric(|i, j| self.form[i][j].clone())
     }
 
     /// `F` on a plane across the axis stated over the frame, times `p₃²`: `z` from the plane turns
     /// each basis vector into `p₃·vᵢ − pᵢ·m`.
-    pub(super) fn on_plane(&self, p: &[Q; 4]) -> Conic {
+    pub(super) fn on_plane(&self, p: &[Q<N>; 4]) -> Conic<N> {
         let f = &self.form;
         Conic::symmetric(|i, j| {
             &p[3] * (&p[3] * &f[i][j] - &p[i] * &f[3][j] - &p[j] * &f[i][3])
@@ -139,7 +135,7 @@ impl Pair {
 
     /// `Δ`: positive where the ruling cuts the second cylinder twice, zero where it touches it —
     /// and everywhere where the axes are parallel.
-    fn discriminant(&self) -> Conic {
+    fn discriminant(&self) -> Conic<N> {
         let f = &self.form;
         Conic::symmetric(|i, j| &f[3][i] * &f[3][j] - &f[3][3] * &f[i][j])
     }
@@ -154,7 +150,7 @@ impl Pair {
     /// one crossing, which is both. Exact and total.
     pub fn section_beside_branch(
         &self,
-        plane: &[Rat; 4],
+        plane: &[N; 4],
         upper: bool,
         at: &Ruling,
         toward: Toward,
@@ -164,7 +160,7 @@ impl Pair {
         if p[3].is_zero() || q2.is_zero() {
             return None;
         }
-        let sign = |form: &Conic| form.sign(&self.frame, at, toward);
+        let sign = |form: &Conic<N>| form.sign(&self.frame, at, toward);
         match sign(&self.discriminant()) {
             Orient::Positive => {}
             Orient::Zero if toward == Toward::At => {}
@@ -186,7 +182,7 @@ impl Pair {
         }
         Some(beside(upper, self.steepness(at, z).sign(), || {
             let half = self.row(3, at);
-            let over = half.add(&half).add(&rat_leaf(q2).mul(z));
+            let over = half.add(&half).add(&as_def(q2).mul(z));
             self.at_zero().at(at).add(&over.mul(z)).sign()
         }))
     }
@@ -215,7 +211,7 @@ impl Pair {
     pub fn branch_beside_branch(
         &self,
         upper: bool,
-        other: &Pair,
+        other: &Pair<N>,
         other_upper: bool,
         at: &Ruling,
     ) -> Option<Ordering> {

@@ -22,11 +22,10 @@
 //! **No point to name.** `R` zero as a polynomial: the plane holds a whole curve of the pair. A
 //! ruling the plane holds lying whole in the second cylinder — which parallel axes alone allow.
 
-use super::{Pair, Q, Ruling, at, poly_comb, poly_mul, rat_leaf};
+use super::{Pair, Q, Ruling, as_def, at, poly_comb, poly_mul};
 use crate::memo::{Memo, recall};
 use crate::quad::{SeamClass, seam_class};
-use crate::{CylinderRat, NumDef, Orient, Rat};
-use num_traits::{One, Zero};
+use crate::{Cylinder, CylinderRat, Num, NumDef, Orient, Rat};
 use std::cell::RefCell;
 
 /// What a plane and two cylinders have in common.
@@ -44,7 +43,15 @@ pub enum PairMeet {
 /// `plane` is `[n, d]` for `n·x + d = 0`, `n` not zero. Coordinates are in the frame the three
 /// are stated in. Exact and total: the arithmetic is unbounded, and every branch is a sign the
 /// number machine decides.
-pub fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat) -> PairMeet {
+pub fn plane_cylinder_pair<N: Num>(plane: &[N; 4], c0: &Cylinder<N>, c1: &Cylinder<N>) -> PairMeet {
+    N::plane_cylinder_pair(plane, c0, c1)
+}
+
+pub(crate) fn plane_cylinder_pair_recalled(
+    plane: &[Rat; 4],
+    c0: &CylinderRat,
+    c1: &CylinderRat,
+) -> PairMeet {
     type Question = ([Rat; 4], [CylinderRat; 2]);
     thread_local! {
         static MEETS: RefCell<Memo<Question, PairMeet>> = RefCell::default();
@@ -55,13 +62,17 @@ pub fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat)
     })
 }
 
-fn plane_cylinder_pair_uncached(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat) -> PairMeet {
+pub(crate) fn plane_cylinder_pair_uncached<N: Num>(
+    plane: &[N; 4],
+    c0: &Cylinder<N>,
+    c1: &Cylinder<N>,
+) -> PairMeet {
     let pair = Pair::new(c0, c1);
     meet_on(&pair, &pair.frame.plane(plane))
 }
 
 /// [`plane_cylinder_pair`] for a plane stated over the frame: `p₀ + p₁a + p₂b + p₃z = 0`.
-pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
+pub(super) fn meet_on<N: Num>(pair: &Pair<N>, p: &[Q<N>; 4]) -> PairMeet {
     let frame = &pair.frame;
     // `c = E₁a² − r²`.
     let c = [-frame.r2.clone(), Q::zero(), frame.ee1.clone()];
@@ -87,11 +98,11 @@ pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
     if r.iter().all(Q::is_zero) {
         return PairMeet::Curve;
     }
-    let stated: Vec<NumDef> = r.iter().map(rat_leaf).collect();
+    let stated: Vec<NumDef> = r.iter().map(as_def).collect();
     let roots = NumDef::real_roots(&stated);
 
     // The points of the first cylinder on the conic, by their rulings, keyed by the chart order.
-    let (zero, inv_ee2) = (rat_leaf(&Q::zero()), rat_leaf(&frame.ee2.recip()));
+    let (zero, inv_ee2) = (as_def(&Q::<N>::zero()), as_def(&frame.ee2.recip()));
     let mut on_rim: Vec<((SeamClass, usize), Ruling)> = Vec::new();
     for (j, a) in roots.iter().enumerate() {
         // `b² = −c/E₂`: a root that makes it negative is off the cylinder.
@@ -108,7 +119,7 @@ pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
         }
         // The quotient is refused exactly where `g₁` is zero at this root, and there the conic
         // holds both points of the cylinder over `a`.
-        match at(&h, a).neg().div(&at(&g1, a).mul(&rat_leaf(&frame.ee2))) {
+        match at(&h, a).neg().div(&at(&g1, a).mul(&as_def(&frame.ee2))) {
             Some(b) if b.sign() == Orient::Negative => {
                 on_rim.push(((SeamClass::Lower, j), Ruling::new(a.clone(), b)));
             }
@@ -131,11 +142,11 @@ pub(super) fn meet_on(pair: &Pair, p: &[Q; 4]) -> PairMeet {
 
     let mut points = Vec::new();
     if across {
-        let inv = rat_leaf(&-p[3].recip());
+        let inv = as_def(&-p[3].recip());
         for (_, at) in &on_rim {
-            let z = rat_leaf(&p[0])
-                .add(&rat_leaf(&p[1]).mul(at.a()))
-                .add(&rat_leaf(&p[2]).mul(at.b()))
+            let z = as_def(&p[0])
+                .add(&as_def(&p[1]).mul(at.a()))
+                .add(&as_def(&p[2]).mul(at.b()))
                 .mul(&inv);
             points.push(frame.point(at, &z));
         }

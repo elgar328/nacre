@@ -56,17 +56,16 @@ impl Read {
 /// axes meet. In rationals: `(d² − r² − r′²)² = 4r²r′²`, and the sign of `d² − r² − r′²`.
 fn tangencies(c0: &CylinderRat, c1: &CylinderRat) -> (usize, usize) {
     let (o0, o1) = (c0.origin().map(q), c1.origin().map(q));
-    let w: V3 = core::array::from_fn(|k| &o0[k] - &o1[k]);
+    let w: V3<Rat> = core::array::from_fn(|k| &o0[k] - &o1[k]);
     let across = cross(&c0.dir().map(q), &c1.dir().map(q));
     let along = dot(&w, &across);
     let d2 = &along * &along / dot(&across, &across);
-    let (r0, r1) = (&c0.r2().0, &c1.r2().0);
-    let gap = &d2 - r0 - r1;
-    let four = Q::from_integer(BigInt::from(4));
-    if &gap * &gap != four * r0 * r1 {
+    let (r0, r1) = (Q(c0.r2().clone()), Q(c1.r2().clone()));
+    let gap = &d2 - &r0 - &r1;
+    if !(&gap * &gap).same(&(Q::int(4) * r0 * r1)) {
         return (0, 0);
     }
-    match (gap > Q::zero(), d2.is_zero()) {
+    match (gap.orient() == Orient::Positive, d2.is_zero()) {
         (true, _) => (0, 1),
         (false, true) => (2, 0),
         (false, false) => (1, 0),

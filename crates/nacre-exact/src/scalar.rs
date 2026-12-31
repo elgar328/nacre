@@ -9,9 +9,10 @@
 //! The component-wise arithmetic, the dot product and the plane through a point have their one home
 //! here: `nacre-ops/tests/instruments/vec_arith.rs` catches the ordinary spellings of a copy.
 
+use crate::cylinder_pair::{self, Frame, PairMeet, Ruling, Rulings};
 use crate::num::tower::sign_in;
 use crate::quad::{self, CylinderMeet};
-use crate::{BigRat, MeetPoint, NumDef, Orient, Rat, big_orient};
+use crate::{BigRat, Cylinder, CylinderRat, HpBounded, MeetPoint, NumDef, Orient, Rat, big_orient};
 use core::cmp::Ordering;
 use num_bigint::BigInt;
 
@@ -30,9 +31,10 @@ pub trait Num: Clone + core::fmt::Debug + 'static {
     /// What a sign is asked over.
     #[doc(hidden)]
     type Whole: Whole;
-    /// What a squared radius is held in: the square of a [`Rat`] need not fit one.
+    /// What a squared radius is held in, and a cylinder's frame is written in: the square of a
+    /// [`Rat`] need not fit one.
     #[doc(hidden)]
-    type Square: Clone + core::fmt::Debug + 'static;
+    type Square: Field;
     /// A point three planes meet in, at whatever width it needs.
     #[doc(hidden)]
     type Point: Clone + core::fmt::Debug + 'static;
@@ -73,11 +75,6 @@ pub trait Num: Clone + core::fmt::Debug + 'static {
     /// The squared radius as this number, where it holds it.
     #[doc(hidden)]
     fn square_num(r2: &Self::Square) -> Option<Self>;
-    #[doc(hidden)]
-    fn square_orient(r2: &Self::Square) -> Orient;
-    /// [`Num::same`] of two squared radii.
-    #[doc(hidden)]
-    fn square_same(a: &Self::Square, b: &Self::Square) -> bool;
 
     /// The point `num / den`, `den` nonzero.
     #[doc(hidden)]
@@ -100,6 +97,18 @@ pub trait Num: Clone + core::fmt::Debug + 'static {
     ) -> Option<CylinderMeet<Self>> {
         quad::plane_plane_cylinder_uncached(p, q, origin, dir, r2)
     }
+    /// [`cylinder_pair::plane_cylinder_pair`], the same way.
+    #[doc(hidden)]
+    fn plane_cylinder_pair(
+        plane: &[Self; 4],
+        c0: &Cylinder<Self>,
+        c1: &Cylinder<Self>,
+    ) -> PairMeet {
+        cylinder_pair::plane_cylinder_pair_uncached(plane, c0, c1)
+    }
+    /// [`Frame::ruling_of`], looked up first.
+    #[doc(hidden)]
+    fn ruling_of(frame: &Frame<Self>, p: &[NumDef; 3]) -> (Ruling, NumDef);
 
     #[doc(hidden)]
     fn is_nought(&self) -> bool {
@@ -112,9 +121,9 @@ pub trait Num: Clone + core::fmt::Debug + 'static {
     }
 }
 
-/// A number with no width and no denominator: [`BigInt`], or a [`NumDef`], which keeps its own.
+/// Arithmetic that always answers: a number with no width.
 #[doc(hidden)]
-pub trait Whole: Clone + core::fmt::Debug + 'static {
+pub trait Exact: Clone + core::fmt::Debug + 'static {
     fn int(v: i128) -> Self;
     fn plus(&self, o: &Self) -> Self;
     fn minus(&self, o: &Self) -> Self;
@@ -122,11 +131,30 @@ pub trait Whole: Clone + core::fmt::Debug + 'static {
     fn negated(&self) -> Self;
     fn orient(&self) -> Orient;
     fn order(&self, o: &Self) -> Ordering;
+}
+
+/// A number with no width and no denominator: [`BigInt`], or a [`NumDef`], which keeps its own.
+#[doc(hidden)]
+pub trait Whole: Exact {
     /// Whether the two are one value, as far as that shows without working anything out: `false`
     /// promises nothing.
     fn seen_same(&self, o: &Self) -> bool;
     /// [`W::root_sign`].
     fn root_sign<const R: usize, const K: usize>(rad: [&Self; R], x: [&Self; K]) -> Orient;
+}
+
+/// A number with no width that divides: [`BigRat`], or a [`NumDef`].
+#[doc(hidden)]
+pub trait Field: Exact {
+    /// `self / o`, `o` not zero.
+    fn over(&self, o: &Self) -> Self;
+    /// Whether the two are one value, however each is spelled.
+    fn same(&self, o: &Self) -> bool;
+    fn of_rational(q: &BigRat) -> Self;
+    /// The number as a statement.
+    fn stated(&self) -> NumDef;
+    /// The number as an interval at `bits` bits.
+    fn near(&self, bits: usize) -> Option<HpBounded>;
 }
 
 /// [`Num::Whole`] with operators, so a kernel's formula reads as one.
@@ -137,7 +165,7 @@ pub struct W<N: Num>(pub(crate) N::Whole);
 impl<N: Num> W<N> {
     #[inline]
     pub(crate) fn int(v: i128) -> Self {
-        W(Whole::int(v))
+        W(Exact::int(v))
     }
     #[inline]
     pub(crate) fn orient(&self) -> Orient {
@@ -175,54 +203,99 @@ impl<N: Num> W<N> {
     }
 }
 
+/// [`Num::Square`] with operators, as [`W`] is.
+#[doc(hidden)]
+#[derive(Clone, Debug)]
+pub struct Q<N: Num>(pub(crate) N::Square);
+
+impl<N: Num> Q<N> {
+    #[inline]
+    pub(crate) fn of(v: &N) -> Self {
+        Q(v.wide())
+    }
+    #[inline]
+    pub(crate) fn int(v: i128) -> Self {
+        Q(Exact::int(v))
+    }
+    #[inline]
+    pub(crate) fn zero() -> Self {
+        Q::int(0)
+    }
+    #[inline]
+    pub(crate) fn one() -> Self {
+        Q::int(1)
+    }
+    #[inline]
+    pub(crate) fn orient(&self) -> Orient {
+        self.0.orient()
+    }
+    #[inline]
+    pub(crate) fn is_zero(&self) -> bool {
+        self.orient() == Orient::Zero
+    }
+    #[inline]
+    pub(crate) fn order(&self, o: &Self) -> Ordering {
+        self.0.order(&o.0)
+    }
+    #[inline]
+    pub(crate) fn same(&self, o: &Self) -> bool {
+        self.0.same(&o.0)
+    }
+    #[inline]
+    pub(crate) fn recip(&self) -> Self {
+        &Q::one() / self
+    }
+}
+
 macro_rules! operators {
-    ($($op:ident $f:ident $by:ident),*) => {$(
-        impl<N: Num> core::ops::$op<&W<N>> for &W<N> {
-            type Output = W<N>;
+    ($t:ident: $($op:ident $f:ident $by:ident),*) => {$(
+        impl<N: Num> core::ops::$op<&$t<N>> for &$t<N> {
+            type Output = $t<N>;
             #[inline]
-            fn $f(self, o: &W<N>) -> W<N> {
-                W(self.0.$by(&o.0))
+            fn $f(self, o: &$t<N>) -> $t<N> {
+                $t(self.0.$by(&o.0))
             }
         }
-        impl<N: Num> core::ops::$op<W<N>> for &W<N> {
-            type Output = W<N>;
+        impl<N: Num> core::ops::$op<$t<N>> for &$t<N> {
+            type Output = $t<N>;
             #[inline]
-            fn $f(self, o: W<N>) -> W<N> {
+            fn $f(self, o: $t<N>) -> $t<N> {
                 self.$f(&o)
             }
         }
-        impl<N: Num> core::ops::$op<&W<N>> for W<N> {
-            type Output = W<N>;
+        impl<N: Num> core::ops::$op<&$t<N>> for $t<N> {
+            type Output = $t<N>;
             #[inline]
-            fn $f(self, o: &W<N>) -> W<N> {
+            fn $f(self, o: &$t<N>) -> $t<N> {
                 (&self).$f(o)
             }
         }
-        impl<N: Num> core::ops::$op<W<N>> for W<N> {
-            type Output = W<N>;
+        impl<N: Num> core::ops::$op<$t<N>> for $t<N> {
+            type Output = $t<N>;
             #[inline]
-            fn $f(self, o: W<N>) -> W<N> {
+            fn $f(self, o: $t<N>) -> $t<N> {
                 (&self).$f(&o)
             }
         }
-    )*};
+    )*
+        impl<N: Num> core::ops::Neg for &$t<N> {
+            type Output = $t<N>;
+            #[inline]
+            fn neg(self) -> $t<N> {
+                $t(self.0.negated())
+            }
+        }
+        impl<N: Num> core::ops::Neg for $t<N> {
+            type Output = $t<N>;
+            #[inline]
+            fn neg(self) -> $t<N> {
+                -&self
+            }
+        }
+    };
 }
-operators!(Add add plus, Sub sub minus, Mul mul times);
-
-impl<N: Num> core::ops::Neg for &W<N> {
-    type Output = W<N>;
-    #[inline]
-    fn neg(self) -> W<N> {
-        W(self.0.negated())
-    }
-}
-impl<N: Num> core::ops::Neg for W<N> {
-    type Output = W<N>;
-    #[inline]
-    fn neg(self) -> W<N> {
-        -&self
-    }
-}
+operators!(W: Add add plus, Sub sub minus, Mul mul times);
+operators!(Q: Add add plus, Sub sub minus, Mul mul times, Div div over);
 
 impl Num for Rat {
     fn sealed() -> sealed::Token {
@@ -286,14 +359,6 @@ impl Num for Rat {
     fn square_num(r2: &BigRat) -> Option<Self> {
         r2.narrow()
     }
-    #[inline]
-    fn square_orient(r2: &BigRat) -> Orient {
-        big_orient(r2.numer())
-    }
-    #[inline]
-    fn square_same(a: &BigRat, b: &BigRat) -> bool {
-        a == b
-    }
     fn point(num: [W<Rat>; 3], den: W<Rat>) -> MeetPoint {
         crate::meet::reduced(num.map(|x| x.0), den.0)
     }
@@ -312,6 +377,13 @@ impl Num for Rat {
         r2: &BigRat,
     ) -> Option<CylinderMeet> {
         quad::plane_plane_cylinder_recalled(p, q, origin, dir, r2)
+    }
+    fn plane_cylinder_pair(plane: &[Rat; 4], c0: &CylinderRat, c1: &CylinderRat) -> PairMeet {
+        cylinder_pair::plane_cylinder_pair_recalled(plane, c0, c1)
+    }
+    fn ruling_of(frame: &Frame, p: &[NumDef; 3]) -> (Ruling, NumDef) {
+        thread_local!(static RULINGS: Rulings<Rat> = Rulings::default());
+        frame.ruling_recalled(&RULINGS, p)
     }
 }
 
@@ -361,12 +433,6 @@ impl Num for NumDef {
     fn square_num(r2: &NumDef) -> Option<Self> {
         Some(r2.clone())
     }
-    fn square_orient(r2: &NumDef) -> Orient {
-        r2.sign()
-    }
-    fn square_same(a: &NumDef, b: &NumDef) -> bool {
-        a.same(b)
-    }
     fn point(num: [W<NumDef>; 3], den: W<NumDef>) -> [NumDef; 3] {
         num.map(|x| x.0.div(&den.0).expect("the denominator is not zero"))
     }
@@ -376,9 +442,13 @@ impl Num for NumDef {
     fn point_nums(p: &[NumDef; 3]) -> Option<[NumDef; 3]> {
         Some(p.clone())
     }
+    fn ruling_of(frame: &Frame<NumDef>, p: &[NumDef; 3]) -> (Ruling, NumDef) {
+        thread_local!(static RULINGS: Rulings<NumDef> = Rulings::default());
+        frame.ruling_recalled(&RULINGS, p)
+    }
 }
 
-impl Whole for BigInt {
+impl Exact for BigInt {
     #[inline]
     fn int(v: i128) -> Self {
         BigInt::from(v)
@@ -407,6 +477,9 @@ impl Whole for BigInt {
     fn order(&self, o: &Self) -> Ordering {
         self.cmp(o)
     }
+}
+
+impl Whole for BigInt {
     #[inline]
     fn seen_same(&self, o: &Self) -> bool {
         self == o
@@ -417,7 +490,61 @@ impl Whole for BigInt {
     }
 }
 
-impl Whole for NumDef {
+impl Exact for BigRat {
+    #[inline]
+    fn int(v: i128) -> Self {
+        BigRat::from_rat(Rat::from_int(v))
+    }
+    #[inline]
+    fn plus(&self, o: &Self) -> Self {
+        BigRat(&self.0 + &o.0)
+    }
+    #[inline]
+    fn minus(&self, o: &Self) -> Self {
+        BigRat(&self.0 - &o.0)
+    }
+    #[inline]
+    fn times(&self, o: &Self) -> Self {
+        BigRat(&self.0 * &o.0)
+    }
+    #[inline]
+    fn negated(&self) -> Self {
+        BigRat(-&self.0)
+    }
+    #[inline]
+    fn orient(&self) -> Orient {
+        big_orient(self.numer())
+    }
+    #[inline]
+    fn order(&self, o: &Self) -> Ordering {
+        self.0.cmp(&o.0)
+    }
+}
+
+impl Field for BigRat {
+    #[inline]
+    fn over(&self, o: &Self) -> Self {
+        BigRat(&self.0 / &o.0)
+    }
+    #[inline]
+    fn same(&self, o: &Self) -> bool {
+        self == o
+    }
+    #[inline]
+    fn of_rational(q: &BigRat) -> Self {
+        q.clone()
+    }
+    #[inline]
+    fn stated(&self) -> NumDef {
+        NumDef::rat(self.clone())
+    }
+    fn near(&self, bits: usize) -> Option<HpBounded> {
+        let whole = |n: &BigInt| HpBounded::of_bigint(n, bits);
+        whole(self.numer()).div_exact(&whole(self.denom()), bits)
+    }
+}
+
+impl Exact for NumDef {
     fn int(v: i128) -> Self {
         Num::int(v)
     }
@@ -439,6 +566,27 @@ impl Whole for NumDef {
     fn order(&self, o: &Self) -> Ordering {
         self.cmp_value(o)
     }
+}
+
+impl Field for NumDef {
+    fn over(&self, o: &Self) -> Self {
+        self.div(o).expect("the divisor is not zero")
+    }
+    fn same(&self, o: &Self) -> bool {
+        Num::same(self, o)
+    }
+    fn of_rational(q: &BigRat) -> Self {
+        NumDef::rat(q.clone())
+    }
+    fn stated(&self) -> NumDef {
+        self.clone()
+    }
+    fn near(&self, bits: usize) -> Option<HpBounded> {
+        self.hp(bits)
+    }
+}
+
+impl Whole for NumDef {
     fn seen_same(&self, o: &Self) -> bool {
         self.same_statement(o)
     }

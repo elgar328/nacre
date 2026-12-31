@@ -26,8 +26,8 @@
 
 use crate::memo::{Memo, recall};
 use crate::scalar::{
-    Num, W, cross3, dot, dot_sign, normal, parallel, plane_coeffs_at, vec_add, vec_scale, vec_sub,
-    whole_cross, whole_dot,
+    Exact, Num, W, cross3, dot, dot_sign, normal, parallel, plane_coeffs_at, vec_add, vec_scale,
+    vec_sub, whole_cross, whole_dot,
 };
 use crate::{BigRat, HpBounded, Orient, Rat, off_axis, off_axis_scaled};
 use num_bigint::BigInt;
@@ -1098,7 +1098,7 @@ pub(crate) fn plane_plane_cylinder_uncached<N: Num>(
 ) -> Option<CylinderMeet<N>> {
     debug_assert!(!is_zero3(dir), "cylinder axis must be nonzero");
     debug_assert!(
-        N::square_orient(r2) == Orient::Positive,
+        r2.orient() == Orient::Positive,
         "cylinder squared radius must be positive"
     );
     let (n1, n2) = (normal(p1), normal(p2));
@@ -1378,7 +1378,7 @@ pub fn cylinder_radial_side<N: Num>(
 ) -> Orient {
     debug_assert!(!is_zero3(dir), "cylinder axis must be nonzero");
     debug_assert!(
-        N::square_orient(r2) == Orient::Positive,
+        r2.orient() == Orient::Positive,
         "cylinder squared radius must be positive"
     );
     // `sign(dist² − r²)`: `sign(num·S − R·den)` for `r² = R/S`.
@@ -1562,7 +1562,7 @@ pub fn cylinders_clear<N: Num>(
         "cylinder axis must be nonzero"
     );
     debug_assert!(
-        [r2_a, r2_b].map(N::square_orient) == [Orient::Positive; 2],
+        [r2_a, r2_b].map(Exact::orient) == [Orient::Positive; 2],
         "cylinder squared radii must be positive"
     );
     if parallel(m_a, m_b) {
@@ -1591,7 +1591,7 @@ pub fn cylinders_nested<N: Num>(
 ) -> Orient {
     debug_assert!(!is_zero3(m_a), "cylinder axis must be nonzero");
     debug_assert!(
-        [r2_a, r2_b].map(N::square_orient) == [Orient::Positive; 2],
+        [r2_a, r2_b].map(Exact::orient) == [Orient::Positive; 2],
         "cylinder squared radii must be positive"
     );
     let (num, den) = radial_dist2_int(o_b, o_a, m_a);

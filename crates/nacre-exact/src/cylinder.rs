@@ -1,7 +1,7 @@
 use super::*;
 use crate::scalar::{
-    Num, W, dot, dot_sign, normal, parallel, point_side, vec_add, vec_scale, vec_sub, whole_cross,
-    whole_dot,
+    Exact, Field, Num, W, dot, dot_sign, normal, parallel, point_side, vec_add, vec_scale, vec_sub,
+    whole_cross, whole_dot,
 };
 /// **A cylinder's rational unit cross-section frame** — `û₁ = ref_dir/‖ref_dir‖`,
 /// `û₂ = (dir × ref_dir)/(‖dir‖‖ref_dir‖)`, both exact rationals ⊥ the axis and to each other.
@@ -204,7 +204,7 @@ pub fn off_axis_scaled<N: Num>(v: &[N; 3], m: &[N; 3]) -> Option<[N; 3]> {
 #[doc(hidden)]
 pub fn point_plane_clearance<N: Num>(coeffs: &[N; 4], p: &[N; 3], r2: &N::Square) -> Orient {
     debug_assert!(
-        N::square_orient(r2) != Orient::Negative,
+        r2.orient() != Orient::Negative,
         "clearance compares against a non-negative squared radius"
     );
     let ((c, _dc), (pp, dp)) = (N::lift(coeffs), N::lift(p));
@@ -334,11 +334,11 @@ fn strip_scale<N: Num>(
     r2: &N::Square,
 ) -> StripScale<N> {
     debug_assert!(
-        N::square_orient(r2) != Orient::Negative,
+        r2.orient() != Orient::Negative,
         "a squared radius is not negative"
     );
     debug_assert!(
-        N::square_orient(rho2) != Orient::Negative,
+        rho2.orient() != Orient::Negative,
         "a squared margin is not negative"
     );
     debug_assert!(
@@ -588,7 +588,7 @@ pub fn cylinder_strip_side_branch<N: Num>(
     r2: &N::Square,
 ) -> StripSide {
     debug_assert!(
-        N::square_orient(r2) != Orient::Negative,
+        r2.orient() != Orient::Negative,
         "a squared radius is not negative"
     );
     debug_assert!(
@@ -710,7 +710,7 @@ impl<N: Num> Cylinder<N> {
     // of hand-written short decimals.
     #[doc(hidden)]
     pub fn stated_in(origin: [N; 3], dir: [N; 3], ref_dir: [N; 3], r2: N::Square) -> Option<Self> {
-        if dir.iter().all(N::is_nought) || N::square_orient(&r2) != Orient::Positive {
+        if dir.iter().all(N::is_nought) || r2.orient() != Orient::Positive {
             return None;
         }
         if parallel(&ref_dir, &dir) {
@@ -763,7 +763,7 @@ fn one_surface<N: Num>(
     (o_a, m_a, r2_a): (&[N; 3], &[N; 3], &N::Square),
     (o_b, m_b, r2_b): (&[N; 3], &[N; 3], &N::Square),
 ) -> bool {
-    N::square_same(r2_a, r2_b) && parallel(m_a, m_b) && quad::on_axis(o_b, o_a, m_a)
+    r2_a.same(r2_b) && parallel(m_a, m_b) && quad::on_axis(o_b, o_a, m_a)
 }
 
 impl Cylinder<Rat> {

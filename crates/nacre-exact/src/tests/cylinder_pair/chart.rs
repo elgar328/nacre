@@ -210,14 +210,14 @@ fn a_ruling_between_two_is_between_them() {
         cyl([0, 0, 0], [0, 0, 2], [1, 0, 1], 3),
     ] {
         let frame = Frame::new(&c);
-        let rim = NumDef::rat(BigRat(&frame.r2 / &frame.ee1));
+        let rim = as_def(&(&frame.r2 / &frame.ee1));
         // `a = ±rim·√k/5` with `b` above and below, the seam and the ruling opposite. At `k = 0`
         // an end is where the search looks first.
         let mut ends = vec![frame.seam(), Ruling::new(frame.seam().a().neg(), int(0))];
         for k in [0, 1, 9, 20] {
             let share = NumDef::from(Rat::new(k, 25).expect("a rational"));
             let a = root(&rim.mul(&share));
-            let left = int(1).sub(&share).mul(&rat_leaf(&(&frame.r2 / &frame.ee2)));
+            let left = int(1).sub(&share).mul(&as_def(&(&frame.r2 / &frame.ee2)));
             let b = root(&left);
             for (a, b) in [
                 (a.clone(), b.clone()),

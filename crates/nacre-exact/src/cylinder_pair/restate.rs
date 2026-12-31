@@ -4,8 +4,7 @@
 use super::chart::NEAR_WORK_BITS;
 use super::height::Conic;
 use super::{Arc, Branch, CurvePoint, Frame, Pair, PairCurve, PieceEnds, PointKind, Ruling, dot};
-use crate::{CylinderRat, NumDef, Orient};
-use num_traits::Signed;
+use crate::{Cylinder, Num, NumDef, Orient};
 
 /// **The place of each point in `c`'s chart order** — the angle about its axis, the seam first,
 /// and on one ruling the height along its stated axis direction. The points are on `c`, no two
@@ -15,7 +14,7 @@ use num_traits::Signed;
 /// second cylinder, or of another statement of the first, this is where each goes in the list
 /// [`super::plane_cylinder_pair`] gives there. So it is for the feet of the rulings a parallel
 /// pair shares. Exact and total.
-pub fn chart_ranks(c: &CylinderRat, points: &[[NumDef; 3]]) -> Vec<usize> {
+pub fn chart_ranks<N: Num>(c: &Cylinder<N>, points: &[[NumDef; 3]]) -> Vec<usize> {
     let frame = Frame::new(c);
     let read: Vec<(Ruling, NumDef)> = points.iter().map(|p| frame.ruling_of(p)).collect();
     let heights = Ruling::read_together(&read);
@@ -75,7 +74,7 @@ pub struct Restated {
 /// the upper crossing or the lower. Exchanging the two cylinders turns the tangent round. So the
 /// two readings count the angle the same way along the curve where the crossings are alike,
 /// unless the two are exchanged.
-pub fn restate(from: [&CylinderRat; 2], to: [&CylinderRat; 2]) -> Option<Restated> {
+pub fn restate<N: Num>(from: [&Cylinder<N>; 2], to: [&Cylinder<N>; 2]) -> Option<Restated> {
     let same = |i: usize, j: usize| from[i].same_surface(to[j]);
     let swapped = if same(0, 0) && same(1, 1) {
         false
@@ -91,17 +90,20 @@ pub fn restate(from: [&CylinderRat; 2], to: [&CylinderRat; 2]) -> Option<Restate
 
 /// **[`restate`] between two readings already made**, of the same two cylinders as stated in one
 /// order and in the other: each a pair and its curve.
-pub fn exchanged(from: (&Pair, &PairCurve), to: (&Pair, &PairCurve)) -> Option<Restated> {
+pub fn exchanged<N: Num>(
+    from: (&Pair<N>, &PairCurve),
+    to: (&Pair<N>, &PairCurve),
+) -> Option<Restated> {
     restated(from, to, true)
 }
 
-fn restated(
-    (pair, curve): (&Pair, &PairCurve),
-    (pair_to, curve_to): (&Pair, &PairCurve),
+fn restated<N: Num>(
+    (pair, curve): (&Pair<N>, &PairCurve),
+    (pair_to, curve_to): (&Pair<N>, &PairCurve),
     swapped: bool,
 ) -> Option<Restated> {
     if let (PairCurve::Lines(feet), PairCurve::Lines(feet_to)) = (curve, curve_to) {
-        let same_way = dot(&pair.frame.m, &pair_to.frame.m).is_positive();
+        let same_way = dot(&pair.frame.m, &pair_to.frame.m).orient() == Orient::Positive;
         let ruling = |p: &[NumDef; 3]| pair_to.frame.ruling_of(p).0;
         let there: Vec<Ruling> = feet_to.iter().map(ruling).collect();
         let pieces = feet
@@ -180,16 +182,16 @@ fn same_point(slot: &mut Option<usize>, to: usize) -> Option<()> {
 }
 
 /// The branches of one reading, to be found by a point.
-struct Finder<'a> {
-    pair: &'a Pair,
+struct Finder<'a, N: Num> {
+    pair: &'a Pair<N>,
     /// Where `L` rises and falls about the axis.
-    slope: Conic,
+    slope: Conic<N>,
     /// Where there are two arcs: the one `L` falls along, and the other.
     falls_and_rises: Option<[usize; 2]>,
 }
 
-impl<'a> Finder<'a> {
-    fn new(pair: &'a Pair, arcs: &[Arc], points: &[CurvePoint]) -> Finder<'a> {
+impl<'a, N: Num> Finder<'a, N> {
+    fn new(pair: &'a Pair<N>, arcs: &[Arc], points: &[CurvePoint]) -> Finder<'a, N> {
         let l = pair.offset();
         let falls_and_rises = (arcs.len() == 2).then(|| {
             let [start, _] = arcs[0].ends(points).expect("one of two arcs has ends");

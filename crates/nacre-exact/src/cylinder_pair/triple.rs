@@ -16,23 +16,22 @@
 //! `z` in it, a cylinder along the first that holds the ruling — and every root of the one that
 //! has `z` is a point.
 
-use super::{Frame, Pair, Q, Ruling, at, poly_comb, poly_mul, rat_leaf};
-use crate::{CylinderRat, NumDef, Orient};
-use num_traits::{One, Zero};
+use super::{Frame, Pair, Q, Ruling, as_def, at, poly_comb, poly_mul};
+use crate::{Cylinder, Num, NumDef, Orient};
 
 /// A polynomial on the first cylinder: `u(b) + a·v(b)`.
-struct OnCylinder([Vec<Q>; 2]);
+struct OnCylinder<N: Num>([Vec<Q<N>>; 2]);
 
-impl OnCylinder {
+impl<N: Num> OnCylinder<N> {
     /// `s·x + t·y`.
-    fn comb(s: &Q, x: &Self, t: &Q, y: &Self) -> Self {
+    fn comb(s: &Q<N>, x: &Self, t: &Q<N>, y: &Self) -> Self {
         OnCylinder([0, 1].map(|i| poly_comb(s, &x.0[i], t, &y.0[i])))
     }
 
     /// `x·y`, for `a2` the polynomial `a²` is.
-    fn mul(&self, other: &Self, a2: &[Q]) -> Self {
+    fn mul(&self, other: &Self, a2: &[Q<N>]) -> Self {
         let ([u, v], [x, y]) = (&self.0, &other.0);
-        let sum = |p: &[Q], q: &[Q]| poly_comb(&Q::one(), p, &Q::one(), q);
+        let sum = |p: &[Q<N>], q: &[Q<N>]| poly_comb(&Q::one(), p, &Q::one(), q);
         OnCylinder([
             sum(&poly_mul(u, x), &poly_mul(&poly_mul(v, y), a2)),
             sum(&poly_mul(u, y), &poly_mul(v, x)),
@@ -47,7 +46,7 @@ impl OnCylinder {
 
 /// The second cylinder of `pair` as a quadratic in the height over the first: the coefficients of
 /// `1` and `z`, and of `z²`, which is a number.
-fn quadratic(pair: &Pair, a2: &[Q]) -> ([OnCylinder; 2], Q) {
+fn quadratic<N: Num>(pair: &Pair<N>, a2: &[Q<N>]) -> ([OnCylinder<N>; 2], Q<N>) {
     let m = &pair.form;
     let two = Q::one() + Q::one();
     let constant = [m[0][0].clone(), &two * &m[0][2], m[2][2].clone()];
@@ -73,13 +72,13 @@ fn quadratic(pair: &Pair, a2: &[Q]) -> ([OnCylinder; 2], Q) {
 /// rulings, if anything. Three surfaces whose axes are not all parallel share no curve: a line would
 /// run along every axis; an ellipse is on two cylinders at most; and where the curve of two is of
 /// degree four, the quadrics through it are the combinations of the two, no third a cylinder.
-pub fn triple_points(
-    c0: &CylinderRat,
-    c1: &CylinderRat,
-    c2: &CylinderRat,
+pub fn triple_points<N: Num>(
+    c0: &Cylinder<N>,
+    c1: &Cylinder<N>,
+    c2: &Cylinder<N>,
 ) -> Option<Vec<[NumDef; 3]>> {
     let pairs = [Pair::new(c0, c1), Pair::new(c0, c2)];
-    let frame: &Frame = &pairs[0].frame;
+    let frame: &Frame<N> = &pairs[0].frame;
     let a2 = [
         &frame.r2 / &frame.ee1,
         Q::zero(),
@@ -106,7 +105,7 @@ pub fn triple_points(
         return None;
     }
     let with_z = if p2.is_zero() { &pairs[1] } else { &pairs[0] };
-    let stated: Vec<NumDef> = norm.iter().map(rat_leaf).collect();
+    let stated: Vec<NumDef> = norm.iter().map(as_def).collect();
     let mut out = Vec::new();
     for b in NumDef::real_roots(&stated) {
         let rulings = match at(u, &b).neg().div(&at(v, &b)) {
