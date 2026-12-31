@@ -1,9 +1,8 @@
 //! Statements that hold the cosine of an angle: the leaf, the door, and the two ways a sign is
 //! answered.
 
-use super::compile::{Compiler, common_multiple, exact_sign};
+use super::compile::{Compiler, exact_sign};
 use super::realize::near_sign;
-use super::ring::Ring;
 use super::*;
 use crate::turn::Int;
 use core::cmp::Ordering;
@@ -121,15 +120,15 @@ fn an_angle_has_one_statement_of_its_cosine() {
 }
 
 #[test]
-fn denominators_meet_at_the_ratio_of_their_values() {
-    // u = 2 − 2cos 45° and 2u: at 2u, where the ratio of their integer contents would say u·2u.
+fn proportional_denominators_are_one_factor() {
+    // u = 2 − 2cos 45° and 2u, as 1/u + 1/2u.
     let u = int(2).sub(&int(2).mul(&cos(45, 1)));
     let sum = over(&int(1), &u).add(&over(&int(1), &int(2).mul(&u)));
     assert_eq!(sum.cmp_value(&over(&frac(3, 2), &u)), Ordering::Equal);
     let mut c = Compiler::<Int>::default();
-    let (d, alone) = (c.frac(&sum).1, c.frac(&over(&int(1), &u)).1);
-    let ratio = Int::ratio(&d[0], &alone[0]);
-    assert_eq!(ratio, Some((1.into(), 2.into())), "{d:?} over {alone:?}");
+    let d = c.frac(&sum).1;
+    // 2cos 45° is stated over 2, so u is (4 − 2·2cos 45°)/2 and 2u twice that.
+    assert_eq!((d.whole, d.of.as_slice()), (4.into(), &[(0, 1)][..]));
     // One denominator's terms begin the other's: 1/a + 1/b = (a + b)/ab.
     let (a, b) = (cos(4, 1), cos(4, 1).add(&cos(3, 2)));
     let sum = over(&int(1), &a).add(&over(&int(1), &b));
@@ -137,20 +136,63 @@ fn denominators_meet_at_the_ratio_of_their_values() {
         sum.cmp_value(&over(&a.add(&b), &a.mul(&b))),
         Ordering::Equal
     );
+    let mut c = Compiler::<Int>::default();
+    assert_eq!(c.frac(&sum).1.of, [(0, 1), (1, 1)]);
     // A denominator whose first integer is negative, and one whose last coefficient is; the sums
     // are positive.
     let u = int(4).mul(&cos(30, 1)).sub(&int(1));
     let sum = over(&int(1), &u).add(&over(&int(1), &int(2).mul(&u)));
     assert_eq!(exact_sign::<Int>(&sum), Orient::Positive);
+    assert_eq!(sum.cmp_value(&over(&frac(3, 2), &u)), Ordering::Equal);
     let v = int(2).sub(&root(&int(2)));
     let twice = int(4).sub(&int(2).mul(&root(&int(2))));
     let sum = over(&int(1), &v).add(&over(&int(1), &twice));
     assert_eq!(sum.sign(), Orient::Positive);
     assert_eq!(sum.cmp_value(&over(&frac(3, 2), &v)), Ordering::Equal);
-    // Turned coefficients that are not proportional have no common multiple here.
-    let two_cos = |n, d| <Int as Ring>::two_cos(degrees(n, d));
-    let one = |x: Int| vec![x];
-    assert!(common_multiple(&one(two_cos(45, 1)), &one(two_cos(30, 1))).is_none());
+}
+
+/// **A zero of an arrangement is small to write out.** A point a turned plane and two cylinders
+/// share is on both cylinders, one of them turned: the statement that says so divides by a length
+/// and by a leading coefficient many times over, and what it is written out in is the size of what
+/// is divided by, not of that to the power of the sums.
+#[test]
+fn a_zero_of_an_arrangement_is_small_to_write_out() {
+    use crate::cylinder_pair::{PairMeet, plane_cylinder_pair};
+    use crate::scalar::turned::{Turn, about, cylinder, stated};
+    let ri = Rat::from_int;
+    let turn = Turn::new(
+        vec![about(1, &(cos(123, 10), sin(123, 10)))],
+        [int(1), int(-2), int(3)],
+    );
+    let of = |o: [i128; 3], m, e, r2| stated(&cylinder(o.map(ri), m, e, r2).expect("a cylinder"));
+    let still = of([0, 0, 0], [1, 2, 5], [1, 0, 0], 25);
+    let turned = turn.cylinder(&of([1, 0, 1], [3, -1, 1], [0, 1, 0], 16));
+    let plane = turn.plane(&[int(2), int(1), int(-3), int(1)]);
+    let PairMeet::Points(points) = plane_cylinder_pair(&plane, &still, &turned) else {
+        panic!("points");
+    };
+    assert!(!points.is_empty());
+    let dot = |a: &[NumDef; 3], b: &[NumDef; 3]| {
+        let [x, y, z] = [0, 1, 2].map(|k| a[k].mul(&b[k]));
+        x.add(&y).add(&z)
+    };
+    for p in &points {
+        let (o, m) = (turned.origin(), turned.dir());
+        let w = [0, 1, 2].map(|k| p[k].sub(&o[k]));
+        let (mm, wm) = (dot(&m, &m), dot(&w, &m));
+        let e = dot(&w, &w)
+            .sub(turned.squared_radius())
+            .mul(&mm)
+            .sub(&wm.mul(&wm));
+        let mut c = Compiler::<Int>::default();
+        let n = c.frac(&e).0;
+        assert_eq!(c.tower.sign(&n), Orient::Zero);
+        let bits = |x: &Int| x.terms() as u64 * x.bits();
+        let most = (c.memo.values()).map(|(n, _)| n.iter().map(bits).sum::<u64>());
+        let most = most.max().expect("a numerator");
+        // 149,629 here; where a sum multiplies the two denominators it is 3,524,312.
+        assert!(most < 500_000, "{most} bits");
+    }
 }
 
 /// Statements that are zero whatever the angles are, over cosines, radicals and roots.

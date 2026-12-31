@@ -453,6 +453,15 @@ impl<N: Ring> Tower<N> {
         )
     }
 
+    /// The square of `x`, where `x` is a generator that is a radical.
+    pub(super) fn radicand(&self, x: &[N]) -> Option<El<N>> {
+        let k = (0..self.storeys.len()).find(|&k| same(&self.generator(k), x))?;
+        match &self.storeys[k] {
+            Built::Radical { rad, .. } => Some(rad.clone()),
+            Built::Root(_) => None,
+        }
+    }
+
     pub(crate) fn mul(&self, x: &[N], y: &[N]) -> El<N> {
         mul_in(self, x, y)
     }

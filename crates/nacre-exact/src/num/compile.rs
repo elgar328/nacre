@@ -1,12 +1,20 @@
-//! **An expression as a fraction of two tower elements** — the numerator and a denominator that
-//! is always positive, so the expression's sign is the numerator's.
+//! **An expression as a fraction over a tower** — a numerator, which is an element, and a
+//! denominator that is always positive, so the expression's sign is the numerator's.
 //!
-//! - a rational leaf `p/q` is `(p, q)`, `q > 0`;
-//! - `±` stands on the two denominators' least common multiple where one is a rational multiple
-//!   of the other as an element ([`common_multiple`]), and cross-multiplies elsewhere; `×`
-//!   multiplies. A product of positive denominators is positive;
-//! - `√(n/d)` is `√(n·d) / d` with `d > 0`, so the generator's radicand is the element `n·d`;
-//! - `÷` alone asks a sign — the divisor's numerator — and flips both parts when it is negative;
+//! **A denominator is a list of factors** ([`Den`]): a positive integer times powers of elements
+//! that were divided by, each positive. What was divided by once is not multiplied in again: a sum
+//! stands on the least common multiple of two lists, where a product of the two would square what
+//! they share, sum after sum. The factors are those the statement divides by and none is factored
+//! further, so one denominator spelled two ways (`1/(u·v)` and `1/u · 1/v`) is two lists; that costs
+//! size and changes no answer.
+//!
+//! - a rational leaf `p/q` is `p` over the integer `q > 0`;
+//! - `±` multiplies each numerator by what its own list lacks; `×` adds the exponents;
+//! - `÷` drops what the two denominators share, and the divisor's numerator becomes a factor. It
+//!   alone asks a sign — that numerator's — and flips both parts when it is negative;
+//! - `√(n/d)` takes an even power of a factor out by half and an odd one by the half above it: the
+//!   radicand is `n` times the integer and one of each factor whose exponent is odd;
+//! - a radical twice in a list is its radicand once ([`Compiler::folded`]);
 //! - a root of `Σ cᵢxⁱ` is `y / Aₙ`: the coefficients' denominators are cleared to `Σ Aᵢxⁱ` with
 //!   `Aₙ > 0`, and `y = Aₙ·x` is the generator — a root, of the same index, of the monic
 //!   `yⁿ + Σ Aᵢ·Aₙⁿ⁻¹⁻ⁱ·yⁱ`.
@@ -26,35 +34,63 @@ use super::{Held, Node, NumDef};
 use crate::Orient;
 use crate::turn::Int;
 use num_bigint::BigInt;
+use num_integer::Integer;
+use num_traits::{One, Pow, Zero};
 use std::collections::HashMap;
 
-/// A numerator and a positive denominator.
-type Frac<N> = (El<N>, El<N>);
+/// A numerator and its denominator.
+pub(super) type Frac<N> = (El<N>, Den);
 
-/// **The least common multiple of two denominators that differ by a rational factor**:
-/// `(s, t, s·a)` with `s·a = t·b`, `s` and `t` positive integers without a common factor. `None`
-/// where the elements are not proportional as written.
-///
-/// The coordinates of one point are sums over one divisor whose rational factors differ, so
-/// their denominators meet here where [`same`] tells them apart; a cross product would square
-/// the divisor.
-///
-/// The ratio is read at the last coefficient that is not zero, which the two share if they are
-/// proportional: the first may be zero (`6√2`), and an element's tail is not cut. That
-/// coefficient may be negative (`2 − √2`), so `s` is made positive; `t` is then positive with it,
-/// because both denominators are positive in value. Between two coefficients with turns in them it
-/// is the ratio of the numbers, `None` where that is not rational, and not of their integer
-/// contents: `u` and `2u` meet at `2u`.
-pub(super) fn common_multiple<N: Ring>(a: &El<N>, b: &El<N>) -> Option<(BigInt, BigInt, El<N>)> {
-    let last = |x: &El<N>| x.iter().rposition(|c| !c.is_nought());
-    let k = last(a).filter(|&k| last(b) == Some(k))?;
-    let (s, t) = a[k].ratio(&b[k])?;
-    (a[..k].iter().zip(&b[..k]))
-        .all(|(x, y)| x.scaled(&s) == y.scaled(&t))
-        .then(|| {
-            let d = scaled(a, &s);
-            (s, t, d)
-        })
+/// **A positive denominator**: a positive integer times powers of the compiler's factors — each
+/// factor's place in [`Compiler::factors`] and its exponent, ascending and none zero.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Den {
+    pub(super) whole: BigInt,
+    pub(super) of: Vec<(usize, u64)>,
+}
+
+impl Den {
+    fn whole(whole: BigInt) -> Den {
+        Den { whole, of: vec![] }
+    }
+
+    fn times(&self, o: &Den) -> Den {
+        // An exponent is past `u64` after 64 squarings of a quotient.
+        let sum = |a: u64, b| a.checked_add(b).expect("an exponent that fits");
+        Den {
+            whole: &self.whole * &o.whole,
+            of: paired(&self.of, &o.of, sum),
+        }
+    }
+
+    /// What `self` has and `o` lacks, and what `o` has and `self` lacks: the first times `o` is
+    /// the least common multiple, and so is the second times `self`.
+    fn lacks(&self, o: &Den) -> (Den, Den) {
+        let both = self.whole.gcd(&o.whole);
+        let left = |x: &Den, y: &Den| Den {
+            whole: &x.whole / &both,
+            of: paired(&x.of, &y.of, u64::saturating_sub),
+        };
+        (left(self, o), left(o, self))
+    }
+}
+
+/// Each factor either list has, with `f` of its two exponents where that is not zero.
+fn paired(
+    a: &[(usize, u64)],
+    b: &[(usize, u64)],
+    f: impl Fn(u64, u64) -> u64,
+) -> Vec<(usize, u64)> {
+    let (mut a, mut b) = (a.iter().peekable(), b.iter().peekable());
+    let mut out = vec![];
+    while let Some(k) = (a.peek().into_iter().chain(b.peek())).map(|x| x.0).min() {
+        let [x, y] = [&mut a, &mut b].map(|v| v.next_if(|x| x.0 == k).map_or(0, |x| x.1));
+        let e = f(x, y);
+        if e > 0 {
+            out.push((k, e));
+        }
+    }
+    out
 }
 
 fn scaled<N: Ring>(x: &El<N>, k: &BigInt) -> El<N> {
@@ -63,13 +99,17 @@ fn scaled<N: Ring>(x: &El<N>, k: &BigInt) -> El<N> {
 
 pub(super) struct Compiler<N: Ring = BigInt> {
     pub(super) tower: Tower<N>,
-    memo: HashMap<*const Held, Frac<N>>,
+    /// What denominators are made of: positive elements, no integer dividing one whole, none there
+    /// twice.
+    pub(super) factors: Vec<El<N>>,
+    pub(super) memo: HashMap<*const Held, Frac<N>>,
 }
 
 impl<N: Ring> Default for Compiler<N> {
     fn default() -> Self {
         Compiler {
             tower: Tower::default(),
+            factors: vec![],
             memo: HashMap::new(),
         }
     }
@@ -81,9 +121,9 @@ impl<N: Ring> Compiler<N> {
         if let Some(f) = self.memo.get(&key) {
             return f.clone();
         }
-        let f = match &e.0.node {
-            Node::Rat(r) => (vec![N::of(r.numer())], vec![N::of(r.denom())]),
-            Node::Cos(angle) => (vec![N::two_cos(*angle)], vec![N::of(&2.into())]),
+        let (n, d) = match &e.0.node {
+            Node::Rat(r) => (vec![N::of(r.numer())], Den::whole(r.denom().clone())),
+            Node::Cos(angle) => (vec![N::two_cos(*angle)], Den::whole(2.into())),
             Node::Add(a, b) | Node::Sub(a, b) => {
                 let ((an, ad), (bn, bd)) = (self.frac(a), self.frac(b));
                 let op = if matches!(&e.0.node, Node::Add(..)) {
@@ -91,33 +131,37 @@ impl<N: Ring> Compiler<N> {
                 } else {
                     sub
                 };
-                if same(&ad, &bd) {
-                    (op(&an, &bn), ad)
-                } else if let Some((s, t, d)) = common_multiple(&ad, &bd) {
-                    (op(&scaled(&an, &s), &scaled(&bn, &t)), d)
-                } else {
-                    let t = &self.tower;
-                    (op(&t.mul(&an, &bd), &t.mul(&bn, &ad)), t.mul(&ad, &bd))
-                }
+                let (for_b, for_a) = ad.lacks(&bd);
+                let (an, bn) = (self.times(&an, &for_a), self.times(&bn, &for_b));
+                (op(&an, &bn), ad.times(&for_a))
             }
             Node::Mul(a, b) => {
                 let ((an, ad), (bn, bd)) = (self.frac(a), self.frac(b));
-                (self.tower.mul(&an, &bn), self.tower.mul(&ad, &bd))
+                (self.tower.mul(&an, &bn), ad.times(&bd))
             }
             Node::Div(a, b) => {
                 let ((an, ad), (bn, bd)) = (self.frac(a), self.frac(b));
-                let (n, d) = (self.tower.mul(&an, &bd), self.tower.mul(&ad, &bn));
+                let (down, up) = ad.lacks(&bd);
+                let n = self.times(&an, &up);
                 // The divisor is not zero (`NumDef::div`); its sign is the new denominator's.
-                if self.tower.sign(&bn) == Orient::Negative {
-                    (neg(&n), neg(&d))
+                let (n, by) = if self.tower.sign(&bn) == Orient::Negative {
+                    (neg(&n), neg(&bn))
                 } else {
-                    (n, d)
-                }
+                    (n, bn)
+                };
+                (n, down.times(&self.den(&by)))
             }
             Node::Sqrt(a) => {
-                let (an, ad) = self.frac(a);
-                let r = self.tower.mul(&an, &ad);
-                (self.tower.root(r), ad)
+                let (n, d) = self.frac(a);
+                let odd = |&(k, e): &(usize, u64)| (e % 2 == 1).then_some((k, 1));
+                let under = Den {
+                    whole: d.whole.clone(),
+                    of: d.of.iter().filter_map(odd).collect(),
+                };
+                let r = self.times(&n, &under);
+                let half = d.of.iter().map(|&(k, e)| (k, e.div_ceil(2)));
+                let of = half.collect();
+                (self.tower.root(r), Den { of, ..d })
             }
             Node::Root { coeffs, index, at } => {
                 // The storey takes a polynomial of degree two at least in value.
@@ -132,36 +176,101 @@ impl<N: Ring> Compiler<N> {
                 }
                 monic.reverse();
                 let at = (at.0.0.clone(), at.1.0.clone());
-                (self.tower.real_root(monic, *index, poly, at), lead)
+                let y = self.tower.real_root(monic, *index, poly, at);
+                (y, self.den(&lead))
             }
         };
+        let f = (n, self.folded(d));
         self.memo.insert(key, f.clone());
         f
     }
-}
 
-impl<N: Ring> Compiler<N> {
+    /// A positive element as a denominator: the integer that divides it, and the rest a factor.
+    fn den(&mut self, x: &El<N>) -> Den {
+        let whole = x.iter().fold(BigInt::zero(), |g, c| c.common(&g));
+        let mut rest = x.clone();
+        if !whole.is_one() {
+            rest.iter_mut().for_each(|c| c.shrink(&whole));
+        }
+        if same(&rest, &[N::unit()]) {
+            return Den::whole(whole);
+        }
+        let k = (self.factors.iter().position(|f| same(f, &rest))).unwrap_or_else(|| {
+            self.factors.push(rest);
+            self.factors.len() - 1
+        });
+        Den {
+            whole,
+            of: vec![(k, 1)],
+        }
+    }
+
+    /// `d` with no radical in it twice: `(√r)²` is `r`. A length divided by twice and the sum of
+    /// squares it is the root of are then one factor. The radicand is of storeys below the
+    /// radical's, so the folding ends.
+    fn folded(&mut self, mut d: Den) -> Den {
+        let twice = |c: &Self, &(k, e): &(usize, u64)| {
+            (e > 1).then(|| c.tower.radicand(&c.factors[k])).flatten()
+        };
+        while let Some((i, r)) =
+            (d.of.iter().enumerate().rev()).find_map(|(i, x)| Some((i, twice(self, x)?)))
+        {
+            let (k, e) = d.of.remove(i);
+            let r = self.den(&r);
+            let once = Den {
+                whole: BigInt::one(),
+                of: (e % 2 == 1).then_some((k, 1)).into_iter().collect(),
+            };
+            let half = Den {
+                whole: Pow::pow(&r.whole, e / 2),
+                of: r.of.iter().map(|&(k, one)| (k, one * (e / 2))).collect(),
+            };
+            d = d.times(&once).times(&half);
+        }
+        d
+    }
+
+    /// `d·x`: one factor after another into `x`, which is short oftener than their product is.
+    pub(super) fn times(&self, x: &El<N>, d: &Den) -> El<N> {
+        let whole = if d.whole.is_one() {
+            x.clone()
+        } else {
+            scaled(x, &d.whole)
+        };
+        (d.of.iter()).fold(whole, |x, &(k, e)| match e {
+            1 => self.tower.mul(&x, &self.factors[k]),
+            _ => self.tower.mul(&x, &self.power(k, e)),
+        })
+    }
+
+    /// Factor `k` to the power `e`, one at least.
+    fn power(&self, k: usize, e: u64) -> El<N> {
+        if e == 1 {
+            return self.factors[k].clone();
+        }
+        let half = self.power(k, e / 2);
+        let even = self.tower.mul(&half, &half);
+        if e % 2 == 1 {
+            self.tower.mul(&even, &self.factors[k])
+        } else {
+            even
+        }
+    }
+
     /// **`Σ coeffs[i]·xⁱ` as a polynomial over this tower**, scaled by a positive element so its
-    /// coefficients are elements: denominators cleared, the leading coefficients whose value is
-    /// zero dropped, the leading coefficient made positive (the roots and their order are those
-    /// of the stated polynomial), the integer content divided out. Empty for the zero polynomial.
+    /// coefficients are elements: stood on the least common multiple of its denominators, the
+    /// leading coefficients whose value is zero dropped, the leading coefficient made positive (the
+    /// roots and their order are those of the stated polynomial), the integer content divided out.
+    /// Empty for the zero polynomial.
     pub(super) fn poly(&mut self, coeffs: &[NumDef]) -> Poly<N> {
         let fracs: Vec<Frac<N>> = coeffs.iter().map(|c| self.frac(c)).collect();
+        let all = (fracs.iter()).fold(Den::whole(BigInt::one()), |all, (_, d)| {
+            d.lacks(&all).0.times(&all)
+        });
+        let poly = (fracs.iter())
+            .map(|(n, d)| self.times(n, &all.lacks(d).0))
+            .collect();
         let t = &self.tower;
-        // Aᵢ = nᵢ·Π_{j≠i} dⱼ, as the products of the denominators before and after `i`. Not over
-        // their `common_multiple`: on the cylinder pairs' corpus that saves the best row about 1%
-        // and costs the worst 12%.
-        let one: El<N> = vec![N::unit()];
-        let mut after = vec![one.clone(); fracs.len()];
-        for i in (1..fracs.len()).rev() {
-            after[i - 1] = t.mul(&after[i], &fracs[i].1);
-        }
-        let mut before = one;
-        let mut poly = Vec::with_capacity(fracs.len());
-        for ((n, d), rest) in fracs.iter().zip(&after) {
-            poly.push(t.mul(&t.mul(n, &before), rest));
-            before = t.mul(&before, d);
-        }
         let mut poly = ptrim(t, poly);
         if poly.last().is_some_and(|c| t.sign(c) == Orient::Negative) {
             poly = poly.iter().map(|c| neg(c)).collect();

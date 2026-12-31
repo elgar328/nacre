@@ -325,20 +325,9 @@ fn a_part_of_a_turn_may_be_past_any_width() {
 }
 
 #[test]
-fn a_ratio_is_rational_or_none() {
-    let (c, s) = cos_sin(123, 10);
-    let of = |a: &Int, b: &Int| a.ratio(b).map(|(s, t)| (s.to_i64(), t.to_i64()));
+fn a_content_divides_every_coefficient() {
+    let c = cos_sin(123, 10).0;
     let six = c.scaled(&6.into());
-    assert_eq!(of(&six, &c.scaled(&4.into())), Some((Some(2), Some(3))));
-    assert_eq!(of(&six, &c.neg()), Some((Some(1), Some(-6))));
-    assert_eq!(of(&int(-6), &int(4)), Some((Some(2), Some(-3))));
-    assert_eq!(of(&c, &s), None);
-    assert_eq!(of(&c, &plus(&c, &int(1))), None);
-    // One number's terms are the first of the other's.
-    let (few, many) = (cos_sin(4, 1).0, plus(&cos_sin(4, 1).0, &cos_sin(3, 2).0));
-    assert_eq!(of(&few, &many), None);
-    assert_eq!(of(&many, &few), None);
-    assert_eq!(of(&c, &int(2)), None);
     assert_eq!(six.content(), 6.into());
     assert_eq!(six.over(&6.into()), c);
 }

@@ -423,26 +423,6 @@ impl Int {
         spread(sum)
     }
 
-    /// **The rational ratio of two numbers that are not zero**: `(s, t)`, integers without a common
-    /// factor and `s > 0`, with `s·self = t·o`. `None` where the ratio is not rational.
-    pub fn ratio(&self, o: &Int) -> Option<(BigInt, BigInt)> {
-        let of = |a: &BigInt, b: &BigInt| {
-            let g = a.gcd(b);
-            let (s, t) = (b / &g, a / &g);
-            if s.is_negative() { (-s, -t) } else { (s, t) }
-        };
-        match (&self.0, &o.0) {
-            (Form::Whole(a), Form::Whole(b)) => Some(of(a, b)),
-            (Form::Turned(a), Form::Turned(b)) if a.len() == b.len() => {
-                let (s, t) = of(a.values().next()?, b.values().next()?);
-                (a.iter().zip(b))
-                    .all(|((i, x), (j, y))| i == j && x * &s == y * &t)
-                    .then_some((s, t))
-            }
-            _ => None,
-        }
-    }
-
     /// The value at `prec` bits with the error it carries. The error is relative to the terms and
     /// not to their sum.
     pub fn hp(&self, prec: usize) -> HpBounded {

@@ -1,7 +1,7 @@
 //! Gates for [`NumDef`]: what its constructors fold and refuse, and its sign against values known
 //! by construction, against [`QuadVal`], and against an interval realization where that decides.
 
-use super::compile::{Compiler, common_multiple};
+use super::compile::{Compiler, exact_sign};
 use super::*;
 use crate::HpBounded;
 use core::cmp::Ordering;
@@ -273,57 +273,172 @@ fn a_shared_expression_is_compiled_once() {
     );
 }
 
-/// **A sum of two fractions stands on the least common multiple of their denominators** where
-/// those differ by a rational factor, and on their product elsewhere; either way the denominator
-/// is positive.
-#[test]
-fn a_sum_stands_on_the_least_common_multiple() {
-    let big = |v: &[i64]| v.iter().map(|&c| BigInt::from(c)).collect::<Vec<_>>();
-    let s2 = root(&int(2));
-    let over = |n: i128, x: &NumDef| quot(&int(1), &int(n).mul(x));
-    // √2 itself, 1 + √2, and 2 − √2, whose last coefficient is negative.
-    let (up, down) = (int(1).add(&s2), int(2).sub(&s2));
-    let cases = [
-        (over(6, &up), over(4, &up), big(&[12, 12]), 5, 1),
-        (over(6, &down), over(4, &down), big(&[24, -12]), 5, 1),
-        (over(6, &s2), over(4, &s2), big(&[0, 12]), 5, 1),
-        // One a whole multiple of the other.
-        (over(3, &up), over(1, &up), big(&[3, 3]), 4, 2),
-        // (6 + 6√2)(4 + 8√2) = 120 + 72√2: not proportional.
-        (
-            over(6, &up),
-            quot(&int(1), &int(4).add(&int(8).mul(&s2))),
-            big(&[120, 72]),
-            10,
-            2,
-        ),
-    ];
-    for (a, b, want, sum, difference) in cases {
-        for (e, lead) in [(a.add(&b), sum), (a.sub(&b), difference)] {
-            let mut c = Compiler::<BigInt>::default();
-            let (n, d) = c.frac(&e);
-            assert!(tower::same(&d, &want), "{e:?}: {d:?}");
-            assert_eq!(c.tower.sign(&d), Orient::Positive, "{e:?}");
-            assert_eq!(n[0].magnitude(), &(lead as u32).into(), "{e:?}: {n:?}");
-            assert_eq!(Some(e.sign()), interval_sign(&e), "{e:?}");
+/// What `e`'s denominator is made of — the integer, and each factor with its exponent — once its
+/// value has been held to an interval realization and the denominator found positive.
+fn stands_on(e: &NumDef) -> (u64, Vec<(Vec<i64>, u64)>) {
+    // The value beside a rational on each side of it, compiled and realized.
+    let near = crate::bigfloat_to_f64(&realize(e, 256).expect("a value").value);
+    let steps = near.expect("a value a double holds") * (1i64 << 40) as f64;
+    let (near, gap) = (frac(steps.round() as i128, 1 << 40), frac(1, 1 << 40));
+    for by in [&near, &near.add(&gap), &near.sub(&gap)] {
+        let at = e.sub(by);
+        if let Some(want) = interval_sign(&at) {
+            assert_eq!(exact_sign::<BigInt>(&at), want, "{e:?}");
         }
     }
-    // Rational denominators under two radicals: √2/6 + √3/4 is (2√2 + 3√3)/12.
-    let e = quot(&s2, &int(6)).add(&quot(&root(&int(3)), &int(4)));
-    let (n, d) = Compiler::<BigInt>::default().frac(&e);
-    assert!(tower::same(&d, &big(&[12])) && tower::same(&n, &big(&[0, 2, 3, 0])));
+    let mut c = Compiler::<BigInt>::default();
+    let d = c.frac(e).1;
+    let small = |x: &BigInt| i64::try_from(x).expect("a small coefficient");
+    let factor = |k: usize| {
+        let mut x: Vec<i64> = c.factors[k].iter().map(small).collect();
+        while x.last() == Some(&0) {
+            x.pop();
+        }
+        assert_eq!(c.tower.sign(&c.factors[k]), Orient::Positive, "{e:?}");
+        x
+    };
+    assert!(d.of.is_sorted_by(|a, b| a.0 < b.0), "{d:?}");
+    let of = d.of.iter().map(|&(k, e)| (factor(k), e)).collect();
+    (d.whole.try_into().expect("a small integer"), of)
+}
 
-    // The ratio is the elements', whatever storey each was written at.
-    let lcm = |a: &[i64], b: &[i64]| common_multiple(&big(a), &big(b));
-    let twelve = lcm(&[6, 0], &[4]).expect("two integers");
-    assert_eq!((twelve.0, twelve.1), (2.into(), 3.into()));
-    assert!(tower::same(&twelve.2, &big(&[12])));
-    assert!(lcm(&[6], &[4, 1]).is_none() && lcm(&[1, 2], &[2, 2]).is_none());
-    // Every coefficient is held to the ratio, one between the first and the last included.
-    assert!(lcm(&[1, 2, 0, 3], &[2, 3, 0, 6]).is_none());
-    let threes = lcm(&[2, 4, 0, 6], &[3, 6, 0, 9]).expect("two and three times one element");
-    assert_eq!((threes.0, threes.1), (3.into(), 2.into()));
-    assert!(tower::same(&threes.2, &big(&[6, 12, 0, 18])));
+/// **A denominator is multiplied by nothing it has already**: a sum stands on the least common
+/// multiple of two lists, a product adds exponents, a quotient drops what both parts have, and a
+/// radical takes out of the radicand what is squared.
+#[test]
+fn a_denominator_is_a_list_of_factors() {
+    let s2 = root(&int(2));
+    let one = int(1);
+    let over = |n: i128, x: &NumDef| quot(&one, &int(n).mul(x));
+    let (u, v, w) = (
+        one.add(&s2),
+        one.add(&int(2).mul(&s2)),
+        one.add(&int(3).mul(&s2)),
+    );
+    let down = int(2).sub(&s2);
+    let (iu, iv, iw) = (over(1, &u), over(1, &v), over(1, &w));
+    let square = iu.mul(&iu);
+    let lists = |of: &[(&[i64], u64)]| -> Vec<(Vec<i64>, u64)> {
+        of.iter().map(|(x, e)| (x.to_vec(), *e)).collect()
+    };
+    // The elements over 1 and √2.
+    let [cu, cv, cw, cdown]: [&[i64]; 4] = [&[1, 1], &[1, 2], &[1, 3], &[2, -1]];
+    let cases = [
+        // One element at two integers, √2 itself and one whose last coefficient is negative.
+        (over(6, &u).add(&over(4, &u)), 12, lists(&[(cu, 1)])),
+        (
+            over(6, &down).sub(&over(4, &down)),
+            12,
+            lists(&[(cdown, 1)]),
+        ),
+        (over(6, &s2).add(&over(4, &s2)), 12, lists(&[(&[0, 1], 1)])),
+        (over(3, &u).sub(&iu), 3, lists(&[(cu, 1)])),
+        // Two elements that are not proportional share the integer.
+        (
+            over(6, &u).add(&over(4, &v)),
+            12,
+            lists(&[(cu, 1), (cv, 1)]),
+        ),
+        // Powers and products of one element.
+        (square.add(&iu), 1, lists(&[(cu, 2)])),
+        (iu.sub(&square.mul(&iu)), 1, lists(&[(cu, 3)])),
+        (
+            iu.mul(&iv).add(&iv.mul(&iw)),
+            1,
+            lists(&[(cu, 1), (cv, 1), (cw, 1)]),
+        ),
+        // A quotient: v goes from both, w comes up, and the divisor's numerator goes down.
+        (quot(&iu.mul(&iv), &iv.mul(&iw)), 1, lists(&[(cu, 1)])),
+        (quot(&iu, &quot(&v, &u)), 1, lists(&[(cv, 1)])),
+        (
+            quot(&iv, &one.sub(&s2)),
+            1,
+            lists(&[(cv, 1), (&[-1, 1], 1)]),
+        ),
+        // A radical takes a pair out whole, and of an odd power leaves one inside.
+        (root(&int(3).mul(&square)), 1, lists(&[(cu, 1)])),
+        (root(&int(3).mul(&square).mul(&iu)), 1, lists(&[(cu, 2)])),
+        (root(&over(6, &u)), 6, lists(&[(cu, 1)])),
+        // √2/6 + √3/4.
+        (
+            quot(&s2, &int(6)).add(&quot(&root(&int(3)), &int(4))),
+            12,
+            vec![],
+        ),
+    ];
+    for (e, whole, of) in cases {
+        assert_eq!(stands_on(&e), (whole, of), "{e:?}");
+    }
+}
+
+/// **The square of a radical in a denominator is its radicand**, however the product that made it
+/// was grouped and however deep.
+#[test]
+fn a_radical_squared_in_a_denominator_is_its_radicand() {
+    let one = int(1);
+    // (a/ℓ)² + 1/ℓ² for ℓ = √(a² + 5), a = 1 + √2: ℓ² = 8 + 2√2.
+    let a = one.add(&root(&int(2)));
+    let square = a.mul(&a).add(&int(5));
+    let unit = quot(&a, &root(&square));
+    let e = unit.mul(&unit).add(&quot(&one, &square));
+    assert_eq!(stands_on(&e), (2, vec![(vec![4, 1], 1)]));
+    // An odd power leaves the radical once.
+    let e = quot(&unit.mul(&unit), &root(&square));
+    assert_eq!(
+        stands_on(&e),
+        (2, vec![(vec![0, 0, 1], 1), (vec![4, 1], 1)])
+    );
+    // √√2 twice is √2, which is then there twice.
+    let s = quot(&one, &root(&int(2)));
+    let q = quot(&one, &root(&root(&int(2))));
+    for e in [s.mul(&q).mul(&q), s.mul(&q.mul(&q))] {
+        assert_eq!(stands_on(&e), (2, vec![]), "{e:?}");
+    }
+    // Two radicals over √2: folded, they leave it there three times and four.
+    let r = quot(&one, &root(&int(3).mul(&root(&int(2)))));
+    let (qr, all) = (q.mul(&r), s.mul(&q).mul(&r));
+    assert_eq!(stands_on(&all.mul(&qr)), (6, vec![(vec![0, 1], 1)]));
+    assert_eq!(stands_on(&all.mul(&all)), (12, vec![]));
+    // The same over 1 + √2, which is no integer: √u is there four times, and u twice.
+    let u = one.add(&root(&int(2)));
+    let v = root(&root(&u));
+    let all = quot(&one, &root(&u)).mul(&quot(&one, &v));
+    let all = all.mul(&quot(&one, &root(&int(3).mul(&root(&u)))));
+    assert_eq!(stands_on(&all.mul(&all)), (3, vec![(vec![1, 1], 2)]));
+}
+
+/// The coefficients of a polynomial stand on one least common multiple.
+#[test]
+fn a_polynomial_stands_on_the_least_common_multiple() {
+    let u = int(1).add(&root(&int(2)));
+    let iu = quot(&int(1), &u);
+    let mut c = Compiler::<BigInt>::default();
+    let poly = c.poly(&[iu.clone(), iu.mul(&iu), int(1), int(1)]);
+    // (1 + √2)² = 3 + 2√2.
+    let want: [&[i64]; 4] = [&[1, 1], &[1], &[3, 2], &[3, 2]];
+    assert_eq!(poly.len(), 4);
+    for (x, want) in poly.iter().zip(want) {
+        let want: Vec<BigInt> = want.iter().map(|&c| c.into()).collect();
+        assert!(tower::same(x, &want), "{poly:?}");
+    }
+}
+
+/// `1/(1 + √2)` squared `n` times.
+fn squared(n: u32) -> NumDef {
+    let x = quot(&int(1), &int(1).add(&root(&int(2))));
+    (0..n).fold(x, |x, _| x.mul(&x))
+}
+
+#[test]
+fn an_exponent_is_as_wide_as_the_powers_that_are_written() {
+    let mut c = Compiler::<BigInt>::default();
+    assert_eq!(c.frac(&squared(40)).1.of, [(0, 1 << 40)]);
+}
+
+#[test]
+#[should_panic(expected = "an exponent that fits")]
+fn an_exponent_past_its_width_is_named() {
+    Compiler::<BigInt>::default().frac(&squared(64));
 }
 
 /// Two questions whose digests agree are still two questions.

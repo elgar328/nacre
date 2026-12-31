@@ -7,7 +7,7 @@ use crate::turn::Int;
 use crate::{Angle, HpBounded, Orient, big_orient};
 use num_bigint::BigInt;
 use num_integer::Integer;
-use num_traits::{One, Signed, Zero};
+use num_traits::{One, Zero};
 
 pub(crate) trait Ring: Clone + PartialEq {
     /// May a number hold a turn? Products of such numbers are large, so a sign over them is asked
@@ -31,9 +31,6 @@ pub(crate) trait Ring: Clone + PartialEq {
     fn common(&self, g: &BigInt) -> BigInt;
     /// Divided by an integer that divides it.
     fn shrink(&mut self, k: &BigInt);
-    /// The rational ratio of two numbers that are not zero: `(s, t)` without a common factor and
-    /// `s > 0`, with `s·self = t·o`.
-    fn ratio(&self, o: &Self) -> Option<(BigInt, BigInt)>;
     /// The value at `prec` bits with the error it carries.
     fn hp(&self, prec: usize) -> HpBounded;
 }
@@ -81,11 +78,6 @@ impl Ring for BigInt {
     }
     fn shrink(&mut self, k: &BigInt) {
         *self /= k;
-    }
-    fn ratio(&self, o: &Self) -> Option<(BigInt, BigInt)> {
-        let g = self.gcd(o);
-        let (s, t) = (o / &g, self / &g);
-        Some(if s.is_negative() { (-s, -t) } else { (s, t) })
     }
     fn hp(&self, prec: usize) -> HpBounded {
         HpBounded::of_bigint(self, prec)
@@ -135,9 +127,6 @@ impl Ring for Int {
     }
     fn shrink(&mut self, k: &BigInt) {
         *self = self.over(k);
-    }
-    fn ratio(&self, o: &Self) -> Option<(BigInt, BigInt)> {
-        Int::ratio(self, o)
     }
     fn hp(&self, prec: usize) -> HpBounded {
         Int::hp(self, prec)
