@@ -420,6 +420,9 @@ debug 만이고 답은 맞다(「가지 말 것」 «도달 가능한 실패를 
 `validate` 가 `FaceMisoriented` 를 내고, 다음 불리언은 debug 에서 `planes/table.rs` 의 감김 단언에 멈추고 release 에서
 `WitnessNotRational` 로 거절한다. 넓이 벡터가 반올림뿐이라서로 보인다(고리가 정말 거꾸로인지는 재지 않았다).
 
+거의 같은 원통 둘도 이것을 낸다: 반지름 2 막대(높이 4)에서 중심이 `1.0000000001e-6`, 반지름이 `2.000001` 인 막대를 빼면 폭 10⁻¹⁶ 의 초승달이
+남고, 그 위아래 면이 `FaceMisoriented` 이고 메시는 `DegenerateRing` 이다. 같은 꼴에서 폭 10⁻¹⁵(12.3° 돌린 것)은 성하고, 정확히 접하면(중심 `1e-6`) 빈 몸이다.
+
 ### 무작위 모델의 디버그 빌드가 림 단면 단언에서 자주 운다
 
 `arrangement/sides.rs` 의 «an oblique section's class line crosses or misses a rim circle» — 막대·보어·쐐기를 돌리고 비스듬히
