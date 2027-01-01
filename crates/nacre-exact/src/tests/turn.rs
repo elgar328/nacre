@@ -331,3 +331,42 @@ fn a_content_divides_every_coefficient() {
     assert_eq!(six.content(), 6.into());
     assert_eq!(six.over(&6.into()), c);
 }
+
+/// Every way a product is gathered gives the one spelling of it: on a row of places and in a map,
+/// with sums that fit in a machine integer and sums that do not.
+#[test]
+fn a_product_is_one_number_whichever_way_it_is_gathered() {
+    let mut draw = Draw(4);
+    // (long row, wide coefficients)
+    let mut met = [[0; 2]; 2];
+    for round in 0..600 {
+        let whole = [360, 3600, 3_600_000, WHOLE_TURN, 7 * 11 * 360][round % 5];
+        let mut number = |n: u64| -> Terms {
+            let wide = BigInt::from(draw.next()).pow(1 + 4 * (round % 2) as u32);
+            (0..n)
+                .fold(int(0), |acc, _| {
+                    let turn = two_cos(part(draw.below(whole), whole));
+                    let c = BigInt::from(draw.below(19) as i64 - 9) * &wide + draw.below(3);
+                    plus(&acc, &turn.scaled(&c))
+                })
+                .into_terms()
+        };
+        let (a, b) = (number(1 + round as u64 % 7), number(3));
+        if a.is_empty() || b.is_empty() {
+            continue;
+        }
+        let circle = Circle::of(&a, &b).expect("narrow parts");
+        let sparse = circle.l > 16 * (a.len() * b.len()) as u64;
+        met[usize::from(sparse)][round % 2] += 1;
+        assert_eq!(circle.times(&a, &b), times_wide(&a, &b), "{a:?} × {b:?}");
+    }
+    assert!(met.iter().flatten().all(|&n| n > 20), "{met:?}");
+    // 32 products gathered at one place: under 2¹²⁷ in all, and past it.
+    for (bits, signed) in [(60u32, 1), (60, -1), (62, 1), (62, -1)] {
+        let wide: BigInt = (BigInt::one() << bits) - 1;
+        let full: Terms = (0..32).map(|i| (part(i, 64), wide.clone())).collect();
+        let other = full.iter().map(|(t, c)| (t.clone(), c * signed)).collect();
+        let circle = Circle::of(&full, &other).expect("narrow parts");
+        assert_eq!(circle.times(&full, &other), times_wide(&full, &other));
+    }
+}

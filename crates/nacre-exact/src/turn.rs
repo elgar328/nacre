@@ -29,6 +29,7 @@ use num_traits::{One, Signed, ToPrimitive, Zero};
 use std::cell::RefCell;
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
+use std::ops::{AddAssign, Mul};
 
 /// The primes a denominator may hold ([`takes`]).
 const PRIMES: [u8; 11] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31];
@@ -267,6 +268,103 @@ fn spread(sum: impl IntoIterator<Item = (Part, BigInt)>) -> Int {
     Int::of(terms)
 }
 
+/// The parts of two numbers as places on one circle: `t` is the `t·l`-th of `l` even steps, so a
+/// sum of two parts is a sum of integers, where a sum of fractions reduces each one.
+struct Circle {
+    l: u64,
+    primes: Vec<Prime>,
+}
+
+impl Circle {
+    /// The least circle that holds every part of both, where a sum of two places fits in a `u64`.
+    fn of(a: &Terms, b: &Terms) -> Option<Circle> {
+        let l = a.keys().chain(b.keys()).try_fold(1u64, |l, t| {
+            let Part::Fit(_, d) = t else { return None };
+            let d = u64::try_from(*d).ok()?;
+            (l / l.gcd(&d)).checked_mul(d).filter(|l| *l <= 1 << 62)
+        })?;
+        let primes = Prime::of(&Part::Fit(1, l.into()));
+        Some(Circle { l, primes })
+    }
+
+    fn places<C>(&self, terms: &Terms, c: impl Fn(&BigInt) -> C) -> Vec<(u64, C)> {
+        let place = |t: &Part| match t {
+            Part::Fit(n, d) => (n * (u128::from(self.l) / d)) as u64,
+            Part::Wide(_) => unreachable!("a circle is of narrow parts"),
+        };
+        terms.iter().map(|(t, x)| (place(t), c(x))).collect()
+    }
+
+    /// The product with alike places gathered, not yet over the basis. `C` holds every sum of
+    /// products.
+    fn product<C>(&self, xs: &[(u64, C)], ys: &[(u64, C)]) -> HashMap<u64, BigInt>
+    where
+        C: Zero + Clone + AddAssign + Into<BigInt>,
+        for<'x> &'x C: Mul<&'x C, Output = C>,
+    {
+        let all =
+            (xs.iter()).flat_map(|(i, x)| ys.iter().map(move |(j, y)| ((i + j) % self.l, x * y)));
+        let met = |(i, c): (u64, C)| (!c.is_zero()).then(|| (i, c.into()));
+        // A row of every place where it is not much longer than the sum is.
+        if self.l <= 16 * (xs.len() * ys.len()) as u64 {
+            let mut row = vec![C::zero(); self.l as usize];
+            all.for_each(|(i, c)| row[i as usize] += c);
+            return (0..).zip(row).filter_map(met).collect();
+        }
+        let mut sum: HashMap<u64, C> = HashMap::new();
+        all.for_each(|(i, c)| *sum.entry(i).or_insert_with(C::zero) += c);
+        sum.into_iter().filter_map(met).collect()
+    }
+
+    /// The sum over the basis: each prime in turn writes its last digits out.
+    fn number(&self, mut sum: HashMap<u64, BigInt>) -> Int {
+        for prime in &self.primes {
+            let step = self.l / u64::from(prime.p);
+            let last = |i: &u64| prime.last_digit(&Part::Fit((*i).into(), self.l.into()));
+            let out: Vec<u64> = sum.keys().copied().filter(last).collect();
+            for i in out {
+                let Some(c) = sum.remove(&i) else { continue };
+                for k in 1..u64::from(prime.p) {
+                    *sum.entry((i + k * step) % self.l).or_default() -= &c;
+                }
+            }
+        }
+        let part = |i: u64| {
+            let g = i.gcd(&self.l);
+            Part::Fit((i / g).into(), (self.l / g).into())
+        };
+        let met = sum.into_iter().filter(|(_, c)| !c.is_zero());
+        Int::of(met.map(|(i, c)| (part(i), c)).collect())
+    }
+
+    fn times(&self, a: &Terms, b: &Terms) -> Int {
+        let bits = |t: &Terms| t.values().map(BigInt::bits).max().unwrap_or(0);
+        // A place gathers one product of each term of the shorter at most.
+        let many = a.len().min(b.len()).ilog2() as u64 + 1;
+        self.number(if bits(a) + bits(b) + many <= 127 {
+            let narrow = |t| self.places(t, |c| c.to_i128().expect("as few bits as counted"));
+            self.product(&narrow(a), &narrow(b))
+        } else {
+            self.product(
+                &self.places(a, BigInt::clone),
+                &self.places(b, BigInt::clone),
+            )
+        })
+    }
+}
+
+/// The product where no [`Circle`] holds the parts.
+fn times_wide(a: &Terms, b: &Terms) -> Int {
+    // Alike parts are gathered before they are written over the basis.
+    let mut sum: HashMap<Part, BigInt> = HashMap::new();
+    for (t, x) in a {
+        for (u, y) in b {
+            *sum.entry(t.plus(u)).or_default() += x * y;
+        }
+    }
+    spread(sum)
+}
+
 /// **An integer, or a sum of integer multiples of turns** — see the module.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Int(Form);
@@ -413,14 +511,10 @@ impl Int {
             (_, Form::Whole(k)) => return self.scaled(k),
             (Form::Turned(a), Form::Turned(b)) => (a, b),
         };
-        // Alike parts are gathered before they are written over the basis.
-        let mut sum: HashMap<Part, BigInt> = HashMap::new();
-        for (t, x) in a {
-            for (u, y) in b {
-                *sum.entry(t.plus(u)).or_default() += x * y;
-            }
+        match Circle::of(a, b) {
+            Some(circle) => circle.times(a, b),
+            None => times_wide(a, b),
         }
-        spread(sum)
     }
 
     /// The value at `prec` bits with the error it carries. The error is relative to the terms and

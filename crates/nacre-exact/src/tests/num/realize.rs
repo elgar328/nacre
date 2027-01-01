@@ -369,23 +369,14 @@ fn a_root_narrowed_by_intervals_is_the_root() {
 }
 
 #[test]
-fn intervals_do_not_narrow_a_root_of_higher_multiplicity() {
-    // (x² − c)² has one sign beside its root, and (x² − c)³ is too flat there to show its two.
-    let of = |c: &NumDef, times: usize| {
-        let mut coeffs = vec![int(1)];
-        for _ in 0..times {
-            let mut next = vec![int(0); coeffs.len() + 2];
-            for (i, k) in coeffs.iter().enumerate() {
-                next[i] = next[i].sub(&k.mul(c));
-                next[i + 2] = next[i + 2].add(k);
-            }
-            coeffs = next;
-        }
-        NumDef::root_of(&coeffs, 1).expect("the upper root")
-    };
-    for (deg, times, near_first) in [(36, 2, true), (34, 2, false), (33, 3, true)] {
-        let c = two_cos(deg);
-        let x = of(&c, times);
+fn a_root_beside_another_is_narrowed_by_the_counts() {
+    // (x² − c)² − 2⁻⁴⁰⁰: the two upper roots are about 2⁻²⁰⁰ apart, which no interval of 128 bits
+    // tells from one root the polynomial has one sign beside.
+    for (deg, near_first) in [(36, true), (34, false)] {
+        let (c, gap) = (two_cos(deg), pow2(-200));
+        let free = c.mul(&c).sub(&gap.mul(&gap));
+        let coeffs = [free, int(0), int(-2).mul(&c), int(0), int(1)];
+        let x = NumDef::root_of(&coeffs, 3).expect("the uppermost root");
         let (coeffs, index, at) = stated(&x);
         let near = || assert!(near_root_of(coeffs, index, at, 128).is_none());
         // Whichever is asked first, the value is there for a reader that is owed it.
@@ -400,7 +391,8 @@ fn intervals_do_not_narrow_a_root_of_higher_multiplicity() {
         // A sign over it is asked of the tower, and no interval sends it to the exact counts.
         ROOTS_NARROWED.with(|n| n.set(0));
         assert_eq!(x.sub(&int(1)).sign(), crate::Orient::Positive);
-        assert_eq!(x.mul(&x).cmp_value(&c), Ordering::Equal);
+        assert_eq!(x.mul(&x).cmp_value(&c), Ordering::Greater);
+        assert_eq!(x.mul(&x).cmp_value(&c.add(&gap)), Ordering::Equal);
         assert_eq!(ROOTS_NARROWED.with(core::cell::Cell::get), 0);
     }
 }
@@ -490,7 +482,7 @@ fn a_polynomials_root_is_realized_on_both_sides() {
         nth(&[-2, 0, 0, 1], 0),
         nth(&[-5, 0, 0, 0, 1], 0),
         nth(&[-5, 0, 0, 0, 1], 1),
-        // 8x⁴ − 8x² + 1, and a root of even multiplicity: (x² − 2)².
+        // 8x⁴ − 8x² + 1, and a root the polynomial has twice: (x² − 2)².
         nth(&[1, 0, -8, 0, 8], 2),
         nth(&[4, 0, -4, 0, 1], 0),
         nth(&[4, 0, -4, 0, 1], 1),
@@ -503,7 +495,7 @@ fn a_polynomials_root_is_realized_on_both_sides() {
         is_relatively_narrow(x, 128);
         is_relatively_narrow(x, 700);
     }
-    // ∛2 and the root of even multiplicity, by their known values.
+    // ∛2 and the repeated root, by their known values.
     assert_eq!(roots[0].nearest_f64(), Some(1.259_921_049_894_873_2));
     assert_eq!(roots[5].nearest_f64(), Some(core::f64::consts::SQRT_2));
     assert_eq!(roots[4].nearest_f64(), Some(-core::f64::consts::SQRT_2));

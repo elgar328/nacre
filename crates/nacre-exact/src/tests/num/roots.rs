@@ -392,12 +392,15 @@ fn the_roots_intervals_tell_apart_are_the_ones_that_are_counted() {
     }
 }
 
-/// A root of higher multiplicity off zero is told by the sequence and by nothing else, and simple
-/// roots ask it for nothing.
+/// A remainder sequence is for a root of higher multiplicity off zero, and simple roots ask for none:
+/// the sequence tells of the repeated root, and each root is stated by the factor it is a simple
+/// root of.
 #[test]
-fn a_remainder_sequence_is_for_a_root_of_higher_multiplicity() {
-    let (c, _) = cos_sin(50);
+fn a_repeated_root_is_a_root_of_its_factor() {
+    let (c, s) = cos_sin(50);
     let i = |v| num(v, 1);
+    let twice = |x: &NumDef, n| vec![x.clone(); n];
+    let e = s.add(&i(1)).sqrt().expect("a length");
     for (roots, distinct, sequences, leaf) in [
         (vec![c.clone(), c.neg(), i(2)], 3, 0, 0),
         (vec![i(0), i(0), c.clone()], 2, 0, 1),
@@ -405,6 +408,17 @@ fn a_remainder_sequence_is_for_a_root_of_higher_multiplicity() {
         (vec![c.clone(), c.clone(), i(-2)], 2, 1, 0),
         (vec![num(1, 2), num(1, 2), c.clone()], 2, 1, 0),
         (vec![c.clone(), c.clone(), c.clone(), i(3)], 2, 1, 0),
+        (vec![c.clone(), c.clone(), s.clone(), i(3)], 3, 1, 0),
+        ([twice(&s, 2), twice(&c, 2)].concat(), 2, 1, 0),
+        ([twice(&e, 2), twice(&c, 2)].concat(), 2, 1, 0),
+        (twice(&c, 3), 1, 1, 0),
+        (twice(&s, 4), 1, 1, 0),
+        (
+            [twice(&s, 2), twice(&c, 3), twice(&i(2), 1)].concat(),
+            3,
+            1,
+            0,
+        ),
     ] {
         let p = with_roots(&c, &roots);
         SEQUENCES.set(0);
@@ -415,17 +429,57 @@ fn a_remainder_sequence_is_for_a_root_of_higher_multiplicity() {
             let one = Stated::<Int>::root(&p, k).expect("a root");
             assert!(one.same_statement(x), "{roots:?}: {k}");
             let same = |r: &&NumDef| r.cmp_value(x) == core::cmp::Ordering::Equal;
-            assert_eq!(
-                roots.iter().filter(same).count().min(1),
-                1,
-                "{roots:?}: {k}"
-            );
+            let times = roots.iter().filter(same).count();
+            assert!(times > 0, "{roots:?}: {k}");
+            // A quartic's repeated root, and every root beside one, is a quotient or a radical.
+            let quartic = roots.len() == 4 && distinct < 4;
+            assert!(!quartic || !matches!(x.0.node, Node::Root { .. }));
         }
         // A root the halving lands on is the leaf it is.
         let leaves = got.iter().filter(|x| x.as_rat().is_some()).count();
         assert!(leaves >= leaf, "{roots:?}: {leaves}");
         assert!(Stated::<Int>::root(&p, distinct).is_none(), "{roots:?}");
         assert!(got.windows(2).all(|w| w[0].cmp_value(&w[1]).is_lt()));
+    }
+}
+
+/// A repeated pair of complex roots is factored out and leaves the real ones, and a polynomial
+/// whose roots are only near each other is left whole.
+#[test]
+fn a_factor_is_for_a_repeated_root_and_for_no_near_one() {
+    let (c, _) = cos_sin(50);
+    let i = |v| num(v, 1);
+    // c·(x² + 1)²·(x − c).
+    let round = [i(1), i(0), i(1)];
+    let p = times(
+        &times(&round, &round),
+        &with_roots(&c, std::slice::from_ref(&c)),
+    );
+    let got = Stated::<Int>::roots(&p);
+    assert!(got.len() == 1 && got[0].cmp_value(&c).is_eq());
+    assert!(
+        Stated::<Int>::roots(
+            &times(&round, &round)
+                .iter()
+                .map(|x| x.mul(&c))
+                .collect::<Vec<_>>()
+        )
+        .is_empty()
+    );
+    // (x − c)²(x² + 2cx + 3c²) = x⁴ − 4c³x + 3c⁴, whose remainder by its slope is of degree one.
+    let cube = c.mul(&c).mul(&c);
+    let p = [i(3).mul(&cube).mul(&c), i(-4).mul(&cube), i(0), i(0), i(1)];
+    let got = Stated::<Int>::roots(&p);
+    assert!(got.len() == 1 && got[0].cmp_value(&c).is_eq());
+    assert!(!matches!(got[0].0.node, Node::Root { .. }));
+    let near = [c.clone(), c.add(&down(200, &i(1))), i(3), c.neg()];
+    let p = with_roots(&c, &near);
+    assert!(Stated::<Int>::new(&p).rooted().factors(&p).is_none());
+    SEQUENCES.set(0);
+    let got = Stated::<Int>::roots(&p);
+    assert_eq!((got.len(), SEQUENCES.get()), (4, 1));
+    for (x, k) in got.iter().zip([3, 0, 1, 2]) {
+        assert!(x.cmp_value(&near[k]).is_eq(), "{k}");
     }
 }
 

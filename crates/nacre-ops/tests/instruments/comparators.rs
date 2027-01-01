@@ -36,6 +36,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "rulings about an axis, then heights on one: exact signs of stated numbers",
     ),
     (
+        "nacre-exact/src/num/roots.rs",
+        1,
+        "roots of a polynomial's factors: exact signs of stated numbers",
+    ),
+    (
         "nacre-ops/src/arrangement/pair_contact.rs",
         3,
         "places on one piece of a curve, which its one reading always orders, and heights on one \

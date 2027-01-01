@@ -798,7 +798,9 @@ fn a_root_that_shows_itself_rational_is_a_leaf() {
     // Irrational roots are not: a radical at degree two, a root's statement past it.
     assert!(nth(&[-2, 0, 1], 1).same_statement(&root(&int(2))));
     assert!(is_root_node(&nth(&[-7, 0, 0, 216], 0)));
-    assert!(is_root_node(&nth(&[4, 0, -4, 0, 1], 0)));
+    assert!(is_root_node(&nth(&[1, 0, -8, 0, 8], 0)));
+    // (x² − 2)²: a repeated root is stated by the factor it is a simple root of.
+    assert!(nth(&[4, 0, -4, 0, 1], 0).same_statement(&root(&int(2)).neg()));
 }
 
 #[test]
@@ -1068,8 +1070,7 @@ fn all_the_roots_are_the_roots_one_by_one() {
     let r = roots_at_once(&ints_of(&[2, -3, 0, 1]));
     assert!(r.len() == 2 && is_leaf(&r[0], -2, 1) && is_leaf(&r[1], 1, 1));
     let r = roots_at_once(&ints_of(&[4, 0, -4, 0, 1]));
-    assert!(r.len() == 2 && r.iter().all(is_root_node));
-    assert!(equal(&r[0], &s2.neg()) && equal(&r[1], &s2));
+    assert!(r.len() == 2 && r[0].same_statement(&s2.neg()) && r[1].same_statement(&s2));
     let r = roots_at_once(&ints_of(&[0, 0, -1, 1]));
     assert!(r.len() == 2 && is_leaf(&r[0], 0, 1) && is_leaf(&r[1], 1, 1));
     // Rational roots no halving lands on are leaves, irrational ones statements.

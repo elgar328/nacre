@@ -25,9 +25,15 @@
 //! polynomial read as intervals ([`near_root`]), which finds nothing at such a root.
 //!
 //! **Where a number has turns in it, the roots are told apart by intervals first**
-//! ([`super::descartes`]): there the sequence is what a root costs, and it earns that only at a root
-//! of higher multiplicity, where intervals tell nothing and the sequence answers. Over whole
-//! numbers the sequence is cheap, and it is asked at once.
+//! ([`super::descartes`]): there the sequence is what a root costs. Over whole numbers the sequence
+//! is cheap, and it is asked at once. What intervals do not tell apart is a root of higher
+//! multiplicity, or a pair nearer each other than the intervals are narrow, and the sequence says
+//! which.
+//!
+//! **A repeated root is stated by a polynomial it is a simple root of** (`Rooted::factors`). That is for
+//! whoever reads the number after: an interval polynomial has one sign beside a root of even
+//! multiplicity, so nothing but the counts would narrow the root, and every question about it, one
+//! whose answer is not zero too, would be asked of them.
 
 use super::compile::Compiler;
 use super::descartes;
@@ -285,6 +291,44 @@ impl<'a, S: Storeys> Rooted<'a, S> {
         self.var(lo).saturating_sub(self.var(hi))
     }
 
+    /// **The polynomial as factors whose roots are simple** — for each multiplicity the monic
+    /// polynomial of the roots that have it, those with no root at all left out. `None` where every
+    /// root, a complex one too, is simple. `coeffs` states the polynomial. A quartic with a repeated root falls
+    /// into factors of degree two at most, so its roots are quotients and radicals.
+    fn factors(&self, coeffs: &[NumDef]) -> Option<Vec<Vec<NumDef>>> {
+        if self.seq.last()?.len() == 1 {
+            return None;
+        }
+        let p = monic(coeffs[..self.poly.len()].to_vec())?;
+        let slope = (1..).zip(&p[1..]).map(|(i, c)| leaf(i).mul(c)).collect();
+        // `held` has each root one time fewer than `p`. It is the last member of the sequence, whose
+        // members' degrees are known: no coefficient is asked again whether it is zero.
+        let (mut before, mut held) = (p.clone(), monic(slope)?);
+        for member in &self.seq[2..] {
+            let mut rest = divided(before, &held).1;
+            rest.truncate(member.len());
+            (before, held) = (held, monic(rest)?);
+        }
+        // `once` has each root once.
+        let mut once = divided(p, &held).0;
+        let mut out = vec![];
+        while once.len() > 1 {
+            // Every root of `held` is one of `once`.
+            let more = match (once.len(), held.len()) {
+                (2, 2..) => once.clone(),
+                (_, 1 | 2) => held.clone(),
+                _ => common(once.clone(), held.clone()),
+            };
+            let done = divided(once, &more).0;
+            if done.len() > 1 {
+                out.push(done);
+            }
+            held = divided(held, &more).0;
+            once = more;
+        }
+        Some(out)
+    }
+
     /// How many distinct real roots there are.
     pub(super) fn total(&self) -> usize {
         variations_inf(self.s, &self.seq, false)
@@ -535,50 +579,27 @@ impl<N: Ring> Stated<N> {
         })
     }
 
-    /// The distinct real roots ascending of a polynomial of degree three at least: all of them, or
-    /// the one at `index`.
-    fn isolated(&self, index: Option<usize>, rational: bool) -> Vec<(usize, Place)> {
-        let asked = |k: usize| index.is_none_or(|index| index == k);
-        if N::TURNS
-            && let Some(all) = self.near_places()
-        {
-            return (all.into_iter().enumerate())
-                .filter(|(k, _)| asked(*k))
-                .collect();
-        }
-        let rooted = self.rooted();
-        (0..rooted.total())
-            .filter(|&k| asked(k))
-            .filter_map(|k| Some((k, self.counted(&rooted, k, rational)?)))
-            .collect()
-    }
-
     /// [`NumDef::root_of`] over these integers.
     fn root(coeffs: &[NumDef], index: usize) -> Option<NumDef> {
         let stated = Self::new(coeffs);
-        match stated.degree()? {
-            0 => None,
-            1 => (index == 0).then(|| linear_root(coeffs)).flatten(),
-            2 => quadratic_roots(coeffs).into_iter().nth(index),
-            _ => stated.stated(coeffs, Some(index)).pop(),
+        let degree = stated.degree()?;
+        match low_roots(coeffs, degree) {
+            Some(all) => all.into_iter().nth(index),
+            None => stated.stated(coeffs, Some(index)).pop(),
         }
     }
 
     /// [`NumDef::real_roots`] over these integers.
     fn roots(coeffs: &[NumDef]) -> Vec<NumDef> {
         let stated = Self::new(coeffs);
-        match stated.degree() {
-            None | Some(0) => Vec::new(),
-            Some(1) => linear_root(coeffs).into_iter().collect(),
-            Some(2) => quadratic_roots(coeffs),
-            Some(_) => stated.stated(coeffs, None),
-        }
+        let low =
+            (stated.degree()).map_or_else(|| Some(vec![]), |degree| low_roots(coeffs, degree));
+        low.unwrap_or_else(|| stated.stated(coeffs, None))
     }
 
-    /// The roots [`Stated::isolated`] finds, each as the leaf it shows itself to be or as the root's
-    /// statement.
+    /// The distinct real roots ascending of a polynomial of degree three at least — all of them, or
+    /// the one at `index` — each as the leaf it shows itself to be or as the root's statement.
     fn stated(&self, coeffs: &[NumDef], index: Option<usize>) -> Vec<NumDef> {
-        let rational = coeffs.iter().all(|c| c.as_rat().is_some());
         let state = |(index, place)| match place {
             Place::Point(q) => NumDef::rat(crate::BigRat(q)),
             Place::Open(lo, hi) => NumDef::node(Node::Root {
@@ -587,8 +608,68 @@ impl<N: Ring> Stated<N> {
                 at: (crate::BigRat(lo), crate::BigRat(hi)),
             }),
         };
-        let places = self.isolated(index, rational);
-        places.into_iter().map(state).collect()
+        /// Each with its place in the list: all of them, or the one at `index`.
+        fn some<T>(all: Vec<T>, index: Option<usize>) -> impl Iterator<Item = (usize, T)> {
+            let asked = move |k: &usize| index.is_none_or(|index| index == *k);
+            all.into_iter().enumerate().filter(move |(k, _)| asked(k))
+        }
+        if N::TURNS
+            && let Some(all) = self.near_places()
+        {
+            return some(all, index).map(state).collect();
+        }
+        let rooted = self.rooted();
+        if let Some(factors) = rooted.factors(coeffs) {
+            let roots = |f: &Vec<_>| low_roots(f, f.len() - 1).unwrap_or_else(|| Self::roots(f));
+            let mut all: Vec<NumDef> = factors.iter().flat_map(roots).collect();
+            all.sort_by(NumDef::cmp_value);
+            return some(all, index).map(|(_, x)| x).collect();
+        }
+        let rational = coeffs.iter().all(|c| c.as_rat().is_some());
+        some((0..rooted.total()).collect(), index)
+            .filter_map(|(k, _)| Some((k, self.counted(&rooted, k, rational)?)))
+            .map(state)
+            .collect()
+    }
+}
+
+fn leaf(v: i64) -> NumDef {
+    NumDef::rat(crate::BigRat(Q::from_integer(v.into())))
+}
+
+/// `p` divided by its leading coefficient. `None` where that is zero, or there is none.
+fn monic(mut p: Vec<NumDef>) -> Option<Vec<NumDef>> {
+    let lead = p.pop()?;
+    let mut p: Vec<NumDef> = p.iter().map(|c| c.div(&lead)).collect::<Option<_>>()?;
+    p.push(leaf(1));
+    Some(p)
+}
+
+/// The quotient and the remainder of `a` by the monic `b`, no coefficient asked whether it is zero.
+fn divided(mut a: Vec<NumDef>, b: &[NumDef]) -> (Vec<NumDef>, Vec<NumDef>) {
+    let mut quotient = vec![];
+    while a.len() >= b.len()
+        && let Some(top) = a.pop()
+    {
+        let shift = a.len() + 1 - b.len();
+        for (i, c) in b[..b.len() - 1].iter().enumerate() {
+            a[shift + i] = a[shift + i].sub(&top.mul(c));
+        }
+        quotient.push(top);
+    }
+    quotient.reverse();
+    (quotient, a)
+}
+
+/// The monic greatest common divisor of two monic polynomials.
+fn common(a: Vec<NumDef>, b: Vec<NumDef>) -> Vec<NumDef> {
+    let mut rest = divided(a, &b).1;
+    while rest.last().is_some_and(|c| c.sign() == Orient::Zero) {
+        rest.pop();
+    }
+    match monic(rest) {
+        Some(rest) => common(b, rest),
+        None => b,
     }
 }
 
@@ -644,18 +725,20 @@ impl NumDef {
     /// it, and one of degree two its radicals, as [`NumDef::sqrt`] states them: the upper root of
     /// `x² − 2` is the statement `√2`, and a root that is zero is the leaf. Past degree two, a
     /// root that shows itself rational is the rational leaf: zero, a root the isolation lands on,
-    /// and — when every coefficient is a rational leaf — every rational root. Any other
-    /// root stays a root.
+    /// and — when every coefficient is a rational leaf — every rational root. Where a root is a
+    /// repeated one, the polynomial is first divided into factors whose roots are simple, and each
+    /// root is stated by its factor: both roots of `(x² − 2)²` are radicals. Any other root stays a
+    /// root.
     ///
     /// **Cost.** The sign of an expression over one root is cheap. One that mixes two
     /// independent roots is slow, and steeply slower as their degrees grow. So the coordinates of
     /// one point are stated over one root, each an expression in it, and not as a root apiece.
     /// Where a coefficient holds a cosine too, a value that mixes two quartic roots and is not
     /// zero but nearer it than `1e-140` can take minutes.
-    /// Finding a root that is simple is quick, whatever angles the coefficients hold. One of higher
-    /// multiplicity, or a pair nearer each other than about `1e-27`, is slow where they hold angles
-    /// that have little to do with each other, however few coefficients hold them: at degree four,
-    /// half a second for three angles and half a minute for five.
+    /// Finding a root is quick, whatever angles the coefficients hold, except for a pair of
+    /// different roots nearer each other than about `1e-27`: that is slow where the coefficients hold
+    /// angles that have little to do with each other, however few hold them. At degree four and
+    /// `1e-60` apart it is two seconds for two angles and eight for three.
     ///
     /// ```
     /// use nacre_exact::{NumDef, Rat};
@@ -710,6 +793,17 @@ impl NumDef {
     }
 }
 
+/// The distinct real roots ascending of a polynomial of this degree in value, where the arithmetic
+/// already states them: to degree two.
+fn low_roots(coeffs: &[NumDef], degree: usize) -> Option<Vec<NumDef>> {
+    match degree {
+        0 => Some(vec![]),
+        1 => Some(linear_root(coeffs).into_iter().collect()),
+        2 => Some(quadratic_roots(coeffs)),
+        _ => None,
+    }
+}
+
 /// The root of `c₁·x + c₀`: the quotient, which the arithmetic already states.
 fn linear_root(coeffs: &[NumDef]) -> Option<NumDef> {
     coeffs[0].neg().div(&coeffs[1])
@@ -729,7 +823,6 @@ fn linear_root(coeffs: &[NumDef]) -> Option<NumDef> {
 /// and `−c₁/c₂` is below zero exactly where `c₁` and `c₂` agree in sign.
 fn quadratic_roots(coeffs: &[NumDef]) -> Vec<NumDef> {
     let (c0, c1, c2) = (&coeffs[0], &coeffs[1], &coeffs[2]);
-    let leaf = |v: i64| NumDef::rat(crate::BigRat(Q::from_integer(v.into())));
     let (s1, s2) = (c1.sign(), c2.sign());
     let ascending = |below: Option<NumDef>, above: Option<NumDef>| -> Vec<NumDef> {
         let pair = if s1 == s2 {
