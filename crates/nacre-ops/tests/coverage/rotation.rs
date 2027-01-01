@@ -406,3 +406,43 @@ fn moving_a_consumed_solid_is_rejected() {
     .unwrap_err();
     assert_eq!(err, OpError::SolidNotLive);
 }
+
+/// **A wall almost along a rod's axis leaves the volume of one along it.** The rod is turned `360/7`°
+/// and the box by that angle written as a decimal, so the wall `x = 1` leans off the axis by `1e-6`
+/// to `1e-15` of a radian and meets the side in an ellipse up to `10¹⁵` long. What is cut is the
+/// segment of the circle of radius 2 beyond `x = 1`, within `|y| ≤ 3`, over the box's height 2.
+#[test]
+fn a_wall_almost_along_an_axis_is_measured_as_one_along_it() {
+    use nacre_exact::{Angle, Isometry, Rat, Rotation};
+    let turn = |deg: Rat| {
+        Isometry::rotation(Rotation {
+            axis: Axis::Y,
+            pivot: [Rat::from_int(0); 3],
+            angle: Angle::from_deg(deg).expect("an angle"),
+        })
+    };
+    let pi = std::f64::consts::PI;
+    let both = 2.0 * (4.0 * pi / 3.0 - 3f64.sqrt());
+    for deg in [51.4286, 51.4285714, 51.428571428571, 51.4285714285714] {
+        let mut m = Model::new();
+        let base = Point3::from_array([0.0, 0.0, -3.0]);
+        let up = Vector3::from_array([0.0, 0.0, 1.0]);
+        let rod = nacre_ops::fixtures::cylinder(&mut m, base, up, 2.0, 6.0).solid;
+        let tool = nacre_ops::fixtures::cuboid(&mut m, [1.0, -3.0, -1.0], [4.0, 3.0, 1.0]);
+        let seventh = Rat::new(360, 7).expect("a fraction");
+        let rod = xf(&mut m, rod, turn(seventh));
+        let tool = xf(
+            &mut m,
+            tool,
+            turn(Rat::from_decimal(deg).expect("a decimal")),
+        );
+        let live = m.live_solids().to_vec();
+        for (kind, want) in [(BoolKind::Cut, 24.0 * pi - both), (BoolKind::Common, both)] {
+            let out = boolean(&mut m, kind, rod, tool).expect("it builds");
+            let got = nacre_props::mass_props(&m, out[0]).expect("props").volume;
+            assert!((got - want).abs() < 1e-9, "{deg} {kind:?}: {got} {want}");
+            assert!(nacre_validate::validate(&m).is_empty(), "{deg} {kind:?}");
+            m.restore_live(live.clone());
+        }
+    }
+}

@@ -508,7 +508,8 @@ impl Model {
                             Road::Realized((t, _)) => circle.with_tilt(t),
                             _ => circle.tilted_into(p.normal()),
                         }
-                        .ok_or(EdgeDecline::Degenerate)?;
+                        .ok_or(EdgeDecline::Degenerate)?
+                        .with_axis_point(axis.origin());
                         let known = centre.and(cylinder).and(road.map(|(_, b)| b)).map(
                             |((centre, b), tilt)| EllipseBound {
                                 centre,

@@ -486,6 +486,50 @@ fn the_steps_of_an_arc_sum_to_what_its_ends_say() {
     }
 }
 
+/// **A short arc of a long ellipse ends where its end does.** The plane leans `1e-15` off the axis, so
+/// the curve is that much longer than the rod and the arc between two points six apart along the
+/// axis spans an angle of some `1e-15`: its steps add up to the way between its ends, and read the
+/// other way round the two ends are nearly a whole turn apart.
+#[test]
+fn a_short_arc_of_a_long_ellipse_runs_between_its_ends() {
+    let v = Vector3::from_array;
+    // An axis whose far points round off it.
+    let (z, x) = (v([0.6, 0.0, 0.8]), v([0.8, 0.0, -0.6]));
+    let place = |p: [f64; 3]| Point3::origin() + x * p[0] + z.cross(x) * p[1] + z * p[2];
+    for lean in [1e-3, 1e-7, 1e-11, 1e-15] {
+        // The wall `x + lean·z = 1` and the circle of radius 2.
+        let circle =
+            Ellipse::from_unit_frame(place([0.0, 0.0, 1.0 / lean]), z, x, 2.0).expect("a circle");
+        let curve = (circle.with_tilt([-2.0 / lean, 0.0]).expect("an ellipse"))
+            .with_axis_point(Point3::origin());
+        let at = |z: f64| {
+            let x = 1.0 - lean * z;
+            place([x, (4.0 - x * x).sqrt(), z])
+        };
+        // Counter-clockwise is the way `x` falls, so the way `z` rises.
+        let (from, to) = (at(-3.0), at(3.0));
+        let mut sum = Vector3::zero();
+        for (_, dq) in curve.steps([from, to], false) {
+            sum += dq;
+        }
+        assert!((sum - (to - from)).norm() < 1e-12, "{lean:e}: {sum:?}");
+        let (there, back) = (curve.turn(from, to), curve.turn(to, from));
+        assert!(there > 0.0 && there < 4.0 * lean, "{lean:e}: {there:e}");
+        assert!(
+            (there + back - std::f64::consts::TAU).abs() < 1e-14,
+            "{lean:e}"
+        );
+        // The wall's other ruling is a third of a turn back.
+        let (one, other) = (at(0.0), place([1.0, -(3.0_f64.sqrt()), 0.0]));
+        let third = std::f64::consts::TAU / 3.0;
+        let (long, short) = (curve.turn(one, other), curve.turn(other, one));
+        assert!((long - 2.0 * third).abs() < 1e-14, "{lean:e}: {long}");
+        assert!((short - third).abs() < 1e-14, "{lean:e}: {short}");
+        let angle = curve.angle_of(one);
+        assert!((angle - third / 2.0).abs() < 1e-14, "{lean:e}: {angle}");
+    }
+}
+
 /// **An arc's steps are as fine as the arc, not as its circle**: a unit-wide arc of a circle of
 /// radius 3e9 still bulges from its chord by the segment's own area, and a circle's steps are the
 /// same bits wherever it stands, given ends that are exact there.

@@ -28,6 +28,9 @@ use nacre_math::{Point3, Vector3};
 /// the STEP `CIRCLE` (its `axis2_placement_3d` is exactly `center`/`axis`/`ref_dir`), an ellipse
 /// the STEP `ELLIPSE` [`Ellipse::written`] gives.
 ///
+/// Angles are read off a point of the axis: the `center`, or a nearer one for the edge a boolean cuts
+/// far from it.
+///
 /// Same `PartialEq` / no-`Eq` / no-`Hash` rationale as [`Line`](crate::Line):
 /// exact `==` is for tests only; on-curve queries use [`Ellipse::distance`] /
 /// [`Ellipse::contains`] with a caller-supplied tolerance.
@@ -36,6 +39,7 @@ use nacre_math::{Point3, Vector3};
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Ellipse {
     center: Point3,
+    on_axis: Point3,
     axis: Vector3,
     ref_dir: Vector3,
     radius: f64,
@@ -76,6 +80,7 @@ impl Ellipse {
         let ref_dir = (ref_dir - normal * ref_dir.dot(normal)).normalize()?;
         (radius > 0.0).then_some(Ellipse {
             center,
+            on_axis: center,
             axis: normal,
             ref_dir,
             radius,
@@ -106,6 +111,7 @@ impl Ellipse {
         );
         (radius > 0.0).then_some(Ellipse {
             center,
+            on_axis: center,
             axis: normal,
             ref_dir,
             radius,
@@ -145,6 +151,15 @@ impl Ellipse {
             ..self
         };
         curve.major_direction().map(|_| curve)
+    }
+
+    /// **The curve with `on_axis` as the point of its axis that angles are read off** — a point
+    /// near the model. A plane almost along the axis meets it far away, and the rounding of a
+    /// `center` out there is no longer small across the axis.
+    #[inline]
+    #[doc(hidden)]
+    pub fn with_axis_point(self, on_axis: Point3) -> Ellipse {
+        Ellipse { on_axis, ..self }
     }
 
     /// The tilt `[t₀, t₁]`, or `None` for a circle.
@@ -377,6 +392,7 @@ impl Ellipse {
     pub fn translated(self, offset: Vector3) -> Ellipse {
         Ellipse {
             center: self.center + offset,
+            on_axis: self.on_axis + offset,
             ..self
         }
     }
@@ -433,12 +449,45 @@ impl Ellipse {
     /// This is what turns the arc convention (an edge's stored `[from, to]` order is
     /// CCW about the axis) into numbers: consumers take `Δθ = (θ_to − θ_from).rem_euclid(τ)`
     /// for two distinct ends — a closed edge is the whole turn, `τ` — and never re-derive direction
-    /// from anything else.
+    /// from anything else. Between ends near each other that difference is rounding.
+    // `Ellipse::turn` is that number read from the chord.
     #[inline]
     pub fn angle_of(self, p: Point3) -> f64 {
-        let w = p - self.center;
+        let w = p - self.on_axis;
         let theta = w.dot(self.binormal()).atan2(w.dot(self.ref_dir));
         theta.rem_euclid(std::f64::consts::TAU)
+    }
+
+    /// **The angle of the arc from `from` counter-clockwise about the axis to `to`**, two distinct
+    /// ends — read from the chord between them, so two ends nearer each other than an angle rounds
+    /// are a short arc and never nearly a whole turn. `0` for ends that are one across the axis.
+    #[doc(hidden)]
+    pub fn turn(self, from: Point3, to: Point3) -> f64 {
+        self.opening([from, to]).map_or(0.0, |(_, half)| 2.0 * half)
+    }
+
+    /// The direction across the axis to the middle of the arc between two ends, and half its
+    /// angle; `None` for ends that are one across the axis.
+    fn opening(self, [from, to]: [Point3; 2]) -> Option<([f64; 2], f64)> {
+        let (u, w) = (self.ref_dir, self.binormal());
+        let across = |v: Vector3| [v.dot(u), v.dot(w)];
+        let middle = (to - from) * 0.5;
+        let [cx, cy] = across((from - self.on_axis) + middle);
+        let far = cx.hypot(cy);
+        let [x, y] = across(middle);
+        let chord = x.hypot(y);
+        if chord == 0.0 {
+            return None;
+        }
+        let out = [y / chord, -x / chord];
+        let side = cx * out[0] + cy * out[1];
+        // The chord's middle is off the axis along `out`: read from the longer of the two.
+        let out = if far > chord {
+            [cx, cy].map(|c| c / far.copysign(side))
+        } else {
+            out
+        };
+        Some((out, chord.atan2(far.copysign(side))))
     }
 
     /// The area of the **segment** spanned by a CCW angle `dtheta` ∈ [0, 2π] — the region of the
@@ -481,37 +530,36 @@ impl Ellipse {
     /// turn from its one end.
     ///
     /// Everything is measured from the two ends, not as a difference of angles about the center, so
-    /// a short arc of a large circle keeps its own size's precision wherever the circle is.
+    /// a short arc of a large circle keeps its own size's precision wherever the circle is. So does
+    /// an arc of an ellipse far longer than it: up to half a turn its height along its chord is the
+    /// ends' own, and the tilt is asked only for the rise off the chord.
     #[doc(hidden)]
     pub fn steps(self, [from, to]: [Point3; 2], whole: bool) -> Vec<(Vector3, Vector3)> {
         let (u, w, r) = (self.ref_dir, self.binormal(), self.radius);
-        let [t0, t1] = self.axial_trig();
-        let across = |v: Vector3| [v.dot(u), v.dot(w)];
         let middle = (to - from) * 0.5;
-        let [cx, cy] = across((from - self.center) + middle);
-        let far = cx.hypot(cy);
         // `out` is the direction from the axis to the arc's own middle, `half` half its angle.
         let (out, half) = if whole {
+            let off = from - self.on_axis;
+            let [cx, cy] = [off.dot(u), off.dot(w)];
+            let far = cx.hypot(cy);
             ([-cx / far, -cy / far], std::f64::consts::PI)
         } else {
-            let [x, y] = across(middle);
-            let chord = x.hypot(y);
-            if chord == 0.0 {
-                return Vec::new();
+            match self.opening([from, to]) {
+                Some(opening) => opening,
+                None => return Vec::new(),
             }
-            let out = [y / chord, -x / chord];
-            let side = cx * out[0] + cy * out[1];
-            // The chord's middle is off the axis along `out`: read from the longer of the two.
-            let out = if far > chord {
-                [cx, cy].map(|c| c / far.copysign(side))
-            } else {
-                out
-            };
-            (out, chord.atan2(far.copysign(side)))
+        };
+        // The height per unit along `out`, and per unit across it.
+        let [t0, t1] = self.axial_trig();
+        let rising = t0 * out[0] + t1 * out[1];
+        let running = if self.tilt.is_some() && !whole && half <= std::f64::consts::FRAC_PI_2 {
+            middle.dot(self.axis) / half.sin()
+        } else {
+            t1 * out[0] - t0 * out[1]
         };
         let along = |c: f64, s: f64| {
             let (x, y) = (c * out[0] - s * out[1], c * out[1] + s * out[0]);
-            u * (r * x) + w * (r * y) + self.axis * (t0 * x + t1 * y)
+            u * (r * x) + w * (r * y) + self.axis * (c * rising + s * running)
         };
         gauss(-half, half)
             .map(|(t, weight)| {

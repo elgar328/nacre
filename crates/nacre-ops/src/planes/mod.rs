@@ -476,11 +476,10 @@ pub(crate) fn solid_shell_handles(model: &Model, solid: Handle<Solid>) -> Vec<Ha
 /// points whose triangle turns the other way round, the region between the chords and the long arc
 /// lying on the chords' other side. So every circle half-edge adds its **circular segment**'s area
 /// vector: `Ellipse::segment_area` about its plane's normal, `Δθ` from the edge's stored `[from, to]`
-/// order (counter-clockwise about the axis, the arc convention; `Ellipse::angle_of` is the one
+/// order (counter-clockwise about the axis, the arc convention; `Ellipse::turn` is the one
 /// spelling of the angle), signed by which way this loop walks it. The numbers are `nacre-geom`'s;
 /// the fold is the one `nacre-validate`'s winding witness and `nacre-props`' integrals make on their
-/// own, independently of this kernel — with their premise: an arc near zero length whose angle
-/// difference rounds below zero reads as nearly a whole turn.
+/// own, independently of this kernel.
 pub(crate) fn outer_area(model: &Model, face: &Face) -> Vector3 {
     let pts: Vec<Point3> = face
         .outer
@@ -503,8 +502,7 @@ pub(crate) fn outer_area(model: &Model, face: &Face) -> Vector3 {
         let dt = if from == to {
             std::f64::consts::TAU
         } else {
-            (c.angle_of(model.vertex_point(to)) - c.angle_of(model.vertex_point(from)))
-                .rem_euclid(std::f64::consts::TAU)
+            c.turn(model.vertex_point(from), model.vertex_point(to))
         };
         let sign = if he.forward { 1.0 } else { -1.0 };
         // The Newell fold is twice the area vector; the segment is scaled to match.
