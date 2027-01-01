@@ -237,13 +237,14 @@ where
 pub(super) const RUNGS: [usize; 2] = [128, 512];
 
 /// The value of `x` as an interval at `RUNGS[rung]` bits, or `None` where a generator has none.
-pub(super) fn near<S, X>(s: &S, x: &[X], rung: usize) -> Option<HpBounded>
+/// Nothing exact is asked, so that a ring is asked the same things whether intervals are read or not
+/// ([`Ring::told`]).
+fn near<S, X>(s: &S, x: &[X], rung: usize) -> Option<HpBounded>
 where
     S: Storeys,
     X: Borrow<S::N>,
 {
     let prec = RUNGS[rung] + GUARD;
-    let x = trim(s, x);
     if x.len() == 1 {
         return Some(x[0].borrow().hp(prec));
     }
@@ -270,12 +271,14 @@ where
         return x[0].borrow().orient();
     }
     if S::N::TURNS {
-        for rung in 0..RUNGS.len() {
-            if let Some(positive) = near(s, x, rung).and_then(|v| v.sign()) {
-                #[cfg(test)]
-                super::answered(1 + rung);
-                return Orient::from_positive(positive);
-            }
+        let at = |rung| {
+            let positive = near(s, x, rung)?.sign()?;
+            #[cfg(test)]
+            super::answered(1 + rung);
+            Some(positive)
+        };
+        if let Some(positive) = S::N::told(|| (0..RUNGS.len()).find_map(at)) {
+            return Orient::from_positive(positive);
         }
         #[cfg(test)]
         super::answered(1 + RUNGS.len());
@@ -408,7 +411,8 @@ impl<N: Ring> Tower<N> {
             return self.generator(k);
         }
         let s = self.sign(&r);
-        debug_assert!(s != Orient::Negative, "radicand must be ≥ 0");
+        let lost = s == Orient::Negative && !N::halt();
+        debug_assert!(!lost, "radicand must be ≥ 0");
         let zero = s == Orient::Zero;
         self.push(Built::Radical { rad: r, zero }, 2)
     }

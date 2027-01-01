@@ -140,14 +140,18 @@ fn near_root_of(
     })
 }
 
+/// A statement's interval where it takes no exact arithmetic to have one.
+pub(super) fn near_value(e: &NumDef, prec: usize) -> Option<HpBounded> {
+    hp_at(e, prec, Roots::Near, &mut HashMap::new()).ok()
+}
+
 /// The bits a statement's interval is read at before its sign is asked exactly.
 const SIGN_PREC: usize = 192;
 
 /// **The sign of a statement as its interval tells it**, or `None`. Never zero, and no exact
 /// arithmetic is asked for: a root that intervals do not narrow leaves the sign untold.
 pub(super) fn near_sign(e: &NumDef) -> Option<Orient> {
-    let v = hp_at(e, SIGN_PREC, Roots::Near, &mut HashMap::new()).ok()?;
-    let positive = v.sign()?;
+    let positive = near_value(e, SIGN_PREC)?.sign()?;
     #[cfg(test)]
     super::answered(0);
     Some(Orient::from_positive(positive))

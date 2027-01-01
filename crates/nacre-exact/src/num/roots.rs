@@ -25,7 +25,8 @@
 //! polynomial read as intervals ([`near_root`]), which finds nothing at such a root.
 //!
 //! **Where a number has turns in it, the roots are told apart by intervals first**
-//! ([`super::descartes`]): there the sequence is what a root costs. Over whole numbers the sequence
+//! ([`super::descartes`]), and the polynomial is not written out for it: there the sequence is what a
+//! root costs, and writing the coefficients out comes next. Over whole numbers the sequence
 //! is cheap, and it is asked at once. What intervals do not tell apart is a root of higher
 //! multiplicity, or a pair nearer each other than the intervals are narrow, and the sequence says
 //! which.
@@ -37,8 +38,9 @@
 
 use super::compile::Compiler;
 use super::descartes;
+use super::realize::near_value;
 use super::ring::Ring;
-use super::tower::{El, RUNGS, Storeys, Tower, add, mul_in, near, neg, sign_of, sub};
+use super::tower::{El, RUNGS, Storeys, Tower, add, mul_in, neg, sign_of, sub};
 use super::{Node, NumDef, Statement};
 use crate::memo::{Memo, recall};
 use crate::turn::Int;
@@ -234,6 +236,9 @@ pub(super) fn sign_at_root<S: Storeys>(s: &S, r: &RootStorey<S::N>, h: Poly<S::N
     }
     let s1 = signed_rem(s, pmul(s, &derivative(&r.poly), &hx), &r.poly);
     if s1.is_empty() {
+        return Orient::Zero;
+    }
+    if S::N::halt() {
         return Orient::Zero;
     }
     let seq = sturm(s, r.poly.clone(), s1);
@@ -543,19 +548,6 @@ impl<N: Ring> Stated<N> {
         Rooted::new(&self.compiler.tower, &self.poly)
     }
 
-    /// The distinct real roots ascending, told apart by intervals ([`descartes::isolated`]) read at
-    /// the first of [`RUNGS`]. One precision and no second: what the first does not tell is nearly
-    /// always a root of higher multiplicity, which no precision tells.
-    fn near_places(&self) -> Option<Vec<Place>> {
-        let t = &self.compiler.tower;
-        let low = (self.poly.iter()).position(|c| t.sign(c) != Orient::Zero)?;
-        let poly = &self.poly[low..];
-        let coeffs = poly.iter().map(|c| near(t, c, 0));
-        let coeffs: Vec<HpBounded> = coeffs.collect::<Option<_>>()?;
-        let is_root = |x: &Q| sign_at(t, poly, x) == Orient::Zero;
-        descartes::isolated(&coeffs, low > 0, RUNGS[0] + GUARD, &is_root)
-    }
-
     /// The `index`-th of the distinct real roots told apart by counting, for a degree of three at
     /// least. `rational` says whether every coefficient is a rational leaf.
     fn counted(
@@ -600,37 +592,55 @@ impl<N: Ring> Stated<N> {
     /// The distinct real roots ascending of a polynomial of degree three at least — all of them, or
     /// the one at `index` — each as the leaf it shows itself to be or as the root's statement.
     fn stated(&self, coeffs: &[NumDef], index: Option<usize>) -> Vec<NumDef> {
-        let state = |(index, place)| match place {
-            Place::Point(q) => NumDef::rat(crate::BigRat(q)),
-            Place::Open(lo, hi) => NumDef::node(Node::Root {
-                coeffs: coeffs.into(),
-                index,
-                at: (crate::BigRat(lo), crate::BigRat(hi)),
-            }),
-        };
         /// Each with its place in the list: all of them, or the one at `index`.
         fn some<T>(all: Vec<T>, index: Option<usize>) -> impl Iterator<Item = (usize, T)> {
             let asked = move |k: &usize| index.is_none_or(|index| index == *k);
             all.into_iter().enumerate().filter(move |(k, _)| asked(k))
         }
-        if N::TURNS
-            && let Some(all) = self.near_places()
-        {
-            return some(all, index).map(state).collect();
-        }
         let rooted = self.rooted();
         if let Some(factors) = rooted.factors(coeffs) {
-            let roots = |f: &Vec<_>| low_roots(f, f.len() - 1).unwrap_or_else(|| Self::roots(f));
+            let roots = |f: &Vec<_>| NumDef::real_roots_uncached(f);
             let mut all: Vec<NumDef> = factors.iter().flat_map(roots).collect();
             all.sort_by(NumDef::cmp_value);
             return some(all, index).map(|(_, x)| x).collect();
         }
         let rational = coeffs.iter().all(|c| c.as_rat().is_some());
         some((0..rooted.total()).collect(), index)
-            .filter_map(|(k, _)| Some((k, self.counted(&rooted, k, rational)?)))
-            .map(state)
+            .filter_map(|(k, _)| Some(state(coeffs, k, self.counted(&rooted, k, rational)?)))
             .collect()
     }
+}
+
+/// The `index`-th root of a polynomial of degree three at least, found at this place.
+fn state(coeffs: &[NumDef], index: usize, place: Place) -> NumDef {
+    match place {
+        Place::Point(q) => NumDef::rat(crate::BigRat(q)),
+        Place::Open(lo, hi) => NumDef::node(Node::Root {
+            coeffs: coeffs.into(),
+            index,
+            at: (crate::BigRat(lo), crate::BigRat(hi)),
+        }),
+    }
+}
+
+/// **The distinct real roots ascending, told apart with nothing written out**
+/// ([`descartes::isolated`]): a coefficient is read as its interval, and whether a point is a root
+/// is the sign of a statement. The last of `coeffs` is not zero in value, nor are the first two both.
+///
+/// One precision and no second: what the first does not tell is nearly always a root of higher
+/// multiplicity, which no precision tells.
+fn near_places(coeffs: &[NumDef]) -> Option<Vec<Place>> {
+    let prec = RUNGS[0] + GUARD;
+    let low = coeffs.iter().position(|c| c.sign() != Orient::Zero)?;
+    let coeffs = &coeffs[low..];
+    let near = coeffs.iter().map(|c| near_value(c, prec));
+    let near: Vec<HpBounded> = near.collect::<Option<_>>()?;
+    let is_root = |x: &Q| {
+        let x = NumDef::rat(crate::BigRat(x.clone()));
+        let at = coeffs.iter().rfold(leaf(0), |acc, c| acc.mul(&x).add(c));
+        at.sign() == Orient::Zero
+    };
+    descartes::isolated(&near, low > 0, prec, &is_root)
 }
 
 fn leaf(v: i64) -> NumDef {
@@ -751,7 +761,10 @@ impl NumDef {
     /// ```
     pub fn root_of(coeffs: &[NumDef], index: usize) -> Option<NumDef> {
         if NumDef::any_turned(coeffs) {
-            Stated::<Int>::root(coeffs, index)
+            match NumDef::near_roots(coeffs) {
+                Some(all) => all.into_iter().nth(index),
+                None => Stated::<Int>::root(coeffs, index),
+            }
         } else {
             Stated::<BigInt>::root(coeffs, index)
         }
@@ -785,11 +798,34 @@ impl NumDef {
     }
 
     pub(super) fn real_roots_uncached(coeffs: &[NumDef]) -> Vec<NumDef> {
-        if NumDef::any_turned(coeffs) {
-            Stated::<Int>::roots(coeffs)
-        } else {
-            Stated::<BigInt>::roots(coeffs)
+        if !NumDef::any_turned(coeffs) {
+            return Stated::<BigInt>::roots(coeffs);
         }
+        NumDef::near_roots(coeffs).unwrap_or_else(|| Stated::<Int>::roots(coeffs))
+    }
+
+    /// The same for coefficients with turns in them, where intervals tell the roots apart.
+    fn near_roots(coeffs: &[NumDef]) -> Option<Vec<NumDef>> {
+        let Some(degree) = coeffs.iter().rposition(|c| c.sign() != Orient::Zero) else {
+            return Some(vec![]);
+        };
+        if let Some(low) = low_roots(coeffs, degree) {
+            return Some(low);
+        }
+        // Zero as a repeated root is stated apart, as every repeated root is.
+        let low = coeffs.iter().position(|c| c.sign() != Orient::Zero);
+        if let Some(low @ 2..) = low {
+            let mut all = NumDef::real_roots_uncached(&coeffs[low..=degree]);
+            let below = all.partition_point(|x| x.sign() == Orient::Negative);
+            all.insert(below, leaf(0));
+            return Some(all);
+        }
+        let places = near_places(&coeffs[..=degree])?.into_iter().enumerate();
+        Some(
+            places
+                .map(|(index, place)| state(coeffs, index, place))
+                .collect(),
+        )
     }
 }
 

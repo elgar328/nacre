@@ -26,7 +26,7 @@ use crate::{Angle, HP_CONSTS, HP_RM, HpBounded, Mag, Orient, big_orient};
 use num_bigint::{BigInt, BigUint};
 use num_integer::Integer;
 use num_traits::{One, Signed, ToPrimitive, Zero};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 use std::ops::{AddAssign, Mul};
@@ -200,6 +200,33 @@ impl Prime {
         let share = t.wide().0 * &self.inverse % &self.q;
         share >= &self.q - &self.q / self.p
     }
+}
+
+thread_local! {
+    /// The products of two terms this thread may still work out, where it is held to a number.
+    static LEFT: Cell<Option<u64>> = const { Cell::new(None) };
+}
+
+/// **`work` with fewer than `most` products of terms worked out in it.** From there a product is
+/// zero and [`spent`] says so: the work is to be thrown away, and it is let end rather than broken
+/// off.
+pub(crate) fn within<T>(most: u64, work: impl FnOnce() -> T) -> T {
+    /// However the work ends, the thread is held no longer.
+    struct Ends;
+    impl Drop for Ends {
+        fn drop(&mut self) {
+            LEFT.set(None);
+        }
+    }
+    assert!(LEFT.get().is_none(), "work is held to one number");
+    LEFT.set(Some(most));
+    let _ends = Ends;
+    work()
+}
+
+/// Has the work asked for more products than it is held to ([`within`])?
+pub(crate) fn spent() -> bool {
+    LEFT.get() == Some(0)
 }
 
 type Terms = BTreeMap<Part, BigInt>;
@@ -511,6 +538,13 @@ impl Int {
             (_, Form::Whole(k)) => return self.scaled(k),
             (Form::Turned(a), Form::Turned(b)) => (a, b),
         };
+        if let Some(left) = LEFT.get() {
+            let left = left.saturating_sub((a.len() * b.len()) as u64);
+            LEFT.set(Some(left));
+            if left == 0 {
+                return BigInt::zero().into();
+            }
+        }
         match Circle::of(a, b) {
             Some(circle) => circle.times(a, b),
             None => times_wide(a, b),

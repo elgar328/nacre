@@ -357,13 +357,16 @@ fn the_roots_intervals_tell_apart_are_the_ones_that_are_counted() {
         times(&[i(0), c.clone()], &[down(900, &i(1)), i(0), i(1)]),
     ] {
         let stated = Stated::<Int>::new(&p);
-        assert!(stated.near_places().is_none());
-        assert_eq!(Stated::<Int>::roots(&p).len(), stated.rooted().total());
+        assert!(near_places(&p).is_none());
+        assert_eq!(
+            NumDef::real_roots_uncached(&p).len(),
+            stated.rooted().total()
+        );
     }
     for (row, p) in polys.iter().enumerate() {
         let stated = Stated::<Int>::new(p);
         SEQUENCES.set(0);
-        let near = stated.near_places();
+        let near = near_places(p);
         let near = near.unwrap_or_else(|| panic!("row {row}: the intervals tell nothing"));
         assert_eq!(SEQUENCES.get(), 0, "row {row}");
         let rooted = stated.rooted();
@@ -404,6 +407,8 @@ fn a_repeated_root_is_a_root_of_its_factor() {
     for (roots, distinct, sequences, leaf) in [
         (vec![c.clone(), c.neg(), i(2)], 3, 0, 0),
         (vec![i(0), i(0), c.clone()], 2, 0, 1),
+        (vec![i(0), i(0), c.clone(), s.clone()], 3, 0, 1),
+        (vec![i(0), i(0), i(0), c.neg()], 2, 0, 1),
         (vec![num(1, 2), i(2), i(-3)], 3, 0, 1),
         (vec![c.clone(), c.clone(), i(-2)], 2, 1, 0),
         (vec![num(1, 2), num(1, 2), c.clone()], 2, 1, 0),
@@ -422,23 +427,27 @@ fn a_repeated_root_is_a_root_of_its_factor() {
     ] {
         let p = with_roots(&c, &roots);
         SEQUENCES.set(0);
-        let got = Stated::<Int>::roots(&p);
+        let got = NumDef::real_roots_uncached(&p);
         assert_eq!(SEQUENCES.get(), sequences, "{roots:?}");
         assert_eq!(got.len(), distinct, "{roots:?}");
         for (k, x) in got.iter().enumerate() {
-            let one = Stated::<Int>::root(&p, k).expect("a root");
+            let one = NumDef::root_of(&p, k).expect("a root");
             assert!(one.same_statement(x), "{roots:?}: {k}");
             let same = |r: &&NumDef| r.cmp_value(x) == core::cmp::Ordering::Equal;
             let times = roots.iter().filter(same).count();
             assert!(times > 0, "{roots:?}: {k}");
-            // A quartic's repeated root, and every root beside one, is a quotient or a radical.
-            let quartic = roots.len() == 4 && distinct < 4;
-            assert!(!quartic || !matches!(x.0.node, Node::Root { .. }));
+            // A repeated root of a quartic or below, and every root beside one, is a quotient or a
+            // radical.
+            let low = roots.len() <= 4 && distinct < roots.len();
+            assert!(
+                !low || !matches!(x.0.node, Node::Root { .. }),
+                "{roots:?}: {k}"
+            );
         }
         // A root the halving lands on is the leaf it is.
         let leaves = got.iter().filter(|x| x.as_rat().is_some()).count();
         assert!(leaves >= leaf, "{roots:?}: {leaves}");
-        assert!(Stated::<Int>::root(&p, distinct).is_none(), "{roots:?}");
+        assert!(NumDef::root_of(&p, distinct).is_none(), "{roots:?}");
         assert!(got.windows(2).all(|w| w[0].cmp_value(&w[1]).is_lt()));
     }
 }
@@ -455,10 +464,10 @@ fn a_factor_is_for_a_repeated_root_and_for_no_near_one() {
         &times(&round, &round),
         &with_roots(&c, std::slice::from_ref(&c)),
     );
-    let got = Stated::<Int>::roots(&p);
+    let got = NumDef::real_roots_uncached(&p);
     assert!(got.len() == 1 && got[0].cmp_value(&c).is_eq());
     assert!(
-        Stated::<Int>::roots(
+        NumDef::real_roots_uncached(
             &times(&round, &round)
                 .iter()
                 .map(|x| x.mul(&c))
@@ -469,14 +478,14 @@ fn a_factor_is_for_a_repeated_root_and_for_no_near_one() {
     // (x − c)²(x² + 2cx + 3c²) = x⁴ − 4c³x + 3c⁴, whose remainder by its slope is of degree one.
     let cube = c.mul(&c).mul(&c);
     let p = [i(3).mul(&cube).mul(&c), i(-4).mul(&cube), i(0), i(0), i(1)];
-    let got = Stated::<Int>::roots(&p);
+    let got = NumDef::real_roots_uncached(&p);
     assert!(got.len() == 1 && got[0].cmp_value(&c).is_eq());
     assert!(!matches!(got[0].0.node, Node::Root { .. }));
     let near = [c.clone(), c.add(&down(200, &i(1))), i(3), c.neg()];
     let p = with_roots(&c, &near);
     assert!(Stated::<Int>::new(&p).rooted().factors(&p).is_none());
     SEQUENCES.set(0);
-    let got = Stated::<Int>::roots(&p);
+    let got = NumDef::real_roots_uncached(&p);
     assert_eq!((got.len(), SEQUENCES.get()), (4, 1));
     for (x, k) in got.iter().zip([3, 0, 1, 2]) {
         assert!(x.cmp_value(&near[k]).is_eq(), "{k}");

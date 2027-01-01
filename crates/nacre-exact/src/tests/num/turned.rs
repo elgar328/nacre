@@ -1,7 +1,7 @@
-//! Statements that hold the cosine of an angle: the leaf, the door, and the two ways a sign is
+//! Statements that hold the cosine of an angle: the leaf, the door, and the ways a sign is
 //! answered.
 
-use super::compile::{Compiler, exact_sign};
+use super::compile::{Compiler, WAYS, exact_sign};
 use super::realize::near_sign;
 use super::*;
 use crate::turn::Int;
@@ -142,7 +142,7 @@ fn proportional_denominators_are_one_factor() {
     // are positive.
     let u = int(4).mul(&cos(30, 1)).sub(&int(1));
     let sum = over(&int(1), &u).add(&over(&int(1), &int(2).mul(&u)));
-    assert_eq!(exact_sign::<Int>(&sum), Orient::Positive);
+    assert_eq!(exact_sign::<Int>(&sum), Some(Orient::Positive));
     assert_eq!(sum.cmp_value(&over(&frac(3, 2), &u)), Ordering::Equal);
     let v = int(2).sub(&root(&int(2)));
     let twice = int(4).sub(&int(2).mul(&root(&int(2))));
@@ -295,6 +295,32 @@ fn every_way_to_a_sign_answers_some() {
     assert_eq!(by, [0; 4]);
 }
 
+/// Each way a sign is asked is the first to tell some, and every way that tells one tells the same.
+#[test]
+fn every_way_a_sign_is_asked_is_for_something() {
+    let two = |x: NumDef| int(2).mul(&x);
+    let (x, y) = (two(cos(1234, 100)), two(sin(371, 10)));
+    // A fourth power two ways, over three angles.
+    let sum = x.add(&y).add(&two(cos(1, 7)));
+    let square = sum.mul(&sum);
+    let long = square.mul(&square).sub(&square.mul(&sum).mul(&sum));
+    let cubic = third(&x).sub(&two(cos(1234, 300)));
+    for (e, first) in [
+        (x.sub(&y), 0),
+        (x.mul(&x).sub(&int(2)).sub(&two(cos(2468, 100))), 1),
+        (long.clone(), 2),
+        (cubic.add(&long).add(&tiny(200)), 3),
+    ] {
+        let told = WAYS.map(|way| way(&e));
+        assert_eq!(
+            told.iter().position(Option::is_some),
+            Some(first),
+            "{told:?}"
+        );
+        assert!(told.iter().flatten().all(|s| *s == e.sign()), "{told:?}");
+    }
+}
+
 #[test]
 fn the_two_integers_answer_alike() {
     // Statements with no turn, asked over both.
@@ -309,7 +335,7 @@ fn the_two_integers_answer_alike() {
                 for e in [e.clone(), e.sub(&e.mul(&int(1)))] {
                     let whole = exact_sign::<BigInt>(&e);
                     assert_eq!(whole, exact_sign::<Int>(&e), "{e:?}");
-                    assert_eq!(whole, e.sign(), "{e:?}");
+                    assert_eq!(whole, Some(e.sign()), "{e:?}");
                 }
             }
         }

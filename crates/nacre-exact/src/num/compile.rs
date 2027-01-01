@@ -26,13 +26,14 @@
 //! or dependent as values under different elements (`√2` and `√8`, `√2` and the root of
 //! `x⁴ − 4`) become two generators, which costs a storey and changes no answer.
 
+use super::modular;
 use super::realize::near_sign;
 use super::ring::Ring;
 use super::roots::{Poly, pprim, ptrim};
 use super::tower::{El, Tower, add, neg, same, sub};
 use super::{Held, Node, NumDef};
 use crate::Orient;
-use crate::turn::Int;
+use crate::turn::{self, Int};
 use num_bigint::BigInt;
 use num_integer::Integer;
 use num_traits::{One, Pow, Zero};
@@ -121,6 +122,11 @@ impl<N: Ring> Compiler<N> {
         if let Some(f) = self.memo.get(&key) {
             return f.clone();
         }
+        // What is left of a statement over a ring that stopped costs nothing.
+        let stopped = || (vec![N::unit()], Den::whole(1.into()));
+        if N::stopped() {
+            return stopped();
+        }
         let (n, d) = match &e.0.node {
             Node::Rat(r) => (vec![N::of(r.numer())], Den::whole(r.denom().clone())),
             Node::Cos(angle) => (vec![N::two_cos(*angle)], Den::whole(2.into())),
@@ -144,10 +150,10 @@ impl<N: Ring> Compiler<N> {
                 let (down, up) = ad.lacks(&bd);
                 let n = self.times(&an, &up);
                 // The divisor is not zero (`NumDef::div`); its sign is the new denominator's.
-                let (n, by) = if self.tower.sign(&bn) == Orient::Negative {
-                    (neg(&n), neg(&bn))
-                } else {
-                    (n, bn)
+                let (n, by) = match self.tower.sign(&bn) {
+                    Orient::Negative => (neg(&n), neg(&bn)),
+                    Orient::Zero if N::halt() => return stopped(),
+                    _ => (n, bn),
                 };
                 (n, down.times(&self.den(&by)))
             }
@@ -166,6 +172,9 @@ impl<N: Ring> Compiler<N> {
             Node::Root { coeffs, index, at } => {
                 // The storey takes a polynomial of degree two at least in value.
                 let poly = self.poly(coeffs);
+                if poly.len() < 3 && N::halt() {
+                    return stopped();
+                }
                 let lead = poly.last().cloned().unwrap_or_else(|| vec![N::unit()]);
                 // monic[i] = Aᵢ·Aₙⁿ⁻¹⁻ⁱ, built from the top down.
                 let mut monic = Vec::with_capacity(poly.len());
@@ -279,19 +288,39 @@ impl<N: Ring> Compiler<N> {
     }
 }
 
-/// **The sign of a statement.** One with a turn in it is read as an interval first: written out over
-/// the integers with turns, a statement is large, and most of what is asked is not zero. Where the
-/// interval does not decide, and for a statement with no turn, the tower answers.
+/// The products of two terms a statement is first written out with at most. Where the terms cancel
+/// as they come, a thousand or two is all there is to it, and the proof by points costs several
+/// times that; where they do not, this is nothing beside what either costs.
+pub(super) const SHORT: u64 = 3000;
+
+/// How the sign of a statement with a turn is asked, what costs least first: its interval, which
+/// tells most of what is not zero; the integers with turns, as far as a short statement goes; the
+/// proof by points ([`modular`]), which tells most of what is zero, and writes out as many products as
+/// it has points to look at before it looks at many; and for what is left — a zero among
+/// more conjugates than are asked, a sign that needs a root's remainder sequence — those integers to
+/// the end.
+pub(super) const WAYS: [fn(&NumDef) -> Option<Orient>; 4] = [
+    near_sign,
+    |e| turn::within(SHORT, || exact_sign::<Int>(e)),
+    modular::sign,
+    exact_sign::<Int>,
+];
+
+/// **The sign of a statement.** One with no turn in it is the tower's over the integers; one with a
+/// turn is large written out, and is asked in [`WAYS`].
 pub(super) fn sign(e: &NumDef) -> Orient {
-    if e.0.turned {
-        near_sign(e).unwrap_or_else(|| exact_sign::<Int>(e))
+    let sign = if e.0.turned {
+        WAYS.iter().find_map(|way| way(e))
     } else {
         exact_sign::<BigInt>(e)
-    }
+    };
+    sign.expect("integers held to no number of products do not stop")
 }
 
-pub(super) fn exact_sign<N: Ring>(e: &NumDef) -> Orient {
+/// The sign of a statement over these integers, or `None` where they stopped on the way.
+pub(super) fn exact_sign<N: Ring>(e: &NumDef) -> Option<Orient> {
     let mut c = Compiler::<N>::default();
     let (n, _) = c.frac(e);
-    c.tower.sign(&n)
+    let sign = c.tower.sign(&n);
+    (!N::stopped()).then_some(sign)
 }

@@ -283,7 +283,7 @@ fn stands_on(e: &NumDef) -> (u64, Vec<(Vec<i64>, u64)>) {
     for by in [&near, &near.add(&gap), &near.sub(&gap)] {
         let at = e.sub(by);
         if let Some(want) = interval_sign(&at) {
-            assert_eq!(exact_sign::<BigInt>(&at), want, "{e:?}");
+            assert_eq!(exact_sign::<BigInt>(&at), Some(want), "{e:?}");
         }
     }
     let mut c = Compiler::<BigInt>::default();

@@ -172,6 +172,11 @@ impl Mag {
         self.e >= UNBOUNDED.e
     }
 
+    /// The least `e` with the bound below `2^e` — the reading `BigFloat::exponent` has of a value.
+    pub(crate) fn exponent(self) -> i64 {
+        if self.is_zero() { i64::MIN } else { self.e }
+    }
+
     /// Round the mantissa away from zero by one relative step.
     fn inflate(self) -> Mag {
         if self.m == 0.0 {

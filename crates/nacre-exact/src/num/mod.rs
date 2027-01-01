@@ -36,13 +36,15 @@
 //! nest them, not by how much arithmetic is piled on them. A radical's sign step is a few
 //! products; a root's is a remainder sequence, and a sign that mixes two independent roots of
 //! high degree is slow — the answer stays exact. A statement that holds the cosine of an angle
-//! ([`NumDef::cos_sin`]) is asked over larger integers ([`ring`]), so intervals are tried first
-//! and the tower answers what they do not decide ([`compile::sign`]). A thread remembers the signs and the roots it
+//! ([`NumDef::cos_sin`]) is asked over larger integers ([`ring`]), so it is asked in several ways,
+//! the cheap ones first ([`compile::WAYS`]): an interval tells most of what is not zero, and most
+//! of what is zero is proved without writing the statement out ([`modular`]). A thread remembers the signs and the roots it
 //! worked out last by the statement they were asked of (`memo.rs`), so the price is paid for a
 //! statement and not for each time it is asked.
 
 mod compile;
 mod descartes;
+mod modular;
 mod realize;
 mod ring;
 mod roots;
@@ -247,10 +249,13 @@ impl NumDef {
     /// is over a prime past 31, or over two different primes past 5. Every decimal number of
     /// degrees is taken, and so is `360/7`.
     ///
-    /// **Cost.** Most signs are read off intervals. One that is zero, or nearer zero than those
-    /// tell, is worked out in full, and there angles over different primes multiply: a product of
-    /// the cosines of `360/7`, `360/11`, `360/13`, … degrees is quick up to four such primes and
-    /// takes gigabytes at six. Decimal numbers of degrees have no such prime.
+    /// **Cost.** Most signs are read off intervals, and most of those that are zero are proved so
+    /// without writing the number out. One nearer zero than the intervals tell is written out in
+    /// full, and there angles over different primes multiply: a product of the cosines of `360/7`,
+    /// `360/11`, `360/13`, … degrees is quick up to five such primes and takes seconds and a
+    /// gigabyte at six. Where it is zero it is quick at six too, and takes gigabytes at seven.
+    /// Decimal numbers of degrees have no such prime; there it is two long angles with nothing to do
+    /// with each other, `12.34569°` and `47.11117°`, that take seconds.
     ///
     /// ```
     /// use nacre_exact::{Angle, NumDef, Rat};
