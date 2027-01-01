@@ -48,12 +48,14 @@ mod modular;
 mod realize;
 mod ring;
 mod roots;
+mod shared;
 pub(crate) mod tower;
 
 use crate::memo::{Memo, recall};
 use crate::{Angle, BigRat, Orient, QuadVal, Rat};
 use num_traits::{One, Signed};
 use std::cell::RefCell;
+use std::collections::HashSet;
 use std::sync::Arc;
 
 /// **A real number as its definition** — an expression over rationals and the cosines and sines of
@@ -88,6 +90,25 @@ struct Held {
     node: Node,
 }
 
+impl Held {
+    fn of(n: Node) -> Held {
+        let turned = match &n {
+            Node::Rat(_) => false,
+            Node::Cos(_) => true,
+            Node::Add(a, b) | Node::Sub(a, b) | Node::Mul(a, b) | Node::Div(a, b) => {
+                a.0.turned || b.0.turned
+            }
+            Node::Sqrt(a) => a.0.turned,
+            Node::Root { coeffs, .. } => NumDef::any_turned(coeffs),
+        };
+        Held {
+            digest: digest_of(&n),
+            turned,
+            node: n,
+        }
+    }
+}
+
 impl std::fmt::Debug for Held {
     /// The statement: the digest is read off it.
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -99,7 +120,8 @@ impl std::fmt::Debug for Held {
 /// are the same have one digest. The converse does not hold, so equality is asked of
 /// [`NumDef::same_statement`]. A root's interval is not in the statement and not in its digest.
 ///
-/// One multiplication a word: a digest is made for every node, whether anything asks for it or not.
+/// One multiplication a word: a digest is made for every node, which is looked for by it
+/// ([`shared`]).
 fn digest_of(node: &Node) -> u64 {
     fn over(tag: u64, words: impl IntoIterator<Item = u64>) -> u64 {
         words.into_iter().fold(tag, |h, word| {
@@ -136,8 +158,7 @@ fn digest_of(node: &Node) -> u64 {
     }
 }
 
-/// **A statement as a question's key**: equal where [`NumDef::same_statement`] says so. The digest
-/// only turns away what differs.
+/// **A statement as a question's key**: equal where [`NumDef::same_statement`] says so.
 #[derive(Clone)]
 pub(crate) struct Statement(pub(crate) NumDef);
 
@@ -149,7 +170,7 @@ impl std::hash::Hash for Statement {
 
 impl PartialEq for Statement {
     fn eq(&self, o: &Statement) -> bool {
-        self.0.0.digest == o.0.0.digest && self.0.same_statement(&o.0)
+        self.0.same_statement(&o.0)
     }
 }
 
@@ -217,21 +238,9 @@ impl<N: crate::Num> From<&QuadVal<N>> for NumDef {
 }
 
 impl NumDef {
+    /// The statement whose head is `n`.
     fn node(n: Node) -> NumDef {
-        let turned = match &n {
-            Node::Rat(_) => false,
-            Node::Cos(_) => true,
-            Node::Add(a, b) | Node::Sub(a, b) | Node::Mul(a, b) | Node::Div(a, b) => {
-                a.0.turned || b.0.turned
-            }
-            Node::Sqrt(a) => a.0.turned,
-            Node::Root { coeffs, .. } => NumDef::any_turned(coeffs),
-        };
-        NumDef(Arc::new(Held {
-            digest: digest_of(&n),
-            turned,
-            node: n,
-        }))
+        shared::one_node(Held::of(n))
     }
 
     fn any_turned(xs: &[NumDef]) -> bool {
@@ -437,47 +446,17 @@ impl NumDef {
     /// container that stores statements (a cylinder's, a sketch's) keys and compares itself by
     /// this, so two things are merged only where they are written alike.
     pub fn same_statement(&self, o: &NumDef) -> bool {
-        fn walk(
-            a: &NumDef,
-            b: &NumDef,
-            seen: &mut std::collections::HashSet<(*const Held, *const Held)>,
-        ) -> bool {
+        type Seen = HashSet<(*const Held, *const Held)>;
+        fn walk(a: &NumDef, b: &NumDef, seen: &mut Seen) -> bool {
             let key = (Arc::as_ptr(&a.0), Arc::as_ptr(&b.0));
             // A shared operand is met once per pair, so a statement that reuses its parts costs
-            // its size and not its unfolding.
-            if key.0 == key.1 || !seen.insert(key) {
-                return true;
-            }
-            match (&a.0.node, &b.0.node) {
-                (Node::Rat(x), Node::Rat(y)) => x == y,
-                (Node::Cos(x), Node::Cos(y)) => x == y,
-                (Node::Add(a0, a1), Node::Add(b0, b1))
-                | (Node::Sub(a0, a1), Node::Sub(b0, b1))
-                | (Node::Mul(a0, a1), Node::Mul(b0, b1))
-                | (Node::Div(a0, a1), Node::Div(b0, b1)) => {
-                    walk(a0, b0, seen) && walk(a1, b1, seen)
-                }
-                (Node::Sqrt(a0), Node::Sqrt(b0)) => walk(a0, b0, seen),
-                (
-                    Node::Root {
-                        coeffs: ac,
-                        index: ai,
-                        ..
-                    },
-                    Node::Root {
-                        coeffs: bc,
-                        index: bi,
-                        ..
-                    },
-                ) => {
-                    ai == bi
-                        && ac.len() == bc.len()
-                        && ac.iter().zip(bc.iter()).all(|(x, y)| walk(x, y, seen))
-                }
-                _ => false,
-            }
+            // its size and not its unfolding. A digest only turns away what differs.
+            key.0 == key.1
+                || a.0.digest == b.0.digest
+                    && (!seen.insert(key)
+                        || (a.0.node).same_operation(&b.0.node, &mut |x, y| walk(x, y, seen)))
         }
-        walk(self, o, &mut std::collections::HashSet::new())
+        Arc::ptr_eq(&self.0, &o.0) || walk(self, o, &mut HashSet::new())
     }
 
     /// The hash [`NumDef::same_statement`] agrees with: two statements that are the same feed
@@ -535,6 +514,10 @@ pub fn ruling_side<N: crate::Num>(
 #[cfg(test)]
 #[path = "../tests/num/def.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "../tests/num/shared.rs"]
+mod shared_tests;
 
 #[cfg(test)]
 #[path = "../tests/num/turned.rs"]

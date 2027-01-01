@@ -27,6 +27,16 @@ fn is_leaf(x: &NumDef, n: i128, d: i128) -> bool {
     x.as_rat() == Some(&BigRat::from_rat(Rat::new(n, d).expect("a test rational")))
 }
 
+/// What `make` states, on a thread of its own: the same statement and another node.
+fn apart(make: impl FnOnce() -> NumDef + Send) -> NumDef {
+    std::thread::scope(|s| s.spawn(make).join().expect("a statement"))
+}
+
+/// The node itself, where the thread may have another of its statement.
+fn alone(n: Node) -> NumDef {
+    NumDef(Arc::new(Held::of(n)))
+}
+
 /// The expression as an interval at `prec` bits, straight from the definition — the oracle.
 fn realize(e: &NumDef, prec: usize) -> Option<HpBounded> {
     Some(match &e.0.node {
@@ -451,8 +461,7 @@ fn a_digest_does_not_make_two_statements_one() {
         };
         NumDef(Arc::new(Held {
             digest,
-            turned: false,
-            node: Node::Sub(a.clone(), b.clone()),
+            ..Held::of(Node::Sub(a.clone(), b.clone()))
         }))
     };
     let forged = as_if(&down, up.0.digest);
@@ -470,7 +479,7 @@ fn a_roots_interval_follows_from_its_statement() {
     let inner = || nth(&[-3, 0, 0, 1], 0).add(&root(&int(2)));
     let coeffs = |a: &NumDef, b: &NumDef| [a.neg(), int(-1), b.clone(), int(0), int(1)];
     let one = inner();
-    let (shared, apart) = (coeffs(&one, &one), coeffs(&inner(), &inner()));
+    let (shared, apart) = (coeffs(&one, &one), coeffs(&apart(inner), &apart(inner)));
     let cbrt = nth(&[-3, 0, 0, 1], 0);
     let Node::Root {
         coeffs: c, index, ..
@@ -480,7 +489,7 @@ fn a_roots_interval_follows_from_its_statement() {
     };
     let narrow = [(1442, 1000), (1443, 1000)]
         .map(|(n, d)| BigRat::from_rat(Rat::new(n, d).expect("a rational")));
-    let hand = NumDef::node(Node::Root {
+    let hand = alone(Node::Root {
         coeffs: c.clone(),
         index: *index,
         at: narrow.into(),
@@ -521,7 +530,8 @@ fn statement_hash(x: &NumDef) -> u64 {
 #[test]
 fn a_statement_is_its_spelling() {
     let make = || root(&int(2)).add(&int(3).mul(&root(&int(5))));
-    let (a, b) = (make(), make());
+    let (a, b) = (make(), apart(make));
+    assert!(!Arc::ptr_eq(&a.0, &b.0));
     assert!(a.same_statement(&b) && a.same_statement(&a));
     assert_eq!(statement_hash(&a), statement_hash(&b));
     // √8 and 2√2: one value, two statements.
@@ -560,7 +570,7 @@ fn a_shared_statement_is_compared_once() {
         }
         x
     };
-    let (a, b) = (chain(), chain());
+    let (a, b) = (chain(), apart(chain));
     assert!(a.same_statement(&b));
     assert_eq!(statement_hash(&a), statement_hash(&b));
 }
@@ -998,7 +1008,7 @@ fn two_independent_roots_are_compared() {
 
 #[test]
 fn a_roots_statement_is_its_coefficients_and_its_index() {
-    let (a, b) = (nth(&[1, -3, 0, 1], 2), nth(&[1, -3, 0, 1], 2));
+    let (a, b) = (nth(&[1, -3, 0, 1], 2), apart(|| nth(&[1, -3, 0, 1], 2)));
     assert!(a.same_statement(&b));
     assert_eq!(statement_hash(&a), statement_hash(&b));
     // The interval is a cache: the same statement under a narrower one.
@@ -1009,7 +1019,7 @@ fn a_roots_statement_is_its_coefficients_and_its_index() {
         BigRat::from_rat(Rat::new(3, 2).expect("a rational")),
         BigRat::from_rat(Rat::new(8, 5).expect("a rational")),
     );
-    let c = NumDef::node(Node::Root {
+    let c = alone(Node::Root {
         coeffs: coeffs.clone(),
         index: *index,
         at: narrow,
