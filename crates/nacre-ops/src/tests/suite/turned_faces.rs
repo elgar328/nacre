@@ -7,7 +7,7 @@ use nacre_geom::mixed::Edge2d;
 use std::f64::consts::PI;
 
 /// The block `3.5 × 2.75 × 3.25` turned 30° about a vertical, then mirrored across `x = 1/2`, then
-/// turned 30° about a line along `x`: as far as `moves` goes.
+/// turned 30° about a line along `x`, then mirrored across `y = 0`: as far as `moves` goes.
 fn block(m: &mut Model, moves: usize) -> Handle<Solid> {
     let turned = |m: &mut Model, s, axis, pivot: [i128; 3]| {
         let pivot = pivot.map(Rat::from_int);
@@ -23,6 +23,9 @@ fn block(m: &mut Model, moves: usize) -> Handle<Solid> {
     }
     if moves > 2 {
         s = turned(m, s, Axis::X, [0, 1, 0]);
+    }
+    if moves > 3 {
+        s = crate::transform::mirror(m, s, Axis::Y, Rat::from_int(0)).expect("the block mirrors");
     }
     s
 }
@@ -69,6 +72,79 @@ fn pieces(c: [f64; 2]) -> [(Ring2d, f64); 4] {
         (ring(at(0.6, -0.8), q, Edge2d::Line), PI / 2.0),
         (ring(p, q, arc(0.2, 1.4)), PI / 2.0 - 1.0),
     ]
+}
+
+/// Every face of a convex solid looks away from its middle.
+fn looks_out(m: &Model, s: Handle<Solid>, at: &str) {
+    let middle = nacre_props::centroid(m, s).expect("a centroid");
+    for &face in &m.shell(m.solid(s).outer).faces {
+        let on_face = nacre_props::face_props(m, face).expect("props").centroid;
+        let plane = crate::ops::face_plane(m, face).expect("planar");
+        assert!(
+            (on_face - middle).dot(plane.normal()) > 0.1,
+            "{at}: {plane:?}"
+        );
+    }
+}
+
+/// **A face's plane looks out of its solid, and a prism of positive height goes the way it looks** —
+/// on a block no motion carried, on one turned, and on those a mirror carried, whose sketch axes
+/// can be left-handed: there the normal is `y × x`. So do the walls of what is raised there.
+#[test]
+fn a_face_plane_looks_out_of_a_turned_and_mirrored_block() {
+    // The two faces square to the first turn's axis are named in the world until the second turn, so
+    // only the last mirror is in their frames, and both are in the other four's.
+    for (moves, want_left) in [0, 0, 4, 4, 2].into_iter().enumerate() {
+        let mut left_handed = 0;
+        for k in 0..6 {
+            let mut m = Model::new();
+            let s = if moves == 0 {
+                crate::fixtures::cuboid(&mut m, [-1.5, -1.0, -2.0], [2.0, 1.75, 1.25])
+            } else {
+                block(&mut m, moves)
+            };
+            let at = format!("{moves} moves, face {k}");
+            let face = m.shell(m.solid(s).outer).faces[k];
+            let on_face = nacre_props::face_props(&m, face).expect("props").centroid;
+            let out = on_face - nacre_props::centroid(&m, s).expect("a centroid");
+            let out = out.normalize().expect("off the middle");
+            let plane = crate::ops::face_plane(&m, face).expect("planar");
+            assert!((plane.normal() - out).norm() < 1e-9, "{at}: {plane:?}");
+
+            // A right-handed frame's normal is `x × y` to the bit.
+            let (x, y) = (plane.x_axis(), plane.y_axis());
+            let left = x.cross(y).dot(out) < 0.0;
+            left_handed += usize::from(left);
+            let crossed = if left { y.cross(x) } else { x.cross(y) };
+            let bits = |v: Vector3| v.as_array().map(f64::to_bits);
+            assert_eq!(bits(plane.normal()), bits(crossed), "{at}");
+
+            let (frame, c) = face_frame(&m, s, k);
+            let plane = crate::ops::frame_plane(&m, &frame).expect("its plane");
+            let rod = raised(&mut m, frame, circle_profile(c, 1.0), 2.0);
+            let rose = nacre_props::centroid(&m, rod).expect("a centroid") - on_face;
+            assert!((rose.dot(plane.normal()) - 1.0).abs() < 1e-9, "{at}");
+            let [u, v] = c;
+            let square = [(-1.0, -1.0), (1.0, -1.0), (1.0, 1.0), (-1.0, 1.0)];
+            let square = square.map(|(x, y)| Point2::from_array([u + x, v + y]));
+            let square = Profile2d::polygon(square.to_vec()).expect("a square");
+            let post = raised(&mut m, frame, square, 1.0);
+            looks_out(&m, post, &format!("{at}, its post"));
+
+            // Carried so far that the axes themselves lose their length to rounding, it still looks
+            // out: which side that is is not read off them. (Further, or turned once more, an axis
+            // is zero; a block stated in the world is refused there.)
+            if moves != 2 {
+                continue;
+            }
+            let far = [10_i128.pow(17), 0, 0].map(Rat::from_int);
+            let gone = transform(&mut m, s, &Isometry::translation(far)).expect("it moves");
+            let face = m.shell(m.solid(gone).outer).faces[k];
+            let plane = crate::ops::face_plane(&m, face).expect("planar");
+            assert!(plane.normal().dot(out) > 0.0, "{at}, far: {plane:?}");
+        }
+        assert_eq!(left_handed, want_left, "{moves} moves");
+    }
 }
 
 /// **Two disks raised from one face share the lens they draw on it**, whichever way the face was

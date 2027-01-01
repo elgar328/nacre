@@ -1,7 +1,8 @@
 use super::*;
 use nacre_exact::{vec_add_rat, vec_neg_rat, vec_sub_rat};
 /// A sketch-plane frame: a 2-D point `(u, v)` maps to `origin + u·x + v·y`.
-/// The axes are unit and orthogonal (the constructors ensure it); the normal is `x × y`.
+/// The axes are unit and orthogonal (the constructors ensure it), and the [normal](Self::normal) is
+/// `x × y` — or `y × x` where the kernel reports a frame that a mirror carried.
 ///
 /// A plane is built through a constructor that **keeps what the caller stated**, and the axes
 /// below are the *realization* of that. The two cannot describe different planes because only
@@ -22,6 +23,9 @@ pub struct SketchPlane {
     /// What the caller stated, exactly — `None` when they stated only axes the decimals cannot
     /// hold (a datum stated on it is refused, `OpError::PlaneWithoutExactForm`).
     pub(crate) def: Option<PlaneDef>,
+    /// Whether the axes are left-handed about the side the plane looks to. Only a realized frame
+    /// can be: axes a caller states say that side themselves, as `x × y`.
+    pub(crate) left_handed: bool,
 }
 
 impl SketchPlane {
@@ -66,6 +70,7 @@ impl SketchPlane {
             def: Some(PlaneDef {
                 points: [[Rat::from_int(0); 3], r(u), r(v)],
             }),
+            left_handed: false,
         }
     }
 
@@ -91,6 +96,7 @@ impl SketchPlane {
             x_axis,
             y_axis,
             def: Self::normal_def(origin, normal),
+            left_handed: false,
         })
     }
 
@@ -177,6 +183,7 @@ impl SketchPlane {
             x_axis: x,
             y_axis: y,
             def,
+            left_handed: false,
         })
     }
 
@@ -248,6 +255,7 @@ impl SketchPlane {
             x_axis,
             y_axis,
             def,
+            left_handed: false,
         }
     }
 
@@ -275,10 +283,20 @@ impl SketchPlane {
         self.origin + self.x_axis * p[0] + self.y_axis * p[1]
     }
 
-    /// The plane normal `x × y` (unit when the axes are unit and orthogonal).
+    /// The plane's normal: the side a prism of positive height built on it goes to, and for a
+    /// face's plane the outward side.
+    ///
+    /// It is `x × y` of the axes, which are unit and orthogonal, except for a plane the kernel
+    /// reports ([`face_plane`], [`frame_plane`]) in a frame a mirror carried: those axes are
+    /// left-handed and the normal is `y × x`. Two axes alone cannot say so, and
+    /// [`SketchPlane::from_axes`] given these two looks the other way.
     #[inline]
     pub fn normal(&self) -> Vector3 {
-        self.x_axis.cross(self.y_axis)
+        if self.left_handed {
+            self.y_axis.cross(self.x_axis)
+        } else {
+            self.x_axis.cross(self.y_axis)
+        }
     }
 }
 

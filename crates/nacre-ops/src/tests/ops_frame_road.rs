@@ -14,6 +14,7 @@ fn realized(model: &Model, frame: &SketchFrame) -> Option<SketchPlane> {
         Point3::from_array(o),
         Vector3::from_array(u),
         Vector3::from_array(v),
+        false,
     ))
 }
 

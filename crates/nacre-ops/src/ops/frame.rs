@@ -151,10 +151,14 @@ pub fn face_plane(model: &Model, face: Handle<Face>) -> Result<SketchPlane, OpEr
 /// that cannot place a thing should decline to draw it rather than draw it somewhere wrong.
 pub fn frame_plane(model: &Model, frame: &SketchFrame) -> Option<SketchPlane> {
     let (o, u, v, _) = frame_basis(model, frame)?;
+    // Every frame is right-handed where it is stated, so the reflections of the chain that carries
+    // it out are its handedness.
+    let tail = model.frame_tail(frame.plane(), *frame.placement());
     Some(realized_plane(
         Point3::from_array(o),
         Vector3::from_array(u),
         Vector3::from_array(v),
+        model.chain_parity(tail) < 0,
     ))
 }
 
@@ -297,11 +301,17 @@ fn world_is_canonical(model: &Model, plane: Handle<Surface>, flip: bool) -> bool
 /// ulp-different "truth" for the same wall — two exact descriptions of one plane, the defect
 /// class the frame work exists to remove — and a sketch built on that lift would land on a
 /// non-interned plane a hair off the face it means.
-pub(super) fn realized_plane(origin: Point3, x_axis: Vector3, y_axis: Vector3) -> SketchPlane {
+pub(super) fn realized_plane(
+    origin: Point3,
+    x_axis: Vector3,
+    y_axis: Vector3,
+    left_handed: bool,
+) -> SketchPlane {
     SketchPlane {
         origin,
         x_axis,
         y_axis,
         def: None,
+        left_handed,
     }
 }

@@ -149,6 +149,7 @@ fn the_returned_frame_realizes_to_the_pads() {
                     p.origin().as_array().map(f64::to_bits),
                     p.x_axis().as_array().map(f64::to_bits),
                     p.y_axis().as_array().map(f64::to_bits),
+                    p.normal().as_array().map(f64::to_bits),
                 ]
             };
             if bits(&a) != bits(&b) {
@@ -271,7 +272,7 @@ fn an_extrude_in_the_returned_frame_lands_with_the_pad() {
         let d = nacre_props::face_props(&m, f).expect("props").centroid - a.origin();
         let (cu, cv) = (d.dot(a.x_axis()), d.dot(a.y_axis()));
         let profile = rect(cu + 0.05, cv - 0.15, cu + 0.25, cv + 0.05);
-        let n = a.x_axis().cross(a.y_axis());
+        let n = a.normal();
 
         let top_face = nacre_ops::fixtures::pad(&mut m, f, profile.clone(), 0.5)
             .expect("the pad")

@@ -558,7 +558,7 @@ fn face_plane_is_the_frame_pad_places_profiles_in() {
         .cap_face(&m);
 
     // Where the caller predicts the boss's cap centre is, from `face_plane` alone.
-    let n = plane.x_axis().cross(plane.y_axis());
+    let n = plane.normal();
     let want = plane.origin() + plane.x_axis() * 0.8 + plane.y_axis() * 0.3 + n * dist;
 
     let got = nacre_props::face_props(&m, top_face).unwrap().centroid;
@@ -626,7 +626,7 @@ fn face_plane_is_the_frame_pad_places_profiles_in_on_a_turned_face() {
                 })
                 .cap_face(&m);
 
-            let n = plane.x_axis().cross(plane.y_axis());
+            let n = plane.normal();
             let want = plane.origin()
                 + plane.x_axis() * (cu + 0.15)
                 + plane.y_axis() * (cv - 0.05)
