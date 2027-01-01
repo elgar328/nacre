@@ -383,10 +383,11 @@ fn a_moved_edge_is_on_the_same_piece() {
     assert!(swapped > 0, "no moved pair is stored the other way round");
 }
 
-/// **Two cylinders moved apart are one pair only where both are read in the world**: a slide keeps
-/// that, and a turn off the quarters, which has no rational world statement, is refused.
+/// **Two cylinders moved apart are one pair where both are read in the world**: a slide keeps that,
+/// and a turn by an angle with a stated cosine; a turn by `360/37` degrees, which has none, is
+/// refused.
 #[test]
-fn a_pair_under_two_motions_is_refused_a_turn_off_the_quarters() {
+fn a_pair_under_two_motions_is_refused_a_turn_past_statement() {
     let built = || {
         let mut m = Model::new();
         let of = CylinderPairOf {
@@ -397,13 +398,23 @@ fn a_pair_under_two_motions_is_refused_a_turn_off_the_quarters() {
         assert_eq!(validate(&m), vec![]);
         (m, s)
     };
-    let (mut m, s) = built();
-    let s = moved(&mut m, s, turned(Axis::X, 90));
-    assert_eq!(validate(&m), vec![]);
-    assert_eq!(on_a_pair(&m, s).len(), 2);
+    let volume = |m: &Model, s| nacre_props::mass_props(m, s).expect("props").volume;
+    let (m, s) = built();
+    let whole = volume(&m, s);
+    for turn in [turned(Axis::X, 90), turned(Axis::Y, 37)] {
+        let (mut m, s) = built();
+        let s = moved(&mut m, s, turn);
+        assert_eq!(validate(&m), vec![]);
+        assert_eq!(on_a_pair(&m, s).len(), 2);
+        assert!((volume(&m, s) - whole).abs() < 1e-12 * whole);
+    }
 
     let (mut m, solid) = built();
-    let isometry = turned(Axis::Y, 37);
+    let isometry = Isometry::rotation(Rotation {
+        axis: Axis::Y,
+        pivot: [1, 2, 3].map(Rat::from_int),
+        angle: Angle::from_deg(Rat::new(360, 37).expect("a fraction")).expect("an angle"),
+    });
     assert_eq!(
         apply(&mut m, &Operation::Transform { solid, isometry }),
         Err(OpError::DegenerateGeometry)

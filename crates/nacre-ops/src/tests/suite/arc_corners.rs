@@ -202,13 +202,22 @@ fn the_rank_follows_the_seam_of_the_first_cylinder() {
         ([0, -1, 0], [far, near]), // seam −y: π, then 3π/2
     ] {
         // The rulings' feet are on `z = 0`, the plane across the axis through `(5, 0, 0)`.
-        let got = crate::realize::pair_feet(&cyl([5, 0, 0], seam), &other);
+        let got = feet_of(&cyl([5, 0, 0], seam), &other);
         assert_eq!(
             got.iter().map(corner).collect::<Vec<_>>(),
             want.to_vec(),
             "seam {seam:?}"
         );
     }
+}
+
+/// The feet of two cylinders stated in the world.
+fn feet_of(
+    a: &nacre_topo::CylinderRat,
+    b: &nacre_topo::CylinderRat,
+) -> Vec<[nacre_exact::NumDef; 3]> {
+    let world = nacre_topo::ReadFrame::world();
+    crate::realize::pair_feet(&[a, b].map(|c| world.cylinder(c)))
 }
 
 /// **Two statements of one surface have no list of feet.** A pair that shares every ruling
@@ -225,7 +234,7 @@ fn one_surface_stated_twice_has_no_feet() {
         )
         .expect("a cylinder")
     };
-    let feet = crate::realize::pair_feet;
+    let feet = feet_of;
     let first = cyl([5, 0, 0], [0, 0, 1], [1, 0, 0], 25);
     // The same surface from another point of its axis, along the axis the other way and three
     // times as long, with another seam; and the same statement twice.

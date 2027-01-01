@@ -6,7 +6,7 @@ use nacre_exact::Num;
 /// oblique to it in whole sections — and names the refusal otherwise. Signs over world-stated
 /// descriptions are answered totally by `nacre-exact` (denominators cleared, `BigInt`); a class
 /// with no world statement is sided by the judge's filter (`WorkingPlane::misses`), which proves
-/// or abstains. The values the gate forms are checked `Rat` on world-stated descriptions, and a
+/// or abstains. The values the gate forms are checked in the boolean's number on world-stated descriptions, and a
 /// refusal says which of two things stopped it: a
 /// description that cannot be put in the world in one frame is geometry,
 /// [`RejectReason::CylinderGateUndecided`]; one the world holds and `Rat` does not is width,
@@ -58,8 +58,8 @@ pub(crate) fn cylinder_gate<N: WorldNum>(
     for (k, &surf) in cyl_surfs.iter().enumerate() {
         // **The world statement or nothing.** A moved cylinder's def is written before its
         // motion, and every test below compares it against world planes. The chain's fold
-        // carries it out exactly where it can (`Model::world_cylinder_rat` — the same door the
-        // face rows take); one it carries off the rationals has no world description here and is
+        // carries it out exactly where it can (`WorldNum::world_cylinder` — the same door the
+        // face rows take); one the boolean's number does not state has no world description and is
         // refused rather than measured across two frames, and an overflow carrying it is refused
         // for its width (the door names which).
         let def = world_cylinder(model, surf).map_err(|e| {
@@ -124,19 +124,24 @@ pub(crate) fn cylinder_gate<N: WorldNum>(
     // would ask read the record (`WorkingCyl::records`). The boxes are built only when such a
     // class is present — the common boolean pays nothing.
     let unstated = geom.iter().any(|wp| wp.world.is_err());
-    let mut rims = vec![Rims::Broken; cyls.len()];
-    if unstated {
-        for (k, (cyl, rims)) in cyls.iter_mut().zip(&mut rims).enumerate() {
+    let box_up = |cyls: &mut [WorkingCyl<N>]| -> Vec<Rims> {
+        for (k, cyl) in cyls.iter_mut().enumerate() {
             let fps = lateral_footprints(faces, plane_ix, k);
             cyl.boxes = fps
                 .iter()
                 .map(|fp| lateral_box(&cyl.def, fp))
                 .collect::<Option<Vec<_>>>()
                 .unwrap_or_default();
-            *rims = rims_of(model, faces, plane_ix, k);
         }
-    }
-    let cx = PairCx {
+        (0..cyls.len())
+            .map(|k| rims_of(model, faces, plane_ix, k))
+            .collect()
+    };
+    let rims = match unstated {
+        true => box_up(&mut cyls),
+        false => vec![Rims::Broken; cyls.len()],
+    };
+    let mut cx = PairCx {
         model,
         paid,
         faces,
@@ -162,7 +167,26 @@ pub(crate) fn cylinder_gate<N: WorldNum>(
         meets.push(row);
         throughs.push(through);
     }
-    for c in (0..geom.len()).filter(|&c| geom[c].world.is_err()) {
+    // **A section a named class cannot draw is not asked of it where its faces stand apart**: there
+    // the filled reading answers as the true one, as it does for a class with no world statement.
+    let undrawn: Vec<(usize, usize)> = (0..cyls.len())
+        .flat_map(|ci| (0..geom.len()).map(move |c| (ci, c)))
+        .filter(|&(ci, c)| matches!(meets[ci][c], ClassMeet::Undrawable))
+        .collect();
+    let late = match undrawn.is_empty() || unstated {
+        true => Vec::new(),
+        false => box_up(&mut cyls),
+    };
+    if !late.is_empty() {
+        cx.rims = &late;
+    }
+    for &(ci, c) in &undrawn {
+        if cx.fills(c, ci, &cyls[ci]) {
+            meets[ci][c] = ClassMeet::Silent(Silence::Apart);
+        }
+    }
+    let filled = |c: usize| undrawn.iter().any(|&(_, u)| u == c);
+    for c in (0..geom.len()).filter(|&c| geom[c].world.is_err() || filled(c)) {
         fill_together(&cx, &cyls, &mut meets, c)?;
     }
     // The classes whose answer about cylinder `ci` is `want`, and the tangent ones, whether or not
@@ -428,8 +452,9 @@ enum ClassMeet<N: Num = nacre_exact::Rat> {
     /// that line ([`classes_holding_the_line`]); with a cutting holder the line is half of
     /// [`SharedRuling`]'s population.
     Tangent { holders: Vec<usize>, at: [N; 3] },
-    /// A class with no world statement, silent about the cylinder. `Sectioned` is a candidate
-    /// until [`cylinder_gate`] settles it.
+    /// A class silent about the cylinder: one with no world statement, or — `Apart` alone — a named
+    /// one whose section cannot be drawn. `Sectioned` is a candidate until [`cylinder_gate`] settles
+    /// it.
     Silent(Silence),
     /// An oblique plane touching none of the circles the lateral faces' boundaries ride: the class
     /// draws the section — a whole ellipse or arcs of one — on its own arrangement
@@ -437,7 +462,8 @@ enum ClassMeet<N: Num = nacre_exact::Rat> {
     Sections,
     /// A section the class cannot draw: an oblique plane not shown to miss the lateral faces that
     /// touches one of their boundary sections at a point, or whose faces' boundaries cannot be
-    /// read; or a plane across the axis touching a slanted boundary section at a point.
+    /// read; or a plane across the axis touching a slanted boundary section at a point. Refused,
+    /// unless the class may read the cylinder filled ([`PairCx::fills`]).
     Undrawable,
 }
 
@@ -452,6 +478,23 @@ struct PairCx<'a, 'j, N: Num = nacre_exact::Rat> {
     n_a: usize,
     jd: &'a Judge<'j, WorkingPlane<N>>,
     rims: &'a [Rims],
+}
+
+impl<N: WorldNum> PairCx<'_, '_, N> {
+    /// Whether class `c` may read cylinder `ci` filled ([`Silence::Apart`]): every face on the class
+    /// apart from every lateral face's box, and a cylinder whose mark on plane faces goes with it
+    /// whole.
+    fn fills(&self, c: usize, ci: usize, cyl: &WorkingCyl<N>) -> bool {
+        matches!(self.rims[ci], Rims::Crossed | Rims::Whole)
+            && faces_apart(
+                self.paid,
+                self.model,
+                self.faces,
+                self.plane_ix,
+                c,
+                &cyl.boxes,
+            )
+    }
 }
 
 /// **What plane class `c` receives from cylinder `cyl`** — the gate's one answer per pair.
@@ -481,7 +524,8 @@ struct PairCx<'a, 'j, N: Num = nacre_exact::Rat> {
 ///   cylinder provably misses the plane — the face's reach along `n` against the plane's station
 ///   ([`lateral_reach`], [`laterals_clear_plane`]) — then [`ClassMeet::Sections`] when the plane
 ///   touches none of the circles the lateral faces' boundaries ride ([`oblique_section_meet`]),
-///   and otherwise [`ClassMeet::Undrawable`] — questions about the lateral faces, their reach and
+///   and otherwise [`ClassMeet::Undrawable`], which the gate refuses where the class's faces are not
+///   shown to stand apart from the cylinder's ([`PairCx::fills`]) — questions about the lateral faces, their reach and
 ///   their circles, so a slanted plane is not refused for cutting the infinite cylinder alone
 ///   ([`RejectReason::ObliqueCylinderCut`] lists what passes).
 ///
@@ -540,7 +584,7 @@ fn class_meet<N: WorldNum>(
         if stance == Stance::Rulings && apart && matches!(rims[ci], Rims::Broken | Rims::Whole) {
             return Ok((ClassMeet::Silent(Silence::Sectioned), Vec::new()));
         }
-        if matches!(rims[ci], Rims::Crossed | Rims::Whole) && apart {
+        if cx.fills(c, ci, cyl) {
             return Ok((ClassMeet::Silent(Silence::Apart), Vec::new()));
         }
         return Err(undecided());
@@ -552,7 +596,8 @@ fn class_meet<N: WorldNum>(
     // counterpart's boundary, and a boundary is either an edge on a plane (that plane is parallel
     // to the axis → the wall rule below, or oblique → the oblique rule; both are conservative: a
     // wall plane that cuts a lateral face is recorded whatever its faces answer, and an oblique
-    // plane touching a rim is refused — `oblique_section_meet` asks the rim's whole circle) or another
+    // plane touching a rim is refused unless its faces stand apart from the cylinder's —
+    // `oblique_section_meet` asks the rim's whole circle) or another
     // cylinder's rim (two circles can only overlap when the axes stand closer than r₁+r₂ → the
     // pair rule below). So what a seated rule would turn away is exactly the population whose
     // circle lies wholly inside the counterpart's face — measured across the family (through hole,
@@ -624,7 +669,7 @@ fn class_meet<N: WorldNum>(
         // roots, `ruling_side`, the chart's circular order) assumes no diameter.
         //
         // Only a footprint that can be **stated** proves the cut: the plane did not clear the
-        // lateral faces above, so a stated one is cut. An unstatable one (a rotated class, no
+        // lateral faces above, so a stated one is cut. An unstatable one (no world statement, no
         // span) proves nothing, and recording on it draws rulings no face has (measured, the
         // rigid-motion oracle) — its class's faces are asked below. But a face with an edge of two
         // cylinders has a boundary the footprint does not read, and its rulings are drawn: a disk of
@@ -2753,8 +2798,11 @@ fn on_cylinders(model: &Model, lp: &nacre_topo::Loop) -> bool {
     })
 }
 
-/// **Class `c`, which has no world statement, reads the cylinders of a solid one way where they reach
-/// each other — and the filled reading is the true one on its faces**, or the pair is undecided.
+/// **Class `c`, which reads a cylinder filled, reads the cylinders of a solid one way where they reach
+/// each other — and the filled reading is the true one on its faces**, or the class is refused: as
+/// undecided where it has no world statement, for the section it cannot draw where it has one. A named
+/// class's record of another cylinder is given up for the filled reading where its faces stand apart
+/// from that one too ([`PairCx::fills`]); a plane across its axis is not, since the rims are its own.
 ///
 /// Filled ([`Silence::Apart`]) a lateral has nothing drawn, so what ends on it is read filled too: one
 /// with a loop in a plane face whose outer loop goes with the filled one, however far its box — the bore
@@ -2781,9 +2829,24 @@ fn fill_together<N: WorldNum>(
     meets: &mut [Vec<ClassMeet<N>>],
     c: usize,
 ) -> Result<(), BoolError> {
-    let undecided = || reject(RejectReason::CylinderGateUndecided);
+    let undecided = || {
+        reject(match cx.jd.planes[c].world {
+            Err(_) => RejectReason::CylinderGateUndecided,
+            Ok(_) => RejectReason::ObliqueCylinderCut,
+        })
+    };
     let filled = |meet: &ClassMeet<N>| matches!(meet, ClassMeet::Silent(Silence::Apart));
-    let cuts = |meet: &ClassMeet<N>| matches!(meet, ClassMeet::Silent(Silence::Sectioned));
+    let cuts = |meet: &ClassMeet<N>| {
+        matches!(
+            meet,
+            ClassMeet::Silent(Silence::Sectioned)
+                | ClassMeet::Across
+                | ClassMeet::Cuts
+                | ClassMeet::Tangent { .. }
+                | ClassMeet::Sections
+                | ClassMeet::Undrawable
+        )
+    };
     let mut spread: Vec<usize> = (0..cyls.len()).filter(|&i| filled(&meets[i][c])).collect();
     while let Some(i) = spread.pop() {
         if !meets.iter().any(|m| cuts(&m[c])) {
@@ -2799,7 +2862,7 @@ fn fill_together<N: WorldNum>(
                     || lateral_edges(cx.model, cx.faces, cx.plane_ix, k)
                         .any(|e| within.contains(&e)))
             {
-                if cx.rims[k] == Rims::Broken {
+                if matches!(meets[k][c], ClassMeet::Across) || !cx.fills(c, k, &cyls[k]) {
                     return Err(undecided());
                 }
                 meets[k][c] = ClassMeet::Silent(Silence::Apart);

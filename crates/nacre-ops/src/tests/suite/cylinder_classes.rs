@@ -1132,49 +1132,189 @@ fn moved_face_answers_the_clearance_test(recorded: bool) {
     );
 }
 
-/// The negative control: a **rotated** cylinder has no exact world description, and the gate
-/// says so by its own name rather than measuring across two frames. (A 90°-family turn keeps a
-/// datum exact and records nothing, so the angle here is one that does record.)
+/// **A cylinder turned 31° bores the plate where the turn puts it**: `π·2.1²` of area through the
+/// height 10, its centre `(−2, −12.7)` from the turn's own. The same turn past statement leaves the
+/// cylinder no world description, and the gate says so by name and leaves the live set as it was.
 #[test]
-fn a_rotated_cylinder_is_still_undecided() {
+fn a_turned_cylinder_bores_a_plate() {
     use nacre_exact::{Angle, Rat, Rotation};
+    let pivot = [20, 20, 0].map(Rat::from_int);
+    let operands = |m: &mut Model| {
+        let plate = crate::fixtures::cuboid(m, [0.0; 3], [40.0, 40.0, 10.0]);
+        let tool = crate::fixtures::cylinder_with_seam(
+            m,
+            Point3::from_array([18.0, 7.3, -5.0]),
+            Vector3::from_array([0.0, 0.0, 1.0]),
+            Vector3::from_array([0.0, -1.0, 0.0]),
+            2.1,
+            30.0,
+        );
+        (plate, tool.solid)
+    };
+    let section = std::f64::consts::PI * 2.1 * 2.1;
+    every_kind(
+        |m| {
+            let (plate, tool) = operands(m);
+            let angle = Angle::from_deg(Rat::from_int(31)).unwrap();
+            let axis = Axis::Z;
+            let turn = nacre_exact::Isometry::rotation(Rotation { axis, pivot, angle });
+            let tool = transform(m, tool, &turn).unwrap();
+            assert!(carries_motion(m, tool), "the turn records a chain");
+            (plate, tool)
+        },
+        sharing([1, 1, 2, 1], 16000.0, 30.0 * section, 10.0 * section),
+    );
     let mut m = Model::new();
-    let plate = crate::fixtures::cuboid(&mut m, [0.0; 3], [40.0, 40.0, 10.0]);
-    let tool = crate::fixtures::cylinder_with_seam(
-        &mut m,
-        Point3::from_array([18.0, 7.3, -5.0]),
-        Vector3::from_array([0.0, 0.0, 1.0]),
-        Vector3::from_array([0.0, -1.0, 0.0]),
-        2.1,
-        30.0,
-    )
-    .solid;
-    let tool = transform(
-        &mut m,
-        tool,
-        &nacre_exact::Isometry::rotation(Rotation {
-            axis: Axis::Z,
-            pivot: [Rat::from_int(20), Rat::from_int(20), Rat::from_int(0)],
-            angle: Angle::from_deg(Rat::from_int(31)).unwrap(),
-        }),
-    )
-    .unwrap();
-    assert!(carries_motion(&m, tool), "the turn records a chain");
+    let (plate, tool) = operands(&mut m);
+    let tool = crate::fixtures::turned_past_statement(&mut m, tool, Axis::Z, 31, pivot);
     let live = m.live_solids().to_vec();
-    let err = boolean(&mut m, BoolKind::Cut, plate, tool).expect_err("no world description");
-    assert!(
-        matches!(
-            err,
-            BoolError::Rejected {
-                reason: RejectReason::CylinderGateUndecided,
-                ..
-            }
-        ),
-        "{err:?}"
-    );
     assert_eq!(
-        m.live_solids().to_vec(),
-        live,
-        "the live set survives the refusal"
+        boolean(&mut m, BoolKind::Cut, plate, tool),
+        Err(BoolError::Rejected {
+            reason: RejectReason::CylinderGateUndecided,
+            at: None
+        })
     );
+    assert_eq!(m.live_solids(), live, "the live set survives the refusal");
+}
+
+/// **A box turned about a disk's axis shares one volume with it at every angle**: `10³` where it
+/// stands inside, and where it crosses the wall `10·∫(√(900 − y²) − 25)dy` over `|y| ≤ 5`.
+#[test]
+fn a_box_turned_about_a_disk_takes_one_volume_from_it() {
+    use nacre_exact::{Angle, Rat, Rotation};
+    let disk = 9000.0 * std::f64::consts::PI;
+    let notch = 10.0 * (5.0 * 875.0_f64.sqrt() + 900.0 * (1.0_f64 / 6.0).asin() - 250.0);
+    for deg in [10.0, 12.3, 30.0, 45.0, 77.125] {
+        for (x, shared, bodies) in [(-5.0, 1000.0, [1, 1, 0, 1]), (25.0, notch, [1; 4])] {
+            every_kind(
+                |m| {
+                    let up = Vector3::from_array([0.0, 0.0, 1.0]);
+                    let base = Point3::from_array([0.0; 3]);
+                    let disk = crate::fixtures::cylinder(m, base, up, 30.0, 10.0).solid;
+                    let tool = crate::fixtures::cuboid(m, [x, -5.0, 0.0], [x + 10.0, 5.0, 10.0]);
+                    let turn = nacre_exact::Isometry::rotation(Rotation {
+                        axis: Axis::Z,
+                        pivot: [Rat::from_int(0); 3],
+                        angle: Angle::from_deg(Rat::from_decimal(deg).unwrap()).unwrap(),
+                    });
+                    (disk, transform(m, tool, &turn).unwrap())
+                },
+                sharing(bodies, disk, 1000.0, shared),
+            );
+        }
+    }
+}
+
+/// **A box resting on a rod's side touches it however the two were moved there.** The wall `x = 2`
+/// of the box is tangent to the rod (radius 2); the rod is turned 30° about `x`, and the box reaches
+/// its place by a run of moves that restates some of its planes and not others, so a corner's three
+/// planes stand on chains that part. The cut leaves the rod whole.
+#[test]
+fn a_box_moved_twice_onto_a_turned_rod_touches_it() {
+    use nacre_exact::{Angle, Isometry, Rat, Rotation};
+    let turn = |axis, deg| {
+        Isometry::rotation(Rotation {
+            axis,
+            pivot: [Rat::from_int(0); 3],
+            angle: Angle::from_deg(Rat::from_int(deg)).expect("an angle"),
+        })
+    };
+    let slide = |by: [i128; 3]| Isometry::translation(by.map(Rat::from_int));
+    type Moves = Vec<Isometry>;
+    let runs: [(&str, [f64; 3], Moves, Moves); 4] = [
+        (
+            "turned and slid along x",
+            [1.0, -1.0, -1.0],
+            vec![turn(Axis::X, 30)],
+            vec![turn(Axis::X, 30), slide([1, 0, 0])],
+        ),
+        (
+            "turned and slid",
+            [1.0, -1.0, -1.0],
+            vec![turn(Axis::X, 30), slide([0, 1, 1])],
+            vec![turn(Axis::X, 30), slide([1, 1, 1])],
+        ),
+        (
+            "turned twice together",
+            [2.0, -1.0, -1.0],
+            vec![turn(Axis::X, 30), turn(Axis::Y, 45)],
+            vec![turn(Axis::X, 30), turn(Axis::Y, 45)],
+        ),
+        (
+            "turned and turned over",
+            [2.0, -1.0, -1.0],
+            vec![turn(Axis::Z, 30), turn(Axis::X, 180)],
+            vec![turn(Axis::Z, 30), turn(Axis::X, 180)],
+        ),
+    ];
+    for (at, lo, rod_moves, box_moves) in runs {
+        let mut m = Model::new();
+        let base = Point3::from_array([0.0, 0.0, -3.0]);
+        let up = Vector3::from_array([0.0, 0.0, 1.0]);
+        let rod = crate::fixtures::cylinder(&mut m, base, up, 2.0, 6.0).solid;
+        let rest = crate::fixtures::cuboid(&mut m, lo, [lo[0] + 3.0, lo[1] + 2.0, lo[2] + 2.0]);
+        let moved = |m: &mut Model, s, moves: Moves| {
+            moves
+                .iter()
+                .fold(s, |s, t| transform(m, s, t).expect("a move"))
+        };
+        let (rod, rest) = (
+            moved(&mut m, rod, rod_moves),
+            moved(&mut m, rest, box_moves),
+        );
+        let [(fused, fuse), (_, cut), (_, both)] = three_kinds(&mut m, rod, rest, at);
+        let whole = 24.0 * std::f64::consts::PI;
+        assert_eq!(fused, 2, "{at}");
+        assert!((fuse - whole - 12.0).abs() < 1e-9, "{at}: {fuse}");
+        assert!(
+            (cut - whole).abs() < 1e-9 && both == 0.0,
+            "{at}: {cut} {both}"
+        );
+    }
+}
+
+/// **A plane whose integers pass `Rat` is read where it stands.** The quadrilateral's corners are
+/// long decimals of mixed scale, so one wall of the unmoved pad has a wide name. A disk about a
+/// point of that wall has half of itself in the pad, and the boolean counts in stated numbers.
+#[test]
+fn a_disk_meets_an_unmoved_wall_of_a_wide_name() {
+    let corners = [
+        [1.234567890123457e-7, -9.876543210987654],
+        [19.87654321098765, -1.23456789012345e-7],
+        [13.141592653589793, 12.718281828459045],
+        [2.718281828459045e-7, 7.071067811865476],
+    ];
+    let mut m = Model::new();
+    let mut raised = |profile| {
+        let frame = SketchFrame::world(&m, Axis::Z);
+        let dist = 4.0;
+        let out = apply(
+            &mut m,
+            &Operation::Extrude {
+                frame,
+                profile,
+                dist,
+            },
+        );
+        match out {
+            Ok(OpOutput::Extrude { solid, .. }) => solid,
+            other => panic!("the extrude: {other:?}"),
+        }
+    };
+    let quadrilateral = corners.map(nacre_math::Point2::from_array).to_vec();
+    let pad = raised(Profile2d::polygon(quadrilateral).expect("a quadrilateral"));
+    let middle = [0, 1].map(|k| (corners[0][k] + corners[1][k]) / 2.0);
+    let disk = raised(circle_profile(middle, 1.0));
+    let wide: Vec<_> = (m.shell(m.solid(pad).outer).faces.iter())
+        .map(|&f| m.face(f).surface)
+        .filter(|&h| m.surface_name(h).is_some_and(|n| n.narrow().is_none()))
+        .collect();
+    assert_eq!(wide.len(), 1, "premise: one wall's name is wide");
+    let wall = m.surface_cache(wide[0]).plane().expect("a wall");
+    let about = Point3::from_array([middle[0], middle[1], 0.0]) - wall.origin();
+    assert!(wall.normal().dot(about).abs() < 1e-9, "premise: its disk");
+    let [_, _, (_, both)] = three_kinds(&mut m, pad, disk, "a wide wall");
+    let half = 2.0 * std::f64::consts::PI;
+    assert!((both - half).abs() < 1e-9, "{both}");
 }

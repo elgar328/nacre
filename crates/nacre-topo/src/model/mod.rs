@@ -10,12 +10,14 @@ mod chain;
 mod motion;
 mod pair_arc;
 mod planes;
+mod reading;
 mod surface_cache;
 mod test_util;
 
 pub(crate) use chain::ChainNode;
 use pair_arc::EdgeShape;
 pub(crate) use pair_arc::PairReading;
+pub use reading::{PairFrame, ReadFrame, ReadPair, Seen};
 
 impl Model {
     /// A model with the three **world axis planes pre-seeded** — surface handles 0 (XY, z = 0),

@@ -495,26 +495,18 @@ fn rational_points_of_crossing_cylinders_are_exact() {
     }
 }
 
-/// How far `p` is from lying on the world statement of the cylinder `h`.
+/// How far `p` is from lying on the cylinder `h`, where its cache puts it.
 fn off_cylinder(m: &Model, h: Handle<Surface>, p: [f64; 3]) -> f64 {
-    let c = m.world_cylinder_rat(h).expect("a world statement");
-    let f = |r: Rat| r.to_f64();
-    let (o, d) = (c.origin().map(f), c.dir().map(f));
-    let w = [p[0] - o[0], p[1] - o[1], p[2] - o[2]];
-    let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
-    let across2 = dot(w, w) - dot(w, d) * dot(w, d) / dot(d, d);
-    (across2.sqrt() - c.radius_f64().expect("a radius")).abs()
+    let c = m.surface_cache(h).cylinder().expect("a cylinder cache");
+    (c.axis().distance(Point3::from_array(p)) - c.radius()).abs()
 }
 
 fn off_plane(m: &Model, h: Handle<Surface>, p: [f64; 3]) -> f64 {
-    let c = crate::planes::world_narrow::<nacre_exact::Rat>(m, h)
-        .expect("a world name")
-        .map(|r| r.to_f64());
-    let n = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
-    ((c[0] * p[0] + c[1] * p[1] + c[2] * p[2] + c[3]) / n).abs()
+    let plane = m.surface_cache(h).plane().expect("a plane cache");
+    plane.distance(Point3::from_array(p))
 }
 
-/// The pair's points on `plane`, each checked to lie on the three carriers' world statements
+/// The pair's points on `plane`, each checked to lie on the three carriers
 /// and apart from the others.
 fn world_pair_points(
     m: &mut Model,
@@ -534,11 +526,20 @@ fn world_pair_points(
     got.len()
 }
 
+/// `s` turned 30° about `axis`: by one turn, or past statement.
+fn thirty(m: &mut Model, s: Handle<Solid>, axis: Axis, stated: bool) -> Handle<Solid> {
+    if stated {
+        return fixtures::xf(m, s, turn(axis, 30));
+    }
+    crate::fixtures::turned_past_statement(m, s, axis, 30, [Rat::from_int(0); 3])
+}
+
 /// **A pair is read where both cylinders are stated.** A motion that folds restates the surface,
 /// so the relation of two axes is the world's, not the drawn directions': two cylinders drawn
 /// about `z`, one then turned a quarter, cross; one drawn about `x` and turned a quarter onto `z`
-/// runs parallel to one that was not moved. A cylinder on a turn off the quarters is stated before
-/// its node, and with a partner that is not on that node the pair names no point.
+/// runs parallel to one that was not moved. A cylinder turned off the quarters is stated in the world
+/// too; one turned past statement is stated before its node alone, and with a partner that is not on
+/// that node the pair names no point.
 #[test]
 fn a_pair_is_read_where_both_cylinders_are_stated() {
     // Drawn alike, crossing in the world.
@@ -564,56 +565,65 @@ fn a_pair_is_read_where_both_cylinders_are_stated() {
         assert_eq!(world_pair_points(&mut m, cap, la, lb), 2);
     }
 
-    // One of the two is on a node the other is not on.
-    let mut m = Model::new();
-    let (a, b) = crossing_cylinders(&mut m, 5.0, 4.0);
-    let b = fixtures::xf(&mut m, b, turn(Axis::X, 30));
-    let (la, lb) = (lateral_of(&m, a), lateral_of(&m, b));
-    assert_ne!(m.surface_motion(la), m.surface_motion(lb));
-    let [_, high] = caps_low_high(&m, a);
-    assert!(pair_points(&mut m, high, la, lb).is_empty());
+    // One of the two is on a node the other is not on: turned about itself, it is where it was.
+    for (stated, points) in [(true, 4), (false, 0)] {
+        let mut m = Model::new();
+        let (a, b) = crossing_cylinders(&mut m, 5.0, 4.0);
+        let b = thirty(&mut m, b, Axis::X, stated);
+        let (la, lb) = (lateral_of(&m, a), lateral_of(&m, b));
+        assert_ne!(m.surface_motion(la), m.surface_motion(lb));
+        let [_, high] = caps_low_high(&m, a);
+        assert_eq!(world_pair_points(&mut m, high, la, lb), points);
+    }
 }
 
 /// **A crossing pair's plane is read in the pair's frame, or the vertex names no point.** The
 /// order of a crossing pair's points is the plane's too, so a plane the frame does not state
-/// exactly is not ranked on an approximation: the faces of a box turned 30° against cylinders in
-/// the world, and the faces of a box in the world against cylinders turned 30°. A box moved by a
-/// motion that folds is stated in the world like the cylinders, and is read.
+/// exactly is not ranked on an approximation: the faces of a box turned 30° past statement against
+/// cylinders in the world, and the faces of a box in the world against cylinders turned so. A box or
+/// a pair moved by a motion that folds, or by a stated turn, is stated in the world, and is read.
 #[test]
 fn a_crossing_pairs_plane_is_read_in_the_pairs_frame() {
-    let mut m = Model::new();
-    let (a, b) = crossing_cylinders(&mut m, 5.0, 4.0);
-    let (la, lb) = (lateral_of(&m, a), lateral_of(&m, b));
-    let block = crate::fixtures::cuboid(&mut m, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
-    let moved = fixtures::xf(&mut m, block, shift([0, 0, 1]));
+    let build = || {
+        let mut m = Model::new();
+        let (a, b) = crossing_cylinders(&mut m, 5.0, 4.0);
+        let (la, lb) = (lateral_of(&m, a), lateral_of(&m, b));
+        let block = crate::fixtures::cuboid(&mut m, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let moved = fixtures::xf(&mut m, block, shift([0, 0, 1]));
+        (m, la, lb, moved)
+    };
+    let (mut m, la, lb, moved) = build();
     let mut seen = 0;
     for plane in planes_of(&m, moved) {
         seen += world_pair_points(&mut m, plane, la, lb);
     }
     // x = ±1: (±1, ±√24, ±√(16 − 24)) is no point; y = ±1 and z = 0, 2: four each.
     assert_eq!(seen, 16);
-    let turned = fixtures::xf(&mut m, moved, turn(Axis::X, 30));
-    for plane in planes_of(&m, turned) {
-        assert!(pair_points(&mut m, plane, la, lb).is_empty());
+    // A wall turned about `x` keeps its distance from it, and the smaller cylinder's two rulings on
+    // it still cross the larger at two heights each.
+    for (stated, points) in [(true, 16), (false, 0)] {
+        let (mut m, la, lb, moved) = build();
+        let turned = thirty(&mut m, moved, Axis::X, stated);
+        let mut seen = 0;
+        for plane in planes_of(&m, turned) {
+            seen += world_pair_points(&mut m, plane, la, lb);
+        }
+        assert_eq!(seen, points, "stated: {stated}");
     }
 
-    let mut m = Model::new();
-    let (a, b) = crossing_cylinders(&mut m, 5.0, 4.0);
-    let iso = turn(Axis::X, 30);
-    let (a, b) = (fixtures::xf(&mut m, a, iso), fixtures::xf(&mut m, b, iso));
-    let (la, lb) = (lateral_of(&m, a), lateral_of(&m, b));
-    let block = crate::fixtures::cuboid(&mut m, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
-    let mut unread = 0;
-    for plane in planes_of(&m, block) {
-        // A face across the turn's axis is fixed by it, and read; the others are not.
-        let c = crate::planes::world_narrow::<nacre_exact::Rat>(&m, plane).expect("a world name");
-        let got = pair_points(&mut m, plane, la, lb);
-        if c[0] == Rat::from_int(0) {
-            assert!(got.is_empty(), "{got:?}");
-            unread += 1;
+    for (stated, points) in [(true, 16), (false, 0)] {
+        let mut m = Model::new();
+        let (a, b) = crossing_cylinders(&mut m, 5.0, 4.0);
+        let [a, b] = [a, b].map(|s| thirty(&mut m, s, Axis::X, stated));
+        let (la, lb) = (lateral_of(&m, a), lateral_of(&m, b));
+        assert_eq!(m.surface_motion(la), m.surface_motion(lb));
+        let block = crate::fixtures::cuboid(&mut m, [-1.0, -1.0, -1.0], [1.0, 1.0, 1.0]);
+        let mut seen = 0;
+        for plane in planes_of(&m, block) {
+            seen += world_pair_points(&mut m, plane, la, lb);
         }
+        assert_eq!(seen, points, "stated: {stated}");
     }
-    assert_eq!(unread, 4);
 }
 
 /// **A lens far below the unit extrudes.** Its two corners are ranked on stated numbers, so the
@@ -793,7 +803,9 @@ fn a_pair_curve_vertex_is_its_curves_point_by_rank() {
 /// - both behind a 30° turn and 69 or 199 translations — past the cost cap by the carriers' sum,
 ///   or by one carrier: the points the cheap road must replay stop at `Ceiling`, by name, and the
 ///   paid road answers; the rank past the last names no point at any depth;
-/// - one cylinder behind such a chain and one in the world: no frame reads the pair, at any depth;
+/// - one cylinder behind such a chain and one in the world: read in the world, where the chain is
+///   one stated map however deep it is; with the turn past statement no frame reads the pair, at any
+///   depth;
 /// - one cylinder behind 70 or 200 translation nodes, which fold, and one in the world: read in
 ///   the world with no replay, at the points the unmoved pair has.
 #[test]
@@ -858,8 +870,8 @@ fn a_pair_curve_vertex_moves_with_its_pair() {
 
     for (steps, past) in [(69, "sum"), (199, "one")] {
         // A chain of one turn and then translations, recorded node by node.
-        let deep = |m: &mut Model, s: Handle<Solid>| {
-            let mut s = fixtures::xf(m, s, turn(Axis::Z, 30));
+        let deep = |m: &mut Model, s: Handle<Solid>, stated: bool| {
+            let mut s = thirty(m, s, Axis::Z, stated);
             for _ in 0..steps {
                 s = fixtures::xf(m, s, shift([0, 0, 1]));
             }
@@ -874,7 +886,7 @@ fn a_pair_curve_vertex_moves_with_its_pair() {
         // Both behind it.
         let mut m = Model::new();
         let (a, b) = crossing_cylinders(&mut m, 2.0, 2.0);
-        let (a, b) = (deep(&mut m, a), deep(&mut m, b));
+        let (a, b) = (deep(&mut m, a, true), deep(&mut m, b, true));
         let c = [lateral_of(&m, a), lateral_of(&m, b)];
         depth_premise(&m, c[0]);
         assert_eq!(m.surface_motion(c[0]), m.surface_motion(c[1]));
@@ -905,12 +917,37 @@ fn a_pair_curve_vertex_moves_with_its_pair() {
             );
         }
 
-        // One behind it, one in the world: no frame.
+        // One behind it, one in the world: the turned cylinder is where it was.
         let mut m = Model::new();
         let (a, b) = crossing_cylinders(&mut m, 2.0, 2.0);
-        let a = deep(&mut m, a);
+        let a = deep(&mut m, a, true);
         let c = [lateral_of(&m, a), lateral_of(&m, b)];
         depth_premise(&m, c[0]);
+        let got: Vec<_> = (0..2)
+            .map(|rank| {
+                let vh = curve_vertex(&mut m, c, rank);
+                assert!(matches!(m.vertex_cache(vh), PointCache::Realized { .. }));
+                (vh, m.vertex_point(vh).as_array())
+            })
+            .collect();
+        assert!(
+            same_set(&got, &[[0.0, 2.0, 0.0], [0.0, -2.0, 0.0]]),
+            "{got:?}"
+        );
+        let vh = curve_vertex(&mut m, c, 2);
+        assert!(matches!(m.vertex_cache(vh), PointCache::Unrealized { .. }));
+        // A plane's points on the curve ask the same pair, and no chain of theirs either.
+        let box_ = crate::fixtures::cuboid(&mut m, [-1.0; 3], [1.0; 3]);
+        let on_box: usize = (planes_of(&m, box_).into_iter())
+            .map(|plane| world_pair_points(&mut m, plane, c[0], c[1]))
+            .sum();
+        assert_eq!(on_box, 24, "{past}");
+
+        // The turn past statement: no frame.
+        let mut m = Model::new();
+        let (a, b) = crossing_cylinders(&mut m, 2.0, 2.0);
+        let a = deep(&mut m, a, false);
+        let c = [lateral_of(&m, a), lateral_of(&m, b)];
         assert!(m.surface_motion(c[1]).is_none());
         for rank in 0..3 {
             let vh = curve_vertex(&mut m, c, rank);
@@ -995,7 +1032,7 @@ fn pair_curve_vertices_name_no_point_off_a_curve() {
 
     let mut m = Model::new();
     let (a, b) = crossing_cylinders(&mut m, 2.0, 2.0);
-    let a = fixtures::xf(&mut m, a, turn(Axis::Y, 30));
+    let a = thirty(&mut m, a, Axis::Y, false);
     let c = [lateral_of(&m, a), lateral_of(&m, b)];
     let vh = curve_vertex(&mut m, c, 0);
     assert_eq!(

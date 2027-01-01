@@ -140,7 +140,8 @@ pub(crate) fn trace_band<N: WorldNum>(
 /// oblique pair whose lateral faces cannot be *proved* to miss the plane is refused
 /// ([`crate::RejectReason::ObliqueCylinderCut`]) unless it is recorded as the class's section of
 /// the cylinder ([`crate::planes::CylRecord::Sections`]) — drawn on the class's own arrangement,
-/// whole or in arcs, which the roads above ask this of before they read a circle; a result face
+/// whole or in arcs, which the roads above ask this of before they read a circle — or the class's
+/// faces stand apart from the cylinder's, which is then read filled; a result face
 /// bounded along that section carries an elliptical edge, and is an operand like any other. A seated
 /// disk (`LoopRing::Circle`, minted from a **single closed edge** lying in the class) is the class's
 /// section whole — a circle on a class across the axis, an ellipse on an oblique one (an operand's

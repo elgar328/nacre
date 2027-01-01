@@ -114,7 +114,7 @@ fn a_shared_point_is_on_a_line_that_runs_along_its_cylinders() {
 }
 
 /// Two rods on `(3, 4, z)`, one below `z = 3/2` and one above, and a third on it through both heights.
-fn three_rods([below, above, through]: [([f64; 2], f64); 3]) -> [Body; 2] {
+pub(super) fn three_rods([below, above, through]: [([f64; 2], f64); 3]) -> [Body; 2] {
     let rod = |([x, y], r): ([f64; 2], f64), [lo, hi]: [f64; 2]| along(Z, [x, y, lo], r, hi - lo);
     let a = with(
         rod(below, [-9.0, 1.5]),

@@ -145,12 +145,11 @@ pub(crate) struct CylFaceInfo<N: Num = nacre_exact::Rat> {
     /// The motion-history leaf of the cylinder's truth, `None` for a constructed one.
     pub(crate) motion: Option<Handle<nacre_topo::MotionNode>>,
     /// **This row's own statement of its cylinder, in the world** — what `surf` states, carried out
-    /// by its chain ([`nacre_topo::Model::world_cylinder_rat`]). The model writes this face's
+    /// by its chain ([`WorldNum::world_cylinder`]). The model writes this face's
     /// corners and arcs in it: a pierce corner's `rank` counts from its seam, an arc's vertices
     /// run counter-clockwise about its axis. A reader of those reads them here, and restates
-    /// what it read about the class's axis ([`RimArc::about`]). `None` when the truth is written
-    /// in a frame its chain's fold does not carry out exactly (a turn off the quarters, a circle
-    /// off a frame's origin along an irrational axis length, or overflow).
+    /// what it read about the class's axis ([`RimArc::about`]). `None` where the boolean's number
+    /// does not state it.
     pub(crate) stated: Option<nacre_exact::Cylinder<N>>,
     /// **The class's statement of this row's surface, in the world** — the class representative's,
     /// which is `stated` unless another handle states the same surface on a lower row
@@ -1106,7 +1105,8 @@ pub(crate) enum CylRecord {
     Touches,
 }
 
-/// **What the gate proved of a nameless class it passed as silent about a cylinder.**
+/// **What the gate proved of a class it passed as silent about a cylinder** — one with no world
+/// statement; a named class is passed so as [`Silence::Apart`] alone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Silence {
     /// Every lateral face of the cylinder lies strictly on this side of the class's plane — in
@@ -1116,7 +1116,8 @@ pub(crate) enum Silence {
     Beside(i8),
     /// The class's plane may cut the cylinder but is not shown to run along its axis within the
     /// radius (it is oblique to the axis, or the intervals and the reading before its turn cannot
-    /// part it from the radius), or cuts it where another cylinder does; every face on it stands apart
+    /// part it from the radius), or cuts it where another cylinder does, or — a named class's —
+    /// touches a curve of a side face's boundary at a point; every face on it stands apart
     /// from every lateral face's box, and what the cylinder leaves on plane faces goes with it whole
     /// (`cyl_gate::rims_of`). On that class each solid with a lateral face here is
     /// sectioned as if the bore were filled or the boss removed. That reading and the true one

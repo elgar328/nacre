@@ -26,7 +26,7 @@ fn beside() -> Prim {
 const SLANT: V = [0.6, 0.0, 0.8];
 
 /// Solids two of whose own cylinders meet.
-fn bodies() -> Vec<(&'static str, Body)> {
+pub(super) fn bodies() -> Vec<(&'static str, Body)> {
     use BoolKind::{Common, Cut, Fuse};
     let big = along(Z, [0.0; 3], 2.0, 6.0);
     let cross = along(X, [-3.0, 0.0, 2.0], 1.0, 6.0);
@@ -151,7 +151,7 @@ pub(super) fn said_of(
     .concat()
 }
 
-fn tools() -> [(&'static str, Body); 7] {
+pub(super) fn tools() -> [(&'static str, Body); 7] {
     use BoolKind::{Cut, Fuse};
     let one = |p| Body(p, Vec::new());
     [
@@ -470,17 +470,26 @@ fn turned(axis: Axis, deg: i128) -> Isometry {
     })
 }
 
-/// The box from `lo` to `hi` turned by 30° about each of `about`.
-fn turned_box(m: &mut Model, [lo, hi]: [V; 2], about: &[Axis]) -> Handle<Solid> {
+/// The box from `lo` to `hi` turned by 30° about each of `about`, its turned planes with no world
+/// statement.
+fn turned_box(m: &mut Model, at: [V; 2], about: &[Axis]) -> Handle<Solid> {
+    box_turned(m, at, about, false)
+}
+
+/// [`turned_box`], the turns stated or not.
+fn box_turned(m: &mut Model, [lo, hi]: [V; 2], about: &[Axis], stated: bool) -> Handle<Solid> {
     let flat = cuboid(m, lo, hi);
     about.iter().fold(flat, |s, &axis| {
-        crate::transform::transform(m, s, &turned(axis, 30)).expect("turns")
+        if stated {
+            return crate::transform::transform(m, s, &turned(axis, 30)).expect("turns");
+        }
+        crate::fixtures::turned_past_statement(m, s, axis, 30, [Rat::from_int(0); 3])
     })
 }
 
 /// **A box whose faces have no world statement, clear of a solid whose own cylinders meet or round it** —
 /// each cylinder is read filled in the box's planes, which no named point of the curve is on. A plain rod is
-/// refused the second, the fourth and the last of these too.
+/// refused the second, the fourth and the last of these too. With the turns stated every one is built.
 #[test]
 fn a_turned_box_clear_of_a_solid_whose_own_cylinders_meet() {
     use BoolKind::{Cut, Fuse};
@@ -529,17 +538,19 @@ fn a_turned_box_clear_of_a_solid_whose_own_cylinders_meet() {
         let mut m = Model::new();
         let whole = a.build(&mut m);
         let whole = nacre_props::mass_props(&m, whole).expect("props").volume;
-        let said = boxes.map(|(at, about, holds)| {
-            let both = if holds { whole } else { 0.0 };
-            let name = format!("{name}, {at:?} about {about:?}");
-            said_of(
-                &name,
-                both,
-                Some(RejectReason::CylinderGateUndecided),
-                |m| (a.build(m), turned_box(m, at, about)),
-            )
-        });
-        assert_eq!(said.join(" "), of(name), "{name}");
+        for (stated, refusal, want) in [
+            (false, Some(RejectReason::CylinderGateUndecided), of(name)),
+            (true, None, "2110 2110 2110 2110 2110 1011 1011"),
+        ] {
+            let said = boxes.map(|(at, about, holds)| {
+                let both = if holds { whole } else { 0.0 };
+                let name = format!("{name}, {at:?} about {about:?}, stated: {stated}");
+                said_of(&name, both, refusal, |m| {
+                    (a.build(m), box_turned(m, at, about, stated))
+                })
+            });
+            assert_eq!(said.join(" "), want, "{name}, stated: {stated}");
+        }
     };
     std::thread::scope(|s| {
         for (name, a) in &all {

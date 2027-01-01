@@ -1395,6 +1395,39 @@ fn a_plane_the_turn_fixes_meets_a_turned_cylinder_along_a_ruling() {
     );
 }
 
+/// **A cache is derived from rationals alone.** A plane and a cylinder turned 30° are stated in the
+/// world in numbers that hold a cosine, and no cache is read from those: one figure comes from one
+/// road, whether an operation pushed the surface or its cache is made again.
+#[test]
+fn a_turned_surfaces_cache_is_not_derived_from_its_stated_numbers() {
+    let mut m = Model::new();
+    let r = Rat::from_int;
+    let turn = Motion::Rotate {
+        axis: Axis::Z,
+        pivot: [r(0); 3],
+        angle: Angle::from_deg(r(30)).expect("an angle"),
+    };
+    let turn = Some(m.push_motion(turn, None));
+    let (c, s) = (0.75f64.sqrt(), 0.5);
+    let (x, z) = ([c, s, 0.0], [0.0, 0.0, 1.0]);
+    let cylinder = stated_cylinder(
+        &mut m,
+        [0; 3],
+        [1, 0, 0],
+        [0, 0, 1],
+        1,
+        turn,
+        ([0.0; 3], x, z),
+    );
+    let wall = [[1, 0, 0], [1, 1, 0], [1, 0, 1]].map(|p| p.map(r));
+    let cache = Plane::from_point_normal(Point3::from_array(x), Vector3::from_array(x));
+    let (plane, _) = m.push_plane(cache.expect("a plane"), wall, turn, Orientation::Forward);
+    assert!(m.stated_world_cylinder(cylinder).is_some() && m.stated_world_plane(plane).is_some());
+    for h in [cylinder, plane] {
+        assert!(m.derive_surface_cache(h).is_none(), "{:?}", m.surface(h));
+    }
+}
+
 /// **A plane's cache faces the way its truth says, not the way its points' caches cross.** A
 /// `Through` statement over three box corners — `(1,0,0)`, `(0,1,0)`, `(0,0,1)`, in that order
 /// facing `+(1,1,1)` — whose vertices' coordinate caches are planted with the last two swapped:
@@ -1843,29 +1876,60 @@ fn a_pair_is_read_in_its_shared_frame_or_the_world() {
         _ => unreachable!("a cylinder"),
     };
 
-    let shared = m.pair_frame([a, b]).expect("one motion is a frame");
-    assert_eq!(shared, (stated(&m, a), stated(&m, b), Some(shift)));
+    let rational = |f: Option<PairFrame>| match f {
+        Some(PairFrame::Rational(read)) => (read.cylinders.map(|c| (*c).clone()), read.frame),
+        f => panic!("not read in rationals: {f:?}"),
+    };
+    let (shared, frame) = rational(m.pair_frame([a, b]));
+    assert_eq!(shared, [stated(&m, a), stated(&m, b)]);
+    assert_eq!(frame, m.statement_frame(Some(shift)));
 
-    let world = m.pair_frame([a, c]).expect("both fold to the world");
+    let (world, frame) = rational(m.pair_frame([a, c]));
     assert_eq!(
         world,
-        (
+        [
             m.world_cylinder_rat(a).expect("a folds"),
             m.world_cylinder_rat(c).expect("c is the world"),
-            None
-        )
+        ]
     );
+    assert_eq!(frame, ReadFrame::world());
     assert_eq!(
-        world.0.origin(),
+        world[0].origin(),
         [r(2), r(0), r(0)],
         "read where the move carried it"
     );
 
+    // A turn of 30° has no rational world statement, and a stated one.
+    let Some(PairFrame::Stated(read)) = m.pair_frame([d, c]) else {
+        panic!("stated in the world");
+    };
+    assert_eq!(read.frame, ReadFrame::world());
+    let [d_dir, c_dir] = read.cylinders.each_ref().map(|c| c.dir());
     assert_eq!(
-        m.pair_frame([d, c]),
-        None,
-        "a 30° turn has no world statement"
+        nacre_exact::dot_sign(&d_dir, &c_dir),
+        nacre_exact::Orient::Positive
     );
+    assert!(!nacre_exact::parallel(&d_dir, &c_dir));
+    // An angle no stated number takes leaves the pair with no frame.
+    let odd = m.push_motion(
+        Motion::Rotate {
+            axis: Axis::Z,
+            pivot: [r(0), r(0), r(0)],
+            angle: Angle::from_deg(Rat::new(360, 37).expect("a fraction")).expect("an angle"),
+        },
+        None,
+    );
+    let t = std::f64::consts::TAU / 37.0;
+    let e = stated_cylinder(
+        &mut m,
+        [0; 3],
+        [1, 0, 0],
+        [0, 0, 1],
+        1,
+        Some(odd),
+        ([0.0; 3], [t.cos(), t.sin(), 0.0], z),
+    );
+    assert!(m.pair_frame([e, c]).is_none());
 }
 
 /// **A planted lie in a cylinder's cache does not stop the pair's frame, nor how its axes stand.**
@@ -1907,8 +1971,11 @@ fn a_planted_cylinder_cache_does_not_stop_the_pair_frame() {
         None,
         ([0.0; 3], x, [0.0, 0.0, 1.0]),
     );
-    let (w, _, chain) = m.pair_frame([liar, c]).expect("the pair has a frame");
-    assert_eq!(chain, None);
+    let Some(PairFrame::Rational(read)) = m.pair_frame([liar, c]) else {
+        panic!("the pair has a frame");
+    };
+    assert_eq!(read.frame, ReadFrame::world());
+    let w = &read.cylinders[0];
     assert_eq!(w.radius_rat(), Some(r(2)), "the statement, not the cache");
     assert_eq!(m.cylinder_pair_relation(liar, c), Some(false));
 }

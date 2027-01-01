@@ -320,7 +320,7 @@ fn a_wall_thinner_than_the_radius_does_not_refuse() {
 }
 
 /// What lies off the bands and the tool is the boolean's to keep: a ledge over a convex band —
-/// square, or turned so its planes have no world name —, an end on a low wall, an end under a part
+/// square, or turned with and without a world statement of its planes —, an end on a low wall, an end under a part
 /// lid.
 #[test]
 fn what_lies_off_the_bands_does_not_refuse() {
@@ -342,24 +342,25 @@ fn what_lies_off_the_bands_does_not_refuse() {
     );
 
     // The ledge turned 5° about X: it passes over the band, every face of it above the top.
-    let mut m = Model::new();
-    let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
-    let tower = cuboid(&mut m, [0.0, 0.0, 10.0], [10.0, 2.0, 12.0]);
-    let ledge = cuboid(&mut m, [0.0, 1.0, 11.0], [10.0, 9.5, 11.5]);
-    let ledge = xf(&mut m, ledge, about_x(5, [0.0, 1.5, 11.25]));
-    let s = fuse(&mut m, bx, tower);
-    let s = fuse(&mut m, s, ledge);
-    let e = edge(&m, s, [0.0, 10.0, 10.0], [10.0, 10.0, 10.0]);
-    let (v, n) = (volume(&m, s), face_count(&m, s));
-    built(
-        "turned ledge",
-        &mut m,
-        s,
-        vec![e],
-        2.0,
-        v - 10.0 * quarter(2.0),
-        n + 1,
-    );
+    for (name, stated) in [("turned ledge", true), ("ledge past statement", false)] {
+        let mut m = Model::new();
+        let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);
+        let tower = cuboid(&mut m, [0.0, 0.0, 10.0], [10.0, 2.0, 12.0]);
+        let ledge = cuboid(&mut m, [0.0, 1.0, 11.0], [10.0, 9.5, 11.5]);
+        let pivot = [0.0, 1.5, 11.25];
+        let ledge = if stated {
+            xf(&mut m, ledge, about_x(5, pivot))
+        } else {
+            let pivot = pivot.map(|c| Rat::from_decimal(c).unwrap());
+            nacre_ops::fixtures::turned_past_statement(&mut m, ledge, Axis::X, 5, pivot)
+        };
+        let s = fuse(&mut m, bx, tower);
+        let s = fuse(&mut m, s, ledge);
+        let e = edge(&m, s, [0.0, 10.0, 10.0], [10.0, 10.0, 10.0]);
+        let (v, n) = (volume(&m, s), face_count(&m, s));
+        let want = v - 10.0 * quarter(2.0);
+        built(name, &mut m, s, vec![e], 2.0, want, n + 1);
+    }
 
     let mut m = Model::new();
     let bx = cuboid(&mut m, [0.0; 3], [10.0; 3]);

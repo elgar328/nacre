@@ -599,6 +599,11 @@ fn vectors<N: Num>(s: &Scene<N>, to: &mut Answers) {
     }
 }
 
+/// `x ↦ −x`, which no turn commutes with: what is mirrored is held to what it was.
+fn across<N: Num>([x, y, z]: &V<N>) -> V<N> {
+    [x.negated().expect("narrow"), y.clone(), z.clone()]
+}
+
 fn one_cylinder<N: Num>(s: &Scene<N>, to: &mut Answers) {
     let [a, _] = &s.cylinders;
     let at = three_planes_of(s, to);
@@ -622,8 +627,13 @@ fn one_cylinder<N: Num>(s: &Scene<N>, to: &mut Answers) {
             );
             assert!(by(&u, &v).is_nought() && turn_sign(&u, &v, &m) == Orient::Positive);
         }
+        let image = ask!(Cylinder::mirrored_x(c));
+        assert!(image.mirrored_x().same_numbers(c) && image.origin()[1].same(&o[1]));
         for x in &s.points {
             say!(to.word: cylinder_radial_side(x, &o, &m, r2));
+            let there = [image.origin(), image.dir()];
+            let there = cylinder_radial_side(&across(x), &there[0], &there[1], r2);
+            assert_eq!(there, cylinder_radial_side(x, &o, &m, r2));
             let arm = vec_sub(x, &o).expect("narrow");
             say!(to.dir: off_axis(&arm, &m));
             say!(to.dir: off_axis_scaled(&arm, &m));
@@ -750,6 +760,9 @@ fn lines<N: Num>(s: &Scene<N>, to: &mut Answers) {
                     ask!(MeetLine::base(&l)),
                     ask!(MeetLine::point_at(&l, N::int(2))).expect("narrow"),
                 ];
+                let image = ask!(MeetLine::mapped(&l, across));
+                let there = image.point_at(N::int(2)).expect("narrow");
+                assert!(same_all(&there, &across(&on[1])), "a line's image");
                 for (on, p) in on.iter().flat_map(|on| [(on, p), (on, q)]) {
                     assert_eq!(point_side(p, on), Orient::Zero, "a line is on its planes");
                 }
@@ -1252,4 +1265,26 @@ fn an_arrangement_at_a_tie_is_not_apart() {
     ] {
         assert!(!on(&[], &[a.clone(), c], &x), "{tie}");
     }
+}
+
+/// **What a stated number says of its size errs to the safe side**: a root's bound is not under it,
+/// and a number the interval arithmetic cannot follow tells no sign.
+#[test]
+fn a_stated_bound_is_on_its_own_side() {
+    for k in 2..50 {
+        let above = n(k).root_above().expect("a root");
+        assert!(above.mul(&above).cmp_value(&n(k)).is_ge(), "{k}");
+        // Of a number that is no rational itself.
+        let root = n(k).sqrt().expect("a root");
+        let above = root.root_above().expect("a root");
+        assert!(above.mul(&above).cmp_value(&root).is_ge(), "{k}");
+        assert!(above.upper_f64() - root.upper_f64().sqrt() < 1e-12, "{k}");
+    }
+    let half = NumDef::from(Rat::new(1, 2).expect("a half"));
+    let mut small = n(2).sqrt().expect("a root");
+    for _ in 0..300 {
+        small = small.mul(&half);
+    }
+    assert_eq!(small.sign(), Orient::Positive);
+    assert_eq!(small.bounded().sign(), None);
 }

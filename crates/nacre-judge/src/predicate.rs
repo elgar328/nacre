@@ -143,8 +143,9 @@ impl Notes {
 pub trait Witness {
     /// The number the world names are written in, and the one their judge counts in.
     type N: nacre_exact::Num;
-    /// The plane's canonical name **in the world** — `None` where the truth cannot be stated
-    /// there (a turn off the quarters, a frame, a moved wide name, an overflow).
+    /// The plane's canonical name **in the world**, in [`Witness::N`] — `None` where the truth
+    /// cannot be stated there (in rationals: a turn off the quarters, a frame, a moved wide name, an
+    /// overflow).
     ///
     /// **Two `Some` names answer "same plane?" both ways**: a plane has one name as a value, so
     /// [`nacre_exact::Num::name_same`] is plane identity and its `false` a proof of difference —

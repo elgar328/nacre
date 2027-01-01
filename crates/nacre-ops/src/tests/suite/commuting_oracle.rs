@@ -15,7 +15,7 @@ const MOTION_SUBSET: [&str; 6] = [
 /// The families the oracle runs: the boss corpus, an enclosed boss, a planar pair, the
 /// second-operation families (the first boolean's result against a tool) and the recorded
 /// families (an operand with a `Through` face, so every motion of the group is a chain node on it).
-fn oracle_families() -> Vec<(&'static str, Build)> {
+pub(crate) fn oracle_families() -> Vec<(&'static str, Build)> {
     let mut v: Vec<(&'static str, Build)> = Vec::new();
     for &(fam, base, h) in BOSS_FAMILIES.iter() {
         v.push((fam, Box::new(move || boss_family(base, h))));
@@ -138,7 +138,7 @@ fn expected_unmoved_name(fam: &str, kind: BoolKind) -> Option<&'static str> {
     None
 }
 
-fn answers_agree(a: &Answer, b: &Answer) -> Result<(), String> {
+pub(crate) fn answers_agree(a: &Answer, b: &Answer) -> Result<(), String> {
     if a.name != b.name {
         return Err(format!("{} -> {}", a.name, b.name));
     }

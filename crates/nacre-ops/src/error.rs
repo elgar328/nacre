@@ -466,8 +466,8 @@ pub enum RejectReason {
     /// bounded along such a section fed to a boolean again. Refused:
     /// - a plane touching a curve of a side face's boundary (a rim, or the arc of a hole in it — a
     ///   circle, or an ellipse a slanted cut left) at a single point — a slanted plane, or one
-    ///   across the axis at a slanted rim's highest or lowest point — or touching a corner of a
-    ///   side face's boundary from inside the face;
+    ///   across the axis at a slanted rim's highest or lowest point — whose faces are not clear of
+    ///   the cylinder's side, or touching a corner of a side face's boundary from inside the face;
     /// - a section in a shape the kernel does not read ([`DeclineKind::ObliqueSection`]).
     ObliqueCylinderCut,
     // `Self::ObliqueCylinderCut` says *the kernel's coverage ends here* and judges nothing about
@@ -575,16 +575,15 @@ pub enum RejectReason {
     // (`cyl_chart::read_cell`), and a class table and face rows that disagree are
     // `Self::CylinderStagesDisagree`.
     //
-    // The placements are a class with no world name (a rotated one) the gate could not prove clear
-    // of the cylinder, a cylinder its chain does not carry to the rationals (its def is
-    // pre-motion), and a tangent line where the gate could not read which side of it a face lies on
+    // The placements are a class with no world name (on a chain nothing states) the gate could not
+    // prove clear of the cylinder, a cylinder on such a chain (its def is pre-motion), and a tangent line where the gate could not read which side of it a face lies on
     // (`planes::TangentReading`), or where the four half-faces on it are no two valid solids'
     // (`assembly::tangent_stretches`), or where which body's wall face lies on it hangs on a face
     // with such a class on its boundary (`assembly::one_body`) — none in the suite, the ignored sweep, the census or kit.
     /// The kernel could not decide where a plane and a cylinder stand relative to each other
-    /// **exactly** because one of them is placed by motions it cannot resolve into one frame (a
-    /// plane or cylinder turned by an angle other than a quarter turn, or placed by a frame),
-    /// because a plane's coefficients miss its own face, or because along a line where a plane
+    /// **exactly** because one of them is placed by motions it cannot state in numbers (some
+    /// angles that are no decimal number of degrees, more turns in a row than it follows, or a plane
+    /// through points that moved apart), because a plane's coefficients miss its own face, or because along a line where a plane
     /// touches a cylinder it could not read which side of the line a face lies on.
     ///
     /// **Geometry, not width**: a description the world holds and `Rat` does not is

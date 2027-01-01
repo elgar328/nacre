@@ -258,20 +258,6 @@ pub(super) fn pierce_on<N: WorldNum>(
     crossing_of([&p, &q], def, rank)
 }
 
-/// The world point two cylinders' curve has at a vertex. One stated in a frame, and not in the world,
-/// is width; a name past the curve's points is a defect.
-fn world_point(
-    point: Option<nacre_topo::PairPoint>,
-) -> Result<[nacre_exact::NumDef; 3], CornerFail> {
-    use nacre_topo::PairPoint;
-    match point {
-        Some(PairPoint::Point(p, None)) => Ok(p),
-        Some(PairPoint::Point(_, Some(_))) => Err(CornerFail::Width),
-        Some(PairPoint::NoPoint) => Err(CornerFail::Inconsistent),
-        None => Err(CornerFail::Unstated),
-    }
-}
-
 /// **A vertex's point as stated numbers, in the world** — by the surfaces that name it, which need
 /// not be the ones of the face that asks. `Shape` for a vertex that pins no point.
 pub(crate) fn point_of<N: WorldNum>(
@@ -279,7 +265,7 @@ pub(crate) fn point_of<N: WorldNum>(
     vh: Handle<Vertex>,
 ) -> Result<[nacre_exact::NumDef; 3], CornerFail> {
     if let Some((_, point)) = pair_vertex(model, vh) {
-        return world_point(point);
+        return point;
     }
     match *model.vertex(vh) {
         Vertex::Pierce {
@@ -376,7 +362,7 @@ fn on_touch_line<N: WorldNum>(
         CylinderMeet::Tangent { line, s } => (line, [QuadVal::plain(s.clone()), QuadVal::plain(s)]),
         _ => return Err(CornerFail::Inconsistent),
     };
-    let p = world_point(model.cylinder_pair_point(plane, cylinders, rank))?;
+    let p = pair_point_in_world(model, model.cylinder_pair_point(plane, cylinders, rank))?;
     let k = (0..3).find(|&k| !m[k].is_nought()).expect("an axis");
     let s = roots
         .into_iter()
@@ -703,9 +689,19 @@ fn exact_start<N: WorldNum>(model: &Model, vh: Handle<Vertex>) -> Result<Corner<
         // `line.base() + s·line.dir()`, and the questions asked of it read that spelling
         // directly. So is a corner of two parallel cylinders ([`pair_on`]). Any other vertex has no
         // exact spelling on this road — an `OnSeam` vertex
-        // pins a curve, a three-plane one whose planes share no frame has no meet — and
-        // [`start_corner`] reads it on its box.
+        // pins a curve, a three-plane one with a plane that has no world statement has no meet —
+        // and [`start_corner`] reads it on its box.
         None => match *model.vertex(vh) {
+            // Three planes on chains that part, met where the boolean's number states each.
+            Vertex::ThreePlane(planes) => {
+                let rows: Option<Vec<[N; 4]>> = (planes.iter())
+                    .map(|&h| world_narrow(model, h).ok())
+                    .collect();
+                let rows = rows.ok_or(CornerFail::Shape)?;
+                nacre_exact::three_planes([&rows[0], &rows[1], &rows[2]])
+                    .map(Corner::Rational)
+                    .ok_or(CornerFail::Shape)
+            }
             Vertex::Pierce {
                 planes,
                 cylinder,
@@ -801,19 +797,13 @@ fn arc_of<N: WorldNum>(
 /// on coordinates, so it needs them — a `Wide` meet declines for its width, and a pierce whose
 /// crossing is irrational for its shape: no rational vector reaches it.
 fn vertex_point<N: WorldNum>(model: &Model, vh: Handle<Vertex>) -> Result<[N; 3], CornerFail> {
-    match model.vertex_meet(vh) {
-        Some((p, None)) => N::point_nums(&N::point_of(p)).ok_or(CornerFail::Width),
-        Some((p, Some(leaf))) => {
-            let q = N::point_nums(&N::point_of(p)).ok_or(CornerFail::Width)?;
-            Ok(N::carried(model, leaf, q)?)
-        }
-        None => {
-            let Corner::Pierce(line, s) = exact_start(model, vh)? else {
-                return Err(CornerFail::Shape);
-            };
+    match exact_start(model, vh)? {
+        Corner::Rational(p) => N::point_nums(&p).ok_or(CornerFail::Width),
+        Corner::Pierce(line, s) => {
             let sr = N::quad_num(&s).ok_or(CornerFail::Shape)?;
             line.point_at(sr).ok_or(CornerFail::Width)
         }
+        _ => Err(CornerFail::Shape),
     }
 }
 

@@ -722,6 +722,60 @@ fn a_seam_past_the_replay_budget_waits_for_the_paid_door() {
     }
 }
 
+/// **A plane's meet with the ruling two parallel rods share replays the plane**, so past the budget it
+/// waits for the paid door as a seam's does, whichever of them turned and though each is stated in the
+/// world however often it turns.
+#[test]
+fn a_shared_ruling_past_the_replay_budget_waits_for_the_paid_door() {
+    use nacre_exact::{Angle, Axis, Isometry, Rotation};
+    let turned = |m: &mut Model, solid, deg, pivot| {
+        let (axis, pivot) = (Axis::Y, [r(pivot), r(0), r(0)]);
+        let angle = Angle::from_deg(r(deg)).unwrap();
+        let turn = Isometry::rotation(Rotation { axis, pivot, angle });
+        (0..100).fold(solid, |s, _| {
+            crate::transform::transform(m, s, &turn).expect("the turn")
+        })
+    };
+    for slab in [false, true] {
+        let mut m = Model::new();
+        let [a, b] = [0.0, 2.0].map(|x| {
+            let (at, up) = ([x, 0.0, 0.0], [0.0, 0.0, 1.0]);
+            let (at, up) = (Point3::from_array(at), nacre_math::Vector3::from_array(up));
+            crate::fixtures::cylinder(&mut m, at, up, 2.0, 6.0).solid
+        });
+        let ask = |m: &mut Model, kind, a, b| crate::boolean(m, kind, a, b).expect("builds");
+        let solids = if slab {
+            let rods = ask(&mut m, crate::BoolKind::Fuse, a, b)[0];
+            let slab = crate::fixtures::cuboid(&mut m, [-9.0, -9.0, 2.0], [9.0, 9.0, 3.0]);
+            let slab = turned(&mut m, slab, 1, 0);
+            let slab = turned(&mut m, slab, -1, 1);
+            ask(&mut m, crate::BoolKind::Common, rods, slab)
+        } else {
+            let bitten = ask(&mut m, crate::BoolKind::Cut, a, b)[0];
+            vec![turned(&mut m, bitten, 37, 0)]
+        };
+        let corners: Vec<_> = (m.reachable_from(&solids).vertices.into_iter())
+            .filter(|&v| matches!(*m.vertex(v), Vertex::CylinderPair { .. }))
+            .collect();
+        assert_eq!(corners.len(), 4, "slab: {slab}");
+        for &v in &corners {
+            let cache = m.vertex_cache(v);
+            assert!(
+                matches!(cache, PointCache::Ceiling { .. }),
+                "slab: {slab}, {cache:?}"
+            );
+        }
+        refine_caches(&mut m);
+        for &v in &corners {
+            let cache = m.vertex_cache(v);
+            assert!(
+                matches!(cache, PointCache::Realized { .. }),
+                "slab: {slab}, {cache:?}"
+            );
+        }
+    }
+}
+
 /// **The rank is the order about the cylinder's axis from its `ref_dir`.**
 ///
 /// The oracle the integration test uses — "the point is on the cylinder" — is satisfied by
@@ -732,6 +786,7 @@ fn a_seam_past_the_replay_budget_waits_for_the_paid_door() {
 /// near 3° and comes first.
 #[test]
 fn the_rank_runs_about_the_axis_from_the_seam() {
+    let world = nacre_topo::ReadFrame::world();
     let ys = |seam: [Rat; 3]| {
         let def = nacre_topo::CylinderRat::new(
             [r(2), r(2), r(0)],
@@ -740,11 +795,14 @@ fn the_rank_runs_about_the_axis_from_the_seam() {
             nacre_exact::BigRat::from(r(9)),
         )
         .expect("a cylinder");
-        wall_rulings(&def, &[r(1), r(0), r(0), r(0)])
-            .expect("no overflow")
-            .iter()
-            .map(|(line, s)| nacre_exact::quad::branch_point_approx(line, s)[1])
-            .collect::<Vec<_>>()
+        wall_rulings(
+            &world.cylinder(&def),
+            &world.plane([r(1), r(0), r(0), r(0)]),
+        )
+        .expect("no overflow")
+        .iter()
+        .map(|(line, s)| nacre_exact::quad::branch_point_approx(line, s)[1])
+        .collect::<Vec<_>>()
     };
     let (up, down) = (2.0 + 5f64.sqrt(), 2.0 - 5f64.sqrt());
     let near = |got: Vec<f64>, want: [f64; 2]| {

@@ -20,7 +20,7 @@
 use crate::common::{datum_frame, rot30, xf};
 use nacre_exact::{Angle, Axis, Isometry, Rat};
 use nacre_math::{Point2, Point3, Vector3};
-use nacre_ops::fixtures::cuboid;
+use nacre_ops::fixtures::{cuboid, turned_past_statement};
 use nacre_ops::{
     BoolError, BoolKind, Operation, Profile2d, RejectClass, RejectReason, SketchFrame, SketchPlane,
     apply, boolean,
@@ -571,12 +571,12 @@ fn a_bar_resting_on_its_own_notched_block_is_refused() {
 }
 
 /// **A turned prism standing on its own bored block at one point is refused.** The prism is
-/// turned 30° about the vertical through its corner, so its planes have no world statement, and
+/// turned 30° about the vertical through its corner, past statement, so its planes have none, and
 /// its corner, resting on the block's top, is named by those planes alone: no rational coordinate
 /// says whether it is in the bore's disk. The gate proved the bore's cylinder beside every one of
 /// them, and a point on a plane the cylinder lies wholly beside is off the disk — so the top face
 /// reads the corner as inside and the point arm refuses the body. The twin without the leg is two
-/// bodies. Either operand order.
+/// bodies. Turned by a stated 30° it is the same body, and refused. Either operand order.
 #[test]
 fn a_turned_prism_standing_on_its_own_bored_block_is_refused() {
     let leg: &[[f64; 2]] = &[[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]];
@@ -590,8 +590,8 @@ fn a_turned_prism_standing_on_its_own_bored_block_is_refused() {
     ];
     let bore = std::f64::consts::PI * 0.25 * 5.0;
     for (what, top, joined) in [("alone", leg, false), ("with a leg", u_shape, true)] {
-        for swapped in [false, true] {
-            let at = format!("{what}, swapped = {swapped}");
+        for (swapped, stated) in [(false, false), (true, false), (false, true), (true, true)] {
+            let at = format!("{what}, swapped = {swapped}, stated = {stated}");
             let mut m = Model::new();
             let world = SketchFrame::world(&m, Axis::Z);
             let block = block_below(
@@ -609,7 +609,11 @@ fn a_turned_prism_standing_on_its_own_bored_block_is_refused() {
             let a = boolean(&mut m, BoolKind::Cut, block, cutter).expect("the bore")[0];
             let f = slanted(&mut m);
             let b = prism_on(&mut m, f, top, 1.0);
-            let b = xf(&mut m, b, crate::common::rot_iso(Axis::Z, 30));
+            let b = if stated {
+                xf(&mut m, b, rot30())
+            } else {
+                turned_past_statement(&mut m, b, Axis::Z, 30, [Rat::from_int(0); 3])
+            };
             let (x, y) = if swapped { (b, a) } else { (a, b) };
             match (joined, boolean(&mut m, BoolKind::Fuse, x, y)) {
                 (
@@ -1013,8 +1017,8 @@ fn expect_fuse(
 /// Around it: the chord left open at one end (one step only) is the same refusal; a tipped bar
 /// with no steps, whose edge line runs on to meet the fillet circles, is two bodies touching along
 /// that line — its slanted faces stand apart from the fillets and their classes draw the fillets'
-/// sections, arcs of ellipses — and, turned 30° about `z`, never reaches the check
-/// (`CylinderGateUndecided`: a turned plane has no world statement); a wedge whose two faces through
+/// sections, arcs of ellipses — and builds turned 30° about `z` as well, but turned past statement
+/// never reaches the check (`CylinderGateUndecided`: its planes have no world statement); a wedge whose two faces through
 /// the edge both lean away from the fillet circles its line crosses off their arcs passes the
 /// gate, the circles count no crossing there (`arc_crossings`), and it is refused like the bar
 /// (its raised twin builds); and a 3-4-5 column standing on a plate against the notched
@@ -1068,18 +1072,19 @@ fn a_chord_across_a_face_trimmed_by_a_cylinder_is_refused() {
     }
     // The block 16 × 11.25 × 6 less its fillets, and the bar 12 × 1 × 1 beside it on the top
     // face's line `y = 0`: two bodies touching along a line, as on the plain block.
-    for (turned, want) in [
-        (false, Want::Built(2, 1080.0 - fillets(6.0) + 12.0)),
-        (true, Want::Refused(RejectReason::CylinderGateUndecided)),
-    ] {
+    let two = Want::Built(2, 1080.0 - fillets(6.0) + 12.0);
+    let undecided = Want::Refused(RejectReason::CylinderGateUndecided);
+    for (turned, want) in [("not", two), ("by 30°", two), ("past statement", undecided)] {
         let mut m = Model::new();
         let (base, axes) = base_frame(&mut m, false);
         let a = trimmed_block(&mut m, base, Trim::Fillet { top: 0.25 });
         let mut b = tipped_bar(&mut m, axes, [-8.0, 4.0], 0.0);
-        if turned {
-            b = xf(&mut m, b, rot30());
-        }
-        let at = format!("an edge line across a fillet arc, turned = {turned}");
+        b = match turned {
+            "not" => b,
+            "by 30°" => xf(&mut m, b, rot30()),
+            _ => turned_past_statement(&mut m, b, Axis::Z, 30, [Rat::from_int(0); 3]),
+        };
+        let at = format!("an edge line across a fillet arc, turned {turned}");
         expect_fuse(&mut m, a, b, want, true, &at);
     }
     for lift in [0.0, 0.5] {

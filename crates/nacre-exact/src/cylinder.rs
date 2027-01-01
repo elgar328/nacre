@@ -758,6 +758,21 @@ impl<N: Num> Cylinder<N> {
         })
     }
 
+    /// The cylinder's image under `x ↦ −x`.
+    #[doc(hidden)]
+    pub fn mirrored_x(&self) -> Self {
+        let across = |v: &[N; 3]| {
+            let x = v[0].negated().expect("a stated coordinate has a negative");
+            [x, v[1].clone(), v[2].clone()]
+        };
+        Cylinder {
+            origin: across(&self.origin),
+            dir: across(&self.dir),
+            ref_dir: across(&self.ref_dir),
+            r2: self.r2.clone(),
+        }
+    }
+
     /// Whether the two statements give the same numbers — what `==` is over [`Rat`], where a number
     /// has one spelling.
     #[doc(hidden)]

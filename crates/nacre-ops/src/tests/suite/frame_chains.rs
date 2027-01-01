@@ -517,12 +517,13 @@ fn a_block_on_the_same_datum_halves_the_cylinder() {
     }
 }
 
-/// **What the fold cannot carry is refused by its cause.** A circle off the datum's origin puts the
+/// **What the fold cannot carry is read in the numbers it is stated in.** A circle off the datum's origin puts the
 /// cylinder's axis one along `û` — at `u/√13` — from it, irrational; a datum through `(1, 2, 3)`
 /// whose normal is `(1, 1, 0)` keeps the cylinder rational but puts its far cap at
-/// `x + y = 3 + 4√2`. Neither has a world statement where it matters, and the gate says so by name.
+/// `x + y = 3 + 4√2`. Neither has a rational world statement where it matters, and both build: with a
+/// box far off, and with one round them.
 #[test]
-fn an_irrational_statement_behind_a_frame_is_refused_by_its_cause() {
+fn an_irrational_statement_behind_a_frame_is_read_in_its_own_numbers() {
     let sqrt2 = ([-1.0, 1.0, 0.0], [0.0, 0.0, 1.0]);
     let cases: [(&str, [f64; 3], Axes, [f64; 2]); 2] = [
         ("off the origin", [1.0, 2.0, 3.0], NORMAL_SEVEN, [1.0, 0.0]),
@@ -555,17 +556,16 @@ fn an_irrational_statement_behind_a_frame_is_refused_by_its_cause() {
                 "{what}: the far cap, and only it, has no world name"
             );
         }
-        for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
-            let mut m = Model::new();
-            let c = datum_cylinder(&mut m, origin, axes, centre);
-            let b = crate::fixtures::cuboid(&mut m, [50.0, 50.0, 50.0], [52.0, 52.0, 52.0]);
-            assert_eq!(
-                boolean(&mut m, kind, c, b),
-                Err(BoolError::Rejected {
-                    reason: RejectReason::CylinderGateUndecided,
-                    at: None
-                }),
-                "{what} {kind:?}"
+        for (lo, hi, want) in [
+            (50.0, 52.0, sharing([2, 1, 1, 0], PI4, 8.0, 0.0)),
+            (-50.0, 50.0, sharing([1, 0, 1, 1], PI4, 1e6, PI4)),
+        ] {
+            every_kind(
+                |m| {
+                    let c = datum_cylinder(m, origin, axes, centre);
+                    (c, crate::fixtures::cuboid(m, [lo; 3], [hi; 3]))
+                },
+                want,
             );
         }
     }
@@ -642,7 +642,7 @@ fn a_wide_wall_behind_a_frame_is_unstated_for_its_geometry() {
 /// origin of the `√2` datum (`|u| = √2`, `|v| = 1`) whose seam starts at `(3/5, 4/5)` has a seam
 /// reference mixing `û` and `v̂` in irrational ratio; two steps whose offsets cannot compose in
 /// `Rat` (`1/10²⁰ + 1/(10²⁰ + 1)`) lose the origin. The seam is irrational whatever the origin's
-/// width: `Unstated`, and the gate refuses by that name.
+/// width: `Unstated` in rationals, and the boolean reads it in the numbers it is stated in.
 #[test]
 fn a_cylinder_with_a_lost_origin_is_unstated_for_its_seam() {
     let r = |n: i128, d: i128| Rat::new(n, d).expect("a rational");
@@ -680,13 +680,11 @@ fn a_cylinder_with_a_lost_origin_is_unstated_for_its_seam() {
             steps.len()
         );
         let b = crate::fixtures::cuboid(&mut m, [50.0, 50.0, 50.0], [52.0, 52.0, 52.0]);
-        assert_eq!(
-            boolean(&mut m, BoolKind::Fuse, c, b),
-            Err(BoolError::Rejected {
-                reason: RejectReason::CylinderGateUndecided,
-                at: None
-            }),
-            "{} steps",
+        let out = boolean(&mut m, BoolKind::Fuse, c, b).expect("stated numbers");
+        let got = built_volume(&m, &out, 2, &format!("{} steps", steps.len()));
+        assert!(
+            (got - PI4 - 8.0).abs() < 1e-12,
+            "{} steps: {got}",
             steps.len()
         );
     }

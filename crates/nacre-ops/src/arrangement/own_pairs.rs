@@ -16,7 +16,7 @@ use super::*;
 use crate::planes::{Reading, Sheets, WorldNum, edge_piece, pair_vertex, stated_in_class};
 use nacre_exact::cylinder_pair::{PairCurve, exchanged, triple_points};
 use nacre_exact::{Num, NumDef, Orient};
-use nacre_topo::{Edge, EdgePiece, PairPoint, Surface, Vertex};
+use nacre_topo::{Edge, EdgePiece, Surface, Vertex};
 
 /// An operand's own edges and vertices on one pair of cylinder classes.
 pub(super) struct Own<N: Num = nacre_exact::Rat> {
@@ -121,7 +121,7 @@ pub(super) fn own_of<N: WorldNum>(
                     if own.at(v).is_some() {
                         continue;
                     }
-                    let Some(PairPoint::Point(p, None)) = &point else {
+                    let Ok(p) = &point else {
                         return Err(reject(RejectReason::WitnessNotRational));
                     };
                     own.verts.push((v, p.clone()));

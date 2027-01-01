@@ -322,15 +322,13 @@ fn a_cylinder_on_a_face_frame_stands_outward() {
     );
 }
 
-/// **A tilted frame builds a cylinder and cannot yet cut with it — and both halves are the
-/// point.** The frame has no exact rational basis, so the statement is written in the plane's own
-/// frame and a motion node carries it out (the road a tilted prism already takes). The gate then
-/// declines a *moved* cylinder by name, because its truth is stated before its motion.
-///
-/// If the first half ever fails, the op stopped taking the frame-node road; if the second starts
-/// succeeding, moved cylinders are supported and this test should be re-read, not deleted.
+/// **A tilted frame builds a cylinder, and it cuts.** The frame has no exact rational basis, so the
+/// statement is written in the plane's own frame and a motion node carries it out (the road a tilted
+/// prism takes). A boolean reads it in the world all the same, the lengths of the frame's axes being
+/// numbers it states: what the drill and the cube share is the drill's chords in the cube, summed
+/// over the drill's disk.
 #[test]
-fn a_cylinder_on_a_tilted_frame_is_built_and_honestly_declined() {
+fn a_cylinder_on_a_tilted_frame_is_built_and_cuts() {
     let mut m = Model::new();
     let extrude = Operation::Extrude {
         frame: SketchFrame::world(&m, Axis::Z),
@@ -378,16 +376,32 @@ fn a_cylinder_on_a_tilted_frame_is_built_and_honestly_declined() {
         "{:?}",
         nacre_validate::validate(&m)
     );
-    assert!(
-        matches!(
-            boolean(&mut m, BoolKind::Cut, cube_h, drill),
-            Err(BoolError::Rejected {
-                reason: RejectReason::CylinderGateUndecided,
-                ..
-            })
-        ),
-        "a moved cylinder is declined by name, not silently mis-cut"
-    );
+    // The chords of the drill along its axis in the unit cube, over rings of its disk.
+    let axis = Vector3::from_array([0.3141592653589793, -0.2718281828459045, 1.0]);
+    let axis = axis.normalize().expect("an axis");
+    let u = axis.any_perpendicular().expect("an axis");
+    let v = axis.cross(u);
+    let (rings, steps) = (300, 600);
+    let mut common = 0.0;
+    for i in 0..rings {
+        let r = 0.2 * (i as f64 + 0.5) / rings as f64;
+        for j in 0..steps {
+            let (s, c) = (std::f64::consts::TAU * (j as f64 + 0.5) / steps as f64).sin_cos();
+            let p = Point3::from_array([0.5, 0.5, -1.0]) + u * (r * c) + v * (r * s);
+            let (mut lo, mut hi) = (0.0_f64, 4.0_f64);
+            for k in 0..3 {
+                let at = [0.0, 1.0].map(|w| (w - p[k]) / axis[k]);
+                lo = lo.max(at[0].min(at[1]));
+                hi = hi.min(at[0].max(at[1]));
+            }
+            common += r * (hi - lo).max(0.0);
+        }
+    }
+    common *= 0.2 / rings as f64 * std::f64::consts::TAU / steps as f64;
+    let [(1, _), (1, _), (1, both)] = three_kinds(&mut m, cube_h, drill, "the drilled cube") else {
+        panic!("one body each")
+    };
+    assert!((both - common).abs() < 1e-5, "{both}, {common}");
 }
 
 /// **A cylinder's two caps face opposite ways — even when their planes already exist.**
@@ -1091,11 +1105,11 @@ fn census_corpus_cylinder_families_build_or_refuse_by_name() {
     }
 }
 
-/// The `xy` families of the census corpus (rows of bored cells fused in two generations, and the
-/// turned negative control), in the lib suite for the same reason as
+/// The `xy` families of the census corpus (rows of bored cells fused in two generations, one pair
+/// with a row turned 37°), in the lib suite for the same reason as
 /// [`census_corpus_cylinder_families_build_or_refuse_by_name`].
 #[test]
-fn census_corpus_xy_generations_build_or_refuse_by_name() {
+fn census_corpus_xy_generations_build() {
     use nacre_exact::{Angle, Isometry, Rotation};
     fn tr(m: &mut Model, s: Handle<Solid>, v: [f64; 3]) -> Handle<Solid> {
         transform(
@@ -1128,9 +1142,8 @@ fn census_corpus_xy_generations_build_or_refuse_by_name() {
         acc
     }
     type Fx = fn(&mut Model) -> (Handle<Solid>, Handle<Solid>);
-    /// A family: its name, its two operands, and the outcome per kind (fuse, cut, common).
-    type Family = (&'static str, Fx, [Result<usize, RejectReason>; 3]);
-    let ok = |n: usize| Ok::<usize, RejectReason>(n);
+    /// A family: its name, its two operands, and the bodies per kind (fuse, cut, common).
+    type Family = (&'static str, Fx, [usize; 3]);
     let fams: Vec<Family> = vec![
         (
             "xy grid",
@@ -1140,7 +1153,7 @@ fn census_corpus_xy_generations_build_or_refuse_by_name() {
                 let b = tr(m, b, [0.0, 20.0, 0.0]);
                 (a, b)
             },
-            [ok(1), ok(1), ok(0)],
+            [1, 1, 0],
         ),
         (
             "xy yx",
@@ -1150,7 +1163,7 @@ fn census_corpus_xy_generations_build_or_refuse_by_name() {
                 let b = tr(m, b, [20.0, 0.0, 0.0]);
                 (a, b)
             },
-            [ok(1), ok(1), ok(0)],
+            [1, 1, 0],
         ),
         (
             "xy three",
@@ -1160,7 +1173,7 @@ fn census_corpus_xy_generations_build_or_refuse_by_name() {
                 let b = tr(m, b, [0.0, 20.0, 0.0]);
                 (a, b)
             },
-            [ok(1), ok(1), ok(0)],
+            [1, 1, 0],
         ),
         (
             "xy turned",
@@ -1179,28 +1192,15 @@ fn census_corpus_xy_generations_build_or_refuse_by_name() {
                 .unwrap();
                 (a, b)
             },
-            [Err(RejectReason::CylinderGateUndecided); 3],
+            // What the turned row's two bores leave of the other stands apart from the rest of it.
+            [1, 3, 1],
         ),
     ];
     for (name, fx, want) in &fams {
-        for (kind, want) in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common]
-            .into_iter()
-            .zip(want)
-        {
-            let mut m = Model::new();
-            let (a, b) = fx(&mut m);
-            match (boolean(&mut m, kind, a, b), want) {
-                (Ok(out), Ok(n)) => {
-                    assert_eq!(out.len(), *n, "{name} {kind:?}: solids");
-                    let issues = nacre_validate::validate(&m);
-                    assert!(issues.is_empty(), "{name} {kind:?}: {issues:?}");
-                }
-                (Err(BoolError::Rejected { reason, .. }), Err(r)) => {
-                    assert_eq!(&reason, r, "{name} {kind:?}: the refusal's name");
-                }
-                (got, _) => panic!("{name} {kind:?}: {got:?}, wanted {want:?}"),
-            }
-        }
+        let mut m = Model::new();
+        let (a, b) = fx(&mut m);
+        let got = three_kinds(&mut m, a, b, name);
+        assert_eq!(got.map(|(n, _)| n), *want, "{name}");
     }
 }
 

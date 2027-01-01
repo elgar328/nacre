@@ -404,18 +404,111 @@ fn a_gusset_whose_plane_crosses_a_bores_rims() {
 
 /// A plane `z = y/4 − 2` meets the bore's cylinder at `z ∈ [0, 1]`: it touches the plate's bottom
 /// rim at the one point `(10, 8, 0)`, where the section and the bottom face's hole meet with no
-/// crossing to name the point by. Refused at the gate, though the gusset — corners `(16, 2)`,
-/// `(28, 2)`, `(28, 5)` — stands far from the bore.
+/// crossing to name the point by. The gusset — corners `(16, 2)`, `(28, 2)`, `(28, 5)`, area 18 —
+/// stands in the plate far from the bore, so the class reads the bore filled and draws no section.
+/// Slid to `x ∈ [10, 11]` over the touch it is refused.
 #[test]
-fn a_gusset_whose_plane_touches_a_bores_rim_is_refused() {
+fn a_gusset_whose_plane_touches_a_bores_rim_builds_apart_from_it() {
     let build = |m: &mut Model| {
         (
             plate_with_bore(m),
             gusset(m, [(16.0, 2.0), (28.0, 2.0), (28.0, 5.0)], 30.0),
         )
     };
-    gate(build, Err(RejectReason::ObliqueCylinderCut));
-    every_kind(build, REFUSED);
+    gate(build, Ok(0));
+    every_kind(build, sharing([1, 1, 0, 1], bored(), 18.0, 18.0));
+    let near = |m: &mut Model| {
+        (
+            plate_with_bore(m),
+            gusset(m, [(4.0, -1.0), (28.0, -1.0), (28.0, 5.0)], 10.0),
+        )
+    };
+    gate(near, Err(RejectReason::ObliqueCylinderCut));
+    every_kind(near, REFUSED);
+}
+
+/// A box turned 45° about the line along `axis` through `pivot`.
+fn turned_45(
+    m: &mut Model,
+    [lo, hi]: [[f64; 3]; 2],
+    axis: Axis,
+    pivot: [i128; 3],
+) -> Handle<Solid> {
+    use nacre_exact::{Angle, Isometry, Rat, Rotation};
+    let tool = crate::fixtures::cuboid(m, lo, hi);
+    let turn = Isometry::rotation(Rotation {
+        axis,
+        pivot: pivot.map(Rat::from_int),
+        angle: Angle::from_deg(Rat::from_int(45)).expect("an angle"),
+    });
+    transform(m, tool, &turn).expect("the box turns")
+}
+
+/// **A turned box clear of a rod builds, though the plane of one of its faces touches the rod's
+/// rim.** Turned 45° about `(5, 0, 0)` the box's face lies on `x + z = 5`, which meets the rim of the
+/// rod (radius 2, `|z| ≤ 3`) at `(2, 0, 3)` alone; the two stand over a unit apart.
+#[test]
+fn a_turned_box_whose_plane_touches_a_rim_stands_clear_of_the_rod() {
+    every_kind(
+        |m| {
+            let rod = z_cylinder(m, [0.0, 0.0, -3.0], 2.0, 6.0);
+            let tool = turned_45(m, [[5.0, -1.0, -1.0], [7.0, 1.0, 1.0]], Axis::Y, [5, 0, 0]);
+            (rod, tool)
+        },
+        sharing([2, 1, 1, 0], 24.0 * pi(), 8.0, 0.0),
+    );
+}
+
+/// **Where one cylinder of a solid is read filled, so is the one it crosses.** The plane of a turned
+/// box's face touches the rim of a tee's post at `(2, 0, 3)` and cuts the arm through the post in an
+/// ellipse; the box stands clear of both, and the class reads the tee without either. The same plane
+/// stated in rationals answers the same.
+#[test]
+fn a_class_apart_from_a_tee_reads_both_its_cylinders_filled() {
+    let tee = |m: &mut Model| {
+        let post = z_cylinder(m, [0.0, 0.0, -5.0], 2.0, 10.0);
+        let arm = cylinder(
+            m,
+            [-6.0, 0.0, 0.0],
+            [1.0, 0.0, 0.0],
+            [0.0, 0.0, 1.0],
+            1.0,
+            12.0,
+        );
+        op(m, BoolKind::Fuse, post, arm)
+    };
+    let tool = |m: &mut Model| turned_45(m, [[3.0, 3.0, 3.0], [4.0, 5.0, 4.0]], Axis::Y, [2, 0, 3]);
+    let mut m = Model::new();
+    let whole = tee(&mut m);
+    let whole = nacre_props::mass_props(&m, whole).expect("props").volume;
+    every_kind(
+        |m| (tee(m), tool(m)),
+        sharing([2, 1, 1, 0], whole, 2.0, 0.0),
+    );
+}
+
+/// **And so is one that a class with a world name crosses where it touches another.** A rod bored
+/// along itself and across: the plane `z = y` of a turned box's face touches or cuts each of the three
+/// cylinders, and the box stands clear of them all.
+#[test]
+fn a_named_class_apart_from_a_crossed_rod_reads_its_cylinders_filled() {
+    let rod = |m: &mut Model| {
+        let rod = z_cylinder(m, [0.0, 0.0, -5.0], 3.0, 10.0);
+        let along = z_cylinder(m, [0.0, 0.0, -6.0], 1.0, 12.0);
+        let (x, z) = ([1.0, 0.0, 0.0], [0.0, 0.0, 1.0]);
+        let across = cylinder(m, [-6.0, 0.0, 0.0], x, z, 1.5, 12.0);
+        let bores = op(m, BoolKind::Fuse, along, across);
+        op(m, BoolKind::Cut, rod, bores)
+    };
+    let tool =
+        |m: &mut Model| turned_45(m, [[4.0, 1.0, -1.0], [6.0, 4.0, 1.0]], Axis::X, [0, 1, 1]);
+    let mut m = Model::new();
+    let whole = rod(&mut m);
+    let whole = nacre_props::mass_props(&m, whole).expect("props").volume;
+    every_kind(
+        |m| (rod(m), tool(m)),
+        sharing([2, 1, 1, 0], whole, 12.0, 0.0),
+    );
 }
 
 /// [`a_gusset_whose_other_faces_cut_the_bore`] with its coordinates permuted — `X = z`, `Y = x`,

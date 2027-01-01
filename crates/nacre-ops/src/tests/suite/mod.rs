@@ -912,19 +912,19 @@ fn motion_group() -> Vec<(String, nacre_exact::Isometry, MotionClass)> {
     g
 }
 
-type Build = Box<dyn Fn() -> (Model, Handle<Solid>, Handle<Solid>)>;
+pub(crate) type Build = Box<dyn Fn() -> (Model, Handle<Solid>, Handle<Solid>)>;
 
 /// One boolean's answer, as the oracle compares it: the outcome's name, the sorted volumes, the
 /// per-solid (faces, edges, vertices, cavities) sorted, and validity.
 #[derive(Debug, Clone, PartialEq)]
-struct Answer {
+pub(crate) struct Answer {
     name: String,
     volumes: Vec<f64>,
     counts: Vec<(usize, usize, usize, usize)>,
     valid: bool,
 }
 
-fn answer(m: &Model, r: &Result<Vec<Handle<Solid>>, BoolError>) -> Answer {
+pub(crate) fn answer(m: &Model, r: &Result<Vec<Handle<Solid>>, BoolError>) -> Answer {
     let name = match r {
         Ok(v) => format!("Ok({})", v.len()),
         Err(BoolError::Rejected { reason, .. }) => format!("Rejected({reason:?})"),
@@ -1187,6 +1187,13 @@ enum Want {
     Refused(RejectReason),
 }
 
+/// What [`every_kind`] holds two solids to that build: volumes `va` and `vb` with `both` of it
+/// common, in `[A∪B, A−B, B−A, A∩B]` bodies.
+fn sharing([fuse, cut, back, common]: [usize; 4], va: f64, vb: f64, both: f64) -> [[Want; 3]; 2] {
+    let ends = [Want::Built(fuse, va + vb - both), Want::Built(common, both)];
+    [(cut, va), (back, vb)].map(|(n, v)| [ends[0], Want::Built(n, v - both), ends[1]])
+}
+
 /// **Every kind, both orders** — `want` is one cell for each of `[Fuse, Cut, Common]` with the
 /// operands as built, then swapped. `build` makes the two operands in a fresh model (a boolean
 /// consumes its inputs). A cell that builds is held to its body count and its analytic volume
@@ -1224,6 +1231,30 @@ fn every_kind(build: impl Fn(&mut Model) -> (Handle<Solid>, Handle<Solid>), want
             );
         }
     }
+}
+
+/// `A∪B`, `A−B` and `A∩B`, each as its bodies and its volume, checked: every one builds on the same
+/// two solids, validates clean, and the three volumes satisfy the two identities.
+fn three_kinds(m: &mut Model, a: Handle<Solid>, b: Handle<Solid>, at: &str) -> [(usize, f64); 3] {
+    let volume = |m: &Model, s| nacre_props::mass_props(m, s).expect("props").volume;
+    let (va, vb) = (volume(m, a), volume(m, b));
+    let live = m.live_solids().to_vec();
+    let got = [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common].map(|kind| {
+        let out = boolean(m, kind, a, b).unwrap_or_else(|e| panic!("{at} {kind:?}: {e:?}"));
+        let cell = (
+            out.len(),
+            built_volume(m, &out, out.len(), &format!("{at} {kind:?}")),
+        );
+        m.restore_live(live.clone());
+        cell
+    });
+    let [fuse, cut, both] = got.map(|(_, v)| v);
+    assert!(
+        (fuse + both - va - vb).abs() <= 1e-9 * (va + vb),
+        "{at}: {got:?}"
+    );
+    assert!((cut + both - va).abs() <= 1e-9 * va, "{at}: {got:?}");
+    got
 }
 
 /// **A cell that builds, checked** — `n` bodies, `validate` clean, the model meshes — and its
@@ -1319,7 +1350,7 @@ mod arc_corners;
 mod carrier_readings;
 mod circle_centre;
 mod common_kind;
-mod commuting_oracle;
+pub(crate) mod commuting_oracle;
 mod contact_faces;
 mod coplanar;
 mod crossing_ends;
@@ -1361,5 +1392,6 @@ mod tangent_lumps;
 mod tangent_stars;
 mod tangent_walls;
 mod touched_shafts;
+mod turned_faces;
 mod unstated_classes;
 mod user_models;

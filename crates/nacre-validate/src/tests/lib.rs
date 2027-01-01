@@ -1817,44 +1817,44 @@ fn a_pair_curve_vertex_names_a_point_on_its_curve() {
         "a plane is not a cylinder, and is not asked for a point"
     );
 
-    let mut m = Model::new();
-    let turned = {
-        let c = nacre_ops::fixtures::cylinder(
-            &mut m,
-            Point3::origin(),
-            Vector3::from_array(z),
-            2.0,
-            3.0,
-        );
-        let iso = nacre_exact::Isometry::rotation(nacre_exact::Rotation {
-            axis: nacre_exact::Axis::Y,
-            pivot: [nacre_exact::Rat::from_int(0); 3],
-            angle: nacre_exact::Angle::from_deg(nacre_exact::Rat::from_int(30)).expect("an angle"),
-        });
-        let nacre_ops::OpOutput::Transform { solid: moved } = nacre_ops::apply(
-            &mut m,
-            &nacre_ops::Operation::Transform {
-                solid: c.solid,
-                isometry: iso,
-            },
-        )
-        .expect("a turn") else {
-            unreachable!("a transform answers with its solid")
+    // Turned 30° against the other; by an angle a number states, and by the same one past statement.
+    let origin = [nacre_exact::Rat::from_int(0); 3];
+    let turned = |m: &mut Model, stated| {
+        let up = Vector3::from_array(z);
+        let s = nacre_ops::fixtures::cylinder(m, Point3::origin(), up, 2.0, 3.0).solid;
+        let axis = nacre_exact::Axis::Y;
+        let moved = if stated {
+            let angle = nacre_exact::Angle::from_deg(nacre_exact::Rat::from_int(30));
+            let turn = nacre_exact::Isometry::rotation(nacre_exact::Rotation {
+                axis,
+                pivot: origin,
+                angle: angle.expect("an angle"),
+            });
+            let turn = nacre_ops::Operation::Transform {
+                solid: s,
+                isometry: turn,
+            };
+            match nacre_ops::apply(m, &turn) {
+                Ok(nacre_ops::OpOutput::Transform { solid }) => solid,
+                other => panic!("a turn: {other:?}"),
+            }
+        } else {
+            nacre_ops::fixtures::turned_past_statement(m, s, axis, 30, origin)
         };
-        let faces = m.shell(m.solid(moved).outer).faces.clone();
-        faces
-            .into_iter()
-            .map(|f| m.face(f).surface)
+        let faces = m.shell(m.solid(moved).outer).faces.iter();
+        (faces.map(|&f| m.face(f).surface))
             .find(|&s| matches!(m.surface(s), Surface::Cylinder { .. }))
             .expect("the lateral")
     };
+    let mut m = Model::new();
     let world = lateral_in(&mut m, [0.0; 3], x, 2.0);
-    let unread = at(&mut m, [turned, world], 9);
-    assert_eq!(
-        m.pair_curve_point([turned, world], 9).map(|_| ()),
-        None,
-        "no frame"
-    );
+    let stated = [turned(&mut m, true), world];
+    let (named, past) = (at(&mut m, stated, 0), at(&mut m, stated, 9));
+    assert_eq!(about(&m, named), vec![], "a point on a turned pair");
+    assert_eq!(about(&m, past), no_point(past), "past its last point");
+    let unread = [turned(&mut m, false), world];
+    assert!(m.pair_curve_point(unread, 9).is_none(), "no frame");
+    let unread = at(&mut m, unread, 9);
     assert_eq!(
         about(&m, unread),
         vec![],

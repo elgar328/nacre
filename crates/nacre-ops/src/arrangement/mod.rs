@@ -461,7 +461,21 @@ pub(crate) fn boolean(
     a: Handle<Solid>,
     b: Handle<Solid>,
 ) -> Result<(Vec<Handle<Solid>>, Notes), BoolError> {
-    let PlaneSetup::<nacre_exact::Rat> {
+    if states_past_rationals(model, [a, b]) {
+        boolean_in::<nacre_exact::NumDef>(model, kind, a, b)
+    } else {
+        boolean_in::<nacre_exact::Rat>(model, kind, a, b)
+    }
+}
+
+/// [`boolean`](fn@boolean) counted in `N`.
+pub(crate) fn boolean_in<N: WorldNum>(
+    model: &mut Model,
+    kind: BoolKind,
+    a: Handle<Solid>,
+    b: Handle<Solid>,
+) -> Result<(Vec<Handle<Solid>>, Notes), BoolError> {
+    let PlaneSetup::<N> {
         planes: faces_tab,
         surf_ix,
         inc_a,

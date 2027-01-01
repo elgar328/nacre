@@ -678,7 +678,8 @@ pub(super) fn self_touch_reject<N: WorldNum>(
         // ends its lateral at, all four half-faces are the result's: a stretch the tangency verdict
         // reads, with the two lumps in this body — or it is slanted to the axis — its plane touches
         // the arc's circle at that point, which the gate refuses for every circle a lateral's
-        // boundary rides (`ObliqueCylinderCut`), which this leans on. Where the face's bound is another cylinder's
+        // boundary rides (`ObliqueCylinderCut`) unless the plane's faces stand apart from the
+        // lateral, and this one does not: this leans on that. Where the face's bound is another cylinder's
         // arc, the point is a named point of the two cylinders' curve, and the named-point arm asks
         // it whether or not it is still a vertex. An edge along two
         // cylinders' curve is the same: where it meets a face it does not bound, that

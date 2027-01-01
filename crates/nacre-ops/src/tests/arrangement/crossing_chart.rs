@@ -2574,7 +2574,7 @@ fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
 /// and in the plate less the drill.
 #[test]
 fn a_ring_with_a_silent_corner_and_one_of_the_curve_is_read_by_its_places() {
-    use nacre_exact::{Angle, Axis, Isometry, Rotation};
+    use nacre_exact::Axis;
     let whole = Body(
         Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 3.2),
         vec![(
@@ -2588,17 +2588,13 @@ fn a_ring_with_a_silent_corner_and_one_of_the_curve_is_read_by_its_places() {
     // The turned plane is `x + √3·y = 6`: a triangle off the plate's corner `(1.2, 3)`.
     let root = 3f64.sqrt();
     let plate_left = plate - 0.5 * (1.2 - (6.0 - 3.0 * root)) * (3.0 - 4.8 / root) * 0.7;
-    let turn = Isometry::rotation(Rotation {
-        axis: Axis::Z,
-        pivot: [Rat::from_int(0); 3],
-        angle: Angle::from_deg(Rat::from_int(60)).expect("an angle"),
-    });
     for (kind, swap, _) in WAYS {
         let at = format!("{kind:?}, swapped {swap}");
         let mut m = Model::new();
         let plate = whole.build(&mut m);
         let block = cuboid(&mut m, [3.0, -3.0, -1.0], [5.0, 3.0, 1.0]);
-        let block = crate::transform::transform(&mut m, block, &turn).expect("the block turns");
+        let about = [Rat::from_int(0); 3];
+        let block = crate::fixtures::turned_past_statement(&mut m, block, Axis::Z, 60, about);
         let plate = boolean(&mut m, BoolKind::Cut, plate, block).expect("the corner goes")[0];
         let drill = drill.build(&mut m);
         let (x, y) = if swap { (drill, plate) } else { (plate, drill) };

@@ -416,6 +416,33 @@ pub enum FeatureError {
     Missed,
 }
 
+/// `s` turned `deg` about the line along `axis` through `pivot`, as two turns no number states: the
+/// angle `360/37`, whose cosine [`NumDef::cos_sin`](nacre_exact::NumDef::cos_sin) does not take, and
+/// what is left of `deg`. The solid stands where one turn by `deg` puts it, and a plane of it the
+/// turns move has no world statement.
+pub fn turned_past_statement(
+    m: &mut Model,
+    s: Handle<Solid>,
+    axis: Axis,
+    deg: i128,
+    pivot: [Rat; 3],
+) -> Handle<Solid> {
+    let first = Rat::new(360, 37).expect("a fraction");
+    let rest = Rat::from_int(deg).checked_sub(first).expect("a fraction");
+    let s = [first, rest].into_iter().fold(s, |s, deg| {
+        let angle = nacre_exact::Angle::from_deg(deg).expect("an angle");
+        let turn = Isometry::rotation(nacre_exact::Rotation { axis, pivot, angle });
+        transform(m, s, &turn).expect("the solid turns")
+    });
+    let moved = m.shell(m.solid(s).outer).faces.iter();
+    let leaf = moved
+        .filter_map(|&f| m.surface_motion(m.face(f).surface))
+        .next();
+    let leaf = leaf.expect("a turn off the quarters is recorded");
+    assert!(m.chain_map(leaf).is_none(), "the chain has no statement");
+    s
+}
+
 /// A boss on a planar `face`, the way an application builds one: the face's sketch frame
 /// ([`face_sketch_frame`]), the profile extruded `dist` outward, and a `Fuse` with the face's solid
 /// first.

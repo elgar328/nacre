@@ -4,9 +4,9 @@
 //! ([`Judge::stored_line_along`], [`Judge::line_pair_dir_sign`]), on the stored facings the pierce
 //! names are ordered along.
 //!
-//! A cylinder that reaches a judgement is always stated exactly (`nacre-ops`' gate refuses one
-//! with no world statement before the arrangement starts), so what can be irrational is a plane:
-//! a class with no world statement is known by its witness triangle alone. A pierce point of two
+//! A cylinder that reaches a judgement is always stated in the world, in the number the boolean
+//! counts in (`nacre-ops`' gate refuses one that is not before the arrangement starts), so what can
+//! have no world statement is a plane, known by its witness triangle alone. A pierce point of two
 //! stated planes is the exact `a + b√c` pair; one of a plane with no statement is an interval box,
 //! solved from the witness's realization ([`nacre_exact::quad::plane_plane_cylinder_hp`]).
 //!

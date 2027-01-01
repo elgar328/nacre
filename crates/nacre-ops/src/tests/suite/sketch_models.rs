@@ -287,14 +287,12 @@ fn a_round_hole_and_an_annulus_extrude_exactly() {
     mesh_covers_faces("an annulus", &m, &[solid]);
 }
 
-/// **A circle on a slanted wall's frame** — a measurement, locked at what it found. The prism alone
-/// is a valid solid: the arc wall's f64 cache is realized through the motion frame the way its
-/// vertices are, and the disk cap's winding check realizes the plane's truth points the same way (a
-/// frame triangle against a world normal would assert). Padding it onto the wall then declines by
-/// the name a tilted `cylinder()` gets today: the cylinder gate cannot state a rotated cylinder
-/// against another body yet.
+/// **A circle on a slanted wall's frame.** The prism alone is a valid solid: the arc wall's f64
+/// cache is realized through the motion frame the way its vertices are, and the disk cap's winding
+/// check realizes the plane's truth points the same way (a frame triangle against a world normal
+/// would assert). Padding it onto the wall adds the prism whole.
 #[test]
-fn a_circle_prism_on_a_slanted_wall_builds_and_its_pad_declines_by_name() {
+fn a_circle_prism_on_a_slanted_wall_builds_and_pads_it() {
     let (mut m, wall) = prism_with_a_slanted_wall();
     let sp = crate::ops::face_plane(&m, wall).expect("planar");
     let d = nacre_props::face_props(&m, wall).unwrap().centroid - sp.origin;
@@ -322,18 +320,13 @@ fn a_circle_prism_on_a_slanted_wall_builds_and_its_pad_declines_by_name() {
         let v = nacre_props::mass_props(&m2, solid).unwrap().volume;
         assert!((v - 0.16 * std::f64::consts::PI).abs() < 1e-9, "{v}");
     }
-    let r = crate::fixtures::pad(&mut m, wall, profile, 1.0);
+    let wedge = m.live_solids()[0];
+    let wedge = nacre_props::mass_props(&m, wedge).unwrap().volume;
+    let out = crate::fixtures::pad(&mut m, wall, profile, 1.0).expect("the pad");
+    let got = built_volume(&m, &out.solids, 1, "the pad");
     assert!(
-        matches!(
-            r,
-            Err(crate::fixtures::FeatureError::Op(OpError::Boolean(
-                BoolError::Rejected {
-                    reason: RejectReason::CylinderGateUndecided,
-                    ..
-                }
-            )))
-        ),
-        "{r:?}"
+        (got - wedge - 0.16 * std::f64::consts::PI).abs() < 1e-9,
+        "{got}"
     );
 }
 

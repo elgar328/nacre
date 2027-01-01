@@ -146,7 +146,7 @@ fn a_rods_oblique_end_is_one_whole_ellipse() {
 
 /// **A tilted rim carries the truth's tilt, and a turn does not move it.** The rod's top rim is
 /// `z(θ) = 5 + 2k cos θ`, so its tilt is `[2k, 0]` exactly, read from the world statement; turned
-/// 37° about `z` (off the quarters, so no world statement — the funnel replays the chain) the rim's
+/// 37° about `z` (off the quarters, so no rational world statement — the funnel replays the chain) the rim's
 /// tilt is the same truth, since a tilt is read in the cylinder's own frame, and both roads give
 /// the same correctly rounded bits. Either way the cache is realized with a bound on its tilt.
 #[test]
@@ -953,7 +953,7 @@ fn a_moved_cut_rod_keeps_its_elliptical_rim() {
     assert!(close(v, 20.0 * PI, 1e-12), "{v}");
 }
 
-/// **A box turned off the quarters beside the cut rod is refused by the gate's name** — the box
+/// **A box turned past statement beside the cut rod is refused by the gate's name** — the box
 /// `[8, 10] × [−1, 1] × [1, 3]` turned 30° about `z`, clear of the rod. Its turned walls have no world
 /// statement; one cuts the rod's infinite cylinder with its faces apart, so its class draws the
 /// rulings on its own arrangement (`Silence::Sectioned`), and where such a ruling ends on the slanted
@@ -964,7 +964,8 @@ fn a_moved_cut_rod_keeps_its_elliptical_rim() {
 fn a_turned_box_beside_the_cut_rod_is_refused_by_the_gates_name() {
     let turned = |m: &mut Model| {
         let b = crate::fixtures::cuboid(m, [8.0, -1.0, 1.0], [10.0, 1.0, 3.0]);
-        super::fixtures::xf(m, b, super::fixtures::rot_iso(Axis::Z, 30))
+        let about = [nacre_exact::Rat::from_int(0); 3];
+        crate::fixtures::turned_past_statement(m, b, Axis::Z, 30, about)
     };
     let mut m = Model::new();
     let (r, t) = (rod(&mut m), turned(&mut m));
@@ -984,6 +985,22 @@ fn a_turned_box_beside_the_cut_rod_is_refused_by_the_gates_name() {
             }
         }
     }
+}
+
+/// **The same box turned by a stated 30° builds beside the cut rod**: its walls are stated in the
+/// world like the rod, and the slanted rim is met exactly.
+#[test]
+fn a_box_turned_by_a_stated_angle_beside_the_cut_rod_builds() {
+    every_kind(
+        |m| {
+            let (r, p) = (rod(m), prism(m, 0.5));
+            let s = crate::boolean(m, BoolKind::Cut, r, p).expect("the rod cuts")[0];
+            let b = crate::fixtures::cuboid(m, [8.0, -1.0, 1.0], [10.0, 1.0, 3.0]);
+            let turn = super::fixtures::rot_iso(Axis::Z, 30);
+            (s, super::fixtures::xf(m, b, turn))
+        },
+        sharing([2, 1, 1, 0], 20.0 * PI, 8.0, 0.0),
+    );
 }
 
 /// **A rod cut obliquely at sizes of seventeen digits builds** — every kind in both orders, at the

@@ -570,3 +570,26 @@ fn a_half_disk_whose_chord_carries_vertices_reads_its_winding() {
     let far = crate::fixtures::cuboid(&mut m, [5.0; 3], [6.0; 3]);
     let _ = crate::boolean(&mut m, crate::BoolKind::Cut, body, far);
 }
+
+/// **A number moved outward onto the grid stays outside itself**, a stated one as a rational one: at
+/// most a step of the grid away, and the number itself where the grid ends before it.
+#[test]
+fn a_stated_number_moves_outward() {
+    use super::world::WorldNum;
+    use nacre_exact::{Num, NumDef};
+    let int = |v: i128| NumDef::from(Rat::from_int(v));
+    let root = int(2).sqrt().expect("a root");
+    for x in [root.clone(), root.neg(), int(2), int(-2)] {
+        let (up, down) = (x.clone().outward(true), x.clone().outward(false));
+        let (up, down) = (up.expect("a bound"), down.expect("a bound"));
+        assert!(
+            down.cmp_value(&x).is_le() && x.cmp_value(&up).is_le(),
+            "{x:?}"
+        );
+        assert!(
+            up.upper_f64() - down.lower_f64() <= 4.0 * f64::EPSILON,
+            "{x:?}"
+        );
+        assert!(up.rat().is_some() && down.rat().is_some(), "{x:?}");
+    }
+}

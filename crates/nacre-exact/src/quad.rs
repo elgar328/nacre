@@ -502,6 +502,14 @@ impl<N: Num> MeetLine<N> {
         self.dir.clone()
     }
 
+    /// The line with its base and its direction each put through the linear map `f`.
+    pub fn mapped(&self, f: impl Fn(&V3<N>) -> V3<N>) -> MeetLine<N> {
+        MeetLine {
+            base: f(&self.base),
+            dir: f(&self.dir),
+        }
+    }
+
     /// The line's point at parameter `t`, `base + t·dir`, exact; `None` on overflow.
     pub fn point_at(&self, t: N) -> Option<V3<N>> {
         vec_add(&self.base, &vec_scale(&self.dir, &t)?)

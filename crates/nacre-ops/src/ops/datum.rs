@@ -5,7 +5,8 @@ use super::*;
 ///
 /// The rank is this corner's ruling's place about the cylinder ([`crate::realize::wall_rulings`],
 /// the order the realization reads): the wall and the cylinder are stated in one frame (they share
-/// one motion — the prism's walls), and the corner, carried along the axis to the plane the rulings'
+/// one motion — the prism's walls) and read with the hand that frame has in the world
+/// ([`nacre_topo::ReadFrame`]), and the corner, carried along the axis to the plane the rulings'
 /// feet are on ([`crate::realize::pair_feet_plane`]), is one ruling's foot. The cap only picks the
 /// point on the ruling, so its frame is not asked. A wall tangent to the cylinder — a fillet's, a
 /// slot's straight side — touches it along one ruling, rank 0.
@@ -28,16 +29,19 @@ pub(super) fn pierce_def(
         .ok_or(OpError::PlaneWithoutExactForm)?;
     // The rulings are ranked on rationals; a cylinder stated off them is named for that, before
     // any arithmetic on the corner is.
-    let def = &def
-        .rat()
-        .map_err(|_| OpError::CylinderWithoutRationalForm)?;
+    let frame = model.statement_frame(*motion);
+    let def = frame.cylinder(
+        &def.rat()
+            .map_err(|_| OpError::CylinderWithoutRationalForm)?,
+    );
     // The corner is read as a rational point. A profile that states it otherwise is named at the
     // prism's door; one the placement carried out of `Rat` has no exact form here — the name the
     // other door gives too.
-    let at = &crate::realize::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?;
-    let rulings = crate::realize::wall_rulings(def, &wall).ok_or(OpError::PlaneWithoutExactForm)?;
-    let across = crate::realize::pair_feet_plane(def).ok_or(OpError::PlaneWithoutExactForm)?;
-    let foot = nacre_exact::axis_plane_meet(&across, at, &def.dir())
+    let at = frame.point(crate::realize::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?);
+    let rulings = crate::realize::wall_rulings(&def, &frame.plane(wall))
+        .ok_or(OpError::PlaneWithoutExactForm)?;
+    let across = crate::realize::pair_feet_plane(&def).ok_or(OpError::PlaneWithoutExactForm)?;
+    let foot = nacre_exact::axis_plane_meet(&across, &at, &def.dir())
         .ok_or(OpError::PlaneWithoutExactForm)?;
     // No ruling is this corner's only if the sketch put the corner off the wall or the circle,
     // which the sketch's own checks refuse before a prism is asked.
@@ -90,13 +94,14 @@ pub(super) fn pair_def(
     let (Ok(c0), Ok(c1)) = (c0.rat(), c1.rat()) else {
         return Err(OpError::CylinderWithoutRationalForm);
     };
-    let (c0, c1) = (&c0, &c1);
+    let frame = model.statement_frame(m0);
+    let pair = [&c0, &c1].map(|c| frame.cylinder(c));
     // A corner the placement carried out of `Rat`, or an overflow, is a point with no exact form
     // here, the name `pierce_def` gives the same decline.
-    let at = &crate::realize::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?;
-    let feet = crate::realize::pair_feet(c0, c1);
-    let across = crate::realize::pair_feet_plane(c0).ok_or(OpError::PlaneWithoutExactForm)?;
-    let foot = nacre_exact::axis_plane_meet(&across, at, &c0.dir())
+    let at = frame.point(crate::realize::narrow3(at).ok_or(OpError::PlaneWithoutExactForm)?);
+    let feet = crate::realize::pair_feet(&pair);
+    let across = crate::realize::pair_feet_plane(&pair[0]).ok_or(OpError::PlaneWithoutExactForm)?;
+    let foot = nacre_exact::axis_plane_meet(&across, &at, &pair[0].dir())
         .ok_or(OpError::PlaneWithoutExactForm)?
         .map(NumDef::from);
     // No ruling is this corner's where the sketch put the corner off one of the circles, which

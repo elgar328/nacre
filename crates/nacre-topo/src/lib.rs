@@ -18,6 +18,8 @@ mod model;
 mod topology;
 
 pub use adjacency::{Adjacency, nonmanifold_vertices};
+#[doc(hidden)]
+pub use model::{PairFrame, ReadFrame, ReadPair, Seen};
 pub use topology::{Edge, EdgeDecline, EdgePiece, Face, HalfEdge, Loop, Shell, Solid};
 
 use nacre_exact::{Angle, Axis, HpBounded, Mag, MagLo, Rat};

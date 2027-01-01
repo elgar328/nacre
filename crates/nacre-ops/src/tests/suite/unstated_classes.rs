@@ -18,17 +18,21 @@ fn rat(x: i128) -> Rat {
     Rat::from_int(x)
 }
 
+thread_local! {
+    /// Whether [`turn`] states its turns, as an application does, or spells them past statement.
+    static STATED: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// `s` turned about a line along `axis`. Off the quarters its planes have no world statement, unless
+/// [`STATED`] asks for the one turn an application makes.
 fn turn(m: &mut Model, s: Handle<Solid>, axis: Axis, deg: i128, pivot: [i128; 3]) -> Handle<Solid> {
-    transform(
-        m,
-        s,
-        &Isometry::rotation(Rotation {
-            axis,
-            pivot: pivot.map(rat),
-            angle: Angle::from_deg(rat(deg)).expect("an angle"),
-        }),
-    )
-    .expect("the solid turns")
+    let pivot = pivot.map(rat);
+    if deg % 90 != 0 && !STATED.get() {
+        return crate::fixtures::turned_past_statement(m, s, axis, deg, pivot);
+    }
+    let angle = Angle::from_deg(rat(deg)).expect("an angle");
+    let turn = Isometry::rotation(Rotation { axis, pivot, angle });
+    transform(m, s, &turn).expect("the solid turns")
 }
 
 fn shift(m: &mut Model, s: Handle<Solid>, v: [i128; 3]) -> Handle<Solid> {
@@ -876,6 +880,52 @@ fn score(fams: &[Family], swapped: bool) {
                     f.name
                 ),
             }
+        }
+        score_stated(f, &built);
+    }
+}
+
+/// **The same solids with their turns stated** — what builds without a statement builds as the same
+/// bodies, what is no solid is refused by the same name, and what the gate refuses for want of a
+/// statement builds too; where all three build they satisfy the two identities of volume.
+fn score_stated(
+    f: &Family,
+    built: &impl Fn(&Family, &mut Model) -> (Handle<Solid>, Handle<Solid>),
+) {
+    let build = || {
+        let mut m = Model::new();
+        STATED.set(true);
+        let (a, b) = built(f, &mut m);
+        STATED.set(false);
+        (m, a, b)
+    };
+    let at = format!("{}, stated", f.name);
+    let no_solid = |w: &Want| matches!(w, Refused(r) if *r != RejectReason::CylinderGateUndecided);
+    let got = if f.want.iter().any(no_solid) {
+        [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common].map(|kind| {
+            let (mut m, a, b) = build();
+            let at = format!("{at} {kind:?}");
+            match boolean(&mut m, kind, a, b) {
+                Ok(out) => Ok((out.len(), built_volume(&m, &out, out.len(), &at))),
+                Err(BoolError::Rejected { reason, .. }) => Err(reason),
+                Err(e) => panic!("{at}: {e:?}"),
+            }
+        })
+    } else {
+        let (mut m, a, b) = build();
+        three_kinds(&mut m, a, b, &at).map(Ok)
+    };
+    for (got, want) in got.into_iter().zip(f.want) {
+        match (got, want) {
+            (Ok((bodies, got)), Built(n, v)) => {
+                assert_eq!(bodies, n, "{at}");
+                assert!((got - v).abs() <= 1e-9 * v.max(1.0), "{at}: {got} {v}");
+            }
+            (Ok(_), Refused(RejectReason::CylinderGateUndecided)) => {}
+            (Err(got), Refused(r)) if r != RejectReason::CylinderGateUndecided => {
+                assert_eq!(got, r, "{at}");
+            }
+            (got, want) => panic!("{at}: {got:?}, wanted {want:?}"),
         }
     }
 }

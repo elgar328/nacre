@@ -579,10 +579,25 @@ impl Model {
     /// cylinder's frame. A plane that is itself a frame's plane stands at `ẑ` just before that
     /// frame's step, which is how a cylinder sketched on a nameless datum still knows its base.
     ///
-    /// `None` when the two cannot be placed in one frame — a relation the truth does not state,
-    /// which a caller refuses by that name rather than reading the cache.
+    /// Where the two cannot be placed in one frame so, they are read in the world in stated numbers.
+    ///
+    /// `None` when they are not stated there either — a relation the truth does not state, which a
+    /// caller refuses by that name rather than reading the cache.
     #[doc(hidden)]
     pub fn plane_cylinder_relation(
+        &self,
+        plane: Handle<Surface>,
+        cyl: Handle<Surface>,
+    ) -> Option<nacre_exact::AxisRelation> {
+        self.relation_as_recorded(plane, cyl).or_else(|| {
+            let axis = self.stated_world_cylinder(cyl)?.dir();
+            let ([a, b, c, _], _) = self.stated_world_plane(plane)?;
+            Some(nacre_exact::axis_relation(&[a, b, c], &axis))
+        })
+    }
+
+    /// [`Model::plane_cylinder_relation`] by the directions as the chains carry them exactly.
+    fn relation_as_recorded(
         &self,
         plane: Handle<Surface>,
         cyl: Handle<Surface>,
@@ -649,8 +664,8 @@ impl Model {
     /// laterals meet, they meet on rulings.
     ///
     /// Asked in the frame the two statements share — one motion, or both carried whole to the
-    /// world (a rigid motion keeps the relation). `None` when neither holds: a relation the truth
-    /// does not state.
+    /// world (a rigid motion keeps the relation), in rationals or else in stated numbers. `None`
+    /// when none holds: a relation the truth does not state.
     ///
     /// The world door reads the statements without the debug check against the caches, as
     /// [`Model::pair_frame`] does and for its reason.
@@ -672,46 +687,14 @@ impl Model {
         if ma == mb {
             return Some(nacre_exact::parallel_rat(&da.dir(), &db.dir()));
         }
-        let (wa, wb) = (
-            self.world_cylinder_rat_unchecked(a).ok()?,
-            self.world_cylinder_rat_unchecked(b).ok()?,
-        );
-        Some(nacre_exact::parallel_rat(&wa.dir(), &wb.dir()))
-    }
-
-    /// **The frame a pair's two statements are read in together** — the statements as written
-    /// where the two share one motion, with the chain that carries that frame to the world (`None`:
-    /// it is the world); else both carried whole to the world, with no chain. `None` where neither:
-    /// a statement off the rationals, a chain with no fold, or a handle that is not a cylinder.
-    ///
-    /// The world door reads the statements without the debug check against the caches: `validate`
-    /// reads this frame, and a planted lie in a cylinder's cache must reach it.
-    #[doc(hidden)]
-    pub fn pair_frame(
-        &self,
-        cylinders: [Handle<Surface>; 2],
-    ) -> Option<(CylinderRat, CylinderRat, Option<Handle<MotionNode>>)> {
-        let (
-            Surface::Cylinder {
-                def: c0,
-                motion: m0,
-            },
-            Surface::Cylinder {
-                def: c1,
-                motion: m1,
-            },
-        ) = (self.surface(cylinders[0]), self.surface(cylinders[1]))
-        else {
-            return None;
-        };
-        if m0 == m1 {
-            return Some((c0.rat().ok()?, c1.rat().ok()?, *m0));
+        if let (Ok(wa), Ok(wb)) = (
+            self.world_cylinder_rat_unchecked(a),
+            self.world_cylinder_rat_unchecked(b),
+        ) {
+            return Some(nacre_exact::parallel_rat(&wa.dir(), &wb.dir()));
         }
-        Some((
-            self.world_cylinder_rat_unchecked(cylinders[0]).ok()?,
-            self.world_cylinder_rat_unchecked(cylinders[1]).ok()?,
-            None,
-        ))
+        let [wa, wb] = [a, b].map(|h| self.stated_world_cylinder(h));
+        Some(nacre_exact::parallel(&wa?.dir(), &wb?.dir()))
     }
 
     /// **A plane's stored name, read in a cylinder's statement frame** — pulled back along the

@@ -301,25 +301,23 @@ fn a_long_chain_under_a_stated_cylinder_is_realized_when_paid_for() {
     );
 }
 
-/// **A boolean on a cylinder stated in radicals is refused by the gate's name.** The engine reads
-/// a cylinder in rationals; this one has no such reading, which is what the gate says of a
-/// cylinder with no rational world statement.
+/// **A boolean on a cylinder stated in radicals builds.** The cylinder `(x − √2)² + (y − 1)² = 2` is
+/// tangent to the box's wall `x = 0` from inside and crosses its wall `y = 0`, so the box loses one
+/// slab of the disk less the segment past `y = 0`, `2π − (π/2 − 1)`, and what is left of it is two
+/// bodies, either side of the line it is touched along.
 #[test]
-fn a_boolean_on_a_stated_cylinder_is_refused_at_the_gate() {
-    for kind in [BoolKind::Fuse, BoolKind::Cut, BoolKind::Common] {
-        let mut m = Model::new();
-        let c = radical_cylinder(&mut m, 2);
-        let b = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [4.0, 4.0, 2.0]);
-        assert_eq!(
-            boolean(&mut m, kind, c, b),
-            Err(BoolError::Rejected {
-                reason: RejectReason::CylinderGateUndecided,
-                at: None
-            }),
-            "{kind:?}"
-        );
-        clean(&m, "after the refusal");
-    }
+fn a_boolean_on_a_stated_cylinder_builds() {
+    let pi = std::f64::consts::PI;
+    every_kind(
+        |m| {
+            let c = radical_cylinder(m, 2);
+            (
+                c,
+                crate::fixtures::cuboid(m, [0.0, 0.0, 1.0], [4.0, 4.0, 2.0]),
+            )
+        },
+        sharing([1, 1, 2, 1], 6.0 * pi, 16.0, 1.5 * pi + 1.0),
+    );
 }
 
 /// `x·cos θ` and `x·sin θ`, stated, at `θ` a decimal number of degrees.
@@ -355,8 +353,7 @@ fn a_centre_stated_by_an_angle_builds_the_body_its_radicals_do() {
 /// **Bolt holes stand at the angles asked for.** Three holes on a circle of radius 20 at
 /// 50°, 172.3° and 300.0625° — no square root writes the first two — in one plate: it extrudes,
 /// validates, has the plate's volume less three holes', and reaches a STEP file with each axis on
-/// the nearest `f64`s of its centre. A boolean with it is refused at the gate, as with any
-/// cylinder no rational states.
+/// the nearest `f64`s of its centre. A groove across it cuts the plate and one hole.
 #[test]
 fn bolt_holes_at_stated_angles_extrude_and_are_exported() {
     let degrees = [(50, 1), (1723, 10), (300_0625, 10_000)].map(|(n, d)| Rat::new(n, d).unwrap());
@@ -390,14 +387,14 @@ fn bolt_holes_at_stated_angles_extrude_and_are_exported() {
         assert!(text.contains(&format!("({x:E},{y:E},")), "({x:E}, {y:E})");
     }
     let bar = crate::fixtures::cuboid(&mut m, [-40.0, -1.0, 1.0], [40.0, 1.0, 2.0]);
-    assert_eq!(
-        boolean(&mut m, BoolKind::Cut, solid, bar),
-        Err(BoolError::Rejected {
-            reason: RejectReason::CylinderGateUndecided,
-            at: None
-        })
-    );
-    clean(&m, "after the refusal");
+    // The groove takes the strip `|y| ≤ 1` of the disk, less the segment of the middle hole that
+    // reaches into it.
+    let strip = 2.0 * (899f64.sqrt() + 900.0 * (1f64 / 30.0).asin());
+    let d = 20.0 * 172.3f64.to_radians().sin() - 1.0;
+    let segment = 4.0 * (d / 2.0).acos() - d * (4.0 - d * d).sqrt();
+    let out = boolean(&mut m, BoolKind::Cut, solid, bar).expect("the groove");
+    let got = built_volume(&m, &out, 1, "the groove");
+    assert!((got - exact + strip - segment).abs() < 1e-9, "{got}");
 }
 
 /// **An operation that changes nothing is in no truth.** One circle about `(√2, 1)`, its centre

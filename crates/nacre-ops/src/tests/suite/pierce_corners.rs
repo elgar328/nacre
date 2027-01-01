@@ -130,6 +130,62 @@ fn a_turned_pierce_corner_is_realized_where_the_turn_took_it() {
     }
 }
 
+/// **A corner's wall is read in the world though its cap has no statement.** The cylinder is turned
+/// 30° about its axis, so its seam is no rational's; the wall `x = 1/2` is turned 45° on a chain of
+/// its own, and the cap `z = 2` tilts past statement. The wall alone names the two rulings, and the
+/// cap, realized, cuts each of them.
+#[test]
+fn a_corner_on_an_unstated_cap_is_realized_by_its_stated_wall() {
+    let mut m = Model::new();
+    let origin = [Rat::from_int(0); 3];
+    let facing = |m: &Model, s: Handle<Solid>, n: [f64; 3]| {
+        (m.shell(m.solid(s).outer).faces.iter())
+            .map(|&f| m.face(f).surface)
+            .find(|&h| {
+                let plane = m.surface_cache(h).plane().expect("a box's face");
+                plane.normal().dot(Vector3::from_array(n)) > 1.0 - 1e-9
+            })
+            .expect("the face")
+    };
+    let up = Vector3::from_array([0.0, 0.0, 1.0]);
+    let rod = crate::fixtures::cylinder(&mut m, Point3::from_array([0.0; 3]), up, 1.0, 4.0).solid;
+    let rod = transform(&mut m, rod, &rot_iso(Axis::Z, 30)).expect("a turn");
+    let cylinder = (m.shell(m.solid(rod).outer).faces.iter())
+        .map(|&f| m.face(f).surface)
+        .find(|&h| matches!(m.surface(h), Surface::Cylinder { .. }))
+        .expect("the lateral");
+    let walls = crate::fixtures::cuboid(&mut m, [-3.0, -3.0, 0.0], [0.5, 3.0, 4.0]);
+    let walls = transform(&mut m, walls, &rot_iso(Axis::Z, 45)).expect("a turn");
+    let (s, c) = 45f64.to_radians().sin_cos();
+    let wall = facing(&m, walls, [c, s, 0.0]);
+    let caps = crate::fixtures::cuboid(&mut m, [-3.0, -3.0, 0.0], [3.0, 3.0, 2.0]);
+    let caps = crate::fixtures::turned_past_statement(&mut m, caps, Axis::X, 20, origin);
+    let (ts, tc) = 20f64.to_radians().sin_cos();
+    let cap = facing(&m, caps, [0.0, -ts, tc]);
+    assert!(m.world_cylinder_rat(cylinder).is_err() && m.stated_world_cylinder(cylinder).is_some());
+    assert!(m.stated_world_plane(wall).is_some() && m.stated_world_plane(cap).is_none());
+    // The wall's rulings stand at ±60° about the wall's normal, the seam at 30°.
+    let mut want = [-60f64, 60.0].map(|d| {
+        let (y, x) = (45.0 + d).to_radians().sin_cos();
+        [x, y, (2.0 + y * ts) / tc]
+    });
+    want.reverse();
+    for planes in [[wall, cap], [cap, wall]] {
+        for (rank, want) in (0..).zip(want) {
+            let def = Vertex::Pierce {
+                planes,
+                cylinder,
+                rank,
+            };
+            let (p, _) = crate::realize::realize_vertex_cache(&m, &def).expect("the corner");
+            assert!(
+                (0..3).all(|k| (p[k] - want[k]).abs() < 1e-9),
+                "{rank}: {p:?} {want:?}"
+            );
+        }
+    }
+}
+
 /// A slot `2r` wide between `y0` and `y1` on the frame's `y` axis: two straight walls `x = ±r`
 /// tangent to two half cylinders. Its corners sit at angle `0` and `π` about the arcs' `ref_dir`
 /// (the frame's `x̂`) — tangent corners on the seam ray.

@@ -231,21 +231,40 @@ pub(crate) fn edge_piece<N: WorldNum>(
         .copied()
 }
 
-/// The cylinders a vertex of two cylinders names, and its point; `None` for any other vertex.
+/// A point in the world, or why it has none.
+type WorldPoint = Result<[NumDef; 3], CornerFail>;
+
+/// The cylinders a vertex of two cylinders names, and its point in the world
+/// ([`pair_point_in_world`]); `None` for any other vertex.
 pub(crate) fn pair_vertex(
     model: &Model,
     v: Handle<Vertex>,
-) -> Option<([Handle<Surface>; 2], Option<PairPoint>)> {
-    match *model.vertex(v) {
+) -> Option<([Handle<Surface>; 2], WorldPoint)> {
+    let (cylinders, point) = match *model.vertex(v) {
         Vertex::CylinderPair {
             plane,
             cylinders,
             rank,
-        } => Some((cylinders, model.cylinder_pair_point(plane, cylinders, rank))),
+        } => (cylinders, model.cylinder_pair_point(plane, cylinders, rank)),
         Vertex::PairCurve { cylinders, rank } => {
-            Some((cylinders, model.pair_curve_point(cylinders, rank)))
+            (cylinders, model.pair_curve_point(cylinders, rank))
         }
-        _ => None,
+        _ => return None,
+    };
+    Some((cylinders, pair_point_in_world(model, point)))
+}
+
+/// **The world point a name on two cylinders gives** — every reader of such a point comes here, so
+/// one read in the frame the two share is carried out of it by that frame's chain. `Unstated` where
+/// the pair is not read, or its chain has no map; a name past the curve's points is a defect.
+pub(super) fn pair_point_in_world(model: &Model, point: Option<PairPoint>) -> WorldPoint {
+    match point {
+        Some(PairPoint::Point(p, None)) => Ok(p),
+        Some(PairPoint::Point(p, Some(leaf))) => {
+            (model.chain_map(leaf).map(|m| m.point(&p))).ok_or(CornerFail::Unstated)
+        }
+        Some(PairPoint::NoPoint) => Err(CornerFail::Inconsistent),
+        None => Err(CornerFail::Unstated),
     }
 }
 
@@ -273,11 +292,7 @@ impl<N: WorldNum> Reading<N> {
         let mut ends = Vec::with_capacity(2);
         for v in edge.vertices {
             let (_, point) = pair_vertex(model, v).ok_or(stages)?;
-            // A point stated in a frame, and not in the world, is width.
-            let Some(PairPoint::Point(p, None)) = point else {
-                return Err(RejectReason::WitnessNotRational);
-            };
-            ends.push(p);
+            ends.push(point.map_err(|_| RejectReason::WitnessNotRational)?);
         }
         let ends = if same {
             [&ends[0], &ends[1]]

@@ -519,21 +519,20 @@ fn a_second_generation_boolean_on_world_names_never_climbs() {
     assert_the_census_moved(first_cut.0, first_cut.1);
 }
 
-/// **A width the gate cannot carry is refused for its width, not as a doubt about placement.**
-/// The slice of [`sliced_by_a_datum`], cut by a cylinder column. The wide slice's world name is
-/// `Wide`: the gate reads narrow coefficients, so it stops before the geometry is asked — and says
-/// why, `WitnessNotRational`, rather than `CylinderGateUndecided`, whose sentence is about the
-/// placement — wherever the column stands. The narrow slice is the control: with the column far
-/// off the slice, the gate reads its plane's geometry and the cut builds, so a gate that refused
-/// everything here by the width name would fail. With the column standing inside the slice the
-/// narrow one reaches the arrangement and is refused for width there: a ring's winding reads its
-/// arc's lowest point, whose meet overflows checked arithmetic (`arc_extremum_winding`).
+/// **A name past `Rat` beside a cylinder is counted in stated numbers.** The slice of
+/// [`sliced_by_a_datum`], cut by a cylinder column: far off, the slice is left whole; standing in it,
+/// what the cut leaves and the common part make the slice. The narrow slice has every name in `Rat`, so
+/// its boolean counts in `Rat`: far off it builds, and with the column inside it is refused for
+/// width — a ring's winding reads its arc's lowest point, whose meet overflows checked arithmetic
+/// (`arc_extremum_winding`).
 #[test]
-fn a_wide_datum_beside_a_cylinder_is_refused_for_its_width() {
+fn a_wide_datum_beside_a_cylinder_is_cut_by_it() {
     let _line = one_at_a_time();
-    let cut = |want_wide: bool, base: [f64; 3]| {
+    let volume = |m: &Model, s: Handle<Solid>| nacre_props::mass_props(m, s).expect("props").volume;
+    let run = |kind: BoolKind, want_wide: bool, base: [f64; 3]| {
         let (mut m, sliced) =
             sliced_by_a_datum(want_wide).expect("the wf family offers a slice of this width");
+        let whole = volume(&m, sliced);
         let column = nacre_ops::fixtures::cylinder(
             &mut m,
             Point3::from_array(base),
@@ -542,21 +541,25 @@ fn a_wide_datum_beside_a_cylinder_is_refused_for_its_width() {
             7.0,
         )
         .solid;
-        boolean(&mut m, BoolKind::Cut, sliced, column).map_err(|e| match e {
-            nacre_ops::BoolError::Rejected { reason, .. } => reason,
-            other => panic!("the column cut fails outside the vocabulary: {other:?}"),
-        })
+        match boolean(&mut m, kind, sliced, column) {
+            Ok(out) => Ok((whole, out.iter().map(|&s| volume(&m, s)).sum::<f64>())),
+            Err(nacre_ops::BoolError::Rejected { reason, .. }) => Err(reason),
+            Err(other) => panic!("the column cut fails outside the vocabulary: {other:?}"),
+        }
     };
     let (inside, far) = ([1.5, 1.5, -2.0], [500.5, 500.5, -2.0]);
-    assert!(
-        cut(false, far).is_ok(),
-        "the narrow slice is read for its geometry"
-    );
-    for (wide, base) in [(true, far), (true, inside), (false, inside)] {
-        assert_eq!(
-            cut(wide, base).map(|v| v.len()),
-            Err(nacre_ops::RejectReason::WitnessNotRational),
-            "wide = {wide}, column at {base:?}"
-        );
+    for wide in [false, true] {
+        let (whole, left) = run(BoolKind::Cut, wide, far).expect("the column is far off");
+        assert!((whole - left).abs() < 1e-9, "{wide}: {whole} {left}");
     }
+    let (whole, left) = run(BoolKind::Cut, true, inside).expect("the column cuts");
+    let (_, both) = run(BoolKind::Common, true, inside).expect("the common part");
+    assert!(
+        both > 1.0 && (left + both - whole).abs() < 1e-9,
+        "{whole} {left} {both}"
+    );
+    assert_eq!(
+        run(BoolKind::Cut, false, inside),
+        Err(nacre_ops::RejectReason::WitnessNotRational)
+    );
 }

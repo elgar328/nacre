@@ -1178,19 +1178,11 @@ pub(crate) fn block_with_a_turned_slot(
     hz: f64,
     cz: f64,
 ) -> Handle<Solid> {
-    use nacre_exact::{Angle, Isometry, Rat, Rotation};
+    use nacre_exact::{Isometry, Rat};
     let block = crate::fixtures::cuboid(m, [0.0, -6.0, 0.0], [6.0, 6.0, top]);
     let slot = crate::fixtures::cuboid(m, [-1.0, -4.0, -hz], [7.0, 4.0, hz]);
-    let slot = transform(
-        m,
-        slot,
-        &Isometry::rotation(Rotation {
-            axis: Axis::X,
-            pivot: [Rat::from_int(0); 3],
-            angle: Angle::from_deg(Rat::from_int(deg)).expect("an angle"),
-        }),
-    )
-    .expect("the slot turns");
+    let about = [Rat::from_int(0); 3];
+    let slot = crate::fixtures::turned_past_statement(m, slot, Axis::X, deg, about);
     let lift = [0.0, 0.0, cz].map(|x| Rat::try_from_f64(x).expect("a dyadic height"));
     let slot = transform(m, slot, &Isometry::translation(lift)).expect("the slot moves");
     boolean(m, BoolKind::Cut, block, slot).expect("the slot")[0]

@@ -4,26 +4,50 @@
 //! **What is discrete is read here, exactly**: which runs an edge goes through, in what order and
 //! which way, and whether an end is where a run ends. Its numbers are the two cylinder caches'.
 
+use super::reading::{PairFrame, ReadFrame, ReadPair, Seen};
 use super::*;
 use nacre_exact::cylinder_pair::{
     Arc as Rulings, ArcEnd, Pair, PairCurve, PairMeet, PiecePlace, PlaceKind, PointKind,
     plane_cylinder_pair,
 };
-use nacre_exact::{NumDef, Orient};
+use nacre_exact::{Num, NumDef, Orient};
 use nacre_geom::{PairArc, PairEnd, PairReach, PairRun};
 use std::sync::Arc;
 
 type P3 = [NumDef; 3];
 
 /// Two cylinders read together ([`Model::pair_frame`]), in the order they are read in: their curve
-/// and what its pieces are placed by. The chain carries the frame to the world.
+/// and what its pieces are placed by, all as `frame` shows them.
 #[derive(Clone, Debug)]
 pub(crate) struct PairReading {
-    pair: Pair,
+    pair: PairIn,
     curve: PairCurve,
     /// The first origin and axis direction, then the second's.
     axes: [[P3; 2]; 2],
-    chain: Option<Handle<MotionNode>>,
+    frame: ReadFrame,
+}
+
+/// The pair's form in the numbers it is read in.
+#[derive(Clone, Debug)]
+#[allow(clippy::large_enum_variant)] // the wide one, rational, is the common one
+enum PairIn {
+    Rational(Pair),
+    Stated(Pair<NumDef>),
+}
+
+/// A vertex's point as the pair's frame shows it, or that its name has none.
+enum SeenPoint {
+    Point(Seen<P3>, ReadFrame),
+    NoPoint,
+}
+
+impl SeenPoint {
+    fn stated(self) -> PairPoint {
+        match self {
+            SeenPoint::Point(p, frame) => PairPoint::Point(frame.back(&p), frame.chain()),
+            SeenPoint::NoPoint => PairPoint::NoPoint,
+        }
+    }
 }
 
 /// What an edge's carriers, ends and piece say its curve is ([`Model::edge_shape`]).
@@ -47,6 +71,24 @@ pub(crate) struct PairStretch {
 }
 
 impl PairReading {
+    fn of<N: Num>(read: &ReadPair<N>, form: impl Fn(Pair<N>) -> PairIn) -> PairReading {
+        let [c0, c1] = &read.cylinders;
+        let pair = Pair::new(c0, c1);
+        PairReading {
+            curve: pair.curve(),
+            pair: form(pair),
+            axes: [c0, c1].map(|c| [c.origin(), c.dir()].map(|v| v.map(|x| x.stated()))),
+            frame: read.frame,
+        }
+    }
+
+    fn place(&self, piece: usize, p: &P3) -> Option<PiecePlace> {
+        match &self.pair {
+            PairIn::Rational(pair) => self.curve.place(pair, piece, p),
+            PairIn::Stated(pair) => self.curve.place(pair, piece, p),
+        }
+    }
+
     /// The stretch of the piece `piece` from `ends[0]` to `ends[1]`; `None` where there is no such
     /// piece, or it does not run from the one to the other.
     ///
@@ -55,7 +97,7 @@ impl PairReading {
         &self,
         cylinders: [Handle<Surface>; 2],
         piece: u8,
-        ends: &[P3; 2],
+        ends: &[Seen<P3>; 2],
     ) -> Option<PairStretch> {
         let PairCurve::Curve {
             points,
@@ -66,7 +108,7 @@ impl PairReading {
             return None;
         };
         let k = usize::from(piece);
-        let at = [&ends[0], &ends[1]].map(|p| self.curve.place(&self.pair, k, p));
+        let at = ends.each_ref().map(|p| self.place(k, p));
         let [Some(from), Some(to)] = &at else {
             return None;
         };
@@ -177,14 +219,9 @@ impl Model {
         if let Some(kept) = self.pair_readings.get(&cylinders) {
             return Some(kept.clone());
         }
-        let (c0, c1, chain) = self.pair_frame(cylinders)?;
-        let pair = Pair::new(&c0, &c1);
-        let axes = [&c0, &c1].map(|c| [c.origin(), c.dir()].map(|v| v.map(NumDef::from)));
-        Some(Arc::new(PairReading {
-            curve: pair.curve(),
-            pair,
-            axes,
-            chain,
+        Some(Arc::new(match self.pair_frame(cylinders)? {
+            PairFrame::Rational(read) => PairReading::of(&read, PairIn::Rational),
+            PairFrame::Stated(read) => PairReading::of(&read, PairIn::Stated),
         }))
     }
 
@@ -207,15 +244,19 @@ impl Model {
     /// here alone. A point where the two only touch is no vertex: no edge ends there.
     #[doc(hidden)]
     pub fn pair_curve_point(&self, cylinders: [Handle<Surface>; 2], rank: u8) -> Option<PairPoint> {
+        self.pair_curve_seen(cylinders, rank).map(SeenPoint::stated)
+    }
+
+    fn pair_curve_seen(&self, cylinders: [Handle<Surface>; 2], rank: u8) -> Option<SeenPoint> {
         let reading = self.pair_reading(cylinders)?;
         let PairCurve::Curve { points, .. } = &reading.curve else {
-            return Some(PairPoint::NoPoint);
+            return Some(SeenPoint::NoPoint);
         };
         Some(match points.get(usize::from(rank)) {
             Some(p) if p.kind != PointKind::Isolated => {
-                PairPoint::Point(p.at.clone(), reading.chain)
+                SeenPoint::Point(Seen(p.at.clone()), reading.frame)
             }
-            _ => PairPoint::NoPoint,
+            _ => SeenPoint::NoPoint,
         })
     }
 
@@ -232,20 +273,32 @@ impl Model {
         cylinders: [Handle<Surface>; 2],
         rank: u8,
     ) -> Option<PairPoint> {
-        let (c0, c1, chain) = self.pair_frame(cylinders)?;
-        let read = match chain {
-            Some(_) => self.plane_in_frame(plane, chain)?,
-            None => *self.world_plane_name(plane).ok()?.narrow()?,
+        (self.cylinder_pair_seen(plane, cylinders, rank)).map(SeenPoint::stated)
+    }
+
+    fn cylinder_pair_seen(
+        &self,
+        plane: Handle<Surface>,
+        cylinders: [Handle<Surface>; 2],
+        rank: u8,
+    ) -> Option<SeenPoint> {
+        let stated = |read: &ReadPair<NumDef>| {
+            let plane = self.stated_plane_in_frame(plane, read.frame.chain())?;
+            Some(ranked(read, plane, rank))
         };
-        let PairMeet::Points(mut points) = plane_cylinder_pair(&read, &c0, &c1) else {
-            return Some(PairPoint::NoPoint);
-        };
-        let rank = usize::from(rank);
-        Some(if rank < points.len() {
-            PairPoint::Point(points.swap_remove(rank), chain)
-        } else {
-            PairPoint::NoPoint
-        })
+        match self.pair_frame(cylinders)? {
+            PairFrame::Rational(read) => {
+                let own = match read.frame.chain() {
+                    None => (self.world_plane_name(plane).ok()).and_then(|n| n.narrow().copied()),
+                    chain => self.plane_in_frame(plane, chain),
+                };
+                match own {
+                    Some(plane) => Some(ranked(&read, plane, rank)),
+                    None => stated(&read.stated()),
+                }
+            }
+            PairFrame::Stated(read) => stated(&read),
+        }
     }
 
     /// **What an edge's truth says its curve is** — the one answer to whether its piece names one.
@@ -288,18 +341,18 @@ impl Model {
             let ours = |c: [Handle<Surface>; 2]| Edge::carrier_pair(c[0], c[1]) == surfaces;
             let point = match *self.vertex(v) {
                 Vertex::PairCurve { cylinders, rank } if ours(cylinders) => {
-                    self.pair_curve_point(cylinders, rank)
+                    self.pair_curve_seen(cylinders, rank)
                 }
                 Vertex::CylinderPair {
                     plane,
                     cylinders,
                     rank,
-                } if ours(cylinders) => self.cylinder_pair_point(plane, cylinders, rank),
+                } if ours(cylinders) => self.cylinder_pair_seen(plane, cylinders, rank),
                 _ => None,
             };
             match point {
-                Some(PairPoint::Point(p, _)) => Ok(p),
-                Some(PairPoint::NoPoint) => Err(EdgeDecline::NoPiece),
+                Some(SeenPoint::Point(p, _)) => Ok(p),
+                Some(SeenPoint::NoPoint) => Err(EdgeDecline::NoPiece),
                 None => Err(EdgeDecline::Unstated),
             }
         };
@@ -362,6 +415,20 @@ impl Model {
         Ok(EdgeCache::PairArc {
             cache: Box::new(Cache::known(arc, known)),
         })
+    }
+}
+
+/// The `rank`-th of the points the plane and the pair share.
+fn ranked<N: Num>(read: &ReadPair<N>, plane: [N; 4], rank: u8) -> SeenPoint {
+    let [c0, c1] = &read.cylinders;
+    let PairMeet::Points(mut points) = plane_cylinder_pair(&read.frame.plane(plane), c0, c1) else {
+        return SeenPoint::NoPoint;
+    };
+    let rank = usize::from(rank);
+    if rank < points.len() {
+        SeenPoint::Point(Seen(points.swap_remove(rank)), read.frame)
+    } else {
+        SeenPoint::NoPoint
     }
 }
 

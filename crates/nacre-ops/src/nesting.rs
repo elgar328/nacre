@@ -330,7 +330,7 @@ pub(crate) fn rim_witness_count<N: WorldNum>(
 /// **Every witness `cell` can offer, in one order, once.**
 ///
 /// Boundary witnesses first and in this order: the corners' three-plane **names** (the ray road,
-/// and the only road a rotated class has), then the corners' rational coordinates, then the
+/// and the only road a class with no world statement has), then the corners' rational coordinates, then the
 /// rational **pierce** corners (a fillet tangency), then a whole chord's **midpoint**, then a
 /// rational point **inside** an edge whose ends are two solves' roots. Then an interior witness,
 /// where there is one: a disk's centre, and a ring that *is* a circle. Then the corners' **pierce

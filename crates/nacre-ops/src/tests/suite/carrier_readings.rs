@@ -8,7 +8,7 @@
 //! cylinder (`(3, 4)` from the axis) but off its quarter.
 use super::*;
 use crate::fixtures::cuboid;
-use nacre_exact::{Angle, Isometry, Rat, Rotation};
+use nacre_exact::{Isometry, Rat};
 use std::f64::consts::PI;
 
 const PLATE: f64 = 53_700.0 + 75.0 * PI;
@@ -17,17 +17,9 @@ fn q(x: f64) -> Rat {
     Rat::from_decimal(x).expect("a short decimal")
 }
 
+/// `s` turned `deg` about the vertical through `pivot`, its walls with no world statement.
 fn turn(m: &mut Model, s: Handle<Solid>, deg: i128, pivot: [f64; 3]) -> Handle<Solid> {
-    transform(
-        m,
-        s,
-        &Isometry::rotation(Rotation {
-            axis: Axis::Z,
-            pivot: pivot.map(q),
-            angle: Angle::from_deg(Rat::from_int(deg)).expect("an angle"),
-        }),
-    )
-    .expect("the solid turns")
+    crate::fixtures::turned_past_statement(m, s, Axis::Z, deg, pivot.map(q))
 }
 
 fn shift(m: &mut Model, s: Handle<Solid>, v: [f64; 3]) -> Handle<Solid> {
@@ -97,18 +89,7 @@ const SLOTTED: f64 = 16_000.0 - 600.0 - 90.0 * PI;
 /// The cells of [`every_kind`] for operands of volume `va`, `vb` meeting in volume `i`, every
 /// result one body.
 fn one_body(va: f64, vb: f64, i: f64) -> [[Want; 3]; 2] {
-    [
-        [
-            Want::Built(1, va + vb - i),
-            Want::Built(1, va - i),
-            Want::Built(1, i),
-        ],
-        [
-            Want::Built(1, va + vb - i),
-            Want::Built(1, vb - i),
-            Want::Built(1, i),
-        ],
-    ]
+    sharing([1; 4], va, vb, i)
 }
 
 fn refused(name: RejectReason) -> [[Want; 3]; 2] {
@@ -641,8 +622,7 @@ fn a_tangent_line_beside_a_third_plane_off_its_faces_builds() {
     every_kind(
         |m| {
             let (a, b) = notched_slab(m, 0.0);
-            let a = turn(m, a, 90, [0.0; 3]);
-            let b = turn(m, b, 90, [0.0; 3]);
+            let [a, b] = [a, b].map(|s| fixtures::xf(m, s, fixtures::rot_iso(Axis::Z, 90)));
             let a = shift(m, a, [0.5, 0.25, 0.0]);
             let b = shift(m, b, [0.5, 0.25, 0.0]);
             (a, b)

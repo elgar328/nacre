@@ -29,13 +29,13 @@
 )]
 
 use crate::rotated_vertex::{motion_chain, replay};
-use nacre_exact::{HpBounded, Mag, MeetPoint};
+use nacre_exact::{HpBounded, Mag, MeetPoint, Num};
 use nacre_judge::WitnessPoint;
 use nacre_math::Point3;
 use nacre_store::Handle;
 use nacre_topo::{
     Cache, CacheStanding, CylinderBound, Edge, EdgeGiven, Model, NamedMeet, PlaneBound, PointCache,
-    PrefixKey, Road, Solid, Surface, SurfaceCache, SurfaceKindCache, Vertex,
+    PrefixKey, ReadFrame, Road, Seen, Solid, Surface, SurfaceCache, SurfaceKindCache, Vertex,
 };
 use num_bigint::BigInt;
 
@@ -96,7 +96,7 @@ pub enum RealizeError {
     /// point.
     ///
     /// It covers several causes: a pierce corner whose wall cannot
-    /// be read exactly where its cylinder is stated (a turn off the quarters that moves the wall, a
+    /// be read exactly where its cylinder is stated (a turn with no statement that moves the wall, a
     /// node the wall recorded and the cylinder did not), a pierce definition whose planes are not
     /// one wall along the axis and one other plane, a cap plane parallel to the axis (so it bounds
     /// no rim), a pair of cylinders read in no frame or a plane that cannot be read exactly
@@ -477,10 +477,9 @@ pub(crate) fn realize_vertex_cache_accel(
     // per-carrier depth test above is its guard, `deep` sending it to `CostCap`. A pierce point
     // or a parallel pair's on its ruling, [`ruling_point`] and [`stated_ruling_point`], replays
     // the ruling's foot and the axis through the cylinder's chain and the plane as a seam's cap
-    // is, and a crossing pair's point, [`stated_point`], replays through the cylinders' chain
-    // alone: the same per-carrier test, and `meet_road_over_cap` on their sum.)
+    // is: the same per-carrier test, and `meet_road_over_cap` on their sum.)
     let mut over_cap = !deep && meet_road_over_cap(model, def);
-    // **A carrier's depth is a cost only to a road that replays it.** A pair-curve point read
+    // **A carrier's depth is a cost only to a road that replays it.** A point of a pair's curve read
     // where its pair is stated in the world, or exactly through a chain that folds, or proven
     // absent, or not read at all (the pair has no frame), walks no node whatever its carriers'
     // depth ([`replays_a_chain`]); the two guards stand aside, so that "no point" stays
@@ -2322,9 +2321,8 @@ fn seam_point_met(
 /// across parallel axes gives the same rulings in the same order, so this list stands for
 /// whichever plane the vertex names. Empty where the two have no list of shared rulings: they
 /// share none (concentric, apart), or they are one surface stated twice and share every one.
-pub(crate) fn pair_feet(
-    c0: &nacre_topo::CylinderRat,
-    c1: &nacre_topo::CylinderRat,
+pub(crate) fn pair_feet<N: Num>(
+    [c0, c1]: &[Seen<nacre_exact::Cylinder<N>>; 2],
 ) -> Vec<[nacre_exact::NumDef; 3]> {
     use nacre_exact::cylinder_pair::{PairCurve, pair_curve};
     match pair_curve(c0, c1) {
@@ -2335,8 +2333,8 @@ pub(crate) fn pair_feet(
 
 /// The plane a ruling's foot is given on: across `c`'s axis, through its origin.
 /// `None` on overflow.
-pub(crate) fn pair_feet_plane(c: &nacre_topo::CylinderRat) -> Option<[nacre_exact::Rat; 4]> {
-    nacre_exact::plane_coeffs_at_rat(&c.dir(), &c.origin())
+pub(crate) fn pair_feet_plane<N: Num>(c: &nacre_exact::Cylinder<N>) -> Option<[N; 4]> {
+    nacre_exact::plane_coeffs_at(&c.dir(), &c.origin())
 }
 
 /// **Which of `rulings` passes through `foot`** — its place in the list, or `None` where none
@@ -2367,10 +2365,15 @@ pub(crate) fn ruling_rank(
 /// on [`pair_feet_plane`] and ordered about the axis ([`nacre_exact::quad::seam_ranked`]). Every
 /// crossing of a line on the wall with the cylinder lies on one of them, so a pierce point's place
 /// about the axis is its ruling's. `None` on overflow.
-pub(crate) fn wall_rulings(
-    def: &nacre_topo::CylinderRat,
-    wall: &[nacre_exact::Rat; 4],
-) -> Option<Vec<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)>> {
+pub(crate) fn wall_rulings<N: Num>(
+    def: &Seen<nacre_exact::Cylinder<N>>,
+    wall: &Seen<[N; 4]>,
+) -> Option<
+    Vec<(
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    )>,
+> {
     let (o, m) = (def.origin(), def.dir());
     nacre_exact::quad::seam_ranked(
         nacre_exact::quad::plane_plane_cylinder(&pair_feet_plane(def)?, wall, &o, &m, def.r2())?,
@@ -2400,7 +2403,7 @@ fn ruling_point(
     bits: usize,
 ) -> Result<Realization, RealizeError> {
     let foot = s.as_rat().and_then(|t| line.point_at(t));
-    if let Some(exact) = foot.and_then(|f| ruling_point_exact(model, def, chain, plane, f)) {
+    if let Some(exact) = foot.and_then(|f| ruling_point_exact(model, def.dir(), chain, plane, f)) {
         return exact;
     }
     let chain = cylinder_chain(model, chain).ok_or(RealizeError::NoMotionChain)?;
@@ -2426,20 +2429,19 @@ fn ruling_point(
 /// ([`ChainBasis`]), the foot's numbers read in one walk.
 fn stated_ruling_point(
     model: &Model,
-    def: &nacre_topo::CylinderRat,
+    dir: &[nacre_exact::NumDef; 3],
     chain: Option<Handle<nacre_topo::MotionNode>>,
     plane: Handle<Surface>,
     foot: &[nacre_exact::NumDef; 3],
     bits: usize,
 ) -> Result<Realization, RealizeError> {
-    let rational = narrow3(foot);
-    if let Some(exact) = rational.and_then(|f| ruling_point_exact(model, def, chain, plane, f)) {
+    let rational = narrow3(foot).zip(narrow3(dir));
+    if let Some(exact) = rational.and_then(|(f, d)| ruling_point_exact(model, d, chain, plane, f)) {
         return exact;
     }
-    let dir = def.dir().map(nacre_exact::NumDef::from);
     let (on_ruling, axis) = (
         stated_in_world(model, chain, foot, false, bits)?,
-        stated_in_world(model, chain, &dir, true, bits)?,
+        stated_in_world(model, chain, dir, true, bits)?,
     );
     ruling_meets_plane(model, plane, &on_ruling, &axis, bits)
 }
@@ -2449,18 +2451,18 @@ fn stated_ruling_point(
 /// fails, and the ruling is then met in the world.
 fn ruling_point_exact(
     model: &Model,
-    def: &nacre_topo::CylinderRat,
+    dir: [nacre_exact::Rat; 3],
     chain: Option<Handle<nacre_topo::MotionNode>>,
     plane: Handle<Surface>,
     foot: [nacre_exact::Rat; 3],
 ) -> Option<Result<Realization, RealizeError>> {
     let cap = crate::planes::world_narrow::<nacre_exact::Rat>(model, plane).ok()?;
     let (foot, dir) = match chain {
-        None => (foot, def.dir()),
+        None => (foot, dir),
         Some(leaf) => (
             model.chain_point_rat(leaf, foot).ok()?,
             // The ruling's meet with the cap does not change with the length of its direction.
-            model.chain_dir_along(leaf, def.dir()).ok()?,
+            model.chain_dir_along(leaf, dir).ok()?,
         ),
     };
     // A plane along the axis meets the ruling nowhere, at any precision: said here, where it is
@@ -2531,21 +2533,42 @@ fn pair_point(
     rank: u8,
     bits: usize,
 ) -> Result<Realization, RealizeError> {
-    let (c0, c1, chain) = model
-        .pair_frame(cylinders)
-        .ok_or(RealizeError::NoCurvedPoint)?;
-    if nacre_exact::parallel_rat(&c0.dir(), &c1.dir()) {
-        let feet = pair_feet(&c0, &c1);
-        let foot = feet
-            .get(usize::from(rank))
-            .ok_or(RealizeError::NoCurvedPoint)?;
-        return stated_ruling_point(model, &c0, chain, plane, foot, bits);
+    let on_ruling = match (model.pair_frame(cylinders)).ok_or(RealizeError::NoCurvedPoint)? {
+        nacre_topo::PairFrame::Rational(read) => shared_ruling(&read, rank),
+        nacre_topo::PairFrame::Stated(read) => shared_ruling(&read, rank),
+    };
+    if let Some((foot, dir, chain)) = on_ruling? {
+        return stated_ruling_point(model, &dir, chain, plane, &foot, bits);
     }
     match model.cylinder_pair_point(plane, cylinders, rank) {
         Some(nacre_topo::PairPoint::Point(p, chain)) => stated_point(model, chain, &p, bits),
         Some(nacre_topo::PairPoint::NoPoint) | None => Err(RealizeError::NoCurvedPoint),
     }
 }
+
+/// The `rank`-th ruling two cylinders share, where their axes are parallel: its foot and its
+/// direction as their own statements have them, and the chain that carries those to the world.
+/// `None` for axes that are not parallel.
+fn shared_ruling<N: Num>(
+    read: &nacre_topo::ReadPair<N>,
+    rank: u8,
+) -> Result<Option<StatedRuling>, RealizeError> {
+    let [d0, d1] = read.cylinders.each_ref().map(|c| c.dir());
+    if !nacre_exact::parallel(&d0, &d1) {
+        return Ok(None);
+    }
+    let feet = pair_feet(&read.cylinders);
+    let foot = (feet.get(usize::from(rank))).ok_or(RealizeError::NoCurvedPoint)?;
+    let dir = read.frame.back(&d0).map(|x| x.stated());
+    Ok(Some((read.frame.back(foot), dir, read.frame.chain())))
+}
+
+/// A ruling's foot and direction, and the chain they are stated before.
+type StatedRuling = (
+    [nacre_exact::NumDef; 3],
+    [nacre_exact::NumDef; 3],
+    Option<Handle<nacre_topo::MotionNode>>,
+);
 
 /// A stated point in `Rat`, where its three numbers are leaves `Rat` holds.
 pub(crate) fn narrow3(p: &[nacre_exact::NumDef; 3]) -> Option<[nacre_exact::Rat; 3]> {
@@ -2651,54 +2674,78 @@ fn pierce_point(
     let Surface::Cylinder { def, motion } = model.surface(cylinder) else {
         return Err(RealizeError::NoCurvedPoint);
     };
-    let wall_of = |read: [Option<[nacre_exact::Rat; 4]>; 2], m: [nacre_exact::Rat; 3]| {
-        let along = |c: &[nacre_exact::Rat; 4]| {
-            nacre_exact::dot_sign_rat(&[c[0], c[1], c[2]], &m) == nacre_exact::Orient::Zero
-        };
-        match read.map(|c| c.map(|c| (along(&c), c))) {
-            [Some((true, w)), Some((false, _)) | None] => Some((w, planes[1])),
-            [Some((false, _)) | None, Some((true, w))] => Some((w, planes[0])),
-            [Some((false, p)), Some((false, q))] => Some((swept_wall(&p, &q, &m)?, planes[0])),
-            _ => None,
-        }
+    let world = || {
+        let def = model.world_cylinder_rat(cylinder).ok()?;
+        let read = planes.map(|h| crate::planes::world_narrow(model, h).ok());
+        Some((wall_of(read, planes, &def.dir())?, def, ReadFrame::world()))
     };
-    let world = model.world_cylinder_rat(cylinder).ok().and_then(|w| {
-        let read = planes.map(|h| crate::planes::world_narrow::<nacre_exact::Rat>(model, h).ok());
-        Some((wall_of(read, w.dir())?, w))
-    });
-    let ((wall, other), frame, chain) = match world {
-        Some((found, w)) => (found, w, None),
-        None => {
-            let read = planes.map(|h| model.plane_in_frame(h, *motion));
-            let found = wall_of(read, def.dir()).ok_or(RealizeError::NoCurvedPoint)?;
-            // The rulings are ranked on rationals, as a pair's are.
-            let frame = def.rat().map_err(|_| RealizeError::NoCurvedPoint)?;
-            (found, frame, *motion)
-        }
+    let own = || {
+        let read = planes.map(|h| model.plane_in_frame(h, *motion));
+        let found = wall_of(read, planes, &def.dir())?;
+        Some((found, def.rat().ok()?, model.statement_frame(*motion)))
     };
-    let rulings = wall_rulings(&frame, &wall).ok_or(RealizeError::NoCurvedPoint)?;
-    let ruling = rulings
-        .get(usize::from(rank))
-        .ok_or(RealizeError::NoCurvedPoint)?;
-    ruling_point(model, &frame, chain, other, ruling, bits)
+    if let Some(((wall, other), def, frame)) = world().or_else(own) {
+        let (line, s) = wall_ruling(&frame, &def, wall, rank).ok_or(RealizeError::NoCurvedPoint)?;
+        return ruling_point(model, &def, frame.chain(), other, &(line, s), bits);
+    }
+    let stated = || {
+        let def = model.stated_world_cylinder(cylinder)?;
+        let read = planes.map(|h| Some(model.stated_world_plane(h)?.0));
+        let (wall, other) = wall_of(read, planes, &def.dir())?;
+        let (line, s) = wall_ruling(&ReadFrame::world(), &def, wall, rank)?;
+        Some((line.stated_at(&s), def.dir(), other))
+    };
+    let (foot, dir, other) = stated().ok_or(RealizeError::NoCurvedPoint)?;
+    stated_ruling_point(model, &dir, None, other, &foot, bits)
+}
+
+/// **The wall two planes' meet line sweeps along the axis `m`, and the plane that picks the point
+/// on its rulings** ([`pierce_point`]): of `read`, the planes in the cylinder's frame, the one along
+/// the axis, or the pencil member with neither. `None` where a plane it needs is not read, or both
+/// are along the axis.
+fn wall_of<N: Num>(
+    read: [Option<[N; 4]>; 2],
+    planes: [Handle<Surface>; 2],
+    m: &[N; 3],
+) -> Option<([N; 4], Handle<Surface>)> {
+    let along = |c: &[N; 4]| {
+        let n: &[N; 3] = c.first_chunk().expect("three of four");
+        nacre_exact::dot_sign(n, m) == nacre_exact::Orient::Zero
+    };
+    match read.map(|c| c.map(|c| (along(&c), c))) {
+        [Some((true, w)), Some((false, _)) | None] => Some((w, planes[1])),
+        [Some((false, _)) | None, Some((true, w))] => Some((w, planes[0])),
+        [Some((false, p)), Some((false, q))] => Some((swept_wall(&p, &q, m)?, planes[0])),
+        _ => None,
+    }
+}
+
+/// The `rank`-th ruling the wall shares with the cylinder, both stated in `frame` and the ruling
+/// as stated there.
+fn wall_ruling<N: Num>(
+    frame: &ReadFrame,
+    def: &nacre_exact::Cylinder<N>,
+    wall: [N; 4],
+    rank: u8,
+) -> Option<(
+    nacre_exact::quad::MeetLine<N>,
+    nacre_exact::quad::QuadVal<N>,
+)> {
+    let rulings = wall_rulings(&frame.cylinder(def), &frame.plane(wall))?;
+    let (line, s) = rulings.into_iter().nth(usize::from(rank))?;
+    Some((frame.line_back(&line), s))
 }
 
 /// **The plane through two planes' meet line, parallel to the axis `m`** — the pencil member
 /// `(n_Q·m)·P − (n_P·m)·Q`, whose normal `(n_Q·m)·n_P − (n_P·m)·n_Q` has no component along `m`.
 /// `None` where the two normals are parallel (no meet line — the member vanishes) or the
 /// arithmetic leaves `i128`.
-fn swept_wall(
-    p: &[nacre_exact::Rat; 4],
-    q: &[nacre_exact::Rat; 4],
-    m: &[nacre_exact::Rat; 3],
-) -> Option<[nacre_exact::Rat; 4]> {
-    let pm = nacre_exact::dot_rat(&[p[0], p[1], p[2]], m)?;
-    let qm = nacre_exact::dot_rat(&[q[0], q[1], q[2]], m)?;
-    let w = nacre_exact::vec_sub_rat(
-        &nacre_exact::vec_scale_rat(p, qm)?,
-        &nacre_exact::vec_scale_rat(q, pm)?,
-    )?;
-    (w[..3].iter().any(|c| c.numer() != 0)).then_some(w)
+fn swept_wall<N: Num>(p: &[N; 4], q: &[N; 4], m: &[N; 3]) -> Option<[N; 4]> {
+    use nacre_exact::{dot, vec_scale, vec_sub};
+    let n = |c: &[N; 4]| [c[0].clone(), c[1].clone(), c[2].clone()];
+    let (pm, qm) = (dot(&n(p), m)?, dot(&n(q), m)?);
+    let w = vec_sub(&vec_scale(p, &qm)?, &vec_scale(q, &pm)?)?;
+    (w[..3].iter().any(|c| !c.is_nought())).then_some(w)
 }
 
 fn build_three_plane(
@@ -2828,16 +2875,31 @@ impl PlaneMemo {
     }
 }
 
-/// Whether realizing `def` replays a motion chain at all: every definition but a pair-curve point,
-/// which replays only where its pair is read through a chain (`Some`) and the point is not read
-/// exactly there — a point whose coordinates are not rational leaves `Rat` holds ([`narrow3`])
-/// replays even through a chain that folds.
+/// Whether realizing `def` replays a motion chain at all: every definition but a point of two
+/// cylinders' curve, its own or a plane's on it, which replays only where its pair is read through a
+/// chain (`Some`) and the point is not read exactly there — a point whose coordinates are not
+/// rational leaves `Rat` holds ([`narrow3`]) replays even through a chain that folds.
 fn replays_a_chain(model: &Model, def: &Vertex) -> bool {
     match *def {
         Vertex::PairCurve { cylinders, rank } => matches!(
             pair_curve_read(model, cylinders, rank),
             PairRead::Replay(_, Some(_))
         ),
+        Vertex::CylinderPair {
+            plane,
+            cylinders,
+            rank,
+        } => {
+            // On parallel axes the point is the plane's meet with a ruling, and the plane is replayed.
+            let parallel = model.cylinder_pair_relation(cylinders[0], cylinders[1]) == Some(true);
+            parallel
+                || match model.cylinder_pair_point(plane, cylinders, rank) {
+                    Some(nacre_topo::PairPoint::Point(p, chain)) => {
+                        chain.is_some() && stated_exact(model, chain, &p).is_none()
+                    }
+                    Some(nacre_topo::PairPoint::NoPoint) | None => false,
+                }
+        }
         _ => true,
     }
 }

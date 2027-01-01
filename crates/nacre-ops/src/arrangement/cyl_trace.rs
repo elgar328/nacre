@@ -63,7 +63,7 @@ fn circle_spans<N: WorldNum>(
     let Some(coeffs) = N::name_row(&world.name).cloned() else {
         return Err(DeclineKind::CylSpan);
     };
-    // No world statement for this lateral (a rotated or frame-borne truth): the same decline
+    // No world statement for this lateral (a chain nothing states): the same decline
     // the class side makes — both sides of this comparison have to speak about the world.
     let Some(def) = cf.def.as_ref() else {
         return Err(DeclineKind::CylSpan);
