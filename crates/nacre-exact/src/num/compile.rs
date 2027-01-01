@@ -297,8 +297,8 @@ pub(super) const SHORT: u64 = 3000;
 /// tells most of what is not zero; the integers with turns, as far as a short statement goes; the
 /// proof by points ([`modular`]), which tells most of what is zero, and writes out as many products as
 /// it has points to look at before it looks at many; and for what is left — a zero among
-/// more conjugates than are asked, a sign that needs a root's remainder sequence — those integers to
-/// the end.
+/// more conjugates than are asked or of larger numbers than are followed, a number or a root nearer
+/// another than the intervals are narrow — those integers to the end.
 pub(super) const WAYS: [fn(&NumDef) -> Option<Orient>; 4] = [
     near_sign,
     |e| turn::within(SHORT, || exact_sign::<Int>(e)),

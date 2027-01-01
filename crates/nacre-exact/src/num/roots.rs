@@ -238,9 +238,6 @@ pub(super) fn sign_at_root<S: Storeys>(s: &S, r: &RootStorey<S::N>, h: Poly<S::N
     if s1.is_empty() {
         return Orient::Zero;
     }
-    if S::N::halt() {
-        return Orient::Zero;
-    }
     let seq = sturm(s, r.poly.clone(), s1);
     let (lo, hi) = (variations(s, &seq, &r.at.0), variations(s, &seq, &r.at.1));
     Orient::from(lo.cmp(&hi))
@@ -691,8 +688,25 @@ pub(super) const GUARD: usize = 64;
 /// multiplicity, or where it is flatter than its coefficients are narrow. No exact arithmetic is
 /// asked for.
 pub(super) fn near_root(coeffs: &[HpBounded], at: &(Q, Q), prec: usize) -> Option<HpBounded> {
+    let (near, narrow) = nearest_to_root(coeffs, at, prec)?;
+    narrow.then_some(near)
+}
+
+/// The same root as narrowly as the coefficients tell it, and whether that is as narrowly as
+/// [`near_root`] does: one among them that is itself a root is no narrower than what is asked of this
+/// one.
+pub(super) fn nearest_to_root(
+    coeffs: &[HpBounded],
+    at: &(Q, Q),
+    prec: usize,
+) -> Option<(HpBounded, bool)> {
     let within = prec + GUARD;
     let read = |x: &Q| descartes::read(x, within);
+    let hold = |lo: &Q, width: &Q| {
+        let (v, w) = (read(lo)?, read(width)?);
+        let error = v.error.plus(Mag::above(&w.value)).plus(w.error);
+        Some(HpBounded::new(v.value, error))
+    };
     let sign = |x: &Q| descartes::sign_at(coeffs, x, within);
     let (mut lo, mut hi) = at.clone();
     let below = sign(&lo)?;
@@ -705,19 +719,19 @@ pub(super) fn near_root(coeffs: &[HpBounded], at: &(Q, Q), prec: usize) -> Optio
         if lo.is_positive() || hi.is_negative() {
             let near = lo.abs().min(hi.abs());
             if &width * (BigInt::one() << prec) <= near {
-                let (v, w) = (read(&lo)?, read(&width)?);
-                let error = v.error.plus(Mag::above(&w.value)).plus(w.error);
-                return Some(HpBounded::new(v.value, error));
+                return Some((hold(&lo, &width)?, true));
             }
         }
-        let c = descartes::beside(&lo, &hi, |x| sign(x).is_some())?;
+        let Some(c) = descartes::beside(&lo, &hi, |x| sign(x).is_some()) else {
+            break;
+        };
         if sign(&c)? == below {
             lo = c;
         } else {
             hi = c;
         }
     }
-    None
+    Some((hold(&lo, &(&hi - &lo))?, false))
 }
 
 impl NumDef {

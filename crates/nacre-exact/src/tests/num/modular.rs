@@ -64,6 +64,11 @@ fn by_points(e: &NumDef, plan: &Plan) -> Option<Orient> {
     ask(e, plan, MOST, TOGETHER.0, |_| None)
 }
 
+/// The sign as every conjugate's points tell it.
+pub(in crate::num) fn by_every_conjugate(e: &NumDef) -> Option<Orient> {
+    by_points(e, &every(e))
+}
+
 fn written(e: &NumDef) -> Orient {
     exact_sign::<Int>(e).expect("nothing stops it")
 }

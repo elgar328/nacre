@@ -28,7 +28,8 @@
 //! **The root step** is Tarski's query ([`super::roots::sign_at_root`]): the element is a
 //! polynomial `h(g)` with coefficients one storey down, and the sign of `h` at the root is a
 //! difference of sign variations of a remainder sequence, each of whose decisions is a sign one
-//! storey down. The radical step is its closed form for degree 2.
+//! storey down. The radical step is its closed form for degree 2. A ring that supposes its zeros
+//! ([`Ring::SUPPOSES`]) asks whether `h` is zero there and no more ([`super::conjugates`]).
 //!
 //! Every branch reads the **values'** signs, not the coefficients: an element of a lower storey
 //! can be zero with no zero coefficient (`√8 − 2√2`). Both steps lean on identities of real
@@ -37,8 +38,9 @@
 //! polynomial; one number stated as a radical and as a root) give the right answer too, at the
 //! cost of a storey that a cleverer spelling would not have needed.
 
+use super::conjugates;
 use super::ring::Ring;
-use super::roots::{GUARD, Poly, Q, RootStorey, near_root, sign_at_root};
+use super::roots::{GUARD, Poly, Q, RootStorey, nearest_to_root, sign_at_root};
 use crate::{HpBounded, Orient};
 use core::borrow::Borrow;
 use num_bigint::BigInt;
@@ -76,8 +78,8 @@ pub(crate) trait Storeys {
     /// one storey down.
     fn top(&self, len: usize) -> (usize, usize);
     fn storey(&self, k: usize) -> Storey<'_, Self::N>;
-    /// Storey `k`'s generator at the precision [`RUNGS`] names, or `None` where no interval holds
-    /// it narrowly.
+    /// Storey `k`'s generator, worked out at the precision [`RUNGS`] names: a root as narrowly as its
+    /// coefficients tell it, and `None` where they do not tell it at all.
     fn near(&self, k: usize, rung: usize) -> Option<HpBounded>;
 }
 
@@ -239,7 +241,7 @@ pub(super) const RUNGS: [usize; 2] = [128, 512];
 /// The value of `x` as an interval at `RUNGS[rung]` bits, or `None` where a generator has none.
 /// Nothing exact is asked, so that a ring is asked the same things whether intervals are read or not
 /// ([`Ring::told`]).
-fn near<S, X>(s: &S, x: &[X], rung: usize) -> Option<HpBounded>
+pub(super) fn near<S, X>(s: &S, x: &[X], rung: usize) -> Option<HpBounded>
 where
     S: Storeys,
     X: Borrow<S::N>,
@@ -286,6 +288,12 @@ where
     let (k, h) = s.top(n);
     let (rad, zero) = match s.storey(k) {
         Storey::Radical { rad, zero } => (rad, zero),
+        Storey::Root(r) if S::N::SUPPOSES => {
+            if !conjugates::is_nought(s, r, x) {
+                S::N::halt();
+            }
+            return Orient::Zero;
+        }
         Storey::Root(r) => {
             let poly = x
                 .chunks(h)
@@ -369,7 +377,8 @@ impl<N: Ring> Storeys for Tower<N> {
                     let poly: Option<Vec<_>> = r.poly.iter().map(|c| near(self, c, rung)).collect();
                     let poly = poly?;
                     // The generator is the root times the leading coefficient.
-                    Some(near_root(&poly, &r.at, RUNGS[rung])?.mul(poly.last()?, prec))
+                    let (root, _) = nearest_to_root(&poly, &r.at, RUNGS[rung])?;
+                    Some(root.mul(poly.last()?, prec))
                 }
             }
         };

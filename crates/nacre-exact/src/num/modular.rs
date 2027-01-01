@@ -27,7 +27,7 @@
 //!
 //! **A sign other than zero is an interval's**, in the first pass, and nothing else's. What no
 //! interval tells is not answered here; nor is a statement whose supposed zeros give it a shape it
-//! cannot have (a zero divisor), or the remainder sequence of a root ([`Ring::halt`]).
+//! cannot have (a zero divisor, [`Ring::halt`]).
 //!
 //! The constants are decisions about cost. None changes an answer: where the work would be past
 //! them, there is none.
@@ -61,8 +61,9 @@ const ROOM: usize = 1 << 22;
 /// The most points a zero is looked at, each prime's counted apart.
 const MOST: u128 = 1 << 25;
 
-/// The bits of the largest number that is followed.
-const LARGEST: i64 = 2048;
+/// The bits of the largest number that is followed. Two heights over two quartic roots come to 2,250
+/// where lengths have two decimals, and to 4,465 where they have thirteen.
+const LARGEST: i64 = 8192;
 
 /// The precisions of the intervals, those the tower asks for.
 const PRECISIONS: [usize; RUNGS.len()] = [RUNGS[0] + GUARD, RUNGS[1] + GUARD];
@@ -285,6 +286,7 @@ impl PartialEq for Image {
 
 impl Ring for Image {
     const TURNS: bool = true;
+    const SUPPOSES: bool = true;
 
     fn stopped() -> bool {
         pass(|p| p.stopped)
@@ -526,7 +528,7 @@ pub(super) fn sign(e: &NumDef) -> Option<Orient> {
     let than = other.map_or(MOST, |p| p.circle.half().into());
     // What many points are to prove may be written out in no time: sums of angles that are not free
     // together cancel like any other. As many products as there are points cost about what the
-    // points do, so a statement costs about twice the cheaper way at most.
+    // points do where the statement is no longer than most; a point of a long one costs more.
     let written = |points: u64| {
         let long = points > SHORT;
         long.then(|| turn::within(points, || exact_sign::<Int>(e)))?
@@ -675,4 +677,4 @@ thread_local! {
 
 #[cfg(test)]
 #[path = "../tests/num/modular.rs"]
-mod tests;
+pub(super) mod tests;

@@ -19,13 +19,18 @@ pub(crate) trait Ring: Clone + PartialEq {
     /// May a number hold a turn? Products of such numbers are large, so a sign over them is asked
     /// of intervals first.
     const TURNS: bool;
+    /// Does it take for zero what it has not proved to be? A zero at a root is then told by the
+    /// root's conjugates ([`super::conjugates`]) and not by a remainder sequence, whose numbers grow
+    /// at every step: what this ring pays for is how large a number is. Written out, either costs about
+    /// what the other does; over whole numbers the sequence is the cheaper by far.
+    const SUPPOSES: bool = false;
     /// Is what was worked out since the ring was taken up to be thrown away?
     fn stopped() -> bool {
         false
     }
-    /// **What comes next is not for a ring that supposes**: a shape no true number gives, which one
-    /// of its zeros gave, or a remainder sequence, where it would be asked for more than it can tell.
-    /// Such a ring stops. Says whether the ring is stopped.
+    /// **A ring that supposes has no answer past this**: one of its zeros gave a shape no true number
+    /// gives, or what is asked is more than it tells. Such a ring stops. Says whether the ring is
+    /// stopped.
     fn halt() -> bool {
         Self::stopped()
     }

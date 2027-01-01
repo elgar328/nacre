@@ -513,3 +513,41 @@ fn a_root_at_a_halving_point_is_narrowed() {
         assert_eq!((gap(1).sign(), gap(-1).sign()), (Some(false), Some(true)));
     }
 }
+
+/// Coefficients known to `2^-bits` tell a root about so far, and what is told holds it, wherever in
+/// their intervals they are.
+#[test]
+fn a_root_is_told_as_far_as_its_coefficients_are() {
+    // (x − 1/3)(x − 1)(x² + 1).
+    let (root, prec) = (q(1, 3), 128);
+    let exact = [q(1, 3), q(-4, 3), q(4, 3), q(-4, 3), q(1, 1)];
+    let at = (q(-1, 2), q(3, 4));
+    for bits in [20, 60, 100, 300] {
+        let unit = Q::new(BigInt::one(), BigInt::one() << bits);
+        let value = |v: &Q| descartes::read(v, 400).expect("a value");
+        // Which end of its interval each coefficient is at.
+        for ends in 0..32 {
+            let blurred: Vec<HpBounded> = (exact.iter().enumerate())
+                .map(|(i, v)| {
+                    let off = if ends >> i & 1 == 0 {
+                        -&unit
+                    } else {
+                        unit.clone()
+                    };
+                    let error = Mag::above(&value(&(&unit * q(2, 1))).value);
+                    HpBounded::new(value(&(v + off)).value, error)
+                })
+                .collect();
+            let (x, narrow) = nearest_to_root(&blurred, &at, prec).expect("a simple root");
+            assert_eq!(narrow, bits == 300);
+            assert_eq!(near_root(&blurred, &at, prec).is_some(), narrow);
+            assert_eq!(x.sub(&value(&root), 400).sign(), None, "{bits} {ends}");
+            let past = &root + &unit * q(1024, 1) + Q::new(BigInt::one(), BigInt::one() << 120);
+            assert_eq!(
+                x.sub(&value(&past), 400).sign(),
+                Some(false),
+                "{bits} {ends}"
+            );
+        }
+    }
+}

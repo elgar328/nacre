@@ -38,11 +38,13 @@
 //! high degree is slow — the answer stays exact. A statement that holds the cosine of an angle
 //! ([`NumDef::cos_sin`]) is asked over larger integers ([`ring`]), so it is asked in several ways,
 //! the cheap ones first ([`compile::WAYS`]): an interval tells most of what is not zero, and most
-//! of what is zero is proved without writing the statement out ([`modular`]). A thread remembers the signs and the roots it
+//! of what is zero is proved without writing the statement out ([`modular`]) and without a
+//! sequence ([`conjugates`]). A thread remembers the signs and the roots it
 //! worked out last by the statement they were asked of (`memo.rs`), so the price is paid for a
 //! statement and not for each time it is asked.
 
 mod compile;
+mod conjugates;
 mod descartes;
 mod modular;
 mod realize;
