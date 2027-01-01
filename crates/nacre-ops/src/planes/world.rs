@@ -36,16 +36,23 @@ pub(crate) trait WorldNum: Num {
 ///
 /// Solids of planes alone are decided over their points, whatever the numbers of their names.
 pub(crate) fn states_past_rationals(model: &Model, solids: [Handle<Solid>; 2]) -> bool {
-    let surfaces = || {
-        let shells = solids.into_iter().flat_map(|s| {
-            let solid = model.solid(s);
-            std::iter::once(solid.outer).chain(solid.cavities.iter().copied())
-        });
-        (shells.flat_map(|h| model.shell(h).faces.iter())).map(|&f| model.face(f).surface)
-    };
-    let cylinder = |s: &Handle<Surface>| matches!(model.surface(*s), Surface::Cylinder { .. });
-    surfaces().any(|s| cylinder(&s))
-        && surfaces().any(|s| !stated_in::<Rat>(model, s) && stated_in::<NumDef>(model, s))
+    has_cylinder(model, solids)
+        && surfaces(model, solids)
+            .any(|s| !stated_in::<Rat>(model, s) && stated_in::<NumDef>(model, s))
+}
+
+/// **Is a face of these solids a cylinder's?** — a boolean of solids of planes alone is judged over
+/// their points, and no number it counts in is read.
+pub(crate) fn has_cylinder(model: &Model, solids: [Handle<Solid>; 2]) -> bool {
+    surfaces(model, solids).any(|s| matches!(model.surface(s), Surface::Cylinder { .. }))
+}
+
+fn surfaces(model: &Model, solids: [Handle<Solid>; 2]) -> impl Iterator<Item = Handle<Surface>> {
+    let shells = solids.into_iter().flat_map(|s| {
+        let solid = model.solid(s);
+        std::iter::once(solid.outer).chain(solid.cavities.iter().copied())
+    });
+    (shells.flat_map(|h| model.shell(h).faces.iter())).map(|&f| model.face(f).surface)
 }
 
 fn stated_in<N: WorldNum>(model: &Model, s: Handle<Surface>) -> bool {

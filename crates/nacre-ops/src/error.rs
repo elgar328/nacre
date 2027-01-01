@@ -334,7 +334,7 @@ pub enum RejectReason {
     /// none encloses material. Geometrically impossible for a real solid result; a defensive
     /// backstop.
     NoOutwardShell,
-    // Rotation-independent. Checked post-assembly in `boolean`, per solid.
+    // Rotation-independent. Checked post-assembly in `arrangement::boolean`, per solid.
     /// The assembled result has an **odd Euler characteristic** (`V − E + F − L_i`), which no
     /// closed 2-manifold can have (it must equal the even `2(S − G)`) — so the kernel built a
     /// malformed solid (a dropped face, for example) and the boolean refuses rather than return it.
@@ -586,8 +586,8 @@ pub enum RejectReason {
     /// through points that moved apart), because a plane's coefficients miss its own face, or because along a line where a plane
     /// touches a cylinder it could not read which side of the line a face lies on.
     ///
-    /// **Geometry, not width**: a description the world holds and `Rat` does not is
-    /// [`Self::WitnessNotRational`].
+    /// **Geometry, not width**: digits are not in doubt here. A plane through three points of many
+    /// decimals has no such statement either — a sketch on one raises walls this cannot place.
     CylinderGateUndecided,
     // A cell label says where *material* is; whether the cylinder's own face bounds it there is a
     // different proposition, answered by the marks on the rim — an arc's, or a whole circle's
@@ -758,6 +758,10 @@ pub enum RejectReason {
     /// [`Self::WitnessNotRational`], points every one of which **abstained** are
     /// [`Self::NoClearRay`], and no usable point at all is this one.
     RingHasNoWitness,
+    // A name of the count in `Rat`, where a value past `i128` is unread: a boolean with a cylinder
+    // that raises it is counted again in `NumDef` (`arrangement::boolean`), which has no such limit,
+    // so what leaves the kernel under it is the rest — a value with no statement.
+    //
     // Raised where the cylinder work needs a number rather than a sign: a plane's axis parameter
     // against a cylinder (`planes::axis_param_of_plane`, read by the band pass and the
     // transversal-circle test), the rational chart the circle nesting walks a ring with an arc or a
@@ -794,10 +798,10 @@ pub enum RejectReason {
     // Sharing one name with `Self::CylinderGateUndecided` would tell the user that the placement is
     // in doubt when the digits are. One reader is wider: `assembly::face_bounds_meet` names a
     // reading it held unread this, whatever kept it unread.
-    /// **An exact *value* a question needs could not be formed** — for example a coordinate or
-    /// coefficient the model states exactly that is too wide for the kernel's exact arithmetic,
-    /// or, where a face of the result is checked for a boundary that meets itself, a statement the
-    /// check needed that is not there.
+    /// **An exact *value* a question needs could not be formed** — for example, where a face of the
+    /// result is checked for a boundary that meets itself, a statement the check needed that is not
+    /// there. Long decimals are no cause of it: a boolean with a cylinder among its faces whose
+    /// numbers outgrow the quick arithmetic is counted again in one that has no such limit.
     WitnessNotRational,
     // The arc population builds (the straddling boss — `bands`' fences). The region case is `cyl_chart::regions` — measured 0 across the suite, the census and
     // the ignored sweep. The one-node reading is `Chart::arc_over`, `cyl_chart::regions`.
@@ -997,8 +1001,7 @@ pub enum DeclineKind {
     // **carrier** is curved is a different fact.
     /// The face has an edge on a cylinder — an **arc** or a **ruling** — whose crossing with the
     /// plane the trace cannot state: for example the plane draws no section of the arc's cylinder,
-    /// or the crossing has no exact statement (a description past `Rat`, a plane with no exact
-    /// world description, a plane along the axis, both roots on one side). A crossing it can
+    /// or the crossing has no exact statement (a plane with no exact world description, a plane along the axis, both roots on one side). A crossing it can
     /// state is taken as a `plane ∩ plane ∩ cylinder` corner and passes.
     ///
     /// Distinct from [`Self::PierceNode`], where the point is named and what the trace cannot read
@@ -1129,8 +1132,8 @@ pub enum DeclineKind {
     // class's 1-skeleton dangling.
     /// A plane runs **along a cylinder side face's axis** — through it, beside it within the
     /// radius, or touching it along one ruling — and the trace along the rulings could not be
-    /// stated exactly: for example a point it cannot name or place, a cycle lying wholly in the
-    /// plane, or checked arithmetic past `Rat`. Also the chord a plane cuts from a plane face
+    /// stated exactly: for example a point it cannot name or place, or a cycle lying wholly in
+    /// the plane. Also the chord a plane cuts from a plane face
     /// bounded by a whole circle, where it could not be stated, whatever the plane's angle.
     Ruling,
     // The section the class draws is `crate::planes::CylRecord::Sections`.
@@ -1142,15 +1145,15 @@ pub enum DeclineKind {
     /// shape the trace does not read: for example the section touches a boundary of the face, or a
     /// corner of it from inside the face, meets a corner the trace cannot read, crosses no boundary
     /// of a face whose angles go round the cylinder without two whole rims, the boundary crossings
-    /// do not alternate, or a point of the section cannot be stated (`Rat` overflow among them). Raised as [`RejectReason::ObliqueCylinderCut`] rather than as a
+    /// do not alternate, or a point of the section cannot be stated. Raised as [`RejectReason::ObliqueCylinderCut`] rather than as a
     /// `TraceDeclined`.
     ObliqueSection,
-    /// A point the trace's question needs cannot be stated in `Rat`: realizing it — a plane's
-    /// section of a cylinder side face, met by a plane through the axis — overflows `i128` where
-    /// the geometry does not, a small model with long decimals. Raised as
-    /// [`RejectReason::WitnessNotRational`], the name width is refused by everywhere else; on an
-    /// oblique plane, once the face's shape is read, a decline of the trace is
-    /// [`Self::ObliqueSection`] instead.
+    /// A point the trace's question needs — a plane's section of a cylinder side face, met by a
+    /// plane through the axis — could not be formed. Raised as
+    /// [`RejectReason::WitnessNotRational`]; on an oblique plane, once the face's shape is read, a
+    /// decline of the trace is [`Self::ObliqueSection`] instead. A point too wide for the quick
+    /// arithmetic is this only inside the kernel: the boolean is counted again, and no boolean is
+    /// known to refuse for it.
     Width,
 }
 

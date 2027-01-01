@@ -396,7 +396,7 @@ fn plain_fuse(m: &mut Model) -> Result<Vec<Handle<Solid>>, BoolError> {
 }
 
 // Where the assembly's guards ring from, one file per stage.
-const ENTRY: &str = "crates/nacre-ops/src/boolean.rs";
+const ENTRY: &str = "crates/nacre-ops/src/arrangement/mod.rs";
 const CLOSED_SHELL: &str = "crates/nacre-ops/src/assembly/closed_shell.rs";
 const SELF_TOUCH: &str = "crates/nacre-ops/src/assembly/self_touch.rs";
 

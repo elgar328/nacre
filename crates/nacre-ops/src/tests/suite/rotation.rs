@@ -70,14 +70,13 @@ fn two_cubes_touching_at_a_corner_fuse_to_two_bodies() {
     assert_eq!(nacre_validate::validate(&m), Vec::new());
 }
 
-/// The kernel's validator catches the pinch too. Bypass `boolean`'s reject via
-/// `arrangement::boolean` to obtain a malformed
-/// solid, then confirm `validate` reports a `NonManifoldVertex`.
+/// The kernel's validator catches the pinch too. Bypass the door's check of its result via
+/// `arrangement::boolean_in` to obtain a malformed solid, then confirm `validate` reports a `NonManifoldVertex`.
 ///
 /// The shape has to be one that **cannot** part: two bodies touching at a corner come back as two
 /// bodies and there is no malformed solid to obtain from them. So A and B meet only at `(2,2,1)`
 /// while two bridges run around the contact and join them elsewhere — the material loops, the pinch
-/// is real, and the vertex check (which lives in `boolean`, not in the arrangement) is the one this
+/// is real, and the vertex check (the door's, over what the engine assembled) is the one this
 /// bypasses.
 #[test]
 fn validate_reports_the_non_manifold_pinch() {
@@ -88,7 +87,7 @@ fn validate_reports_the_non_manifold_pinch() {
     let b = cuboid(&mut m, [2.0, 2.0, 1.0], [4.0, 4.0, 2.0]);
     let t1 = boolean(&mut m, BoolKind::Fuse, a, g1).expect("a and g1 overlap");
     let t2 = boolean(&mut m, BoolKind::Fuse, t1[0], g2).expect("g1 and g2 overlap");
-    crate::arrangement::boolean(&mut m, BoolKind::Fuse, t2[0], b).unwrap();
+    crate::arrangement::boolean_in::<nacre_exact::Rat>(&mut m, BoolKind::Fuse, t2[0], b).unwrap();
 
     let issues = nacre_validate::validate(&m);
     assert!(

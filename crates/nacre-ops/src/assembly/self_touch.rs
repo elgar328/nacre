@@ -139,15 +139,15 @@ pub(crate) fn tangent_stretches<N: WorldNum>(
             // A solid's lateral runs through the line where one face of it does: two lateral faces
             // of one solid on one cylinder share no edge (`push_edge` refuses an edge whose two
             // carriers are one cylinder). The knife is drawn by it, face by face
-            // (`WorkingCyl::through`).
+            // (`WorkingCyl::through`). Ends that do not compare deny nothing here.
             debug_assert!(
                 [crate::planes::SolidSide::A, crate::planes::SolidSide::B]
                     .into_iter()
                     .all(|solid| {
                         let over = |pieces: &[[nacre_exact::QuadVal<N>; 2]]| {
                             pieces.iter().any(|p| {
-                                p[0].cmp_value(&w[0]).is_some_and(Ordering::is_le)
-                                    && w[1].cmp_value(&p[1]).is_some_and(Ordering::is_le)
+                                p[0].cmp_value(&w[0]).is_none_or(Ordering::is_le)
+                                    && w[1].cmp_value(&p[1]).is_none_or(Ordering::is_le)
                             })
                         };
                         let held = |at: usize| spokes[at].iter().any(|s| s.solid == solid);

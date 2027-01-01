@@ -884,6 +884,28 @@ fn an_edge_no_decimal_measures_rounds_exactly() {
     );
 }
 
+/// An edge of a body in twelve decimals rounds to its closed form, convex or concave: rationals have no
+/// room for the cylinder and the planes it touches together, and the booleans are counted in stated
+/// numbers.
+#[test]
+fn an_edge_of_long_decimals_rounds_exactly() {
+    let (w, l, h, r) = (
+        2.345678901234,
+        9.876543210987,
+        6.789012345678,
+        0.712345678912,
+    );
+    let arms = [[0.0, 0.0], [l, 0.0], [l, w], [w, w], [w, l], [0.0, l]];
+    let whole = w * (2.0 * l - w) * h;
+    for (c, at, sign) in [("convex", [l, w], -1.0), ("concave", [w, w], 1.0)] {
+        let mut m = Model::new();
+        let s = prism_z(&mut m, &arms, h);
+        let e = edge(&m, s, [at[0], at[1], 0.0], [at[0], at[1], h]);
+        let want = whole + sign * h * quarter(r);
+        built(c, &mut m, s, vec![e], r, want, 9);
+    }
+}
+
 /// The bands refuse what would build silently wrong: a radius wider than the plate (the tool
 /// overhangs the side face), a groove at the tangent line (the tool cannot reach it), a rib on the
 /// band (the cut would sever it) — square or turned, its planes then with no world name — and on a

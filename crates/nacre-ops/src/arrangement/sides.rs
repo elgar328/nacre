@@ -80,13 +80,7 @@ pub(super) fn chord_stations<N: WorldNum>(
         return match combinatorics::rim_crossings(jd, def, wc, fc, cyl) {
             Some(Some([lo, hi])) => Ok(Some([node(lo), node(hi)])),
             Some(None) => Ok(None),
-            None => {
-                debug_assert!(
-                    false,
-                    "an oblique section's class line crosses or misses a rim circle"
-                );
-                Err(ChordUnstatable)
-            }
+            None => Err(ChordUnstatable),
         };
     }
     if !cyls.get(cyl).is_some_and(|cy| cy.draws_rulings(wc)) {

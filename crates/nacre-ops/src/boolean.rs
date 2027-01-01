@@ -5,11 +5,10 @@
 //! ([`crate::assembly`]) when it has faces to build from, so the three read in the order they
 //! run -- `boolean` -> `arrangement` -> `assembly`.
 
-use crate::assembly::check_result_topology;
+use crate::BoolError;
 #[cfg(test)]
 use crate::assembly::tess_census;
 use crate::draft::BoolKind;
-use crate::{BoolError, reject};
 use nacre_exact::Mag;
 use nacre_judge::Decision;
 use nacre_judge::predicate::{Evidence, Notes, Site};
@@ -52,33 +51,8 @@ pub fn boolean_with_report(
     // The arrangement engine (`arrangement`) is the sole boolean path: one per-plane-class 2D
     // arrangement handles transverse, coplanar-contact, coincident, contained and disjoint cases,
     // and cleans its own output (coplanar-face merge) so results are chainable.
-    // **A rejected boolean leaves the live set as it found it** — every reject, not just the
-    // topology one below. The engine retires the operands once the result is accepted, so a reject
-    // raised after that point would otherwise hand back a model whose inputs had vanished. Restoring
-    // here makes the rule hold no matter where inside the engine a reject is raised or added later.
-    // (Orphaned result cells stay in the append-only arena, unreachable, as any superseded solid's
-    // do — the arena is not restored and is not meant to be.)
-    let snapshot = model.live_solids().to_vec();
-    let (result, notes) = match crate::arrangement::boolean(model, kind, a, b) {
-        Ok(v) => v,
-        Err(e) => {
-            model.restore_live(snapshot);
-            return Err(surfacing(e));
-        }
-    };
-    // Topological self-check on the assembled result (DNA: never return a malformed solid). Reject
-    // rather than return. A valid result passes: the arrangement and the coplanar merge emit a face
-    // that passes one vertex twice as one loop, the premise the pinch check reads loops under
-    // (`nacre_topo::nonmanifold_vertices`) — a bored plate whose top ring passes a boss's corner on
-    // the rim twice is read manifold (`a_crossing_on_a_segments_endpoint_is_inside_it`). The
-    // traversal reads the topology stores directly (no adjacency rebuild, no coordinates).
-    if let Some((t, at)) = check_result_topology(model, &result) {
-        model.restore_live(snapshot);
-        return Err(surfacing(match at {
-            Some(w) => crate::reject_at(t, w),
-            None => reject(t),
-        }));
-    }
+    // It checks what it built and, on a refusal, leaves the live set as it found it.
+    let (result, notes) = crate::arrangement::boolean(model, kind, a, b).map_err(surfacing)?;
     #[cfg(test)]
     tess_census::record(model);
     Ok((result, BoolReport::of(&notes)))
@@ -87,9 +61,10 @@ pub fn boolean_with_report(
 /// Record that `e` is leaving the kernel — the *surfaced* column of a test build's
 /// `crate::reject_census`; a product build passes `e` through untouched.
 ///
-/// Sits at the public entry points rather than at [`reject`] because those are two different
-/// populations: guards are raised and swallowed (a retry tries the ring's next node), and only what
-/// comes back here is something a caller ever sees. `InputNotLive` is not a
+/// Sits at the public entry points rather than at [`crate::reject`] because those are two different
+/// populations: a guard raised in a count that is made again in the other number
+/// (`arrangement::boolean`) is raised and not seen, and only what comes back here is something a
+/// caller ever sees. `InputNotLive` is not a
 /// [`RejectReason`](crate::RejectReason) — it is a caller mistake, not a guard — so it stays out of
 /// the census.
 fn surfacing(e: BoolError) -> BoolError {

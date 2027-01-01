@@ -522,9 +522,9 @@ fn a_second_generation_boolean_on_world_names_never_climbs() {
 /// **A name past `Rat` beside a cylinder is counted in stated numbers.** The slice of
 /// [`sliced_by_a_datum`], cut by a cylinder column: far off, the slice is left whole; standing in it,
 /// what the cut leaves and the common part make the slice. The narrow slice has every name in `Rat`, so
-/// its boolean counts in `Rat`: far off it builds, and with the column inside it is refused for
-/// width — a ring's winding reads its arc's lowest point, whose meet overflows checked arithmetic
-/// (`arc_extremum_winding`).
+/// its boolean is counted in `Rat` first: far off that builds, and with the column inside it refuses
+/// for width — a ring's winding reads its arc's lowest point, whose meet overflows checked arithmetic
+/// (`arc_extremum_winding`) — and the count in stated numbers answers.
 #[test]
 fn a_wide_datum_beside_a_cylinder_is_cut_by_it() {
     let _line = one_at_a_time();
@@ -552,14 +552,12 @@ fn a_wide_datum_beside_a_cylinder_is_cut_by_it() {
         let (whole, left) = run(BoolKind::Cut, wide, far).expect("the column is far off");
         assert!((whole - left).abs() < 1e-9, "{wide}: {whole} {left}");
     }
-    let (whole, left) = run(BoolKind::Cut, true, inside).expect("the column cuts");
-    let (_, both) = run(BoolKind::Common, true, inside).expect("the common part");
-    assert!(
-        both > 1.0 && (left + both - whole).abs() < 1e-9,
-        "{whole} {left} {both}"
-    );
-    assert_eq!(
-        run(BoolKind::Cut, false, inside),
-        Err(nacre_ops::RejectReason::WitnessNotRational)
-    );
+    for wide in [false, true] {
+        let (whole, left) = run(BoolKind::Cut, wide, inside).expect("the column cuts");
+        let (_, both) = run(BoolKind::Common, wide, inside).expect("the common part");
+        assert!(
+            both > 1.0 && (left + both - whole).abs() < 1e-9,
+            "{wide}: {whole} {left} {both}"
+        );
+    }
 }

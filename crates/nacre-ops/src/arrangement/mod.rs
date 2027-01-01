@@ -455,17 +455,67 @@ struct Nesting {
 ///
 /// A class that declines (holes, degenerate) aborts the whole boolean: skipping it would drop real
 /// faces and silently produce a non-manifold or wrong-volume solid.
+///
+/// **The answer does not depend on the number it is counted in.** `Rat` is the quick one, and its
+/// count is used only where it builds a solid that passes the check: a value past `i128`, or an
+/// irrational one where a reader needs the number, is unread, and what was unread leaves under any
+/// name — the width's own, another coverage name, or an impossible result, where a reader took «not
+/// read» for «no». So nothing but a solid is believed of it, and every refusal of a boolean with a
+/// cylinder among its faces is the count in `NumDef`, which reads every value the model states.
 pub(crate) fn boolean(
     model: &mut Model,
     kind: BoolKind,
     a: Handle<Solid>,
     b: Handle<Solid>,
 ) -> Result<(Vec<Handle<Solid>>, Notes), BoolError> {
-    if states_past_rationals(model, [a, b]) {
-        boolean_in::<nacre_exact::NumDef>(model, kind, a, b)
-    } else {
-        boolean_in::<nacre_exact::Rat>(model, kind, a, b)
+    if !has_cylinder(model, [a, b]) {
+        return counted::<nacre_exact::Rat>(model, kind, a, b);
     }
+    if !states_past_rationals(model, [a, b])
+        && let Ok(built) = counted::<nacre_exact::Rat>(model, kind, a, b)
+    {
+        return Ok(built);
+    }
+    counted::<nacre_exact::NumDef>(model, kind, a, b)
+}
+
+/// [`boolean_in`], with what it built checked: **a refusal leaves the live solids as they stood**,
+/// wherever it is raised. The engine retires the operands once it has assembled a result, and both
+/// the check below and an undecided judgement (`undecided_reject`) refuse after that; the next
+/// count, and the caller, need the operands live. The cells it pushed stay in the append-only
+/// arena, unreachable, as a superseded solid's do.
+fn counted<N: WorldNum>(
+    model: &mut Model,
+    kind: BoolKind,
+    a: Handle<Solid>,
+    b: Handle<Solid>,
+) -> Result<(Vec<Handle<Solid>>, Notes), BoolError> {
+    #[cfg(test)]
+    count_probe::COUNTS.push(std::any::type_name::<N>());
+    let live = model.live_solids().to_vec();
+    // The check is the kernel's last word on a result: never a malformed solid. A valid one passes:
+    // the arrangement and the coplanar merge emit a face that passes one vertex twice as one loop,
+    // the premise the pinch check reads loops under (`nacre_topo::nonmanifold_vertices`) — a bored
+    // plate whose top ring passes a boss's corner on the rim twice is read manifold
+    // (`a_crossing_on_a_segments_endpoint_is_inside_it`).
+    let out =
+        boolean_in::<N>(model, kind, a, b).and_then(|(solids, notes)| match check_result_topology(
+            model, &solids,
+        ) {
+            None => Ok((solids, notes)),
+            Some((reason, Some(at))) => Err(crate::reject_at(reason, at)),
+            Some((reason, None)) => Err(reject(reason)),
+        });
+    if out.is_err() {
+        model.restore_live(live);
+    }
+    out
+}
+
+/// One row per count of a boolean: the number it was counted in.
+#[cfg(test)]
+pub(crate) mod count_probe {
+    pub(crate) static COUNTS: crate::ledger::Ledger<&'static str> = crate::ledger::Ledger::new();
 }
 
 /// [`boolean`](fn@boolean) counted in `N`.

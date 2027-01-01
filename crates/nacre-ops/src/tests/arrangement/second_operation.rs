@@ -98,14 +98,7 @@ pub(super) fn said_of(
         let mut m = Model::new();
         let (a, b) = build(&mut m);
         let (x, y) = if swap { (b, a) } else { (a, b) };
-        let out =
-            boolean(&mut m, kind, x, y).and_then(
-                |out| match crate::assembly::check_result_topology(&m, &out) {
-                    None => Ok(out),
-                    Some((reason, _)) => Err(reject(reason)),
-                },
-            );
-        let out = match out {
+        let out = match boolean(&mut m, kind, x, y) {
             Ok(out) => out,
             Err(BoolError::Rejected { reason, .. }) => {
                 assert_eq!(Some(reason), refusal, "{at}");
@@ -574,7 +567,7 @@ fn a_turned_box_in_the_hollow_of_four_rods_is_refused() {
     let undecided = Some(RejectReason::CylinderGateUndecided);
     for (name, z, both, want) in [
         ("inside", 0.0, 0.4 * 0.25 * 0.4, "----"),
-        ("above", 7.0, 0.0, "-110"),
+        ("above", 7.0, 0.0, "2110"),
     ] {
         let at = [[-0.2, -0.1, z - 0.2], [0.2, 0.15, z + 0.2]];
         let got = said_of(name, both, undecided, |m| {

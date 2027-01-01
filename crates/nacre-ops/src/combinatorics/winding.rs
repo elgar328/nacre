@@ -584,16 +584,16 @@ pub(crate) fn loop_winding<N: WorldNum>(
     // This is the postcondition the algorithm actually needs — cheaper than asking whether the
     // relation is transitive (`O(n)` against `O(n³)`, and rings here reach 95 nodes) and closer to
     // the point. **It holds however the predicates behave; it is the net under them.**
-    // A declining comparison makes no claim, so it cannot witness a violation either: `0` is
-    // "says nothing" here, not "equal".
-    let lex = |i: usize, j: usize| -> i8 {
+    // A pair whose comparison declines on an axis makes no claim, so it cannot witness a violation:
+    // the axes after that one say nothing of the pair.
+    let below = |i: usize, j: usize| {
         (0..3)
-            .map(|axis| kc.cmp(key(i), key(j), axis).unwrap_or(0))
-            .find(|&c| c != 0)
-            .unwrap_or(0)
+            .map(|axis| kc.cmp(key(i), key(j), axis))
+            .find(|c| !matches!(c, Ok(0)))
+            .is_some_and(|c| matches!(c, Ok(-1)))
     };
     debug_assert!(
-        !(0..ring.len()).any(|i| i != lo && lex(i, lo) == -1),
+        !(0..ring.len()).any(|i| i != lo && below(i, lo)),
         "the lexicographic scan did not find a minimum — the comparison is not an order here"
     );
     // The region's extremum may lie inside an arc rather than at `lo`; the ring is smooth there
