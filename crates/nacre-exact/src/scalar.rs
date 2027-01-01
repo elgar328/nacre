@@ -12,7 +12,9 @@
 use crate::cylinder_pair::{self, Frame, PairMeet, Ruling, Rulings};
 use crate::num::tower::sign_in;
 use crate::quad::{self, CylinderMeet};
-use crate::{BigRat, Cylinder, CylinderRat, HpBounded, MeetPoint, NumDef, Orient, Rat, big_orient};
+use crate::{
+    BigRat, Bounded, Cylinder, CylinderRat, HpBounded, MeetPoint, NumDef, Orient, Rat, big_orient,
+};
 use core::cmp::Ordering;
 use num_bigint::BigInt;
 
@@ -23,7 +25,7 @@ mod sealed {
 }
 
 /// A number a statement is written in: [`Rat`] or [`NumDef`], and no other.
-pub trait Num: Clone + core::fmt::Debug + 'static {
+pub trait Num: Clone + core::fmt::Debug + Send + Sync + 'static {
     /// Returns a type no other crate can name, so none can implement this trait.
     #[doc(hidden)]
     fn sealed() -> sealed::Token;
@@ -34,10 +36,49 @@ pub trait Num: Clone + core::fmt::Debug + 'static {
     /// What a squared radius is held in, and a cylinder's frame is written in: the square of a
     /// [`Rat`] need not fit one.
     #[doc(hidden)]
-    type Square: Field;
+    type Square: Field + Send + Sync;
     /// A point three planes meet in, at whatever width it needs.
     #[doc(hidden)]
     type Point: Clone + core::fmt::Debug + 'static;
+    /// A plane's name in the world: one per plane, as a value.
+    #[doc(hidden)]
+    type Name: Clone + core::fmt::Debug + Send + Sync + 'static;
+
+    /// Whether two names are one plane's.
+    #[doc(hidden)]
+    fn name_same(a: &Self::Name, b: &Self::Name) -> bool;
+    /// The name's coefficients, where this number holds them.
+    #[doc(hidden)]
+    fn name_row(n: &Self::Name) -> Option<&[Self; 4]>;
+    /// Which components of the name's normal are zero.
+    #[doc(hidden)]
+    fn name_zeros(n: &Self::Name) -> [bool; 3];
+    /// Which way the name's normal points along `v`.
+    #[doc(hidden)]
+    fn name_along(n: &Self::Name, v: &[Self; 3]) -> Orient;
+    /// The side of the named plane `p` is on.
+    #[doc(hidden)]
+    fn name_side(n: &Self::Name, p: &[Self; 3]) -> Orient;
+    /// The number as an interval at `bits` bits — one with no bound where the interval arithmetic
+    /// cannot follow the value, which tells no sign.
+    #[doc(hidden)]
+    fn near(&self, bits: usize) -> HpBounded;
+    /// [`Num::near`] of a squared radius.
+    #[doc(hidden)]
+    fn square_near(r2: &Self::Square, bits: usize) -> Option<HpBounded> {
+        r2.near(bits)
+    }
+    /// [`Num::near`] of `a + b√c`.
+    #[doc(hidden)]
+    fn quad_near(q: &quad::QuadVal<Self>, bits: usize) -> Option<HpBounded>;
+    /// `a + b√c` written in this number: over [`Rat`] where the root is rational, over a number
+    /// that states roots always.
+    #[doc(hidden)]
+    fn quad_num(q: &quad::QuadVal<Self>) -> Option<Self>;
+    /// Where three planes meet, in this number; `None` where they meet in no one point, or this
+    /// number does not hold it.
+    #[doc(hidden)]
+    fn meet(p: [[Self; 4]; 3]) -> Option<[Self; 3]>;
 
     #[doc(hidden)]
     fn int(v: i128) -> Self;
@@ -56,6 +97,39 @@ pub trait Num: Clone + core::fmt::Debug + 'static {
     /// Whether the two are one value, however each is spelled.
     #[doc(hidden)]
     fn same(&self, o: &Self) -> bool;
+    /// The two as values.
+    #[doc(hidden)]
+    fn order(&self, o: &Self) -> Ordering;
+    #[doc(hidden)]
+    fn of_rat(q: Rat) -> Self;
+    /// The number as a [`Rat`], where it is seen to be one.
+    #[doc(hidden)]
+    fn rat(&self) -> Option<Rat>;
+    /// [`Num::rat`] of a squared radius.
+    #[doc(hidden)]
+    fn square_rat(r2: &Self::Square) -> Option<BigRat>;
+    /// The `f64` near the number: a sample or a number to show, never a decision.
+    #[doc(hidden)]
+    fn to_f64(&self) -> f64;
+    /// The number as an interval in `f64`.
+    #[doc(hidden)]
+    fn bounded(&self) -> Bounded;
+    /// The number's square, where a squared radius goes.
+    #[doc(hidden)]
+    fn squared(&self) -> Self::Square;
+    /// The root of a squared radius, where this number holds it.
+    #[doc(hidden)]
+    fn square_root(r2: &Self::Square) -> Option<Self>;
+    /// A number at or above the root and close to it; `None` where `self` is negative.
+    #[doc(hidden)]
+    fn root_above(&self) -> Option<Self>;
+    /// `1/√self`, where this number holds it.
+    #[doc(hidden)]
+    fn root_recip(&self) -> Option<Self>;
+    /// The same direction at the smallest scale this number has for it, which is the vector itself
+    /// where there is none; `None` where clearing the denominators leaves this number.
+    #[doc(hidden)]
+    fn primitive<const K: usize>(v: [Self; K]) -> Option<[Self; K]>;
     /// The numbers over one positive denominator: `v = out.0 / out.1`.
     #[doc(hidden)]
     fn lift<const K: usize>(v: &[Self; K]) -> ([W<Self>; K], W<Self>);
@@ -79,6 +153,12 @@ pub trait Num: Clone + core::fmt::Debug + 'static {
     /// The point `num / den`, `den` nonzero.
     #[doc(hidden)]
     fn point(num: [W<Self>; 3], den: W<Self>) -> Self::Point;
+    /// The point at the coordinates `p`.
+    #[doc(hidden)]
+    fn point_at(p: [Self; 3]) -> Self::Point;
+    /// The rational point `p`.
+    #[doc(hidden)]
+    fn point_of(p: MeetPoint) -> Self::Point;
     /// The point's coordinates over one positive denominator.
     #[doc(hidden)]
     fn point_lift(p: &Self::Point) -> ([W<Self>; 3], W<Self>);
@@ -119,6 +199,23 @@ pub trait Num: Clone + core::fmt::Debug + 'static {
     fn negated(&self) -> Option<Self> {
         Self::int(0).checked_sub(self)
     }
+    /// `1/x`; `None` where `x` is zero.
+    #[doc(hidden)]
+    fn recip(&self) -> Option<Self> {
+        Self::int(1).checked_div(self)
+    }
+    #[doc(hidden)]
+    fn noughts<const K: usize>() -> [Self; K] {
+        core::array::from_fn(|_| Self::int(0))
+    }
+    #[doc(hidden)]
+    fn lesser(self, o: Self) -> Self {
+        if o.order(&self).is_lt() { o } else { self }
+    }
+    #[doc(hidden)]
+    fn greater(self, o: Self) -> Self {
+        if o.order(&self).is_gt() { o } else { self }
+    }
 }
 
 /// Arithmetic that always answers: a number with no width.
@@ -139,6 +236,8 @@ pub trait Whole: Exact {
     /// Whether the two are one value, as far as that shows without working anything out: `false`
     /// promises nothing.
     fn seen_same(&self, o: &Self) -> bool;
+    /// [`Num::to_f64`].
+    fn to_f64(&self) -> f64;
     /// [`W::root_sign`].
     fn root_sign<const R: usize, const K: usize>(rad: [&Self; R], x: [&Self; K]) -> Orient;
 }
@@ -304,6 +403,35 @@ impl Num for Rat {
     type Whole = BigInt;
     type Square = BigRat;
     type Point = MeetPoint;
+    type Name = crate::PlaneName;
+    fn name_same(a: &Self::Name, b: &Self::Name) -> bool {
+        a == b
+    }
+    fn name_row(n: &Self::Name) -> Option<&[Self; 4]> {
+        n.narrow()
+    }
+    fn name_zeros(n: &Self::Name) -> [bool; 3] {
+        n.normal_zeros()
+    }
+    fn name_along(n: &Self::Name, v: &[Self; 3]) -> Orient {
+        let [a, b, c, _] = n.coeff_ints();
+        crate::normal_sense(&[a, b, c], *v)
+    }
+    fn name_side(n: &Self::Name, p: &[Self; 3]) -> Orient {
+        crate::plane_residual_sign(n, *p).cmp(&0).into()
+    }
+    fn near(&self, bits: usize) -> HpBounded {
+        HpBounded::of_rat(*self, bits)
+    }
+    fn quad_near(q: &quad::QuadVal, bits: usize) -> Option<HpBounded> {
+        crate::realize::quad_hp_rat(q, bits)
+    }
+    fn quad_num(q: &quad::QuadVal) -> Option<Self> {
+        q.as_rat()
+    }
+    fn meet(p: [[Self; 4]; 3]) -> Option<[Self; 3]> {
+        crate::three_planes_rat(p)
+    }
     #[inline]
     fn int(v: i128) -> Self {
         Rat::from_int(v)
@@ -336,6 +464,46 @@ impl Num for Rat {
     fn same(&self, o: &Self) -> bool {
         self == o
     }
+    #[inline]
+    fn order(&self, o: &Self) -> Ordering {
+        self.cmp(o)
+    }
+    #[inline]
+    fn of_rat(q: Rat) -> Self {
+        q
+    }
+    #[inline]
+    fn rat(&self) -> Option<Rat> {
+        Some(*self)
+    }
+    #[inline]
+    fn square_rat(r2: &BigRat) -> Option<BigRat> {
+        Some(r2.clone())
+    }
+    #[inline]
+    fn to_f64(&self) -> f64 {
+        Rat::to_f64(*self)
+    }
+    #[inline]
+    fn bounded(&self) -> Bounded {
+        Bounded::of_rat(*self)
+    }
+    #[inline]
+    fn squared(&self) -> BigRat {
+        BigRat::square_of(*self)
+    }
+    fn square_root(r2: &BigRat) -> Option<Self> {
+        crate::sqrt_rat_big(r2)
+    }
+    fn root_above(&self) -> Option<Self> {
+        crate::sqrt_upper_rat(*self)
+    }
+    fn root_recip(&self) -> Option<Self> {
+        crate::inv_sqrt_rat(*self)
+    }
+    fn primitive<const K: usize>(v: [Self; K]) -> Option<[Self; K]> {
+        crate::orient::primitive_rat(v)
+    }
     fn lift<const K: usize>(v: &[Self; K]) -> ([W<Rat>; K], W<Rat>) {
         let (num, den) = crate::bigkernel::lift(v);
         (num.map(W), W(den))
@@ -361,6 +529,14 @@ impl Num for Rat {
     }
     fn point(num: [W<Rat>; 3], den: W<Rat>) -> MeetPoint {
         crate::meet::reduced(num.map(|x| x.0), den.0)
+    }
+    #[inline]
+    fn point_at(p: [Rat; 3]) -> MeetPoint {
+        MeetPoint::Narrow(p)
+    }
+    #[inline]
+    fn point_of(p: MeetPoint) -> MeetPoint {
+        p
     }
     fn point_lift(p: &MeetPoint) -> ([W<Rat>; 3], W<Rat>) {
         let (num, den) = p.lift();
@@ -394,6 +570,37 @@ impl Num for NumDef {
     type Whole = NumDef;
     type Square = NumDef;
     type Point = [NumDef; 3];
+    type Name = [NumDef; 4];
+    fn name_same(a: &Self::Name, b: &Self::Name) -> bool {
+        a.iter().zip(b).all(|(x, y)| Num::same(x, y))
+    }
+    fn name_row(n: &Self::Name) -> Option<&[Self; 4]> {
+        Some(n)
+    }
+    fn name_zeros(n: &Self::Name) -> [bool; 3] {
+        core::array::from_fn(|k| n[k].is_nought())
+    }
+    fn name_along(n: &Self::Name, v: &[Self; 3]) -> Orient {
+        dot_sign(normal(n), v)
+    }
+    fn name_side(n: &Self::Name, p: &[Self; 3]) -> Orient {
+        point_side(n, p)
+    }
+    fn near(&self, bits: usize) -> HpBounded {
+        self.hp(bits).unwrap_or_else(|| {
+            let nought = HpBounded::of_rat(Rat::from_int(0), bits);
+            HpBounded::new(nought.value, crate::Mag::of(f64::INFINITY))
+        })
+    }
+    fn quad_near(q: &quad::QuadVal<NumDef>, bits: usize) -> Option<HpBounded> {
+        NumDef::from(q).hp(bits)
+    }
+    fn quad_num(q: &quad::QuadVal<NumDef>) -> Option<Self> {
+        Some(NumDef::from(q))
+    }
+    fn meet(p: [[Self; 4]; 3]) -> Option<[Self; 3]> {
+        crate::three_planes([&p[0], &p[1], &p[2]])
+    }
     fn int(v: i128) -> Self {
         NumDef::from(Rat::from_int(v))
     }
@@ -415,6 +622,61 @@ impl Num for NumDef {
     fn same(&self, o: &Self) -> bool {
         self.same_statement(o) || self.cmp_value(o) == Ordering::Equal
     }
+    fn order(&self, o: &Self) -> Ordering {
+        self.cmp_value(o)
+    }
+    fn of_rat(q: Rat) -> Self {
+        NumDef::from(q)
+    }
+    fn rat(&self) -> Option<Rat> {
+        self.as_rat()?.narrow()
+    }
+    fn square_rat(r2: &NumDef) -> Option<BigRat> {
+        r2.as_rat().cloned()
+    }
+    fn to_f64(&self) -> f64 {
+        (self.lower_f64() + self.upper_f64()) / 2.0
+    }
+    fn bounded(&self) -> Bounded {
+        // Under 2⁻²⁰⁰ a product of four such numbers could leave the normal range, which
+        // [`Bounded`]'s arithmetic rests on.
+        let smallest = 2.0_f64.powi(-200);
+        match self.nearest_f64() {
+            Some(v) if v == 0.0 || v.abs() >= smallest => Bounded::new(v, Bounded::round_off(v)),
+            _ => Bounded::new(0.0, f64::INFINITY),
+        }
+    }
+    fn squared(&self) -> NumDef {
+        self.mul(self)
+    }
+    fn square_root(r2: &NumDef) -> Option<Self> {
+        r2.sqrt()
+    }
+    // A rational as a rational does it, so the two numbers agree where both answer. Any other
+    // root is rounded up too: an exact one would be a root over whatever reads the bound.
+    fn root_above(&self) -> Option<Self> {
+        let above = match self.rat() {
+            Some(q) => crate::sqrt_upper_rat(q),
+            None => Rat::try_from_f64(self.sqrt()?.upper_f64()),
+        };
+        above.map(NumDef::from).or_else(|| self.sqrt())
+    }
+    fn root_recip(&self) -> Option<Self> {
+        match self.sign() {
+            Orient::Positive => <Self as Num>::int(1).checked_div(&self.sqrt()?),
+            _ => None,
+        }
+    }
+    fn primitive<const K: usize>(v: [Self; K]) -> Option<[Self; K]> {
+        let small = (|| {
+            let mut q = [Rat::from_int(0); K];
+            for (q, x) in q.iter_mut().zip(&v) {
+                *q = x.rat()?;
+            }
+            crate::orient::primitive_rat(q)
+        })();
+        Some(small.map_or(v, |p| p.map(NumDef::from)))
+    }
     fn lift<const K: usize>(v: &[Self; K]) -> ([W<NumDef>; K], W<NumDef>) {
         (v.clone().map(W), W::int(1))
     }
@@ -435,6 +697,13 @@ impl Num for NumDef {
     }
     fn point(num: [W<NumDef>; 3], den: W<NumDef>) -> [NumDef; 3] {
         num.map(|x| x.0.div(&den.0).expect("the denominator is not zero"))
+    }
+    fn point_at(p: [NumDef; 3]) -> [NumDef; 3] {
+        p
+    }
+    fn point_of(p: MeetPoint) -> [NumDef; 3] {
+        let (num, den) = p.lift();
+        num.map(|x| NumDef::rat(BigRat(num_rational::Ratio::new(x, den.clone()))))
     }
     fn point_lift(p: &[NumDef; 3]) -> ([W<NumDef>; 3], W<NumDef>) {
         Self::lift(p)
@@ -483,6 +752,9 @@ impl Whole for BigInt {
     #[inline]
     fn seen_same(&self, o: &Self) -> bool {
         self == o
+    }
+    fn to_f64(&self) -> f64 {
+        num_traits::ToPrimitive::to_f64(self).expect("a whole number has a nearest `f64`")
     }
     fn root_sign<const R: usize, const K: usize>(rad: [&Self; R], x: [&Self; K]) -> Orient {
         let zero = rad.map(num_traits::Zero::is_zero);
@@ -590,6 +862,9 @@ impl Whole for NumDef {
     fn seen_same(&self, o: &Self) -> bool {
         self.same_statement(o)
     }
+    fn to_f64(&self) -> f64 {
+        Num::to_f64(self)
+    }
     fn root_sign<const R: usize, const K: usize>(rad: [&Self; R], x: [&Self; K]) -> Orient {
         let root = rad.map(|r| r.sqrt().expect("a radicand is not negative"));
         let mut sum: NumDef = Num::int(0);
@@ -640,6 +915,12 @@ pub fn parallel<N: Num>(a: &[N; 3], b: &[N; 3]) -> bool {
     }
 }
 
+/// Whether two vectors hold the same values.
+#[inline]
+pub fn same_all<N: Num, const K: usize>(a: &[N; K], b: &[N; K]) -> bool {
+    a.iter().zip(b).all(|(x, y)| x.same(y))
+}
+
 /// [`parallel`]'s unbounded arm, always taken — its own function so the differential test can
 /// call it on inputs the checked road answers.
 pub(crate) fn parallel_whole<N: Num>(a: &[N; 3], b: &[N; 3]) -> bool {
@@ -686,6 +967,32 @@ pub fn turn_sign<N: Num>(u: &[N; 3], v: &[N; 3], m: &[N; 3]) -> Orient {
 pub(crate) fn turn_sign_whole<N: Num>(u: &[N; 3], v: &[N; 3], m: &[N; 3]) -> Orient {
     let (a, b, c) = (N::lift(u).0, N::lift(v).0, N::lift(m).0);
     whole_dot(&whole_cross(&a, &b), &c).orient()
+}
+
+/// **Which way `a → b → c` turns in the plane** — [`Orient::Positive`] counter-clockwise, exactly and
+/// always: the checked determinant first, then [`orient2d_whole`].
+#[inline]
+pub fn orient2d<N: Num>(a: &[N; 2], b: &[N; 2], c: &[N; 2]) -> Orient {
+    let narrow = || {
+        let (u, v) = (vec_sub(b, a)?, vec_sub(c, a)?);
+        u[0].checked_mul(&v[1])?
+            .checked_sub(&u[1].checked_mul(&v[0])?)
+    };
+    match narrow() {
+        Some(t) => t.orient(),
+        None => orient2d_whole(a, b, c),
+    }
+}
+
+/// [`orient2d`]'s unbounded arm, always taken: each point over its own positive denominator, which
+/// multiplies the determinant by a positive number.
+pub(crate) fn orient2d_whole<N: Num>(a: &[N; 2], b: &[N; 2], c: &[N; 2]) -> Orient {
+    let ((pa, da), (pb, db), (pc, dc)) = (N::lift(a), N::lift(b), N::lift(c));
+    let edge = |q: &[W<N>; 2], dq: &W<N>| -> [W<N>; 2] {
+        core::array::from_fn(|i| &q[i] * &da - &pa[i] * dq)
+    };
+    let (u, v) = (edge(&pb, &db), edge(&pc, &dc));
+    (&u[0] * &v[1] - &u[1] * &v[0]).orient()
 }
 
 /// **Which side of the plane `c·(x, 1) = 0` the point `p` is on** — the sign of
@@ -782,6 +1089,18 @@ pub fn vec_neg<N: Num, const K: usize>(v: &[N; K]) -> Option<[N; K]> {
 pub fn plane_coeffs_at<N: Num>(n: &[N; 3], p: &[N; 3]) -> Option<[N; 4]> {
     let [a, b, c] = n.clone();
     Some([a, b, c, dot(n, p)?.negated()?])
+}
+
+/// [`plane_coeffs_at`] at the smallest scale the number has for it, its first nonzero coefficient
+/// positive — one statement per plane, whatever way and length `n` has, where the number has such a
+/// scale.
+pub fn plane_through<N: Num>(n: &[N; 3], p: &[N; 3]) -> Option<[N; 4]> {
+    let c = N::primitive(plane_coeffs_at(n, p)?)?;
+    let first = c.iter().map(N::orient).find(|&o| o != Orient::Zero);
+    if first == Some(Orient::Negative) {
+        return vec_neg(&c);
+    }
+    Some(c)
 }
 
 #[cfg(test)]

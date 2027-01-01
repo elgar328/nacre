@@ -2,23 +2,27 @@
 //! point two cylinders and a plane share, which no meet line of two planes carries.
 
 use super::*;
+use crate::planes::WorldNum;
 use nacre_exact::cylinder_pair::{Frame, Ruling};
-use nacre_exact::{NumDef, Orient, Rat};
-use nacre_topo::CylinderRat;
+use nacre_exact::{Num, NumDef, Orient};
 
 /// A point of the cylinder `def`, with the ruling it is on. Every answer is the sign of a stated
 /// number, so none runs out of width.
-pub(crate) struct StatedPoint<'a> {
-    def: &'a CylinderRat,
-    frame: &'a Frame,
+pub(crate) struct StatedPoint<'a, N: Num = nacre_exact::Rat> {
+    def: &'a nacre_exact::Cylinder<N>,
+    frame: &'a Frame<N>,
     at: &'a [NumDef; 3],
     ruling: Ruling,
     height: NumDef,
 }
 
-impl<'a> StatedPoint<'a> {
+impl<'a, N: WorldNum> StatedPoint<'a, N> {
     /// The point `at` of the cylinder `def`, whose frame is `frame`.
-    pub(crate) fn new(def: &'a CylinderRat, frame: &'a Frame, at: &'a [NumDef; 3]) -> Self {
+    pub(crate) fn new(
+        def: &'a nacre_exact::Cylinder<N>,
+        frame: &'a Frame<N>,
+        at: &'a [NumDef; 3],
+    ) -> Self {
         debug_assert_eq!(*frame, Frame::new(def), "another cylinder's frame");
         debug_assert_eq!(
             nacre_exact::cylinder_radial_side_stated(at, &def.origin(), &def.dir(), def.r2()),
@@ -36,12 +40,16 @@ impl<'a> StatedPoint<'a> {
     }
 }
 
-impl OnLateral for StatedPoint<'_> {
+impl<N: WorldNum> OnLateral<N> for StatedPoint<'_, N> {
     /// The side of `w` the point is on, read along the axis: `sign(n·p + d) · sign(n·m)`.
-    fn height(&self, def: &CylinderRat, w: &[Rat; 4]) -> Result<core::cmp::Ordering, RejectReason> {
-        debug_assert_eq!(def, self.def, "asked on another cylinder");
+    fn height(
+        &self,
+        def: &nacre_exact::Cylinder<N>,
+        w: &[N; 4],
+    ) -> Result<core::cmp::Ordering, RejectReason> {
+        debug_assert!(def.same_numbers(self.def), "asked on another cylinder");
         let side = nacre_exact::plane_side_stated(w, self.at);
-        match nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &def.dir()) {
+        match nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], &def.dir()) {
             Orient::Positive => Ok(side.into()),
             Orient::Negative => Ok((-side).into()),
             Orient::Zero => Err(RejectReason::CylinderStagesDisagree),
@@ -50,7 +58,7 @@ impl OnLateral for StatedPoint<'_> {
 
     fn along(
         &self,
-        _def: &CylinderRat,
+        _def: &nacre_exact::Cylinder<N>,
         at: &[NumDef; 3],
     ) -> Result<core::cmp::Ordering, RejectReason> {
         Ok(self.height.cmp_value(&self.frame.ruling_of(at).1))
@@ -58,12 +66,12 @@ impl OnLateral for StatedPoint<'_> {
 
     fn about_arc(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        arc: &ArcCarrier,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        arc: &ArcCarrier<N>,
         lo: NodeId,
         hi: NodeId,
     ) -> Result<ArcSpan, RejectReason> {
-        debug_assert_eq!(arc.def, *self.def, "an arc of another cylinder");
+        debug_assert!(arc.def.same_numbers(self.def), "an arc of another cylinder");
         let ruling = |n: NodeId| -> Result<Ruling, RejectReason> {
             if let Some(at) = pair_point_at(jd, n) {
                 return Ok(self.frame.ruling_of(at).0);
@@ -84,20 +92,20 @@ impl OnLateral for StatedPoint<'_> {
 
     fn on_ruling_line(
         &self,
-        _jd: &Judge<'_, WorkingPlane>,
-        def: &CylinderRat,
-        rl: &RulingCarrier,
-        w: &[Rat; 4],
+        _jd: &Judge<'_, WorkingPlane<N>>,
+        def: &nacre_exact::Cylinder<N>,
+        rl: &RulingCarrier<N>,
+        w: &[N; 4],
     ) -> Result<bool, RejectReason> {
-        debug_assert_eq!(def, self.def, "asked on another cylinder");
+        debug_assert!(def.same_numbers(self.def), "asked on another cylinder");
         Ok(nacre_exact::plane_side_stated(w, self.at) == Orient::Zero
             && nacre_exact::ruling_side_stated(w, def, self.at).signum() == rl.side)
     }
 
     fn about_branch(
         &self,
-        _def: &CylinderRat,
-        pair: &nacre_exact::cylinder_pair::Pair,
+        _def: &nacre_exact::Cylinder<N>,
+        pair: &nacre_exact::cylinder_pair::Pair<N>,
         branch: &PieceBranch,
     ) -> Result<Option<(ArcSpan, core::cmp::Ordering)>, RejectReason> {
         let span = branch.over(&self.ruling)?;
@@ -112,7 +120,7 @@ impl OnLateral for StatedPoint<'_> {
 
     fn on_upright(
         &self,
-        _def: &CylinderRat,
+        _def: &nacre_exact::Cylinder<N>,
         up: &crate::planes::Upright,
     ) -> Result<bool, RejectReason> {
         Ok(super::in_faces::upright_holds(

@@ -1,21 +1,23 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 /// [`trace_result_faces`] for the band pass's tests, with the reuse mode fixed at `Proved` so
 /// the cylinder guard inside is what turns it off.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn trace_result_faces_full_for_test(
+pub(crate) fn trace_result_faces_full_for_test<N: WorldNum>(
     model: &Model,
     kind: BoolKind,
     a: Handle<Solid>,
     b: Handle<Solid>,
-    jd: &Judge<'_, WorkingPlane>,
-    faces: &[FaceRow],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     n_a: usize,
     class_owner: &[Option<SolidSide>],
     trace_in: &combinatorics::TraceInput,
-) -> Result<(Vec<LocalFace>, Curved), BoolError> {
+) -> Result<(Vec<LocalFace>, Curved<N>), BoolError> {
     trace_result_faces(
         model,
         kind,
@@ -184,8 +186,8 @@ pub(crate) struct RulingExtent {
 /// x = 0, y = 0, z = 0 with cache direction −axis), which the commuting
 /// oracle reaches by putting the plate's max faces there by a translation and turning walls onto
 /// them by a rotation — 105 cells, every one caught by `ruling_probe::SIDE_CHECK` at the fact.
-pub(super) fn ruling_interior_is_even(
-    jd: &Judge<'_, WorkingPlane>,
+pub(super) fn ruling_interior_is_even<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
     side: i8,
 ) -> Option<bool> {
@@ -197,7 +199,7 @@ pub(super) fn ruling_interior_is_even(
 /// labels against `split_rims` and cuts its rims there, and the assembly's rims are derived from
 /// the cleaned faces ([`crate::draft::held_rims`]). One struct so the trace's return does not grow element by
 /// element.
-pub(crate) struct Curved {
+pub(crate) struct Curved<N: Num = nacre_exact::Rat> {
     pub(crate) disk_labels: DiskLabels,
     pub(crate) arc_labels: ArcLabels,
     /// How the arrangement split each circle it cut ([`CutRims`]) — what the arc labels are
@@ -211,22 +213,23 @@ pub(crate) struct Curved {
     /// every ruling from these (`Chart::ruling_name`), and the census reads their `label`/`marks`.
     pub(crate) rulings: HashMap<usize, Vec<RulingExtent>>,
     /// The operands' own faces, where two cylinders' curve is recorded ([`operand_faces`]).
-    pub(crate) solids: Option<OperandFaces>,
+    pub(crate) solids: Option<OperandFaces<N>>,
 }
 
 /// Each operand's faces with their classes.
-pub(crate) type OperandFaces = [Vec<(ClassIx, combinatorics::CompFace)>; 2];
+pub(crate) type OperandFaces<N = nacre_exact::Rat> =
+    [Vec<(ClassIx, combinatorics::CompFace<N>)>; 2];
 
 /// **The operands' faces as a ray reads them** — what the chart asks a cell of where no line of it
 /// says which solids it is in (`cyl_chart::Chart::ask_cell`). `None` where no two cylinders cross:
 /// every cell then has a section at both its ends.
-fn operand_faces(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+fn operand_faces<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     trace_in: &combinatorics::TraceInput,
-) -> Result<Option<OperandFaces>, BoolError> {
+) -> Result<Option<OperandFaces<N>>, BoolError> {
     use combinatorics::{BoundEdges, CompFace, CompSurf, LoopRing};
     if cyls.iter().all(|c| c.crossings.is_empty()) {
         return Ok(None);
@@ -237,7 +240,7 @@ fn operand_faces(
             let bad = || reject(RejectReason::CurvedOperandBoundary);
             let cf = match plane_ix[*fp] {
                 ClassIx::Plane(c) => {
-                    let bound = |r: &LoopRing| -> Result<BoundEdges, BoolError> {
+                    let bound = |r: &LoopRing| -> Result<BoundEdges<N>, BoolError> {
                         Ok(match r {
                             LoopRing::Poly(nr) => BoundEdges::Ring(combinatorics::ring_edges(
                                 jd,
@@ -304,11 +307,11 @@ fn operand_faces(
 /// calls it on the very faces production feeds it — a direct second consumer, which is what
 /// testifies that the pierce arm works (measured: with the arm disabled wholesale, every
 /// boolean-level fence stays green).
-pub(crate) fn seam_table(
+pub(crate) fn seam_table<N: WorldNum>(
     model: &Model,
     faces: &[LocalFace],
-    cyls: &[crate::planes::WorkingCyl],
-    jd: &Judge<'_, WorkingPlane>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    jd: &Judge<'_, WorkingPlane<N>>,
     planes: &mut crate::realize::PlaneMemo,
 ) -> Result<Vec<SeamVertex>, BoolError> {
     watch!(SEAM);
@@ -365,9 +368,9 @@ pub(crate) fn seam_table(
 /// is re-solved from its name — the coordinate is `a + b√c` and `pierce_point` reads it off the
 /// name's `(line, s)`; a rational road cannot hold it (`node_coords_rat`'s doc calls that a type
 /// fact, not a width decline). A point on two or more cylinders is read off its row.
-pub(crate) fn node_figure(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn node_figure<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     node: NodeId,
 ) -> Option<nacre_math::Point3> {
     let geom = jd.planes;
@@ -411,13 +414,13 @@ pub(crate) fn node_figure(
 /// One function rather than a stretch of `boolean`, because tests that assemble a result by hand
 /// run this same sequence, and a copy of the order would silently keep the old one.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn whole_result_faces(
+pub(crate) fn whole_result_faces<N: WorldNum>(
     kind: BoolKind,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: Vec<LocalFace>,
-    curved: &Curved,
-    faces_tab: &[FaceRow],
+    curved: &Curved<N>,
+    faces_tab: &[FaceRow<N>],
     plane_ix: &[ClassIx],
 ) -> Result<(Vec<LocalFace>, HeldRims, Vec<PieceName>), BoolError> {
     // **The lateral faces come from the chart**: every cylinder class's cells, read off the plane
@@ -477,10 +480,10 @@ pub(super) type Skeleton = (Vec<MergedSeg>, Vec<MergedCircle>, Vec<MergedRuling>
 /// ([`class_skeleton`]), then its circles and rulings split against its segments
 /// ([`split_class_edges`]). Every step learns into `local`, so every name the class's edges carry
 /// is born inside the round.
-pub(super) fn class_split(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+pub(super) fn class_split<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     wc: usize,
     tr: &Trace,
@@ -507,9 +510,9 @@ pub(super) fn class_split(
 /// puts on a curve, a knife's included, and only the last of them sets the knives apart
 /// ([`split_class_edges`], [`is_knife`]). One function because the audit and tests that run a
 /// class by hand take the same step; a copy of the order could drift from it.
-pub(super) fn class_skeleton(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn class_skeleton<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     tr: &Trace,
     local: &mut Aliases,
@@ -582,10 +585,10 @@ pub(super) fn work_classes(
 /// a model with no concurrency at all makes exactly one round. The last round — the one whose
 /// skeletons are kept — ran on a table that did not grow, so each skeleton is the one the settled
 /// table gives.
-pub(super) fn settle_rounds(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+pub(super) fn settle_rounds<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     trace_in: &combinatorics::TraceInput,
     work: &[usize],
@@ -687,20 +690,20 @@ fn fixed_point<S>(
 /// [`Arrange`](crate::reuse::ClassPlan::Arrange) — whether a run with
 /// [`ClassReuse::Off`](crate::reuse::ClassReuse::Off) would take another route.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn trace_result_faces(
+pub(super) fn trace_result_faces<N: WorldNum>(
     model: &Model,
     kind: BoolKind,
     a: Handle<Solid>,
     b: Handle<Solid>,
-    jd: &Judge<'_, WorkingPlane>,
-    faces: &[FaceRow],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     n_a: usize,
     class_owner: &[Option<SolidSide>],
     reuse: crate::reuse::ClassReuse,
     trace_in: &combinatorics::TraceInput,
-) -> Result<(Vec<LocalFace>, Curved, bool), BoolError> {
+) -> Result<(Vec<LocalFace>, Curved<N>, bool), BoolError> {
     let planes = jd.planes;
     let mut local_faces: Vec<LocalFace> = Vec::new();
 

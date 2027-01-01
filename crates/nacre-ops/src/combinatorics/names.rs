@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 /// **A vertex's identity** — the sorted plane triple that names it.
 ///
 /// `Eq`/`Hash` give identity dedup so an A-piece and a B-piece that meet at a seam node share one
@@ -72,7 +74,11 @@ impl NodeId {
 
     /// **Whether this name says plane `w`** — [`name_planes`] asked of one plane, without building
     /// the list (a point lies on every plane its name says).
-    pub(crate) fn holds_plane(self, jd: &Judge<'_, WorkingPlane>, w: usize) -> bool {
+    pub(crate) fn holds_plane<N: WorldNum>(
+        self,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        w: usize,
+    ) -> bool {
         match self.0 {
             NodeKind::ThreePlane(t) => t.contains(&w),
             NodeKind::Pierce { planes, .. } => planes.contains(&w),
@@ -115,7 +121,7 @@ impl NodeId {
 
 /// The plane classes a name says, ascending — the three of a three-plane name, a pierce point's pair,
 /// those of a shared point's row.
-pub(crate) fn name_planes(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Vec<usize> {
+pub(crate) fn name_planes<N: WorldNum>(jd: &Judge<'_, WorkingPlane<N>>, n: NodeId) -> Vec<usize> {
     match n.kind() {
         NodeKind::ThreePlane(t) => t.to_vec(),
         NodeKind::Pierce { planes, .. } => planes.to_vec(),
@@ -176,12 +182,12 @@ pub(crate) fn pierce_name(n: NodeId) -> Option<([usize; 2], usize, QuadRoot)> {
 /// neither proved apart, a root with no box, a pair along the axis (whose roots have none —
 /// [`Judge::pierce`] needs the line proved off the axis direction). Both proved apart would put the
 /// true point in neither box, which the premise denies.
-pub(crate) fn root_through(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn root_through<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     [a, b]: [usize; 2],
-    at: nacre_judge::cylinder::CylPoint<'_>,
+    at: nacre_judge::cylinder::CylPoint<'_, N>,
 ) -> Option<NodeId> {
     let roots = nacre_judge::cylinder::Roots::Boxes { planes: [a, b] };
     // Per root: `None` where its box cannot be formed, else whether it is proved apart.
@@ -209,8 +215,8 @@ pub(crate) fn root_through(
 /// and each plane's canonical normal is its stored one times its sense
 /// ([`Judge::canon_sense`]), so the four senses carry it over (`cut`'s cancels). Decided wherever
 /// the predicate is — two parallel directions are never at right angles.
-pub(crate) fn line_sense(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn line_sense<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: [usize; 2],
     q: [usize; 2],
     cut: usize,
@@ -228,9 +234,9 @@ pub(crate) fn line_sense(
 /// for a pierce name, on its own cylinder. The result's naming asks it where the planes a result
 /// vertex's faces lie on are not the pair its name was minted from — a line two classes share on
 /// the cylinder names one point by several pairs, and the result keeps faces on only some of them.
-pub(crate) fn restate_pierce(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn restate_pierce<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     node: NodeId,
     a: usize,
     b: usize,
@@ -255,9 +261,9 @@ pub(crate) fn restate_pierce(
 /// line `a ∩ b` — a pencil, when both planes of a pierce `at`'s own pair hold it: the name is
 /// restated along the other pair's direction ([`line_sense`]) — or a plane of `at` with no world
 /// statement is the one that cuts it, and the intervals read the root.
-pub(crate) fn pierce_of_pair(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn pierce_of_pair<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     cyl: usize,
     at: NodeId,
     a: usize,
@@ -281,7 +287,7 @@ pub(crate) fn pierce_of_pair(
             .find(|&n| stated_coords(jd, cyl, def, n).is_some_and(|c| same_place(&c, place)));
     }
     // The planes that pick the root: `at`'s others with a world statement.
-    let others: Vec<[nacre_exact::Rat; 4]> = own
+    let others: Vec<[N; 4]> = own
         .iter()
         .filter(|&&p| p != a && p != b)
         .filter_map(|&p| jd.world_rat(p))
@@ -313,7 +319,7 @@ pub(crate) fn pierce_of_pair(
     let (Some(wa), Some(wb), false) = (jd.world_rat(a), jd.world_rat(b), others.is_empty()) else {
         return by_intervals();
     };
-    let on = |line: &nacre_exact::quad::MeetLine, s: &QuadVal| {
+    let on = |line: &nacre_exact::quad::MeetLine<N>, s: &QuadVal<N>| {
         others
             .iter()
             .all(|w| nacre_exact::quad::plane_side(w, line, s) == nacre_exact::Orient::Zero)
@@ -347,7 +353,9 @@ pub(crate) fn pierce_of_pair(
                 _ => return None,
             }
         }
-        CylinderMeet::Tangent { line, s } if on(&line, &QuadVal::from_rat(s)) => QuadRoot::Double,
+        CylinderMeet::Tangent { line, s } if on(&line, &QuadVal::plain(s.clone())) => {
+            QuadRoot::Double
+        }
         _ => return None,
     };
     Some(NodeId::pierce(a, b, cyl, root))
@@ -365,9 +373,9 @@ pub(crate) fn pierce_of_pair(
 /// statement is then asked against the point as one of those exact names states it — the tightest
 /// description of `at` there is — rather than against `at` itself, which an interval alone may
 /// place where `at` is a three-plane name with such a class among its planes.
-pub(crate) fn names_on_cylinder(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn names_on_cylinder<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     cyl: usize,
     at: NodeId,
     s: &[usize],
@@ -447,7 +455,7 @@ pub(crate) enum EndPin {
 /// arc carrier has to carry the cylinder itself, because the direction it gives depends on **where
 /// on the circle** it is asked — which is what [`dir_at`]'s `node` is for.
 #[derive(Clone, Debug)]
-pub(crate) enum Carrier {
+pub(crate) enum Carrier<N: Num = nacre_exact::Rat> {
     Plane {
         /// The plane whose meet with `P` carries this edge.
         wall: usize,
@@ -460,10 +468,10 @@ pub(crate) enum Carrier {
         /// named ends still answer, which is every edge no split touched.
         sense: Option<i8>,
     },
-    Arc(Box<ArcCarrier>),
+    Arc(Box<ArcCarrier<N>>),
     /// A straight edge on the **lateral surface** — see [`RulingCarrier`]. Like an arc it must
     /// carry the cylinder itself; unlike an arc its direction (`±m`) is the same at both ends.
-    Ruling(Box<RulingCarrier>),
+    Ruling(Box<RulingCarrier<N>>),
 }
 
 /// **A ring edge's carrier** — the type half of "a line is unordered, a circle is ordered".
@@ -536,11 +544,11 @@ pub(crate) struct SharedLine {
 /// statement, and otherwise the interval sign ([`Judge::ruling_side_at`]).
 ///
 /// [`SharedRuling::at`]: crate::planes::SharedRuling::at
-pub(crate) fn shared_line(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn shared_line<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     cyl: usize,
-    sr: &crate::planes::SharedRuling,
+    sr: &crate::planes::SharedRuling<N>,
     own: usize,
 ) -> Option<SharedLine> {
     let (a, b) = sr.line;
@@ -563,17 +571,17 @@ pub(crate) fn shared_line(
     // point of the line. The normal's own sign carries the convention, so the plane is not
     // canonicalized.
     let (o, m) = (def.origin(), def.dir());
-    let c = nacre_exact::cross3_rat(&m, &[w[0], w[1], w[2]])?;
-    let side = nacre_exact::dot_sign_rat(&c, &nacre_exact::vec_sub_rat(&sr.at, &o)?).signum();
+    let c = nacre_exact::cross3(&m, &[w[0].clone(), w[1].clone(), w[2].clone()])?;
+    let side = nacre_exact::dot_sign(&c, &nacre_exact::vec_sub(&sr.at, &o)?).signum();
     Some(SharedLine { other, cyl, side })
 }
 
 /// **Every record of the gate, with the two classes that read it** — `(own, cylinder, record)`, in
 /// cylinder then record order — the one walk [`SharedLines::of`] and [`shared_lines_of`] are made
 /// of, each reading through [`shared_line`].
-fn shared_line_records(
-    cyls: &[crate::planes::WorkingCyl],
-) -> impl Iterator<Item = (usize, usize, &crate::planes::SharedRuling)> {
+fn shared_line_records<N: WorldNum>(
+    cyls: &[crate::planes::WorkingCyl<N>],
+) -> impl Iterator<Item = (usize, usize, &crate::planes::SharedRuling<N>)> {
     cyls.iter().enumerate().flat_map(|(ci, cy)| {
         cy.shared
             .iter()
@@ -584,9 +592,9 @@ fn shared_line_records(
 /// **The lines plane class `own` shares on the cylinders**, one per record it is a class of —
 /// `None` when one of them cannot be read. The arrangement's reading (`split_rulings`): a line it
 /// cannot place is a ruling it cannot fold, so the class refuses rather than reading a bend.
-pub(crate) fn shared_lines_of(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn shared_lines_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     own: usize,
 ) -> Option<Vec<SharedLine>> {
     shared_line_records(cyls)
@@ -640,8 +648,8 @@ pub(crate) struct SharedLines {
 
 /// Whether the named point `rank` of the curve of `on` is where one of its pieces ends whatever
 /// planes cut it: a point the curve crosses itself at.
-pub(crate) fn is_curve_end(
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn is_curve_end<N: WorldNum>(
+    cyls: &[crate::planes::WorkingCyl<N>],
     on: [usize; 2],
     rank: usize,
 ) -> bool {
@@ -660,7 +668,10 @@ pub(crate) fn is_curve_end(
 
 impl SharedLines {
     /// Built from the gate's records, every class of every record reading it.
-    pub(crate) fn of(jd: &Judge<'_, WorkingPlane>, cyls: &[crate::planes::WorkingCyl]) -> Self {
+    pub(crate) fn of<N: WorldNum>(
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
+    ) -> Self {
         let mut by_class: HashMap<usize, Vec<SharedLine>> = HashMap::new();
         for (own, ci, sr) in shared_line_records(cyls) {
             if let Some(l) = shared_line(jd, cyls, ci, sr, own) {
@@ -814,11 +825,11 @@ impl Wall {
 
 /// The circle an arc rides, and which way around it the arc runs.
 #[derive(Clone, Debug)]
-pub(crate) struct ArcCarrier {
+pub(crate) struct ArcCarrier<N: Num = nacre_exact::Rat> {
     /// The cylinder class — the arc's **identity**, so "two arcs of one circle" is an index
     /// comparison and not a geometric one.
     pub cyl: usize,
-    pub def: nacre_topo::CylinderRat,
+    pub def: nacre_exact::Cylinder<N>,
     /// The plane class the arc lies on — the `Wall::Arc`'s `plane`. Where on a generator the arc
     /// stands is that plane's section — a circle across the axis, an ellipse oblique to it — read
     /// by the one height order of two sections ([`ChartPoint::order`]).
@@ -832,10 +843,10 @@ pub(crate) struct ArcCarrier {
 /// the lateral surface in up to two axis-parallel lines, and `(cyl, plane, side)` names which of
 /// the two this is (`side` against `plane`, as `Wall::Ruling` says).
 #[derive(Clone, Debug)]
-pub(crate) struct RulingCarrier {
+pub(crate) struct RulingCarrier<N: Num = nacre_exact::Rat> {
     /// The cylinder class — the ruling's identity, with `plane` and `side`.
     pub cyl: usize,
-    pub def: nacre_topo::CylinderRat,
+    pub def: nacre_exact::Cylinder<N>,
     /// Which of the two parallel rulings — what [`ruling_side_signed`] answers of any point on
     /// the ruling, whose convention is stated there — or `0`, the single ruling of a **tangent**
     /// wall: an identity key like the other two values, never a sign to multiply by (the sign
@@ -847,9 +858,9 @@ pub(crate) struct RulingCarrier {
     pub plane: usize,
 }
 
-impl Carrier {
+impl<N: WorldNum> Carrier<N> {
     /// A plane carrier whose sense its endpoints still supply — every edge outside a split.
-    pub(crate) fn plane(wall: usize) -> Carrier {
+    pub(crate) fn plane(wall: usize) -> Carrier<N> {
         Carrier::Plane { wall, sense: None }
     }
 }
@@ -865,7 +876,7 @@ impl Carrier {
 /// the DCEL half-edge, which was told its wall — hands the geometry over instead, and only rings
 /// whose provenance is *names alone* go through `ring_from_names` (test-only).
 #[derive(Clone, Debug)]
-pub(crate) struct RingEdge {
+pub(crate) struct RingEdge<N: Num = nacre_exact::Rat> {
     /// Identity of the vertex this edge leaves.
     pub node: NodeId,
     /// Identity of the vertex it reaches.
@@ -882,7 +893,7 @@ pub(crate) struct RingEdge {
     /// promise.
     pub to: NodeId,
     /// What carries the edge — a plane's meet with `P`, or a circle ([`Carrier`]).
-    pub carrier: Carrier,
+    pub carrier: Carrier<N>,
     /// What pins each endpoint on the carrier — a third plane, or the cylinder an arc split put
     /// there ([`EndPin`]). Not a name: see [`RingEdge`]'s note.
     pub from_h: EndPin,
@@ -906,13 +917,13 @@ pub(crate) struct RingEdge {
 /// `p` is the plane class the ring lies in, which pins a **three-plane** end on its edge's
 /// line; a lateral ring (on a cylinder) has none — its corners are pierce names — and passes
 /// `None`, so a three-plane end there is refused by name rather than pinned by a guess.
-pub(crate) fn ring_edges(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn ring_edges<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     nodes: &[NodeId],
     walls: &[Wall],
     p: Option<usize>,
-) -> Result<Vec<RingEdge>, BoolError> {
+) -> Result<Vec<RingEdge<N>>, BoolError> {
     if nodes.len() != walls.len() {
         return Err(reject(RejectReason::RingNaming));
     }
@@ -949,7 +960,7 @@ pub(crate) fn ring_edges(
             }
         }
     };
-    let def_of = |cyl: usize| -> Result<nacre_topo::CylinderRat, BoolError> {
+    let def_of = |cyl: usize| -> Result<nacre_exact::Cylinder<N>, BoolError> {
         Ok(cyls
             .get(cyl)
             .ok_or_else(|| reject(RejectReason::PierceVertexUnnamed))?
@@ -1004,7 +1015,10 @@ pub(crate) fn ring_edges(
 /// [`NodeId`]s, because it is a **fixture constructor**: its callers hold hand-written literals,
 /// so this is where those become names (`NodeId::three_planes`).
 #[cfg(test)]
-pub(crate) fn ring_from_names(p: usize, ring: &[[usize; 3]]) -> Result<Vec<RingEdge>, BoolError> {
+pub(crate) fn ring_from_names<N: WorldNum>(
+    p: usize,
+    ring: &[[usize; 3]],
+) -> Result<Vec<RingEdge<N>>, BoolError> {
     (0..ring.len())
         .map(|i| {
             let (a, b) = (ring[i], ring[(i + 1) % ring.len()]);
@@ -1057,8 +1071,8 @@ pub(crate) fn ring_from_names(p: usize, ring: &[[usize; 3]]) -> Result<Vec<RingE
 /// orders a query that lies on its plane `p` without `p` in its name, and the grouping's locator
 /// picks from every plane of the query. Such a name can hold the line itself — a pencil of three
 /// planes through it — and only the cut test leaves that plane out.
-pub(crate) fn pin_on_line(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn pin_on_line<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     a: usize,
     b: usize,
     t: &[usize],
@@ -1122,7 +1136,10 @@ impl Canon3 {
 /// (`concurrent_vertices_are_four_planes_and_the_trace_sees_all_of_them`) and is the recorded
 /// stop condition; a class cutting a ruling four classes hold meets it in a point of five, and the
 /// seed records that whole set (`Aliases::record_shared_ruling`).
-pub(crate) fn canonical_triple(jd: &Judge<'_, WorkingPlane>, s: &[usize]) -> Option<Canon3> {
+pub(crate) fn canonical_triple<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    s: &[usize],
+) -> Option<Canon3> {
     debug_assert!(
         s.windows(2).all(|w| w[0] < w[1]),
         "sorted, deduplicated: {s:?}"
@@ -1161,8 +1178,8 @@ pub(crate) fn canonical_triple(jd: &Judge<'_, WorkingPlane>, s: &[usize]) -> Opt
 /// fold the name onto a representative of another **variant** — a tangent corner's `Pierce` onto
 /// the `ThreePlane` of its planes with the class through it. The pin is a fact about the
 /// representative, so it is derived again from it, here, rather than carried across the fold.
-pub(crate) fn pin_for(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn pin_for<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     a: usize,
     b: usize,
     name: NodeId,
@@ -1181,8 +1198,8 @@ pub(crate) fn pin_for(
 
 /// What the line `a ∩ b` calls row `point` of the shared points; `None` where the two classes have not
 /// both something there.
-fn line_name<'a>(
-    jd: &Judge<'a, WorkingPlane>,
+fn line_name<'a, N: WorldNum>(
+    jd: &Judge<'a, WorkingPlane<N>>,
     point: usize,
     a: usize,
     b: usize,
@@ -1192,8 +1209,8 @@ fn line_name<'a>(
 
 /// **The pierce name the line `a ∩ b` gives the shared point `n`** — read off what class `a` states of
 /// its lines ([`WorkingPlane::pair_lines`]). `None` where it has none, and for a name of another kind.
-pub(crate) fn pair_point_on_line(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn pair_point_on_line<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     n: NodeId,
     a: usize,
     b: usize,
@@ -1207,8 +1224,8 @@ pub(crate) fn pair_point_on_line(
 
 /// The nodes an edge on the piece `name` runs between, `forward` the way the lower reading runs it;
 /// `crossings` are those of either of its two cylinders. `None` for a closed piece nothing cuts.
-pub(crate) fn piece_nodes(
-    crossings: &[crate::planes::LateralCrossing],
+pub(crate) fn piece_nodes<N: WorldNum>(
+    crossings: &[crate::planes::LateralCrossing<N>],
     name: crate::planes::PieceName,
     forward: bool,
 ) -> Option<[NodeId; 2]> {

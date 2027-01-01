@@ -62,6 +62,11 @@ const ALLOWED: &[(&str, usize, &str)] = &[
         "the same coordinate keys as `grouping`'s, under the same `expect`",
     ),
     (
+        "nacre-ops/src/bands.rs",
+        1,
+        "a class index, then a face's low end along the axis: `Num::order`, exact and total",
+    ),
+    (
         "nacre-ops/src/combinatorics/in_faces.rs",
         1,
         "`ruling_meets_lateral`'s heights along one ruling: `NumDef::cmp_value`, exact and total",

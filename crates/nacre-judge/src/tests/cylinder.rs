@@ -1,5 +1,6 @@
 use super::*;
 use crate::predicate::tests::{RW, jd};
+use nacre_exact::CylinderRat;
 
 /// `r = 2` about the `z` axis, its seam at `+x`.
 fn cylinder() -> CylinderRat {

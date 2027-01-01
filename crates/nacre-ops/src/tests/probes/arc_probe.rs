@@ -37,10 +37,10 @@ pub(crate) struct Mid {
 }
 
 /// Record the newest extent of `this_call` — what one cycle has carved on one class so far.
-pub(super) fn record(
-    jd: &Judge<'_, WorkingPlane>,
+pub(super) fn record<N: crate::planes::WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     inner: bool,
     this_call: &[Carved],
 ) {

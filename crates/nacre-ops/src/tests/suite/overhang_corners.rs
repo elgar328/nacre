@@ -523,7 +523,7 @@ fn vertex_names(
     m: &Model,
     s: Handle<Solid>,
 ) -> HashMap<Handle<Vertex>, Vec<combinatorics::NodeId>> {
-    let faces_tab = collect_planes(m, s).expect("the face table");
+    let faces_tab = collect_planes::<nacre_exact::Rat>(m, s).expect("the face table");
     let mut surf_ix: HashMap<Handle<Face>, usize> = HashMap::new();
     for (i, pi) in faces_tab.iter().enumerate() {
         if let Some(fh) = pi.face() {

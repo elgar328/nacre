@@ -72,13 +72,15 @@ pub(crate) struct GrazeSide {
 /// A station's height on its ruling as the fixtures read it — the axis parameter of the circle its
 /// section is, `NaN` for a section that is no circle (an ellipse has no one height) or a point no
 /// section places. The fixtures' own identity, read beside the entries above.
-pub(crate) fn height(
-    jd: &crate::tolerant::Judge<'_, crate::planes::WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+pub(crate) fn height<N: crate::planes::WorldNum>(
+    jd: &crate::tolerant::Judge<'_, crate::planes::WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     n: crate::combinatorics::NodeId,
 ) -> f64 {
     crate::combinatorics::section_of(jd, def, n)
-        .filter(|w| crate::planes::class_carries_circle(&[w[0], w[1], w[2]], &def.dir()))
+        .filter(|w| {
+            crate::planes::class_carries_circle(&[0, 1, 2].map(|i| w[i].clone()), &def.dir())
+        })
         .and_then(|w| crate::planes::axis_param_of_plane(&w, def))
         .map_or(f64::NAN, |t| t.to_f64())
 }

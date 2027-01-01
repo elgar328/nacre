@@ -474,7 +474,7 @@ fn gate_refusal(
 ) -> Result<RejectReason, String> {
     let mut m = Model::new();
     let (a, b) = build(&mut m);
-    match crate::arrangement::plane_index_setup(&m, a, b) {
+    match crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, a, b) {
         Err(BoolError::Rejected { reason, .. }) => Ok(reason),
         other => Err(format!("{:?}", other.map(|_| ()))),
     }

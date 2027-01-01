@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// What a lateral face leaves on a plane class that crosses its axis — see [`circle_on_class`], which
 /// answers it **per angular extent** ([`CircleSpan`]) rather than once for the whole circle. On a ⊥
 /// class the trace is a circle; on a class sectioning the cylinder obliquely
@@ -20,10 +21,10 @@ pub(crate) enum CylOnClass {
     Grazes { body_above: bool },
 }
 
-pub(super) fn circle_on_class(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    cf: &crate::planes::CylFaceInfo,
+pub(super) fn circle_on_class<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    cf: &crate::planes::CylFaceInfo<N>,
     fl: &combinatorics::FaceLoops,
     wc: usize,
     cyl: usize,
@@ -40,10 +41,10 @@ pub(super) fn circle_on_class(
 }
 
 /// [`circle_on_class`] before the ties its traces found are recorded.
-fn circle_spans(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    cf: &crate::planes::CylFaceInfo,
+fn circle_spans<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    cf: &crate::planes::CylFaceInfo<N>,
     fl: &combinatorics::FaceLoops,
     wc: usize,
     cyl: usize,
@@ -59,7 +60,7 @@ fn circle_spans(
     let Some(world) = jd.planes[wc].world.as_ref().ok() else {
         return Err(DeclineKind::CylSpan);
     };
-    let Some(coeffs) = world.name.narrow().copied() else {
+    let Some(coeffs) = N::name_row(&world.name).cloned() else {
         return Err(DeclineKind::CylSpan);
     };
     // No world statement for this lateral (a rotated or frame-borne truth): the same decline
@@ -67,7 +68,7 @@ fn circle_spans(
     let Some(def) = cf.def.as_ref() else {
         return Err(DeclineKind::CylSpan);
     };
-    let n = [coeffs[0], coeffs[1], coeffs[2]];
+    let n = [coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()];
     // A class along the axis carries no section — rulings, a miss here like a parallel plane, not a
     // decline. An oblique one carries the cylinder's ellipse where the gate recorded it as the
     // class's section ([`crate::planes::CylRecord::Sections`]); anywhere else the gate proved it
@@ -137,15 +138,15 @@ pub(super) fn has_piece(shape: &LateralShape) -> bool {
 ///
 /// Two names at one place are one point, handed out as `ties`.
 #[allow(clippy::too_many_arguments)]
-fn trace_by_points(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderRat,
+fn trace_by_points<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    cf: &crate::planes::CylFaceInfo<N>,
+    def: &nacre_exact::Cylinder<N>,
     wc: usize,
     cyl: usize,
-    world: &crate::planes::WorldName,
-    coeffs: &[Rat; 4],
+    world: &crate::planes::WorldName<N>,
+    coeffs: &[N; 4],
     shape: &LateralShape,
     rings: &[(bool, &combinatorics::NamedRing)],
     ties: &mut Vec<(NodeId, NodeId)>,
@@ -300,15 +301,15 @@ fn trace_by_points(
 /// one point of the uncarved trace answers ([`outer_by_witness`]) — the uncarved part is all in the
 /// face or all out of it.
 #[allow(clippy::too_many_arguments)]
-fn trace_on_face(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderRat,
+fn trace_on_face<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    cf: &crate::planes::CylFaceInfo<N>,
+    def: &nacre_exact::Cylinder<N>,
     wc: usize,
     cyl: usize,
-    world: &crate::planes::WorldName,
-    coeffs: &[Rat; 4],
+    world: &crate::planes::WorldName<N>,
+    coeffs: &[N; 4],
     shape: &LateralShape,
     rings: &[(bool, &combinatorics::NamedRing)],
     ties: &mut Vec<(NodeId, NodeId)>,
@@ -412,14 +413,14 @@ fn trace_on_face(
 /// [`trace_on_face`] was handed, a lateral's cycles that are no rim — as its edges
 /// ([`combinatorics::ring_edges`], with no plane — a lateral's corners are pierce names), and every
 /// edge on another cylinder, in a ring or closed by itself, as the piece of the two's curve it is.
-pub(super) fn lateral_loops(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn lateral_loops<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     shape: &LateralShape,
     rings: &[(bool, &combinatorics::NamedRing)],
-) -> Result<Vec<combinatorics::LateralLoop>, DeclineKind> {
+) -> Result<Vec<combinatorics::LateralLoop<N>>, DeclineKind> {
     use combinatorics::LateralLoop;
-    let mut loops: Vec<LateralLoop> = shape
+    let mut loops: Vec<LateralLoop<N>> = shape
         .rims
         .iter()
         .map(|&(c, _)| LateralLoop::Rim(c))
@@ -444,11 +445,11 @@ pub(super) fn lateral_loops(
 }
 
 /// A named piece of cylinder `cyl`'s curve with another, as a loop of a face on it.
-fn piece_loop(
-    cyls: &[crate::planes::WorkingCyl],
+fn piece_loop<N: WorldNum>(
+    cyls: &[crate::planes::WorkingCyl<N>],
     cyl: usize,
     name: crate::planes::PieceName,
-) -> Result<combinatorics::LateralLoop, DeclineKind> {
+) -> Result<combinatorics::LateralLoop<N>, DeclineKind> {
     let (x, p) = cyls[cyl].piece_named(name).ok_or(DeclineKind::CylSpan)?;
     Ok(combinatorics::LateralLoop::Piece(Box::new(
         combinatorics::PieceLoop::of(x, &p),
@@ -483,12 +484,12 @@ fn piece_loop(
 /// long decimals); `CylSpan` where the nodes' θ order is undecided, a carved end is not among
 /// them, the realized middle does not land inside its arc, or the point reads on the boundary or
 /// not at all.
-fn outer_by_witness(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+fn outer_by_witness<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     cyl: usize,
-    coeffs: &[Rat; 4],
-    loops: &[combinatorics::LateralLoop],
+    coeffs: &[N; 4],
+    loops: &[combinatorics::LateralLoop<N>],
     carved: &[Carved],
     contacts: &[NodeId],
 ) -> Result<Option<CylOnClass>, DeclineKind> {
@@ -497,15 +498,15 @@ fn outer_by_witness(
     use nacre_geom::intersect::RingSide;
     let (o, m) = (def.origin(), def.dir());
     // The trace's two roots on the plane through the axis along `d`.
-    let roots = |d: [Rat; 3]| -> Option<(MeetLine, [QuadVal; 2])> {
-        let n = nacre_exact::cross3_rat(&m, &d)?;
-        let plane = nacre_exact::plane_coeffs_at_rat(&n, &o)?;
+    let roots = |d: [N; 3]| -> Option<(MeetLine<N>, [QuadVal<N>; 2])> {
+        let n = nacre_exact::cross3(&m, &d)?;
+        let plane = nacre_exact::plane_coeffs_at(&n, &o)?;
         match plane_plane_cylinder(coeffs, &plane, &o, &m, def.r2())? {
             CylinderMeet::Pair { line, s } => Some((line, s)),
             _ => None,
         }
     };
-    let answer = |x: &ChartPoint<'_>| match combinatorics::loop_parity(jd, def, loops, x) {
+    let answer = |x: &ChartPoint<'_, N>| match combinatorics::loop_parity(jd, def, loops, x) {
         Ok(RingSide::Inside) => Ok(Some(CylOnClass::Crosses)),
         Ok(RingSide::Outside) => Ok(None),
         Err(_) if x.unrealizable() => Err(DeclineKind::Width),
@@ -523,7 +524,7 @@ fn outer_by_witness(
             let (line, [s, _]) = roots(seam_direction(def)?)?;
             Some((line, s))
         };
-        return answer(&ChartPoint::lazy(*coeffs, &realize));
+        return answer(&ChartPoint::lazy(coeffs.clone(), &realize));
     }
     let groups = combinatorics::theta_groups(jd, cyl, def, &names).map_err(theta_decline)?;
     let n = groups.len();
@@ -561,14 +562,14 @@ fn outer_by_witness(
     };
     let mut inside = None;
     for r in s {
-        match combinatorics::arc_span(def, ends, &(line.clone(), r)) {
+        match combinatorics::arc_span(def, ends, &(line.clone(), r.clone())) {
             Some(ArcSpan::Inside) => inside = Some(r),
             Some(_) => {}
             None => return Err(DeclineKind::Width),
         }
     }
     let s = inside.ok_or(DeclineKind::CylSpan)?;
-    answer(&ChartPoint::realized(*coeffs, line, s))
+    answer(&ChartPoint::realized(coeffs.clone(), line, s))
 }
 
 /// The trace's word for a θ order it could not form: its span is undecided.
@@ -586,33 +587,9 @@ fn order_decline(f: combinatorics::CircleOrderFail) -> DeclineKind {
 }
 
 /// The seam's direction off the axis, `(m·m)·ref − (ref·m)·m` — rational and perpendicular to `m`,
-/// as its smallest integer vector ([`primitive`]).
-fn seam_direction(def: &nacre_topo::CylinderRat) -> Option<[Rat; 3]> {
-    primitive(nacre_exact::off_axis_scaled(&def.ref_dir(), &def.dir())?)
-}
-
-/// **A direction as its smallest integer vector** — denominators cleared, the content divided out.
-/// A direction is unchanged by a positive rescale, and the planes built on it stay narrow.
-fn primitive(v: [Rat; 3]) -> Option<[Rat; 3]> {
-    fn gcd(a: i128, b: i128) -> i128 {
-        let (mut a, mut b) = (a.checked_abs().unwrap_or(0), b.checked_abs().unwrap_or(0));
-        while b != 0 {
-            (a, b) = (b, a % b);
-        }
-        a
-    }
-    let mut l = 1i128;
-    for c in &v {
-        let d = c.denom();
-        l = l.checked_mul(d / gcd(l, d).max(1))?;
-    }
-    let ints = [
-        v[0].numer().checked_mul(l / v[0].denom())?,
-        v[1].numer().checked_mul(l / v[1].denom())?,
-        v[2].numer().checked_mul(l / v[2].denom())?,
-    ];
-    let g = gcd(gcd(ints[0], ints[1]), ints[2]).max(1);
-    Some(ints.map(|x| Rat::from_int(x / g)))
+/// as its smallest integer vector ([`Num::primitive`]).
+fn seam_direction<N: WorldNum>(def: &nacre_exact::Cylinder<N>) -> Option<[N; 3]> {
+    N::primitive(nacre_exact::off_axis_scaled(&def.ref_dir(), &def.dir())?)
 }
 
 /// **The direction off the axis halfway round from `a` to `b`, counter-clockwise** (the whole turn
@@ -623,13 +600,19 @@ fn primitive(v: [Rat; 3]) -> Option<[Rat; 3]> {
 /// turns by at most `√3·2⁻ᵇ`, inside the half span once `2ᵇ > 2√3 / span`; a finer grid only widens
 /// the planes built on it (taken exactly as the `f64` it is, the plane overflowed `i128` on 8,726
 /// of the lib suite's traces).
-fn middle_direction(
-    def: &nacre_topo::CylinderRat,
-    a: &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
-    b: &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
+fn middle_direction<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    a: &(
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
+    b: &(
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
     whole: bool,
-) -> Option<[Rat; 3]> {
-    let f = |v: [Rat; 3]| v.map(Rat::to_f64);
+) -> Option<[N; 3]> {
+    let f = |v: [N; 3]| v.map(|x| x.to_f64());
     let (o, m, e1) = (f(def.origin()), f(def.dir()), f(seam_direction(def)?));
     let unit = |v: [f64; 3]| {
         let l = (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt();
@@ -641,7 +624,10 @@ fn middle_direction(
         m[2] * e1[0] - m[0] * e1[2],
         m[0] * e1[1] - m[1] * e1[0],
     ];
-    let angle = |p: &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)| {
+    let angle = |p: &(
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    )| {
         let (base, dir, s) = (f(p.0.base()), f(p.0.dir()), p.1.to_f64_approx());
         let q: [f64; 3] = core::array::from_fn(|k| base[k] + s * dir[k] - o[k]);
         let dot = |u: [f64; 3]| q[0] * u[0] + q[1] * u[1] + q[2] * u[2];
@@ -666,8 +652,8 @@ fn middle_direction(
         return None;
     }
     #[allow(clippy::cast_possible_truncation)]
-    let v = ints.map(|x| Rat::from_int(x as i128));
-    primitive(v)
+    let v = ints.map(|x| N::int(x as i128));
+    N::primitive(v)
 }
 
 /// **A lateral face's shape as its cycles state it** — what both lateral roads read of a
@@ -680,11 +666,11 @@ fn middle_direction(
 ///
 /// Declines by the one name: `None` cycles (a loop could not be named), a class with no world
 /// statement, or a rim whose side its face's other boundary does not decide.
-pub(super) fn lateral_shape(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn lateral_shape<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     fl: &combinatorics::FaceLoops,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     cyl: usize,
 ) -> Result<LateralShape, DeclineKind> {
     use combinatorics::LoopRing;
@@ -766,11 +752,11 @@ pub(super) fn lateral_shape(
 /// two rims» is this rule's consequence (a third would have boundary on both sides). `CylSpan` too
 /// where a part cannot be read: a class with no world statement, a corner with no section, or one
 /// whose point the order needs and `Rat` cannot state.
-fn rim_side(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn rim_side<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     c: usize,
     rims: &[usize],
     rest: &[(bool, combinatorics::LoopRing)],
@@ -840,13 +826,13 @@ fn rim_side(
 }
 
 /// Where a point of the cylinder stands to a section of it, along the axis.
-fn stand_at(
-    def: &nacre_topo::CylinderRat,
-    w: &[Rat; 4],
+fn stand_at<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    w: &[N; 4],
     at: &[nacre_exact::NumDef; 3],
 ) -> Result<core::cmp::Ordering, DeclineKind> {
     let side = nacre_exact::plane_side_stated(w, at);
-    match nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &def.dir()) {
+    match nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], &def.dir()) {
         nacre_exact::Orient::Positive => Ok(side.into()),
         nacre_exact::Orient::Negative => Ok((-side).into()),
         nacre_exact::Orient::Zero => Err(DeclineKind::CylSpan),
@@ -890,10 +876,10 @@ fn arcs_on_one_class(walls: &[crate::combinatorics::Wall]) -> Option<usize> {
 /// Adjacent pieces with the same answer are **merged**, so a boundary where nothing changes leaves
 /// no cut behind: an extra split point would be a degree-2 vertex the winding walk has to have a
 /// turn for.
-fn assemble_spans(
-    jd: &Judge<'_, WorkingPlane>,
+fn assemble_spans<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     carved: &[Carved],
     outer: Option<CylOnClass>,
     ties: &mut Vec<(NodeId, NodeId)>,
@@ -1106,17 +1092,17 @@ pub(super) fn corner_on_section(
 /// `up` is `plus_t_is_above`: whether the class's **stored** normal points along `+m̂` — the frame
 /// a graze's `body_above` is a label in.
 #[allow(clippy::too_many_arguments)]
-fn cycle_on_class(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderRat,
+fn cycle_on_class<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    cf: &crate::planes::CylFaceInfo<N>,
+    def: &nacre_exact::Cylinder<N>,
     wc: usize,
     cyl: usize,
     up: bool,
     inner: bool,
     nr: &combinatorics::NamedRing,
-    trace: &[Rat; 4],
+    trace: &[N; 4],
     out: &mut Vec<Carved>,
     contacts: &mut Vec<NodeId>,
 ) -> Result<(), DeclineKind> {
@@ -1379,10 +1365,10 @@ fn cycle_on_class(
 /// closed boundary leaves the face's side as often as it returns and the points alternate in θ, so
 /// sorting them and pairing each "absent ahead" with the next is the whole assignment — the circle
 /// twin of the sweep along a line ([`sweep_line`]).
-fn carve_between(
-    jd: &Judge<'_, WorkingPlane>,
+fn carve_between<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     cuts: &[(NodeId, bool)],
     out: &mut Vec<Carved>,
 ) -> Result<(), DeclineKind> {
@@ -1418,12 +1404,12 @@ fn carve_between(
 /// chart reads). Never level where the curve crosses the trace transversally — a touch there,
 /// which `planes::boundary_stand` refuses at a boundary and [`combinatorics::arc_crossings`] reads as
 /// no crossing elsewhere — so anything else declines rather than guessing.
-fn climb_over(
-    jd: &Judge<'_, WorkingPlane>,
+fn climb_over<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
-    trace: &[Rat; 4],
-    curve: &[Rat; 4],
+    def: &nacre_exact::Cylinder<N>,
+    trace: &[N; 4],
+    curve: &[N; 4],
     node: NodeId,
 ) -> Result<i8, DeclineKind> {
     use nacre_exact::quad::{SectionOrder, Toward, section_height_order};

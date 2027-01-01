@@ -15,11 +15,7 @@ pub(crate) static CHARTLESS: Ledger<()> = Ledger::new();
 
 /// Record the reading of `p` against `corners` on the plane of normal `n` if its chart coordinates
 /// cannot be formed.
-pub(crate) fn note(
-    n: &[nacre_exact::Rat; 3],
-    p: &[nacre_exact::Rat; 3],
-    corners: &[[nacre_exact::Rat; 3]],
-) {
+pub(crate) fn note<N: crate::planes::WorldNum>(n: &[N; 3], p: &[N; 3], corners: &[[N; 3]]) {
     let formed = super::Chart2dRat::of_normal(n).is_some_and(|chart| {
         core::iter::once(p)
             .chain(corners)

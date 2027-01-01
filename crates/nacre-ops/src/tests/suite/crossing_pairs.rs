@@ -402,7 +402,7 @@ fn a_plane_holding_the_pairs_ellipse_names_no_point() {
     let diagonal = planes_of(&m, wedge)
         .into_iter()
         .find(|&h| {
-            crate::planes::world_narrow(&m, h)
+            crate::planes::world_narrow::<nacre_exact::Rat>(&m, h)
                 .is_ok_and(|c| c[0] != zero && c[2] != zero && c[1] == zero && c[3] == zero)
         })
         .expect("the diagonal wall");
@@ -507,7 +507,7 @@ fn off_cylinder(m: &Model, h: Handle<Surface>, p: [f64; 3]) -> f64 {
 }
 
 fn off_plane(m: &Model, h: Handle<Surface>, p: [f64; 3]) -> f64 {
-    let c = crate::planes::world_narrow(m, h)
+    let c = crate::planes::world_narrow::<nacre_exact::Rat>(m, h)
         .expect("a world name")
         .map(|r| r.to_f64());
     let n = (c[0] * c[0] + c[1] * c[1] + c[2] * c[2]).sqrt();
@@ -606,7 +606,7 @@ fn a_crossing_pairs_plane_is_read_in_the_pairs_frame() {
     let mut unread = 0;
     for plane in planes_of(&m, block) {
         // A face across the turn's axis is fixed by it, and read; the others are not.
-        let c = crate::planes::world_narrow(&m, plane).expect("a world name");
+        let c = crate::planes::world_narrow::<nacre_exact::Rat>(&m, plane).expect("a world name");
         let got = pair_points(&mut m, plane, la, lb);
         if c[0] == Rat::from_int(0) {
             assert!(got.is_empty(), "{got:?}");

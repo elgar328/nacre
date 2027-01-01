@@ -449,7 +449,9 @@ fn rod() -> Rod {
     }];
     let mut rows = Vec::new();
     for s in [rod.solid, low, high, slant, steep, kiss, touch] {
-        rows.extend(crate::planes::collect_planes(&m, s).expect("a face table"));
+        rows.extend(
+            crate::planes::collect_planes::<nacre_exact::Rat>(&m, s).expect("a face table"),
+        );
     }
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);

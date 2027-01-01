@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// **The per-class stages, in one place** — the walk and the nesting.
 ///
 /// **It exists because the sequence would otherwise be written twice.** `trace_result_faces`'
@@ -13,12 +14,12 @@ use super::*;
 /// refused with (`MergedCircle::whole_marks`) — the name `label_cells` meets first, reading the
 /// same marks for every circle's mask; what follows it only reads its faces (the along-the-axis
 /// check).
-pub(super) fn per_class(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn per_class<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     kind: BoolKind,
     wc: usize,
-    edges: &ClassEdges<'_>,
+    edges: &ClassEdges<'_, N>,
 ) -> Result<Staged, BoolError> {
     let (cells, face_of) = timed!(C_EXTRACT, walk_cells(jd, cyls, wc, edges))?;
     let nesting = timed!(C_NEST, nest_cells(jd, cyls, wc, &cells, edges))?;
@@ -290,9 +291,9 @@ fn knife_can_part(kind: BoolKind, merged: &[(SolidSide, SegKind)]) -> bool {
 /// **The second walk's knives all part.** A cell's label is the seed turned over by the masks on a
 /// path to it, and a knife's mask is zero — so the label beside a knife is the same whichever
 /// other knives are walked, and what parted in the first walk parts in the second.
-pub(super) fn arrange_class(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn arrange_class<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     kind: BoolKind,
     wc: usize,
     split: &ClassSplit,
@@ -428,9 +429,9 @@ fn knives_as_edges(split: &ClassSplit, candidates: Vec<usize>) -> Vec<usize> {
 /// ([`combinatorics::undecided_reason`]), the circle's centre by its own cause
 /// ([`combinatorics::CentreFail::reason`]), or a ruling on a class not parallel to its axis
 /// (`CylinderStagesDisagree`).
-fn circle_crosses_ruling(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn circle_crosses_ruling<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     circle: &MergedCircle,
     ruling: &MergedRuling,
@@ -440,10 +441,10 @@ fn circle_crosses_ruling(
     let (circle_def, ruling_def) = (&cyls[circle.cyl].def, &cyls[ruling.cyl].def);
     let centre = combinatorics::circle_centre_rat(jd, wc, circle_def).map_err(|f| f.reason())?;
     let m = ruling_def.dir();
-    let n = [coeffs[0], coeffs[1], coeffs[2]];
+    let n = [coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()];
     // The predicate's own precondition, asked rather than assumed: a class that is not parallel
     // to the axis carries no ruling of it, and the decomposition would be about other geometry.
-    if nacre_exact::dot_sign_rat(&n, &m) != nacre_exact::Orient::Zero {
+    if nacre_exact::dot_sign(&n, &m) != nacre_exact::Orient::Zero {
         return Err(RejectReason::CylinderStagesDisagree);
     }
     // The ruling as a piece: how far it reaches along the axis — each end stands on its section
@@ -455,12 +456,12 @@ fn circle_crosses_ruling(
         };
         let ([a0, a1], [b0, b1]) = (band(ruling.end[0])?, band(ruling.end[1])?);
         Some(crate::planes::Footprint {
-            span: Some([a0.min(b0), a1.max(b1)]),
+            span: Some([a0.lesser(b0), a1.greater(b1)]),
             theta: crate::planes::Theta::Whole,
         })
     })();
     let circle_band = crate::planes::trace_band(&coeffs, circle_def);
-    let apart = |theta: crate::planes::Theta| -> bool {
+    let apart = |theta: crate::planes::Theta<N>| -> bool {
         match (&ruling_piece, circle_band) {
             (Some(rp), Some(band)) => crate::planes::pieces_clear(
                 circle_def,
@@ -484,7 +485,7 @@ fn circle_crosses_ruling(
     let near: Vec<Option<[NodeId; 2]>> = extents
         .into_iter()
         .filter(|arc| {
-            !apart(arc.map_or(crate::planes::Theta::Whole, |ends| {
+            !apart.clone()(arc.map_or(crate::planes::Theta::Whole, |ends| {
                 combinatorics::rim_arc_of(jd, cyls, &centre, &circle_def.dir(), ends)
             }))
         })
@@ -497,7 +498,7 @@ fn circle_crosses_ruling(
     let PairMeet::Points(points) = plane_cylinder_pair(&coeffs, circle_def, ruling_def) else {
         return Err(RejectReason::CylinderPairContact);
     };
-    let axis = m.map(NumDef::from);
+    let axis = m.map(|x| x.stated());
     let along = |at: &[NumDef; 3]| NumDef::dot(&axis, at);
     // What keeps a named end from being stated.
     let unstated = |ns: &[NodeId]| {
@@ -570,10 +571,10 @@ pub(crate) static MIXED_CLASS_AUDIT: MixedClassAudit = MixedClassAudit {
 /// ([`class_split`]), so a tie between a crossing it names and a name already there is recorded
 /// in `aliases` ([`Aliases::record_same_point`]) for the next round rather than refused.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn split_class_edges(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+pub(super) fn split_class_edges<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     wc: usize,
     segs: &[MergedSeg],
@@ -688,10 +689,10 @@ pub(super) fn split_class_edges(
     })
 }
 
-impl<'a> ClassEdges<'a> {
+impl<'a, N: WorldNum> ClassEdges<'a, N> {
     /// The class's split edges as the cells read them — one numbering over pass A's product.
     pub(super) fn of(
-        cyls: &'a [crate::planes::WorkingCyl],
+        cyls: &'a [crate::planes::WorkingCyl<N>],
         wc: usize,
         split: &'a ClassSplit,
     ) -> Self {
@@ -701,7 +702,7 @@ impl<'a> ClassEdges<'a> {
     /// The split's edges with knives after them: `pieces` is `split.pieces` followed by the knives
     /// the walk is to carry ([`arrange_class`]).
     pub(super) fn with_knives(
-        cyls: &'a [crate::planes::WorkingCyl],
+        cyls: &'a [crate::planes::WorkingCyl<N>],
         wc: usize,
         split: &'a ClassSplit,
         pieces: &'a [Piece],
@@ -744,7 +745,7 @@ impl<'a> ClassEdges<'a> {
     /// piece's ([`Piece::carrier`]) — a second spelling that passed `Carrier::plane(wall)`, that is
     /// `sense: None`, would drop the sense a split carries onto its sub-segments, the one fact the
     /// endpoints cannot supply.
-    pub(super) fn edge_at(&self, he: usize) -> combinatorics::RingEdge {
+    pub(super) fn edge_at(&self, he: usize) -> combinatorics::RingEdge<N> {
         let HalfEdgeKind::Piece(i) = self.kind(he) else {
             unreachable!("a circle's pseudo-half-edge is not a ring edge")
         };

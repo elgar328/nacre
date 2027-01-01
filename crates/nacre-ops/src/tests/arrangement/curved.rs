@@ -45,7 +45,7 @@ fn the_production_road_survives_a_cylinder() {
         notes,
         cyls,
         ..
-    } = plane_index_setup(&m, a, b).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let trace_in = combinatorics::trace_input(
         &m,
@@ -793,7 +793,8 @@ fn a_lateral_ruling_is_asked_against_its_own_plane() {
         through: Vec::new(),
         crossings: Vec::new(),
     }];
-    let rows = crate::planes::collect_planes(&m, block).expect("the block's face table");
+    let rows = crate::planes::collect_planes::<nacre_exact::Rat>(&m, block)
+        .expect("the block's face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -922,7 +923,8 @@ fn a_lateral_face_is_asked_for_points_and_edges_as_a_plane_face_is() {
         through: Vec::new(),
         crossings: Vec::new(),
     }];
-    let rows = crate::planes::collect_planes(&m, stair).expect("the staircase's face table");
+    let rows = crate::planes::collect_planes::<nacre_exact::Rat>(&m, stair)
+        .expect("the staircase's face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -1089,7 +1091,8 @@ fn an_arc_on_a_slanted_plane_is_read_on_its_own_plane() {
     );
     let surf = m.face(boss.lateral).surface;
     let def = m.world_cylinder_rat(surf).expect("a world cylinder");
-    let rows = crate::planes::collect_planes(&m, wedge).expect("the wedge's face table");
+    let rows = crate::planes::collect_planes::<nacre_exact::Rat>(&m, wedge)
+        .expect("the wedge's face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -1964,7 +1967,7 @@ fn with_cut_rings(
         10.0,
     )
     .solid;
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // The one class whose circle is cut: find it by running the split everywhere.
     let mut found = None;
@@ -2304,7 +2307,7 @@ fn the_three_readings_agree_on_every_rational_ring() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [4.0, 4.0, 2.0]);
     let b = crate::fixtures::cuboid(&mut m, [2.0, 2.0, 0.0], [6.0, 6.0, 2.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (mut rings_swept, mut points, mut inside, mut boundary, mut reflex) =
         (0usize, 0usize, 0usize, 0usize, 0usize);
@@ -2472,7 +2475,7 @@ fn a_cylinder_cap_is_a_seated_circle_and_a_disk_face() {
         notes,
         cyls,
         ..
-    } = plane_index_setup(&m, a, b).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let wc = class_at_z(&planes, 3.0);
 
@@ -2587,7 +2590,7 @@ fn a_cylinder_cap_is_a_seated_circle_and_a_disk_face() {
 fn a_drill_circle_is_a_hole_of_the_cap_ring() {
     let mut m = Model::new();
     let (a, b) = drilled(&mut m, -1.0, 4.0); // z∈[-1,3]: through both caps of the box
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = class_at_z(&setup.geom, 0.0);
 
@@ -2704,7 +2707,7 @@ fn a_circular_hole_ring_traces_as_a_seated_circle() {
         standard,
         notes,
         ..
-    } = plane_index_setup(&m, a, b).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let wc = class_at_z(&planes, 0.0);
 
@@ -2768,7 +2771,7 @@ fn no_ghost_circle_outside_the_rim_span() {
     let mut m = Model::new();
     // z∈[-1,1.5]: through the box's bottom cap, short of its top cap at z=2.
     let (a, b) = drilled(&mut m, -1.0, 2.5);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
 
     // The box's top cap at z=2 is past the rim span [−1, 1.5]: no circle, no decline.
@@ -2842,7 +2845,7 @@ fn at_a_blind_bores_ceiling_the_graze_and_the_seated_circle_disagree() {
     let bored = crate::boolean(&mut m, BoolKind::Cut, plate, hole).expect("bore")[0];
     // A second operand so the arrangement runs on the bored solid as an operand.
     let boss = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 10.0], [2.0, 2.0, 12.0]);
-    let setup = plane_index_setup(&m, bored, boss).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, bored, boss).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let tr = trace_on_class_of(
         &m,
@@ -2893,7 +2896,7 @@ fn partial_overlap_is_not_merged() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [2.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [3.0, 1.0, 1.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -2973,7 +2976,7 @@ fn an_arc_crossing_once_into_its_end_on_the_line_leaves_the_chord() {
         notes,
         cyls,
         ..
-    } = plane_index_setup(&m, a, b).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let wc = (0..planes.len())
         .find(|&c| {
@@ -3093,8 +3096,8 @@ fn a_pencil_names_one_crossing_by_any_pair_and_a_split_keeps_it() {
         through: Vec::new(),
         crossings: Vec::new(),
     }];
-    let mut rows = crate::planes::collect_planes(&m, a).unwrap();
-    rows.extend(crate::planes::collect_planes(&m, b).unwrap());
+    let mut rows = crate::planes::collect_planes::<nacre_exact::Rat>(&m, a).unwrap();
+    rows.extend(crate::planes::collect_planes::<nacre_exact::Rat>(&m, b).unwrap());
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -3218,7 +3221,7 @@ fn a_point_on_a_cylinder_has_the_names_its_planes_give_it() {
         through: Vec::new(),
         crossings: Vec::new(),
     }];
-    let rows = crate::planes::collect_planes(&m, cube).unwrap();
+    let rows = crate::planes::collect_planes::<nacre_exact::Rat>(&m, cube).unwrap();
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -3439,10 +3442,10 @@ fn a_restatement_reads_a_cutting_plane_with_no_world_statement() {
         through: Vec::new(),
         crossings: Vec::new(),
     }];
-    let mut rows = crate::planes::collect_planes(&m, a).unwrap();
-    rows.extend(crate::planes::collect_planes(&m, b).unwrap());
+    let mut rows = crate::planes::collect_planes::<nacre_exact::Rat>(&m, a).unwrap();
+    rows.extend(crate::planes::collect_planes::<nacre_exact::Rat>(&m, b).unwrap());
     for &(_, _, f) in &floors {
-        rows.extend(crate::planes::collect_planes(&m, f).unwrap());
+        rows.extend(crate::planes::collect_planes::<nacre_exact::Rat>(&m, f).unwrap());
     }
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
@@ -3633,7 +3636,8 @@ fn a_named_point_is_placed_by_its_box_where_the_generator_is_wanted() {
     );
     let surf = m.face(boss.lateral).surface;
     let def = m.world_cylinder_rat(surf).expect("a world cylinder");
-    let rows = crate::planes::collect_planes(&m, bx).expect("the box's face table");
+    let rows =
+        crate::planes::collect_planes::<nacre_exact::Rat>(&m, bx).expect("the box's face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (mut planes, _, _) = crate::planes::dense_planes(&rows, &canon);
     let ri = Rat::from_int;

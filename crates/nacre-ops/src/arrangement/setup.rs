@@ -1,5 +1,7 @@
 use super::*;
 use crate::combinatorics::{EdgeFaces, edge_faces};
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 use nacre_judge::ProofStandard;
 use nacre_topo::Surface;
 /// The minimal per-op plane table two solids share: the
@@ -14,8 +16,8 @@ use nacre_topo::Surface;
 /// The plane classes (`canon`) are computed here to build `geom`/`plane_ix` and then dropped — the
 /// dense `plane_ix` is the only face→plane map anything downstream needs, so the sparse union-find
 /// output does not escape.
-pub(crate) struct PlaneSetup {
-    pub(crate) planes: Vec<FaceRow>,
+pub(crate) struct PlaneSetup<N: Num = nacre_exact::Rat> {
+    pub(crate) planes: Vec<FaceRow<N>>,
     pub(crate) surf_ix: HashMap<Handle<Face>, usize>,
     pub(crate) inc_a: EdgeFaces,
     pub(crate) inc_b: EdgeFaces,
@@ -23,7 +25,7 @@ pub(crate) struct PlaneSetup {
     /// written down so a "whose face is this?" need not rebuild it.
     pub(crate) n_a: usize,
     /// The arrangement's planes, densely indexed — see [`dense_planes`].
-    pub(crate) geom: Vec<WorkingPlane>,
+    pub(crate) geom: Vec<WorkingPlane<N>>,
     /// `plane_ix[face]` is that face's class — a plane index into `geom`, or a cylinder class
     /// ([`ClassIx`]).
     pub(crate) plane_ix: Vec<ClassIx>,
@@ -33,14 +35,14 @@ pub(crate) struct PlaneSetup {
     /// boolean. Filled by the population gate, which also refuses the interactions the kernel does
     /// not build, but for two laterals that meet: those are asked on the curve their cylinders
     /// share, and recorded or refused there ([`pair_contact`]).
-    pub(crate) cyls: Vec<WorkingCyl>,
+    pub(crate) cyls: Vec<WorkingCyl<N>>,
     /// **The tangent `(wall face, lateral face)` pairs** — the graze twin of a cut
     /// ([`crate::planes::CylRecord::Cuts`]), and the reason a tangency is not one: a cut says "this
     /// plane runs within the radius, so it cuts the lateral in two rulings", and a tangency says the
     /// opposite ("it touches along one line and cuts nothing"). Recording it as a cut would make
     /// the record's own proposition false and break the `debug_assert`s that lean on it. See
     /// [`Tangency`].
-    pub(crate) tangencies: Vec<Tangency>,
+    pub(crate) tangencies: Vec<Tangency<N>>,
     /// **The points on two or more cylinders' surfaces** ([`pair_contact::state_pair_points`]), for the
     /// [`Judge`] that reads a name of one.
     pub(crate) points: Vec<nacre_judge::predicate::SharedPoint>,
@@ -51,11 +53,11 @@ pub(crate) struct PlaneSetup {
     pub(crate) notes: Notes,
 }
 
-pub(crate) fn plane_index_setup(
+pub(crate) fn plane_index_setup<N: WorldNum>(
     model: &Model,
     a: Handle<Solid>,
     b: Handle<Solid>,
-) -> Result<PlaneSetup, BoolError> {
+) -> Result<PlaneSetup<N>, BoolError> {
     let (mut setup, cyl_surfs) = plane_index_setup_inner(model, a, b)?;
     // The cylinder door: the population gate decides **by name** what stands in the way (an
     // oblique cut, a wall touching the lateral surface, an undecidable pair), and what passes
@@ -96,11 +98,11 @@ pub(crate) fn plane_index_setup(
     Ok(setup)
 }
 
-pub(crate) fn plane_index_setup_inner(
+pub(crate) fn plane_index_setup_inner<N: WorldNum>(
     model: &Model,
     a: Handle<Solid>,
     b: Handle<Solid>,
-) -> Result<(PlaneSetup, Vec<Handle<Surface>>), BoolError> {
+) -> Result<(PlaneSetup<N>, Vec<Handle<Surface>>), BoolError> {
     let t = Watch::new();
     let mut planes = collect_planes(model, a)?;
     let n_a = planes.len();

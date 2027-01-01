@@ -1,5 +1,6 @@
 use super::*;
 use crate::combinatorics::Said;
+use crate::planes::WorldNum;
 /// **A result face as the ray reads it** — its surface's truth and every boundary in the
 /// engine's own vocabulary.
 ///
@@ -17,15 +18,15 @@ use crate::combinatorics::Said;
 /// A lateral ring's corners are pierce names (the region walk's stations and rim nodes) or named
 /// points of such a curve, so its
 /// edges need no plane class to pin a three-plane end and refuse one by name (`RingNaming`).
-pub(crate) fn comp_face(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn comp_face<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     lf: &LocalFace,
-) -> Result<combinatorics::CompFace, BoolError> {
+) -> Result<combinatorics::CompFace<N>, BoolError> {
     let circle = |cyl: usize| combinatorics::BoundEdges::Circle(Box::new(cyls[cyl].def.clone()));
     match lf.surf {
         ClassIx::Plane(c) => {
-            let bound = |b: &Bound| -> Result<combinatorics::BoundEdges, BoolError> {
+            let bound = |b: &Bound| -> Result<combinatorics::BoundEdges<N>, BoolError> {
                 Ok(match b {
                     Bound::Ring(r) => {
                         combinatorics::BoundEdges::Ring(r.edges(jd, cyls, Some(c))?)
@@ -49,7 +50,7 @@ pub(crate) fn comp_face(
             })
         }
         ClassIx::Cyl(k) => {
-            let ring_loop = |r: &Ring| -> Result<combinatorics::LateralLoop, BoolError> {
+            let ring_loop = |r: &Ring| -> Result<combinatorics::LateralLoop<N>, BoolError> {
                 Ok(combinatorics::LateralLoop::Ring(r.edges(jd, cyls, None)?))
             };
             let mut loops = Vec::new();
@@ -111,10 +112,10 @@ pub(crate) fn comp_face(
 /// **A refusal here is the boolean's answer**, raised where it is decided
 /// ([`name_result_vertices`]), before any handle is minted: every later step reads the groups, so
 /// none of them speaks over a grouping that did not answer.
-pub(super) fn group_faces(
-    jd: &Judge<'_, WorkingPlane>,
+pub(super) fn group_faces<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     faces: &[LocalFace],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
 ) -> Result<Grouping, BoolError> {
     let (labels, n) = face_components(jd, cyls, faces)?;
     let mut by_comp_lf: Vec<Vec<&LocalFace>> = vec![Vec::new(); n];
@@ -129,7 +130,7 @@ pub(super) fn group_faces(
     // exact predicate per node, so doing it unconditionally put **12x** on the 80-fold star
     // (measured). Built once per component rather than once per query for the same reason: the
     // label below retries with another node when one grazes.
-    let comp_faces: Vec<combinatorics::ComponentFaces> = (0..if n > 1 { n } else { 0 })
+    let comp_faces: Vec<combinatorics::ComponentFaces<N>> = (0..if n > 1 { n } else { 0 })
         .map(|c| {
             by_comp_lf[c]
                 .iter()
@@ -146,13 +147,13 @@ pub(super) fn group_faces(
     // lone cylinder, whose boundary is two disks and a band and whose vertex count is therefore
     // **zero**. `coord_probes` names a
     // point on that boundary instead of a vertex of it.
-    let probes_of = |c: usize| -> Result<Vec<combinatorics::Probe>, BoolError> {
+    let probes_of = |c: usize| -> Result<Vec<combinatorics::Probe<N>>, BoolError> {
         // Each name once, in first-seen order: a vertex sits on three faces' rings, and offered
         // three times it makes an exhausted list cast the same rays three times over (the corner
         // Commons: six probes for two points). The first deciding probe is the same, so the answers
         // are.
         let mut seen = std::collections::HashSet::new();
-        let named: Vec<combinatorics::Probe> = combinatorics::three_plane_probes(
+        let named: Vec<combinatorics::Probe<N>> = combinatorics::three_plane_probes(
             by_comp_lf[c]
                 .iter()
                 .flat_map(|lf| lf.poly_rings().flat_map(|r| r.iter().copied())),
@@ -197,12 +198,12 @@ pub(super) fn group_faces(
     // **Built only on exhaustion**, because `probes_of` is eager and asked at three sites: a
     // component with 8 vertices has some 30 edge points behind it, and paying for them where a
     // vertex answers first is waste.
-    let edge_probes_of = |c: usize| -> Vec<combinatorics::Probe> {
+    let edge_probes_of = |c: usize| -> Vec<combinatorics::Probe<N>> {
         let mut out = Vec::new();
         for f in comp_faces[c].iter() {
             let normal = match &f.surf {
                 combinatorics::CompSurf::Plane(q) => match jd.world_rat(*q) {
-                    Some(k) => [k[0], k[1], k[2]],
+                    Some(k) => [k[0].clone(), k[1].clone(), k[2].clone()],
                     None => continue,
                 },
                 // A curved face's own edges are still edges; its class has no plane to point along,
@@ -221,8 +222,8 @@ pub(super) fn group_faces(
                 for e in r {
                     for p in combinatorics::edge_interior_points(jd, cyls, e) {
                         out.extend(
-                            dirs.iter()
-                                .map(|&dir| combinatorics::Probe::Coord { p, dir }),
+                            (dirs.iter().cloned())
+                                .map(|dir| combinatorics::Probe::Coord { p: p.clone(), dir }),
                         );
                     }
                 }
@@ -255,11 +256,11 @@ pub(super) fn group_faces(
     /// in a block with turned boxes across every probe's ray — fused onto the block's sides, or
     /// standing off them on named bridges) were refused first, by the circle nesting on the caps'
     /// planes and by the gate's corner reading.
-    fn first_deciding<T>(
-        probes: &[combinatorics::Probe],
-        more: impl FnOnce() -> Vec<combinatorics::Probe>,
+    fn first_deciding<T, N: WorldNum>(
+        probes: &[combinatorics::Probe<N>],
+        more: impl FnOnce() -> Vec<combinatorics::Probe<N>>,
         said: &mut combinatorics::WitnessTally,
-        mut f: impl FnMut(&combinatorics::Probe) -> Result<Result<T, Said>, BoolError>,
+        mut f: impl FnMut(&combinatorics::Probe<N>) -> Result<Result<T, Said>, BoolError>,
     ) -> Result<Option<T>, BoolError> {
         for x in probes {
             match f(x)? {

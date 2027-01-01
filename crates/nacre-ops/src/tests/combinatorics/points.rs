@@ -35,7 +35,8 @@ fn a_direction_sign_does_not_read_the_plane_cache() {
     ) else {
         panic!("the prism")
     };
-    let faces = crate::planes::collect_planes(&m, solid).expect("the face table");
+    let faces =
+        crate::planes::collect_planes::<nacre_exact::Rat>(&m, solid).expect("the face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&faces));
     let (mut planes, _, _) = crate::planes::dense_planes(&faces, &canon);
     let zero = nacre_exact::Rat::from_int(0);
@@ -208,7 +209,7 @@ fn a_nodes_interval_holds_it_for_either_kind_of_name() {
     let mut m = Model::new();
     let plate = crate::tests::plate_with_bore(&mut m);
     let wall = crate::fixtures::cuboid(&mut m, [9.0, 0.0, 5.0], [11.0, 40.0, 15.0]);
-    let setup = plane_index_setup(&m, plate, wall).expect("the gate passes");
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, plate, wall).expect("the gate passes");
     let PlaneSetup {
         planes: faces_tab,
         geom,
@@ -491,7 +492,8 @@ fn a_pierce_point_is_placed_by_its_cap_else_by_its_oblique_plane() {
     ) else {
         panic!("the prism")
     };
-    let faces = crate::planes::collect_planes(&m, solid).expect("the face table");
+    let faces =
+        crate::planes::collect_planes::<nacre_exact::Rat>(&m, solid).expect("the face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&faces));
     let (planes, _, _) = crate::planes::dense_planes(&faces, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -580,7 +582,8 @@ fn two_points_on_a_ruling_stand_as_their_sections_do_there() {
     ) else {
         panic!("the prism")
     };
-    let faces = crate::planes::collect_planes(&m, solid).expect("the face table");
+    let faces =
+        crate::planes::collect_planes::<nacre_exact::Rat>(&m, solid).expect("the face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&faces));
     let (planes, _, _) = crate::planes::dense_planes(&faces, &canon);
     let jd = crate::planes::test_judge(&planes);

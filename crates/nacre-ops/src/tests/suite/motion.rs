@@ -1039,14 +1039,14 @@ fn a_chained_boolean_keeps_its_faces_exact() {
     // chain-fixed plane (the mirror takes the strongest description), so the whole table reads
     // rotated.
     for (name, s) in [("operand a", a), ("operand b", b)] {
-        let planes = crate::planes::collect_planes(&m, s).expect("planes");
+        let planes = crate::planes::collect_planes::<nacre_exact::Rat>(&m, s).expect("planes");
         assert!(
             planes.iter().all(|f| f.plane().rotated),
             "{name}: a rotated operand's faces must be described by their rotation"
         );
     }
     let r = boolean(&mut m, BoolKind::Fuse, a, b).expect("fuse")[0];
-    let planes = crate::planes::collect_planes(&m, r).expect("planes");
+    let planes = crate::planes::collect_planes::<nacre_exact::Rat>(&m, r).expect("planes");
     let described = planes.iter().filter(|f| f.plane().rotated).count();
     assert_eq!(
         described,

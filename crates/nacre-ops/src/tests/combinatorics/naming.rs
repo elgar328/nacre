@@ -231,7 +231,8 @@ fn three_planes_sharing_a_line_name_no_point() {
     ) else {
         panic!("the prism extrudes")
     };
-    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
+    let setup = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, a, b)
+        .expect("the gate passes");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let class = |p: [[f64; 3]; 3]| {
         (0..setup.geom.len())

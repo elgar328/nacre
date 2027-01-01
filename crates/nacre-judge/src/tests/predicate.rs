@@ -51,7 +51,6 @@ fn a_chain_holding_a_frame_never_reaches_the_coefficient_transport() {
 }
 
 use super::*;
-use nacre_exact::{Mag, MagLo};
 use nacre_math::Point3;
 
 /// How these fixtures judge; production chooses both per model. The coincidence limit is the
@@ -99,6 +98,7 @@ impl W {
     }
 }
 impl Witness for W {
+    type N = nacre_exact::Rat;
     // A hand-built witness has no name: every same-plane question takes the definitions' road.
     fn world_name(&self) -> Option<&nacre_exact::PlaneName> {
         None
@@ -275,6 +275,7 @@ impl RW {
     }
 }
 impl Witness for RW {
+    type N = nacre_exact::Rat;
     // A hand-built witness has no name unless [`RW::stated`] gave it one: every same-plane
     // question takes the definitions' road.
     fn world_name(&self) -> Option<&nacre_exact::PlaneName> {
@@ -322,14 +323,14 @@ impl PlaneWitness for RW {
 /// The collector is leaked so a fixture stays a one-liner — a `Vec` per call, in a test binary,
 /// and nothing reads it. A fixture that *does* want the evidence builds its own [`Notes`] and
 /// calls [`Judge::new`].
-pub(crate) fn jd<W>(planes: &[W]) -> Judge<'_, W> {
+pub(crate) fn jd<W: Witness<N = nacre_exact::Rat>>(planes: &[W]) -> Judge<'_, W> {
     Judge::new(planes, fixture(), Box::leak(Box::new(Notes::new())))
 }
 
 fn ri(n: i128, d: i128) -> nacre_exact::Rat {
     nacre_exact::Rat::new(n, d).unwrap()
 }
-use nacre_exact::{Angle, Axis};
+use nacre_exact::{Angle, Axis, Mag, MagLo};
 
 /// **The pre-rotation shortcut must give the answer the escalation gives.**
 ///

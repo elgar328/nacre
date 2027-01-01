@@ -42,9 +42,9 @@ pub(crate) fn record(witness: Option<(bool, bool)>, rule_says_even: bool, frame_
 }
 
 /// A node's point, realized for the watcher below; `None` where it has no exact description.
-fn node_point(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn node_point<N: crate::planes::WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
 ) -> Option<[f64; 3]> {
     if let Some(p) = crate::combinatorics::node_coords_rat(jd, n) {
@@ -73,7 +73,7 @@ struct SectionFrame {
 }
 
 impl SectionFrame {
-    fn of(def: &nacre_topo::CylinderRat, plane: [f64; 4]) -> Self {
+    fn of<N: crate::planes::WorldNum>(def: &nacre_exact::Cylinder<N>, plane: [f64; 4]) -> Self {
         let dot = |a: [f64; 3], b: [f64; 3]| a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
         let unit = |v: [f64; 3]| {
             let l = dot(v, v).sqrt();
@@ -92,7 +92,10 @@ impl SectionFrame {
             o: def.origin().map(|x| x.to_f64()),
             m,
             e: [e1, e2],
-            r: def.radius_f64().expect("a radius an f64 says"),
+            r: nacre_exact::Field::stated(def.r2())
+                .sqrt()
+                .and_then(|r| r.nearest_f64())
+                .expect("a radius an f64 says"),
             plane,
         }
     }
@@ -126,9 +129,9 @@ impl SectionFrame {
 /// point are a bounded cell and the outer contour of its component, which encloses it: the bounded
 /// one is on that point and the outer one's cell on the other. No sign of the walk or of the frame
 /// is read, which is what lets this watch the rule that is written with them.
-pub(super) fn witness(
-    jd: &Judge<'_, WorkingPlane>,
-    edges: &ClassEdges<'_>,
+pub(super) fn witness<N: crate::planes::WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    edges: &ClassEdges<'_, N>,
     cells: &[Cell],
     even: usize,
     wc: usize,

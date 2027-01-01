@@ -310,7 +310,8 @@ fn a_point_on_a_shared_ruling_is_on_the_boundary() {
             rod([8.0, 0.0], 5.0, [2.0, 8.0])
         };
         let b = second.build(&mut m);
-        let setup = plane_index_setup(&m, a, b).expect("the crossing is recorded");
+        let setup =
+            plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("the crossing is recorded");
         let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         // Each class's chart of the pair, by the side it is on: the post's in the difference, both in
         // the common part.
@@ -753,7 +754,8 @@ fn radii_a_last_place_apart_on_one_f64_axis_are_two_cylinders() {
         ]);
         let b = transform(&mut m, b, &by).expect("slides");
         let (a, b) = if swap { (b, a) } else { (a, b) };
-        let setup = plane_index_setup(&m, a, b).unwrap_or_else(|e| panic!("{swap}: {e:?}"));
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b)
+            .unwrap_or_else(|e| panic!("{swap}: {e:?}"));
         let pieces: Vec<usize> = setup
             .cyls
             .iter()

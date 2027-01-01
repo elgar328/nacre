@@ -1,10 +1,12 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 /// A ring the polygon road cannot name by its shape: a pierce corner (no rational coordinates) or
 /// an arc step (no straight image). Such a ring takes
 /// [`point_in_mixed_ring`], which walks it step by step in quadratic radicals; the one coordinate
 /// reading of a ring ([`rational_ring_side`]) forks on this, and on a three-plane corner no exact
 /// meet spells.
-pub(crate) fn ring_is_mixed(ring: &[RingEdge]) -> bool {
+pub(crate) fn ring_is_mixed<N: WorldNum>(ring: &[RingEdge<N>]) -> bool {
     ring.iter()
         .any(|e| matches!(e.carrier, Carrier::Arc(_)) || three_plane_name(e.node).is_none())
 }
@@ -20,10 +22,16 @@ pub(crate) fn ring_is_mixed(ring: &[RingEdge]) -> bool {
 /// is [`ArcSpan::AtBothEnds`]. `None` for a zero-span arc (two distinct ends at one place, the
 /// seam's two names for one point included — upstream refuses it) and for checked arithmetic
 /// running out.
-pub(crate) fn arc_span(
-    def: &nacre_topo::CylinderRat,
-    ends: ArcEnds<&(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)>,
-    root: &(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
+pub(crate) fn arc_span<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    ends: ArcEnds<&(
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    )>,
+    root: &(
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
 ) -> Option<ArcSpan> {
     use nacre_exact::quad::circular_order_about_seam;
     let (o, m, rd) = (def.origin(), def.dir(), def.ref_dir());
@@ -34,7 +42,7 @@ pub(crate) fn arc_span(
 
 /// Whether the ring has a corner on two cylinders' curve, which [`point_in_mixed_ring`] has no
 /// coordinates for.
-pub(crate) fn ring_has_pair_point(ring: &[RingEdge]) -> bool {
+pub(crate) fn ring_has_pair_point<N: WorldNum>(ring: &[RingEdge<N>]) -> bool {
     ring.iter().any(|e| is_pair_point(e.node))
 }
 
@@ -51,12 +59,12 @@ pub(crate) fn ring_has_pair_point(ring: &[RingEdge]) -> bool {
 ///
 /// A ring one of whose signs no road gives ([`stated_side_of`]) is not read, by the gate's silence where
 /// a corner's name holds a class it passed silent, else by the value not formed.
-pub(crate) fn stated_ring_side(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn stated_ring_side<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     at: &[nacre_exact::NumDef; 3],
-    ring: &[RingEdge],
+    ring: &[RingEdge<N>],
 ) -> Result<RingRead, BoolError> {
     if ring_below_floor(ring) {
         return Err(reject(RejectReason::DegenerateRing));
@@ -80,17 +88,17 @@ pub(crate) fn stated_ring_side(
 /// with no world statement — every corner is read as its interval, and a sign the intervals prove is
 /// that sign. `None` where a corner has no interval, or a sign that is needed is not proved: so an edge
 /// no crossing can be on is passed before its turn is asked.
-pub(crate) fn stated_side_of(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    w: &[nacre_exact::Rat; 4],
+pub(crate) fn stated_side_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    w: &[N; 4],
     at: &[nacre_exact::NumDef; 3],
-    ring: &[RingEdge],
-    within: Option<&nacre_topo::CylinderRat>,
+    ring: &[RingEdge<N>],
+    within: Option<&nacre_exact::Cylinder<N>>,
 ) -> Option<nacre_geom::intersect::RingSide> {
-    use nacre_exact::{Orient, Rat};
+    use nacre_exact::Orient;
     use nacre_geom::intersect::RingSide;
-    let k = (0..3).find(|&k| w[k] != Rat::from_int(0))?;
+    let k = (0..3).find(|&k| !w[k].is_nought())?;
     let axes = [(k + 1) % 3, (k + 2) % 3];
     let stated: Option<Vec<[Value; 2]>> = ring
         .iter()
@@ -142,8 +150,9 @@ pub(crate) fn stated_side_of(
                     _ => nacre_exact::cylinder_radial_side_stated(at, &o, &m, arc.def.r2()),
                 };
                 // Counter-clockwise in these coordinates the arc runs right of its chord.
-                let up = nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &m).signum()
-                    * w[k].sign().signum()
+                let up = nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], &m)
+                    .signum()
+                    * w[k].orient().signum()
                     * if arc.ccw { 1 } else { -1 };
                 // An arc back to where it starts is the whole circle, and its chord nothing.
                 let whole = turn == 0 && apart(0)? == 0 && apart(1)? == 0;
@@ -221,26 +230,28 @@ impl Value {
 }
 
 /// A line step's corner in chart coordinates, `r₀ + r₁·√c` — one radical for both coordinates.
-struct ChartCorner {
-    r0: [nacre_exact::Rat; 2],
-    r1: [nacre_exact::Rat; 2],
-    c: nacre_exact::Rat,
+struct ChartCorner<N: Num = nacre_exact::Rat> {
+    r0: [N; 2],
+    r1: [N; 2],
+    c: N,
 }
 
-impl ChartCorner {
+impl<N: WorldNum> ChartCorner<N> {
     /// The radical the corner carries — `0` for a rational corner, whatever `c` its root spelled.
-    fn radical(&self) -> nacre_exact::Rat {
-        let zero = nacre_exact::Rat::from_int(0);
-        if self.r1 == [zero, zero] {
+    fn radical(&self) -> N {
+        let zero = N::int(0);
+        if nacre_exact::same_all(&self.r1, &[zero.clone(), zero.clone()]) {
             zero
         } else {
-            self.c
+            self.c.clone()
         }
     }
 
     /// The two coordinates as `QuadVal`s, for the one-radical questions a corner is asked alone.
-    fn values(&self) -> Option<[nacre_exact::QuadVal; 2]> {
-        let v = |k: usize| nacre_exact::QuadVal::new(self.r0[k], self.r1[k], self.c);
+    fn values(&self) -> Option<[nacre_exact::QuadVal<N>; 2]> {
+        let v = |k: usize| {
+            nacre_exact::QuadVal::new(self.r0[k].clone(), self.r1[k].clone(), self.c.clone())
+        };
         Some([v(0)?, v(1)?])
     }
 }
@@ -250,12 +261,12 @@ impl ChartCorner {
 /// rational axes. A corner named by a turned wall of no world statement, or by a `Wide` plane, has
 /// no exact meet and is the second kind; the walk reads both, and only its signs differ in how
 /// they are decided ([`interval_orient`]).
-enum StepCorner {
-    Exact(ChartCorner),
+enum StepCorner<N: Num = nacre_exact::Rat> {
+    Exact(ChartCorner<N>),
     Bounded([nacre_exact::HpBounded; 2]),
 }
 
-impl StepCorner {
+impl<N: WorldNum> StepCorner<N> {
     /// The chart coordinates as intervals at `prec` — exact corners realized through
     /// [`nacre_exact::quad_hp`], which never hands an approached value a zero radius.
     fn hp(&self, prec: usize) -> Option<[nacre_exact::HpBounded; 2]> {
@@ -342,27 +353,31 @@ mod tests;
 /// corners are combined into goes through the line step's orientation above, which asks
 /// `QuadVal` only when the two share a spelling. `QuadVal`'s same-radical arithmetic
 /// `debug_assert`s on a mix, so a mix would be a panic in a test build, not an abstention.
-pub(crate) fn point_in_mixed_ring(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    wc_coeffs: &[nacre_exact::Rat; 4],
-    chart: &Chart2dRat,
-    q: [nacre_exact::Rat; 2],
-    ring: &[RingEdge],
+pub(crate) fn point_in_mixed_ring<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    wc_coeffs: &[N; 4],
+    chart: &Chart2dRat<N>,
+    q: [N; 2],
+    ring: &[RingEdge<N>],
 ) -> Option<bool> {
     use nacre_exact::Orient;
-    use nacre_exact::Rat;
+
     use nacre_exact::quad::{CylinderMeet, MeetLine, QuadVal};
     use nacre_geom::intersect::{ray_step_crossing, ray_straddle};
     let (e1, e2) = chart.axes();
     debug_assert!(
         [e1, e2].iter().all(|e| {
-            let n = [wc_coeffs[0], wc_coeffs[1], wc_coeffs[2]];
-            nacre_exact::dot_sign_rat(&n, e) == Orient::Zero
+            let n = [
+                wc_coeffs[0].clone(),
+                wc_coeffs[1].clone(),
+                wc_coeffs[2].clone(),
+            ];
+            nacre_exact::dot_sign(&n, e) == Orient::Zero
         }),
         "the chart is the chart of the plane the walk reads"
     );
-    let (qx, qy) = (q[0], q[1]);
+    let (qx, qy) = (q[0].clone(), q[1].clone());
     // The ring's cylinders, for evaluating pierce corners — an arc or a ruling both carry theirs.
     // The class table is the identity's source; a chord-bounded ring carries no cylinder of its
     // own, so the ring's carriers cannot be the door.
@@ -371,16 +386,16 @@ pub(crate) fn point_in_mixed_ring(
     // coordinate's own `QuadVal` folds `c` to 0 where its radical part vanishes, so the two
     // coordinates of one corner can spell different `c()`s, and the radical read off either one
     // would drop the other's `√c` term.
-    let exact_corner = |nd: NodeId| -> Option<ChartCorner> {
+    let exact_corner = |nd: NodeId| -> Option<ChartCorner<N>> {
         if let Some((_, cyl, _)) = pierce_name(nd) {
             let def = def_of(cyl)?;
             let (line, s) = pierce_meet(jd, cyl, def, nd)?.into_exact()?;
             let (b, d) = (line.base(), line.dir());
-            let coord = |e: &[Rat; 3]| -> Option<(Rat, Rat)> {
-                let along = nacre_exact::dot_rat(&d, e)?;
+            let coord = |e: &[N; 3]| -> Option<(N, N)> {
+                let along = nacre_exact::dot(&d, e)?;
                 Some((
-                    nacre_exact::dot_rat(&b, e)?.checked_add(s.a().checked_mul(along)?)?,
-                    s.b().checked_mul(along)?,
+                    nacre_exact::dot(&b, e)?.checked_add(&s.a().checked_mul(&along)?)?,
+                    s.b().checked_mul(&along)?,
                 ))
             };
             let ((x0, x1), (y0, y1)) = (coord(e1)?, coord(e2)?);
@@ -392,10 +407,10 @@ pub(crate) fn point_in_mixed_ring(
         } else {
             let p = node_coords_rat(jd, nd)?;
             let pr = chart.project(&p)?;
-            let zero = Rat::from_int(0);
+            let zero = N::int(0);
             Some(ChartCorner {
                 r0: pr,
-                r1: [zero, zero],
+                r1: [zero.clone(), zero.clone()],
                 c: zero,
             })
         }
@@ -403,10 +418,10 @@ pub(crate) fn point_in_mixed_ring(
     // A corner with no exact spelling — no exact meet, or checked arithmetic past `Rat` — is read
     // as the judge's box for the point, projected onto the chart's rational axes.
     let prec = jd.standard.prec;
-    let on_axis = |x: &[nacre_exact::HpBounded; 3], e: &[Rat; 3]| {
-        nacre_exact::dot3_hp(&e.map(|v| nacre_exact::HpBounded::of_rat(v, prec)), x, prec)
+    let on_axis = |x: &[nacre_exact::HpBounded; 3], e: &[N; 3]| {
+        nacre_exact::dot3_hp(&e.clone().map(|v| v.near(prec)), x, prec)
     };
-    let corner = |nd: NodeId| -> Option<StepCorner> {
+    let corner = |nd: NodeId| -> Option<StepCorner<N>> {
         if let Some(c) = exact_corner(nd) {
             return Some(StepCorner::Exact(c));
         }
@@ -429,8 +444,8 @@ pub(crate) fn point_in_mixed_ring(
                     // step — abstains rather than being folded into a side.
                     (sa, sb) => {
                         let (a, b) = (sa.hp(prec)?, sb.hp(prec)?);
-                        let qxh = nacre_exact::HpBounded::of_rat(qx, prec);
-                        let qyh = nacre_exact::HpBounded::of_rat(qy, prec);
+                        let qxh = qx.near(prec);
+                        let qyh = qy.near(prec);
                         let ya = interval_orient(&a[1].sub(&qyh, prec))?;
                         let yb = interval_orient(&b[1].sub(&qyh, prec))?;
                         if ray_straddle(ya, yb).is_none() {
@@ -449,21 +464,21 @@ pub(crate) fn point_in_mixed_ring(
                     }
                 };
                 let (a, b) = (ca.values()?, cb.values()?);
-                let ya = a[1].checked_sub(&QuadVal::from_rat(qy))?.sign();
-                let yb = b[1].checked_sub(&QuadVal::from_rat(qy))?.sign();
+                let ya = a[1].checked_sub(&QuadVal::plain(qy.clone()))?.sign();
+                let yb = b[1].checked_sub(&QuadVal::plain(qy.clone()))?.sign();
                 // A corner on the ray is the boundary only when the probe *is* that corner —
                 // corner against the rational probe, never corner against corner. Every corner
                 // is `a` of exactly one step, so this asks each corner once.
                 if ya == Orient::Zero
-                    && a[0].checked_sub(&QuadVal::from_rat(qx))?.sign() == Orient::Zero
+                    && a[0].checked_sub(&QuadVal::plain(qx.clone()))?.sign() == Orient::Zero
                 {
                     return None;
                 }
                 // A step lying along the ray straddles nothing (half-open: neither end is
                 // above); it is the boundary iff the probe lies between its ends.
                 if ya == Orient::Zero && yb == Orient::Zero {
-                    let sa = a[0].checked_sub(&QuadVal::from_rat(qx))?.sign();
-                    let sb = b[0].checked_sub(&QuadVal::from_rat(qx))?.sign();
+                    let sa = a[0].checked_sub(&QuadVal::plain(qx.clone()))?.sign();
+                    let sb = b[0].checked_sub(&QuadVal::plain(qx.clone()))?.sign();
                     if sa != sb {
                         return None;
                     }
@@ -480,11 +495,11 @@ pub(crate) fn point_in_mixed_ring(
                 // circles' radicals take the form every two-radical sign in the kernel takes: the
                 // same value is `(a−q) × (b−q)`, bilinear in `a − q ∈ ℚ(√u)²` and `b − q ∈ ℚ(√v)²`,
                 // so its four terms go to `biquad_sign`.
-                let o = if ca.radical() == cb.radical()
-                    || ca.radical() == Rat::from_int(0)
-                    || cb.radical() == Rat::from_int(0)
+                let o = if ca.radical().same(&cb.radical())
+                    || ca.radical().is_nought()
+                    || cb.radical().is_nought()
                 {
-                    let (qxv, qyv) = (QuadVal::from_rat(qx), QuadVal::from_rat(qy));
+                    let (qxv, qyv) = (QuadVal::plain(qx.clone()), QuadVal::plain(qy.clone()));
                     b[0].checked_sub(&a[0])?
                         .checked_mul(&qyv.checked_sub(&a[1])?)?
                         .checked_sub(
@@ -494,10 +509,11 @@ pub(crate) fn point_in_mixed_ring(
                         )?
                         .sign()
                 } else {
-                    let ra = nacre_exact::vec_sub_rat(&ca.r0, &[qx, qy])?;
-                    let rb = nacre_exact::vec_sub_rat(&cb.r0, &[qx, qy])?;
-                    let cross = |x: &[Rat; 2], y: &[Rat; 2]| -> Option<Rat> {
-                        x[0].checked_mul(y[1])?.checked_sub(x[1].checked_mul(y[0])?)
+                    let ra = nacre_exact::vec_sub(&ca.r0, &[qx.clone(), qy.clone()])?;
+                    let rb = nacre_exact::vec_sub(&cb.r0, &[qx.clone(), qy.clone()])?;
+                    let cross = |x: &[N; 2], y: &[N; 2]| -> Option<N> {
+                        x[0].checked_mul(&y[1])?
+                            .checked_sub(&x[1].checked_mul(&y[0])?)
                     };
                     nacre_exact::biquad_sign(
                         cross(&ra, &rb)?,
@@ -519,7 +535,12 @@ pub(crate) fn point_in_mixed_ring(
             }
             Carrier::Arc(arc) => {
                 // The ray's own plane: e2·p − qy = 0 (rational).
-                let ray_plane = [e2[0], e2[1], e2[2], Rat::from_int(0).checked_sub(qy)?];
+                let ray_plane = [
+                    e2[0].clone(),
+                    e2[1].clone(),
+                    e2[2].clone(),
+                    N::int(0).checked_sub(&qy)?,
+                ];
                 let (o, m, r2) = (arc.def.origin(), arc.def.dir(), arc.def.r2());
                 // A tangent ray meets the section at one root it touches rather than crosses
                 // (`touch`): the span and the arc's ends read it below like any other root.
@@ -530,7 +551,7 @@ pub(crate) fn point_in_mixed_ring(
                         Some((line, [Some(s0), Some(s1)], false))
                     }
                     CylinderMeet::Tangent { line, s } => {
-                        Some((line, [Some(QuadVal::from_rat(s)), None], true))
+                        Some((line, [Some(QuadVal::plain(s)), None], true))
                     }
                     CylinderMeet::Miss(_) | CylinderMeet::AxisParallelMiss(_) => None,
                     // No shape an arc's class can make with the ray's plane: that plane's normal
@@ -564,9 +585,9 @@ pub(crate) fn point_in_mixed_ring(
                 for root in s.into_iter().flatten() {
                     // Right of the probe along the ray: chart-x of the root.
                     let (bse, dir) = (line.base(), line.dir());
-                    let x = QuadVal::from_rat(nacre_exact::dot_rat(&bse, e1)?)
-                        .checked_add(&root.checked_mul_rat(nacre_exact::dot_rat(&dir, e1)?)?)?;
-                    let xsign = x.checked_sub(&QuadVal::from_rat(qx))?.sign();
+                    let x = QuadVal::plain(nacre_exact::dot(&bse, e1)?)
+                        .checked_add(&root.scaled(&nacre_exact::dot(&dir, e1)?)?)?;
+                    let xsign = x.checked_sub(&QuadVal::plain(qx.clone()))?.sign();
                     let rootp = (line.clone(), root);
                     match xsign {
                         // **A root at the probe is the probe itself** (it is on the ray's
@@ -602,20 +623,21 @@ pub(crate) fn point_in_mixed_ring(
                     // **Only a tangent ray leaves along it.** A `Pair` root is a simple root: the
                     // ray's line runs along `n × e2 ∥ e1`, and a section tangent there along it
                     // would make the line touch the section — a `Tangent` meet, not a `Pair`.
-                    let departs_across = |end: &(MeetLine, QuadVal), ccw: bool| -> Option<bool> {
-                        let (side, along) = arc_leaving_side(
-                            Some(wc_coeffs),
-                            &ray_plane,
-                            &arc.def,
-                            (&end.0, &end.1),
-                            ccw,
-                        )?;
-                        debug_assert!(touch || !along, "a simple root left along the ray");
-                        let ty = Orient::from_positive(side > 0);
-                        #[cfg(test)]
-                        tie_probe::arc_end_decided();
-                        Some(ray_step_crossing(Orient::Zero, ty, ty) == Some(true))
-                    };
+                    let departs_across =
+                        |end: &(MeetLine<N>, QuadVal<N>), ccw: bool| -> Option<bool> {
+                            let (side, along) = arc_leaving_side(
+                                Some(wc_coeffs),
+                                &ray_plane,
+                                &arc.def,
+                                (&end.0, &end.1),
+                                ccw,
+                            )?;
+                            debug_assert!(touch || !along, "a simple root left along the ray");
+                            let ty = Orient::from_positive(side > 0);
+                            #[cfg(test)]
+                            tie_probe::arc_end_decided();
+                            Some(ray_step_crossing(Orient::Zero, ty, ty) == Some(true))
+                        };
                     // **`Equal` is not "outside the span"** — read so, a root on the arc's
                     // own end counts nothing, silently: a confident wrong answer, not an
                     // abstention. Both ends decide it alike (`departs_across`), and the span

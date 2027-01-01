@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// Emit the result faces on plane class `wc` for a boolean `kind`. A `+1` cell is a face of the
 /// result iff its two chambers disagree under `keep` (material on one side of W, void on the
 /// other); its `-1` holes (`nesting.holes`) ride along as inner rings. The DCEL cell ring is
@@ -15,12 +16,12 @@ use super::*;
 /// with an original A/B vertex (a cap corner); the weld table canonicalizes such a W-triple onto
 /// the same result vertex, or `assemble_fuse_cut`'s manifold guard rejects.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn emit_faces(
+pub(super) fn emit_faces<N: WorldNum>(
     kind: BoolKind,
     labels: &[Label],
     cells: &[Cell],
-    edges: &ClassEdges<'_>,
-    jd: &Judge<'_, WorkingPlane>,
+    edges: &ClassEdges<'_, N>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
     holes: &HashMap<usize, Vec<usize>>,
 ) -> Result<EmitOut, BoolError> {

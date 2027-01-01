@@ -21,10 +21,12 @@ use crate::combinatorics::{Canon3, NodeId, NodeKind, three_plane_name};
 use crate::draft::*;
 #[cfg(test)]
 use crate::phase;
+use crate::planes::WorldNum;
 use crate::planes::*;
 use crate::tolerant::Judge;
 #[cfg(test)]
 use crate::transform::transform;
+use nacre_exact::Num;
 use nacre_geom::intersect::three_planes;
 use nacre_judge::predicate::Notes;
 
@@ -269,12 +271,12 @@ pub(crate) enum OnCurve {
 impl Piece {
     /// The ring-edge carrier of the half-edge that travels `end[0] → end[1]` when `forward`, and
     /// the other way otherwise, on class `wc` — the one place the travel convention above is read.
-    pub(super) fn carrier(
+    pub(super) fn carrier<N: WorldNum>(
         &self,
-        cyls: &[crate::planes::WorkingCyl],
+        cyls: &[crate::planes::WorkingCyl<N>],
         forward: bool,
         wc: usize,
-    ) -> combinatorics::Carrier {
+    ) -> combinatorics::Carrier<N> {
         match &self.on {
             OnCurve::Segment { wall, sense, .. } => combinatorics::Carrier::Plane {
                 wall: *wall,
@@ -393,11 +395,11 @@ struct ClassSplit {
 ///
 /// **It borrows the split** ([`ClassSplit`]) — pass A made it, in the alias rounds, and every
 /// reader of the class's edges (the cells, the emitter, `frame_audit`) reads that one product.
-struct ClassEdges<'a> {
+struct ClassEdges<'a, N: Num = nacre_exact::Rat> {
     pieces: &'a [Piece],
     /// The cylinder class table the pieces' `cyl` index — where an arc's or a ruling's statement
     /// is read.
-    cyls: &'a [crate::planes::WorkingCyl],
+    cyls: &'a [crate::planes::WorkingCyl<N>],
     circles: &'a [MergedCircle],
     /// The class arranged — the plane every ruling here lies in, and so the one its side was
     /// measured against.
@@ -459,7 +461,7 @@ pub(crate) fn boolean(
     a: Handle<Solid>,
     b: Handle<Solid>,
 ) -> Result<(Vec<Handle<Solid>>, Notes), BoolError> {
-    let PlaneSetup {
+    let PlaneSetup::<nacre_exact::Rat> {
         planes: faces_tab,
         surf_ix,
         inc_a,

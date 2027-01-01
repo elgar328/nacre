@@ -9,7 +9,8 @@
 //! `own_pairs::no_three` refuses it. So a leg is met at its ends alone.
 
 use super::*;
-use crate::planes::Leg;
+use crate::planes::{Leg, WorldNum};
+use nacre_exact::Num;
 use nacre_exact::cylinder_pair::{Frame, Ruling};
 use std::cell::OnceCell;
 
@@ -22,20 +23,20 @@ pub(super) fn passes([from, to]: [usize; 2], e: usize, n: usize, slab: bool) -> 
 }
 
 /// A generator of the cylinder the lines are compared on.
-pub(super) struct Generator {
-    pub(super) at: Option<EventAt>,
+pub(super) struct Generator<N: Num = nacre_exact::Rat> {
+    pub(super) at: Option<EventAt<N>>,
     ruling: OnceCell<Ruling>,
 }
 
-impl Generator {
-    pub(super) fn new(at: Option<EventAt>) -> Generator {
+impl<N: WorldNum> Generator<N> {
+    pub(super) fn new(at: Option<EventAt<N>>) -> Generator<N> {
         Generator {
             at,
             ruling: OnceCell::new(),
         }
     }
 
-    pub(super) fn ruling(&self, frame: &Frame) -> &Ruling {
+    pub(super) fn ruling(&self, frame: &Frame<N>) -> &Ruling {
         self.ruling.get_or_init(|| match &self.at {
             Some(at) => ruling_at(frame, at),
             None => frame.ruling_between(None),
@@ -45,15 +46,15 @@ impl Generator {
 
 /// **Which of two lines of the chart is higher** — the one comparator every order of the chart is
 /// asked of.
-pub(super) struct Heights<'a, 'j> {
-    pub(super) jd: &'a Judge<'j, WorkingPlane>,
-    pub(super) cyl: &'a WorkingCyl,
+pub(super) struct Heights<'a, 'j, N: Num = nacre_exact::Rat> {
+    pub(super) jd: &'a Judge<'j, WorkingPlane<N>>,
+    pub(super) cyl: &'a WorkingCyl<N>,
     pub(super) lines: &'a [Line],
-    pub(super) frame: Frame,
+    pub(super) frame: Frame<N>,
 }
 
-impl Heights<'_, '_> {
-    pub(super) fn leg(&self, l: usize) -> Option<(&LateralCrossing, &Leg)> {
+impl<N: WorldNum> Heights<'_, '_, N> {
+    pub(super) fn leg(&self, l: usize) -> Option<(&LateralCrossing<N>, &Leg)> {
         let Line::Branch {
             crossing,
             piece,
@@ -72,12 +73,12 @@ impl Heights<'_, '_> {
         &self,
         a: usize,
         b: usize,
-        g: &Generator,
+        g: &Generator<N>,
         toward: Toward,
     ) -> Result<Ordering, RejectReason> {
         let stages = RejectReason::CylinderStagesDisagree;
         let world = |c: usize| self.jd.world_rat(c).ok_or(RejectReason::WitnessNotRational);
-        let against = |c: usize, (x, leg): (&LateralCrossing, &Leg), toward| {
+        let against = |c: usize, (x, leg): (&LateralCrossing<N>, &Leg), toward| {
             x.pair
                 .section_beside_branch(&world(c)?, leg.branch.upper, g.ruling(&self.frame), toward)
                 .ok_or(stages)
@@ -137,7 +138,7 @@ impl Heights<'_, '_> {
 }
 
 /// The generator an event is.
-pub(crate) fn ruling_at(frame: &Frame, at: &EventAt) -> Ruling {
+pub(crate) fn ruling_at<N: WorldNum>(frame: &Frame<N>, at: &EventAt<N>) -> Ruling {
     match at {
         EventAt::Node(at) => frame.ruling_of(&at.0.stated_at(&at.1)).0,
         EventAt::Turn(r) => r.clone(),
@@ -146,11 +147,11 @@ pub(crate) fn ruling_at(frame: &Frame, at: &EventAt) -> Ruling {
 
 /// **The generators the crossings make events of**: every end of a leg, and every point of two or more
 /// cylinders on class `k` a plane class has something at.
-pub(super) fn rulings_of(
-    jd: &Judge<'_, WorkingPlane>,
+pub(super) fn rulings_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     k: usize,
-    cyl: &WorkingCyl,
-    frame: &Frame,
+    cyl: &WorkingCyl<N>,
+    frame: &Frame<N>,
 ) -> Vec<Ruling> {
     cyl.crossings
         .iter()

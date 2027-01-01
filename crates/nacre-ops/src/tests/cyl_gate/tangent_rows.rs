@@ -34,7 +34,7 @@ fn the_tangent_wall_states_itself_exactly() {
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let c = (0..setup.geom.len())
         .find(|&k| {
-            jd.world_rat(k).is_some_and(|w| {
+            jd.world_rat(k).is_some_and(|w: [Rat; 4]| {
                 nacre_exact::point_plane_clearance(&w, &o, r2) == nacre_exact::Orient::Zero
             })
         })
@@ -138,7 +138,7 @@ fn half_cylinder_and_box(lo: [f64; 2], hi: [f64; 2]) -> Result<Vec<Tangency>, Bo
         panic!("the half cylinder extrudes")
     };
     let b = crate::fixtures::cuboid(&mut m, [lo[0], lo[1], -0.5], [hi[0], hi[1], 2.5]);
-    crate::arrangement::plane_index_setup(&m, a, b).map(|s| s.tangencies)
+    crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, a, b).map(|s| s.tangencies)
 }
 
 /// Whether the rows make a stretch of the line the verdict reads.
@@ -192,7 +192,7 @@ fn a_u_face_writes_a_row_only_over_the_span_it_crosses() {
             h,
         )
         .solid;
-        crate::arrangement::plane_index_setup(&m, a, b)
+        crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, a, b)
             .expect("the gate passes")
             .tangencies
     };
@@ -226,7 +226,7 @@ fn a_lateral_window_writes_a_row_only_where_the_lateral_is() {
         let mut m = Model::new();
         let boss = crate::fixtures::windowed_boss(&mut m, w, seam);
         let slab = crate::fixtures::cuboid(&mut m, [-2.0, -2.0, z[0]], [1.0, 2.0, z[1]]);
-        crate::arrangement::plane_index_setup(&m, slab, boss)
+        crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, slab, boss)
             .expect("the gate passes")
             .tangencies
     };
@@ -319,7 +319,7 @@ fn an_unread_wall_face_rides_its_tangency_row() {
         // The class `x = 1` by its name: `y = −1` is tangent to the rod's cylinder too.
         let c = (0..setup.geom.len())
             .find(|&k| {
-                jd.world_rat(k).is_some_and(|w| {
+                jd.world_rat(k).is_some_and(|w: [Rat; 4]| {
                     w[0] != z(0)
                         && w[1] == z(0)
                         && w[2] == z(0)
@@ -529,7 +529,7 @@ fn fillet_against_block(
         let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let c = (0..setup.geom.len())
             .find(|&k| {
-                jd.world_rat(k).is_some_and(|w| {
+                jd.world_rat(k).is_some_and(|w: [Rat; 4]| {
                     w[0] != z(0)
                         && w[1] == z(0)
                         && w[2] == z(0)
@@ -772,12 +772,12 @@ fn a_shared_line_gathers_its_rows_halves() {
     let mut m = Model::new();
     let plate = crate::tests::rounded_plate(&mut m, 1, 0);
     let block = crate::fixtures::cuboid(&mut m, [45.0, -20.0, 0.0], [50.0, -10.0, 12.0]);
-    let setup =
-        crate::arrangement::plane_index_setup(&m, plate, block).expect("the gate passes it");
+    let setup = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, plate, block)
+        .expect("the gate passes it");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let t = (0..setup.geom.len())
         .find(|&k| {
-            jd.world_rat(k).is_some_and(|w| {
+            jd.world_rat(k).is_some_and(|w: [Rat; 4]| {
                 w[0] != z(0)
                     && w[1] == z(0)
                     && w[2] == z(0)
@@ -916,7 +916,7 @@ fn a_tangent_point_leaving_rat_is_refused_by_the_gate() {
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let t = (0..setup.geom.len())
         .find(|&k| {
-            jd.world_rat(k).is_some_and(|w| {
+            jd.world_rat(k).is_some_and(|w: [Rat; 4]| {
                 w[0] != z(0)
                     && w[1] == z(0)
                     && w[2] == z(0)
@@ -1036,7 +1036,7 @@ fn a_wall_face_that_could_not_be_read_refuses_by_its_own_row() {
         "{refusals:?}"
     );
     assert_eq!(
-        crate::arrangement::plane_index_setup(&m, rod, slab).err(),
+        crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, rod, slab).err(),
         Some(unread)
     );
 }

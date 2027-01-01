@@ -524,7 +524,7 @@ fn the_seam_realizes_a_pierce_vertex_from_its_definition() {
             1.0,
         )
         .solid;
-        let setup = plane_index_setup(&m, plate, boss).unwrap();
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, plate, boss).unwrap();
         let PlaneSetup {
             planes: faces_tab,
             geom,
@@ -631,7 +631,7 @@ fn every_result_vertex_of_the_arc_population_is_named() {
             1.0,
         )
         .solid;
-        let setup = plane_index_setup(&m, plate, boss).unwrap();
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, plate, boss).unwrap();
         let PlaneSetup {
             planes: faces_tab,
             geom,
@@ -771,7 +771,7 @@ fn a_subdivided_twin_matches_its_neighbour_edge_for_edge() {
             1.0,
         )
         .solid;
-        let setup = plane_index_setup(&m, plate, boss).unwrap();
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, plate, boss).unwrap();
         let PlaneSetup {
             planes: faces_tab,
             geom,
@@ -1194,7 +1194,7 @@ fn the_grouping_joins_across_a_cut_rim() {
             1.0,
         )
         .solid;
-        let setup = plane_index_setup(&m, plate, boss).unwrap();
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, plate, boss).unwrap();
         let PlaneSetup {
             planes: faces_tab,
             geom,

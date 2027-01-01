@@ -189,10 +189,10 @@ fn between<N: Num>(
         c.origin().map(|x| x.stated()),
         c.dir().map(|x| x.stated()),
         c.ref_dir().map(|x| x.stated()),
-        Field::stated(c.squared_radius()),
+        Field::stated(c.r2()),
     )
     .expect("the same cylinder");
-    let side = crate::quad::cylinder_radial_side(&on, &c.origin(), &c.dir(), c.squared_radius());
+    let side = crate::quad::cylinder_radial_side(&on, &c.origin(), &c.dir(), c.r2());
     assert_eq!(side, Orient::Zero, "a ruling of the cylinder");
     if let Some([from, till]) = ends {
         let [past, short, whole] = [(from, &at), (&at, till), (from, till)]

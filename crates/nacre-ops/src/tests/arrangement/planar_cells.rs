@@ -61,7 +61,7 @@ fn a_seated_cap_emits_its_boundary_with_the_right_body_side() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [1.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [1.0, 1.0, 2.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
 
     // The shared class z=1: the class both solids seat a cap on.
@@ -174,7 +174,7 @@ fn the_cap_chord_stops_where_the_on_line_edge_begins() {
         standard,
         notes,
         ..
-    } = plane_index_setup(&m, a2, b2).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a2, b2).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
 
     // The y=1 class: a plane through all-y=1 points that a's reflex face sits on.
@@ -289,7 +289,7 @@ fn a_tangential_on_line_edge_spans_as_transversal_graze_transversal() {
         standard,
         notes,
         ..
-    } = plane_index_setup(&m, a2, b2).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a2, b2).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let wc = (0..planes.len())
         .find(|&c| {
@@ -385,7 +385,7 @@ fn angular_order_around_a_vertex_is_coordinate_free_and_ccw() {
     }])
     .unwrap();
     let a = m.live_solids()[0];
-    let faces_tab = collect_planes(&m, a).unwrap();
+    let faces_tab = collect_planes::<nacre_exact::Rat>(&m, a).unwrap();
     // One prism: no two faces are coplanar, so `plane_ix` is the identity and a face index and
     // its plane id coincide. Built through the real path anyway, so the test cannot drift.
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&faces_tab));
@@ -483,7 +483,7 @@ fn coincident_cap_edges_merge_by_footprint() {
         let mut m = Model::new();
         let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [1.0, 1.0, 1.0]);
         let b = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [1.0, 1.0, 2.0]);
-        let setup = plane_index_setup(&m, a, b).unwrap();
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
         let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
         let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -504,7 +504,7 @@ fn coincident_cap_edges_merge_by_footprint() {
         let mut m = Model::new();
         let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
         let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
-        let setup = plane_index_setup(&m, a, b).unwrap();
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
         let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
         let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -533,7 +533,7 @@ fn split_cuts_the_cross_into_the_right_pieces() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -614,7 +614,7 @@ fn partial_overlap_is_resolved() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [2.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [3.0, 1.0, 1.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -668,7 +668,7 @@ fn a_circle_meeting_a_ruling_at_no_named_point_is_refused() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -770,7 +770,7 @@ fn the_cross_arrangement_has_six_cells() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -892,7 +892,7 @@ fn cell_labels_propagate_and_match_footprints() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -951,7 +951,7 @@ fn a_straddle_drives_the_above_bit_and_seated_wins() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [1.0, 1.0, 2.0]);
     let b = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [1.0, 1.0, 2.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // a passes through z=1 (no seated face); find the class b caps at z=1.
     let wc = (0..setup.geom.len())
@@ -1008,7 +1008,7 @@ fn boolean_keep_and_result_faces_on_the_cross() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 1.0, 0.0], [3.0, 2.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 3.0, 1.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let wc = shared_cap_class(&m, a, b, &setup.surf_ix, &setup.planes, &setup.plane_ix);
     let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -1184,7 +1184,7 @@ fn stacked_fuse_emits_ten_closed_faces() {
         notes,
         cyls,
         ..
-    } = plane_index_setup(&m, a, b).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let trace_in = combinatorics::trace_input(
         &m,
@@ -1363,7 +1363,7 @@ fn tunnel_cut_emits_ten_faces_two_annular() {
         notes,
         cyls,
         ..
-    } = plane_index_setup(&m, a, b).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let trace_in = combinatorics::trace_input(
         &m,
@@ -1468,7 +1468,7 @@ fn u_slab_fuse_emits_a_two_hole_face() {
         notes,
         cyls,
         ..
-    } = plane_index_setup(&m, u, slab).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, u, slab).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let trace_in = combinatorics::trace_input(
         &m,

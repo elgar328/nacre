@@ -6,6 +6,7 @@
 
 use super::*;
 use crate::planes::PieceName;
+use nacre_topo::CylinderRat;
 use nacre_topo::Model;
 use std::f64::consts::TAU;
 

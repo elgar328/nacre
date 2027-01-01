@@ -37,7 +37,8 @@ fn a_straight_ring_of_two_edges_is_refused_and_a_square_is_read() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 0.0], [10.0, 10.0, 10.0]);
     let b = crate::fixtures::cuboid(&mut m, [5.0, 5.0, 5.0], [15.0, 15.0, 15.0]);
-    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
+    let setup = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, a, b)
+        .expect("the gate passes");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let class = |p: [[f64; 3]; 3]| {
         (0..setup.geom.len())
@@ -149,7 +150,8 @@ fn a_segment_meets_a_cap_disk_across_its_chord_or_at_its_tangent_point() {
     ] {
         let mut m = Model::new();
         let block = crate::fixtures::cuboid(&mut m, [x0, -2.0, 1.0], [x1, y1, 3.0]);
-        let rows = crate::planes::collect_planes(&m, block).expect("the block's face table");
+        let rows = crate::planes::collect_planes::<nacre_exact::Rat>(&m, block)
+            .expect("the block's face table");
         let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
         let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
         let jd = crate::planes::test_judge(&planes);
@@ -195,7 +197,8 @@ fn an_arc_leaving_a_line_along_it_lies_on_its_centres_side() {
     let cyls = z_cylinder_table(&[1.0]);
     let mut m = Model::new();
     let block = crate::fixtures::cuboid(&mut m, [-1.0, -2.0, 1.0], [1.0, 2.0, 3.0]);
-    let rows = crate::planes::collect_planes(&m, block).expect("the block's face table");
+    let rows = crate::planes::collect_planes::<nacre_exact::Rat>(&m, block)
+        .expect("the block's face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -298,8 +301,11 @@ fn a_pierce_named_point_is_read_against_a_disk_by_its_name_and_a_polygon_by_its_
             other => panic!("the slab: {other:?}"),
         }
     };
-    let mut rows = crate::planes::collect_planes(&m, ell).expect("the L's face table");
-    rows.extend(crate::planes::collect_planes(&m, slab).expect("the slab's face table"));
+    let mut rows =
+        crate::planes::collect_planes::<nacre_exact::Rat>(&m, ell).expect("the L's face table");
+    rows.extend(
+        crate::planes::collect_planes::<nacre_exact::Rat>(&m, slab).expect("the slab's face table"),
+    );
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -424,7 +430,9 @@ pub(super) fn stated_planes_beside_a_unit_cylinder() -> (
     let tab = crate::fixtures::cuboid(&mut m, [1.0, -2.0, 1.0], [2.0, -1.5, 2.0]);
     let mut rows = Vec::new();
     for s in [wide, narrow, inner, tab] {
-        rows.extend(crate::planes::collect_planes(&m, s).expect("a face table"));
+        rows.extend(
+            crate::planes::collect_planes::<nacre_exact::Rat>(&m, s).expect("a face table"),
+        );
     }
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
@@ -805,7 +813,8 @@ fn a_point_past_the_walks_chart_is_unformed_and_one_on_its_arc_abstains() {
     .expect("the wedge extrudes") else {
         unreachable!()
     };
-    let rows = crate::planes::collect_planes(&m, wedge).expect("the wedge's face table");
+    let rows = crate::planes::collect_planes::<nacre_exact::Rat>(&m, wedge)
+        .expect("the wedge's face table");
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = crate::planes::dense_planes(&rows, &canon);
     let jd = crate::planes::test_judge(&planes);

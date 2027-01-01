@@ -93,7 +93,7 @@ fn a_shared_point_is_on_a_line_that_runs_along_its_cylinders() {
     let mut m = Model::new();
     let a = with(block(3), &[(BoolKind::Cut, rod(0, [4.0, 9.0]))]).build(&mut m);
     let b = with(along(Z, [6.0, 0.0, -9.0], 5.0, 18.0), &[]).build(&mut m);
-    let setup = plane_index_setup(&m, a, b).expect("the gate passes");
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("the gate passes");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let mut along_both = 0;
     for (p, point) in setup.points.iter().enumerate() {

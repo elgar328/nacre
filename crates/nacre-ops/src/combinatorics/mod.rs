@@ -27,9 +27,10 @@
 //! plane table exists, so it takes face indices — hence that predicate's generic `Witness` bound.
 
 pub(crate) use crate::planes::{ArcEnds, ArcSpan, span_about_seam};
-use crate::planes::{ClassIx, WorkingPlane, edge_incidence};
+use crate::planes::{ClassIx, WorkingPlane, WorldNum, edge_incidence};
 use crate::tolerant::Judge;
 use crate::{BoolError, RejectReason, reject};
+use nacre_exact::Num;
 use nacre_store::Handle;
 use nacre_topo::{Edge, Face, Model, Solid, Vertex};
 use std::collections::HashMap;
@@ -158,7 +159,10 @@ impl Said {
     /// the gate passed as silent about the cylinders has no world statement, so it is the gate's
     /// undecidedness ([`Said::Silent`]); otherwise the world holds the classes and the rational
     /// vessel does not ([`Said::Unformed`] — a `Wide` name, an overflow).
-    pub(crate) fn undecided(cyls: &[crate::planes::WorkingCyl], classes: &[usize]) -> Said {
+    pub(crate) fn undecided<N: WorldNum>(
+        cyls: &[crate::planes::WorkingCyl<N>],
+        classes: &[usize],
+    ) -> Said {
         if crate::planes::silent_among(cyls, classes) {
             Said::Silent
         } else {
@@ -192,18 +196,18 @@ impl Said {
 /// whether the class's frame faces up the axis — rather than an index a reader
 /// would have to resolve against a table. That is what keeps [`turn`] from needing one.
 #[derive(Clone, Debug)]
-pub(crate) enum EdgeDir {
+pub(crate) enum EdgeDir<N: Num = nacre_exact::Rat> {
     /// A straight edge: the plane whose meet with `P` carries it, `+1` when travel runs along
     /// `n_P × n_carrier`.
     Line { carrier: usize, sense: i8 },
     /// An arc **at one of its ends**. Boxed: the exact end is a `MeetLine` and a `QuadVal`, an
     /// order of magnitude wider than a line's two words, and every direction on the hot path is a
     /// line.
-    Arc(Box<ArcDir>),
+    Arc(Box<ArcDir<N>>),
     /// A ruling: travel along `±m`, the cylinder's axis — the same at both ends, like a line, but
     /// with no plane-class carrier to name a `(carrier, sense)` pair by. Boxed for the axis
     /// vector's width.
-    Ruling(Box<RulingDir>),
+    Ruling(Box<RulingDir<N>>),
     /// An edge at a point of two cylinders' curve, where the traces of two cylinders and the lines of
     /// other classes meet: its tangent there, and how it bends.
     Germ(Box<GermDir>),
@@ -233,10 +237,10 @@ pub(crate) struct GermDir {
     bend: nacre_exact::NumDef,
 }
 
-impl EdgeDir {
+impl<N: WorldNum> EdgeDir<N> {
     /// The same direction travelled the other way — a ring's arriving edge seen from the node it
     /// arrives at, as a departure: a line's `sense` negated, an arc's `ccw`, a ruling's `up`.
-    pub(crate) fn reversed(&self) -> EdgeDir {
+    pub(crate) fn reversed(&self) -> EdgeDir<N> {
         match self {
             EdgeDir::Line { carrier, sense } => EdgeDir::Line {
                 carrier: *carrier,
@@ -260,7 +264,7 @@ impl EdgeDir {
     }
 }
 
-impl ArcDir {
+impl<N: WorldNum> ArcDir<N> {
     /// `+1` when the arc travels counter-clockwise in the walk's frame — about the class root
     /// face's outward `frame_sign · n_P`, before a result face's `flip`
     /// ([`crate::planes::WorkingPlane::frame_sign`]) — [`crate::planes::arc_ccw_in_frame`] of
@@ -276,13 +280,13 @@ impl ArcDir {
 
 /// The payload of [`EdgeDir::Ruling`] — private fields like [`ArcDir`]'s, for the same reason.
 #[derive(Clone, Debug)]
-pub(crate) struct RulingDir {
+pub(crate) struct RulingDir<N: Num = nacre_exact::Rat> {
     cyl: usize,
     /// Which of the two parallel rulings ([`RulingCarrier::side`]) — read by [`antiparallel`],
     /// where "one carrier" means one line, not one cylinder.
     side: i8,
     /// The axis direction `m`, rational — the one geometric fact [`turn`] needs.
-    axis: [nacre_exact::Rat; 3],
+    axis: [N; 3],
     /// Travel runs along `+m`.
     up: bool,
 }
@@ -290,17 +294,20 @@ pub(crate) struct RulingDir {
 /// The payload of [`EdgeDir::Arc`] — private fields for the same reason the enum has them: every
 /// rule that reads a direction lives in this module.
 #[derive(Clone, Debug)]
-pub(crate) struct ArcDir {
+pub(crate) struct ArcDir<N: Num = nacre_exact::Rat> {
     cyl: usize,
     /// The end this direction is taken at, exactly.
-    at: (nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
+    at: (
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
     /// Where the axis meets `P` — the circle's centre across the axis, the ellipse's on an oblique
     /// section; rational either way, and a point of the axis, which is what the readers use it as.
-    centre: [nacre_exact::Rat; 3],
+    centre: [N; 3],
     /// The cylinder's axis direction — what `ccw` is about, and what the radial at `at` is taken
     /// off ([`nacre_exact::quad::axial_side`]; the travel tangent is
     /// [`nacre_exact::quad::ccw_tangent_side`]'s, [`tangent_travel_agrees`]).
-    axis: [nacre_exact::Rat; 3],
+    axis: [N; 3],
     /// The class's frame faces up the cylinder's axis — [`crate::planes::frame_faces_up_the_axis`]
     /// for this class and cylinder, the fact [`ArcDir::ccw_in_frame`] turns `ccw` into the walk's
     /// frame with.

@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 use nacre_geom::intersect::RingSide;
 /// Whether the point named by plane triple `query` lies inside a connected component — the exact
 /// 3D lift of [`point_in_ring`]. A winding-parity ray whose line `L = a ∩ b` is built from two of
@@ -29,12 +31,12 @@ use nacre_geom::intersect::RingSide;
 /// component. Reading the engine's own boundary vocabulary is what lets the ray count what is
 /// actually there.
 #[derive(Clone, Debug)]
-pub(crate) enum BoundEdges {
+pub(crate) enum BoundEdges<N: Num = nacre_exact::Rat> {
     /// A polygon, its edges carrying their walls (the only shape the ray counts today).
-    Ring(Vec<RingEdge>),
+    Ring(Vec<RingEdge<N>>),
     /// A whole circle, by the cylinder whose surface it rides — a disk face's outer bound, or a
     /// bored face's hole. Boxed for the same reason [`CompSurf::Cylinder`] is.
-    Circle(Box<nacre_topo::CylinderRat>),
+    Circle(Box<nacre_exact::Cylinder<N>>),
     /// A lateral face's **whole** boundary as loops on the cylinder's chart — a band's two rims,
     /// a panel's ring, a chain rim, the holes — outer and holes alike in one list.
     ///
@@ -43,16 +45,16 @@ pub(crate) enum BoundEdges {
     /// `Ring(outer)` + `inner = [the other chain]` by the region walk. What is true for every
     /// shape is the parity: a point of the cylinder is on the face iff the ray up the axis from
     /// it crosses the loops an odd number of times ([`loop_parity`]).
-    Lateral(Vec<LateralLoop>),
+    Lateral(Vec<LateralLoop<N>>),
 }
 
 /// A piece of the curve the face's cylinder shares with another, as the face's cylinder reads
 /// it: a closed one, which is a loop, or one between two named points of the curve, which is a
 /// part of one — the parity counts crossings, and does not ask which parts are one loop.
 #[derive(Clone, Debug)]
-pub(crate) struct PieceLoop {
+pub(crate) struct PieceLoop<N: Num = nacre_exact::Rat> {
     /// The two cylinders, the face's own first.
-    pub(crate) pair: nacre_exact::cylinder_pair::Pair,
+    pub(crate) pair: nacre_exact::cylinder_pair::Pair<N>,
     /// The branches it runs through; none where the axes are parallel.
     pub(crate) branches: Vec<PieceBranch>,
     /// Where they are, the part of a ruling it is. The parity's rays run along the axis, so none
@@ -69,9 +71,9 @@ pub(crate) struct PieceBranch {
     pub(crate) ends: Option<[nacre_exact::cylinder_pair::Ruling; 2]>,
 }
 
-impl PieceLoop {
+impl<N: WorldNum> PieceLoop<N> {
     pub(crate) fn of(
-        crossing: &crate::planes::LateralCrossing,
+        crossing: &crate::planes::LateralCrossing<N>,
         piece: &crate::planes::CrossingPiece,
     ) -> Self {
         PieceLoop {
@@ -105,15 +107,15 @@ impl PieceBranch {
 
 /// One boundary loop of a lateral face on the cylinder's chart `(θ, z)`.
 #[derive(Clone, Debug)]
-pub(crate) enum LateralLoop {
+pub(crate) enum LateralLoop<N: Num = nacre_exact::Rat> {
     /// A whole rim: the plane class whose section it is, a circle or an ellipse —
     /// `draft::Bound::Rim`'s plane.
     Rim(usize),
     /// A ring of arcs (on ⊥ classes) and rulings (on ∥ classes), its corners pierce names.
-    Ring(Vec<RingEdge>),
+    Ring(Vec<RingEdge<N>>),
     /// A piece of the curve shared with another cylinder ([`crate::draft::Bound::Piece`], or a
     /// ring's [`Wall::Piece`]).
-    Piece(Box<PieceLoop>),
+    Piece(Box<PieceLoop<N>>),
 }
 
 /// A component face's surface, as the ray needs it.
@@ -122,19 +124,19 @@ pub(crate) enum LateralLoop {
 /// `origin/dir/radius`, and the producer (`boolean`) is the one holding the class table. The
 /// consumer should not have to look anything up — the same rule `RingEdge` states about walls.
 #[derive(Clone, Debug)]
-pub(crate) enum CompSurf {
+pub(crate) enum CompSurf<N: Num = nacre_exact::Rat> {
     Plane(usize),
     /// Boxed because a `CylinderRat` is four rationals wide and every *planar* face would
     /// otherwise carry that much dead space — and planar faces are nearly all of them.
-    Cylinder(Box<nacre_topo::CylinderRat>),
+    Cylinder(Box<nacre_exact::Cylinder<N>>),
 }
 
 /// One face of a component — its surface, and its boundaries.
 #[derive(Clone, Debug)]
-pub(crate) struct CompFace {
-    pub(crate) surf: CompSurf,
-    pub(crate) outer: BoundEdges,
-    pub(crate) inner: Vec<BoundEdges>,
+pub(crate) struct CompFace<N: Num = nacre_exact::Rat> {
+    pub(crate) surf: CompSurf<N>,
+    pub(crate) outer: BoundEdges<N>,
+    pub(crate) inner: Vec<BoundEdges<N>>,
 }
 
 /// How a ray met one cylindrical face.
@@ -168,9 +170,9 @@ pub(crate) enum CurvedHit {
 /// The answer is where the point is — inside the face, outside it, or **on** its boundary (on the
 /// outer bound, or on a hole's) — and `None` where a bound could not tell. On the outer bound or
 /// outside it the holes are not asked: they cannot change that answer, and asking one can fail.
-pub(super) fn material_of(
-    f: &CompFace,
-    mut ask: impl FnMut(&BoundEdges) -> Result<Option<RingSide>, BoolError>,
+pub(super) fn material_of<N: WorldNum>(
+    f: &CompFace<N>,
+    mut ask: impl FnMut(&BoundEdges<N>) -> Result<Option<RingSide>, BoolError>,
 ) -> Result<Option<RingSide>, BoolError> {
     match ask(&f.outer)? {
         Some(RingSide::Inside) => {}
@@ -211,34 +213,31 @@ pub(super) fn decided(side: Option<RingSide>) -> Option<bool> {
 /// **centre**, which lies on that face, and [`lateral_probes`] a point inside a side face. An *interior* witness — the axis midpoint, say — would
 /// also answer containment, but it is a different kind of point and could be separated from the
 /// boundary by another component's wall.
-pub(crate) enum Probe {
+pub(crate) enum Probe<N: Num = nacre_exact::Rat> {
     Named([usize; 3]),
-    Coord {
-        p: [nacre_exact::Rat; 3],
-        dir: [nacre_exact::Rat; 3],
-    },
-    Root(Box<RootRay>),
+    Coord { p: [N; 3], dir: [N; 3] },
+    Root(Box<RootRay<N>>),
 }
 
 /// A point of a cylinder and the ray it is asked along: the line two rational planes share, from
 /// one of the line's two crossings with the cylinder on. The point has no rational coordinates in
 /// general; its place on the line is one radical.
 #[derive(Clone, Debug)]
-pub(crate) struct RootRay {
-    pub(crate) walls: [[nacre_exact::Rat; 4]; 2],
+pub(crate) struct RootRay<N: Num = nacre_exact::Rat> {
+    pub(crate) walls: [[N; 4]; 2],
     /// The meet of `walls`, and where on it the ray starts.
-    pub(crate) line: nacre_exact::quad::MeetLine,
-    pub(crate) from: nacre_exact::quad::QuadVal,
+    pub(crate) line: nacre_exact::quad::MeetLine<N>,
+    pub(crate) from: nacre_exact::quad::QuadVal<N>,
 }
 
 /// **Is this probe inside the component?** — the one door in front of the roads.
 /// [`Said::In`]/[`Said::Out`] decide; [`Said::Abstain`], [`Said::Unformed`] and [`Said::Silent`]
 /// are this probe's circumstance, and the next probe is their remedy.
-pub(crate) fn probe_in_component(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    probe: &Probe,
-    faces: &[CompFace],
+pub(crate) fn probe_in_component<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    probe: &Probe<N>,
+    faces: &[CompFace<N>],
 ) -> Result<Said, BoolError> {
     match probe {
         Probe::Named(x) => point_in_component(jd, cyls, *x, faces),

@@ -115,7 +115,7 @@ fn rotated_result_witness_predicates_are_invariant() {
     let b = cuboid(&mut m, [1.0; 3], [3.0; 3]);
     let r = boolean_one(&mut m, BoolKind::Cut, a, b).unwrap();
     let table = |m: &Model, s: Handle<Solid>| {
-        let f = collect_planes(m, s).unwrap();
+        let f = collect_planes::<nacre_exact::Rat>(m, s).unwrap();
         let c = plane_classes(&crate::planes::test_judge(&f));
         dense_planes(&f, &c).0
     };

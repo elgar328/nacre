@@ -1,5 +1,7 @@
 use super::*;
 use crate::combinatorics::RingRead;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 use nacre_geom::intersect::RingSide;
 /// **What the tangency verdict needs, carried as one parameter** — the operation (the only thing
 /// that decides `keep`), the stretches of tangent lines the gate's rows make
@@ -7,20 +9,20 @@ use nacre_geom::intersect::RingSide;
 /// without a tangency, which is almost all of
 /// them.
 #[derive(Clone, Copy)]
-pub(crate) struct Tangencies<'a> {
+pub(crate) struct Tangencies<'a, N: Num = nacre_exact::Rat> {
     pub(crate) kind: BoolKind,
-    pub(crate) stretches: &'a [TangentStretch],
+    pub(crate) stretches: &'a [TangentStretch<N>],
     /// The stretches two cylinders touch along where the result is the regions beyond the two
     /// surfaces alone, each side face running on ([`Pinch::LensAndFar`]). Known once the charts are
     /// walked, so empty before.
     pub(crate) sides: &'a [PieceName],
 }
 
-impl<'a> Tangencies<'a> {
+impl<'a, N: WorldNum> Tangencies<'a, N> {
     /// **The stretches along which the material falls apart under this operation, with how** — the
     /// one reading of a stretch under `kind`, which the arrangement asks to know where to draw a
     /// parting line (`WorkingCyl::parting`) and the verdict asks to judge ([`tangency_reject`]).
-    pub(crate) fn pinches(&self) -> impl Iterator<Item = (&'a TangentStretch, Pinch)> {
+    pub(crate) fn pinches(&self) -> impl Iterator<Item = (&'a TangentStretch<N>, Pinch)> {
         let kind = self.kind;
         self.stretches
             .iter()
@@ -57,11 +59,11 @@ impl<'a> Tangencies<'a> {
 /// and a lateral of two solids: two apiece, each half-face of one solid is across the line's other
 /// kind from one of the other's.
 #[derive(Clone, Debug)]
-pub(crate) struct TangentStretch {
+pub(crate) struct TangentStretch<N: Num = nacre_exact::Rat> {
     pub(crate) wall: usize,
     pub(crate) cyl: usize,
     /// Closed, in the axis parameter.
-    pub(crate) span: [nacre_exact::QuadVal; 2],
+    pub(crate) span: [nacre_exact::QuadVal<N>; 2],
     /// The regions round the line and who fills each, `(in_a, in_b)`: the wedge between the
     /// lateral and the plane on the line's `+τ` side ([`crate::planes::TangentReading::wall`]),
     /// the lens inside the cylinder, the wedge on the `−τ` side, the far side of the plane.
@@ -75,21 +77,21 @@ pub(crate) struct TangentStretch {
 /// Nothing is dropped for being unread: a row the gate could not read refuses the boolean before
 /// this, a width refuses here, and four half-faces that are no two valid solids' star are
 /// [`RejectReason::CylinderGateUndecided`].
-pub(crate) fn tangent_stretches(
-    rows: &[crate::planes::Tangency],
-) -> Result<Vec<TangentStretch>, BoolError> {
+pub(crate) fn tangent_stretches<N: WorldNum>(
+    rows: &[crate::planes::Tangency<N>],
+) -> Result<Vec<TangentStretch<N>>, BoolError> {
     use crate::draft::{LineStar, Spoke};
     use core::cmp::Ordering;
-    let mut out: Vec<TangentStretch> = Vec::new();
+    let mut out: Vec<TangentStretch<N>> = Vec::new();
     for (i, t) in rows.iter().enumerate() {
-        let of_line = |r: &&crate::planes::Tangency| r.wall == t.wall && r.cyl == t.cyl;
+        let of_line = |r: &&crate::planes::Tangency<N>| r.wall == t.wall && r.cyl == t.cyl;
         if rows[..i].iter().any(|r| of_line(&r)) {
             continue;
         }
         let fail = |r| crate::reject_at(r, crate::RejectWhere::Point(t.reading.witness));
         let width = || fail(RejectReason::WitnessNotRational);
         // Counter-clockwise from the wall's `+τ` half, the lens side up.
-        let mut halves: Vec<(usize, [nacre_exact::QuadVal; 2], Spoke)> = Vec::new();
+        let mut halves: Vec<(usize, [nacre_exact::QuadVal<N>; 2], Spoke)> = Vec::new();
         for r in rows.iter().filter(of_line) {
             let lens = r.reading.lens_in_wall_solid;
             let boss = r.cyl_orient > 0;
@@ -104,10 +106,10 @@ pub(crate) fn tangent_stretches(
                     solid,
                     material_ccw,
                 };
-                halves.extend(pieces.iter().map(|p| (at, *p, spoke)));
+                halves.extend(pieces.iter().map(|p| (at, p.clone(), spoke)));
             }
         }
-        let mut cuts: Vec<nacre_exact::QuadVal> = Vec::new();
+        let mut cuts: Vec<nacre_exact::QuadVal<N>> = Vec::new();
         for x in halves.iter().flat_map(|(_, p, _)| p) {
             let mut at = Some(cuts.len());
             for (i, c) in cuts.iter().enumerate() {
@@ -118,7 +120,7 @@ pub(crate) fn tangent_stretches(
                 }
             }
             if let Some(at) = at {
-                cuts.insert(at, *x);
+                cuts.insert(at, x.clone());
             }
         }
         for w in cuts.windows(2) {
@@ -142,7 +144,7 @@ pub(crate) fn tangent_stretches(
                 [crate::planes::SolidSide::A, crate::planes::SolidSide::B]
                     .into_iter()
                     .all(|solid| {
-                        let over = |pieces: &[[nacre_exact::QuadVal; 2]]| {
+                        let over = |pieces: &[[nacre_exact::QuadVal<N>; 2]]| {
                             pieces.iter().any(|p| {
                                 p[0].cmp_value(&w[0]).is_some_and(Ordering::is_le)
                                     && w[1].cmp_value(&p[1]).is_some_and(Ordering::is_le)
@@ -162,7 +164,7 @@ pub(crate) fn tangent_stretches(
             out.push(TangentStretch {
                 wall: t.wall,
                 cyl: t.cyl,
-                span: [w[0], w[1]],
+                span: [w[0].clone(), w[1].clone()],
                 sectors,
             });
         }
@@ -236,11 +238,11 @@ pub(crate) fn pinch(kind: BoolKind, sectors: &[(bool, bool); 4]) -> Option<Pinch
 /// side faces where the wedges are kept alone — the line is then an edge over the whole stretch, and
 /// the shell guard counts its uses — and name the stretches of the other shape
 /// ([`Tangencies::sides`]), which have no edge either and are asked the same question.
-pub(super) fn tangency_reject(
-    tg: &Tangencies<'_>,
+pub(super) fn tangency_reject<N: WorldNum>(
+    tg: &Tangencies<'_, N>,
     group_of: &[usize],
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
 ) -> Result<(), BoolError> {
     let touch = RejectReason::SelfTouchingResult;
@@ -262,7 +264,7 @@ pub(super) fn tangency_reject(
         if one_body(jd, cyls, faces, group_of, classes, || {
             SidesPoint::of(cyls, name)
         })? {
-            return Err(refused_at(SidesPoint::of(cyls, name), touch));
+            return Err(refused_at::<N>(SidesPoint::of(cyls, name), touch));
         }
     }
     Ok(())
@@ -270,57 +272,57 @@ pub(super) fn tangency_reject(
 
 /// **A point inside a stretch two faces touch along** — asked which faces of the two surfaces lie on
 /// the stretch, and the witness of the refusals there.
-trait TouchPoint {
+trait TouchPoint<N: Num = nacre_exact::Rat> {
     fn refuse(&self, reason: RejectReason) -> BoolError;
 
     /// Does the face, one of the two surfaces', hold the point inside it?
     fn in_face(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         lf: &LocalFace,
     ) -> Result<bool, BoolError>;
 }
 
 /// The refusal `reason`, at the point where there is one.
-fn refused_at(at: Option<impl TouchPoint>, reason: RejectReason) -> BoolError {
+fn refused_at<N: WorldNum>(at: Option<impl TouchPoint<N>>, reason: RejectReason) -> BoolError {
     at.map_or_else(|| reject(reason), |at| at.refuse(reason))
 }
 
 /// A rational point inside a stretch of a wall's tangent line. `None` where it does not fit `Rat`.
-struct StretchPoint {
+struct StretchPoint<N: Num = nacre_exact::Rat> {
     /// The line's point at axis parameter `0`.
-    foot: [nacre_exact::Rat; 3],
-    height: nacre_exact::Rat,
-    at: [nacre_exact::Rat; 3],
+    foot: [N; 3],
+    height: N,
+    at: [N; 3],
 }
 
-impl StretchPoint {
+impl<N: WorldNum> StretchPoint<N> {
     fn of(
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
-        t: &TangentStretch,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
+        t: &TangentStretch<N>,
     ) -> Option<Self> {
         let def = &cyls[t.cyl].def;
         let foot = crate::planes::tangent_point(&jd.world_rat(t.wall)?, def)?;
         let [lo, hi] = t.span.each_ref().map(nacre_exact::NumDef::from);
-        let height = nacre_exact::NumDef::rational_between(&lo, &hi)?;
-        let step = nacre_exact::vec_scale_rat(&def.dir(), height)?;
-        let at = nacre_exact::vec_add_rat(&foot, &step)?;
+        let height = N::of_rat(nacre_exact::NumDef::rational_between(&lo, &hi)?);
+        let step = nacre_exact::vec_scale(&def.dir(), &height)?;
+        let at = nacre_exact::vec_add(&foot, &step)?;
         Some(Self { foot, height, at })
     }
 }
 
-impl TouchPoint for StretchPoint {
+impl<N: WorldNum> TouchPoint<N> for StretchPoint<N> {
     fn refuse(&self, reason: RejectReason) -> BoolError {
-        let at = Point3::from_array(self.at.map(|x| x.to_f64()));
+        let at = Point3::from_array(self.at.clone().map(|x| x.to_f64()));
         crate::reject_at(reason, crate::RejectWhere::Point(at))
     }
 
     fn in_face(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         lf: &LocalFace,
     ) -> Result<bool, BoolError> {
         use combinatorics::{BoundEdges, Said};
@@ -339,8 +341,14 @@ impl TouchPoint for StretchPoint {
             }
             (ClassIx::Cyl(k), BoundEdges::Lateral(loops)) => {
                 let def = &cyls[k].def;
-                match combinatorics::ruling_point_side(jd, def, loops, &self.foot, self.height)
-                    .map_err(|r| self.refuse(r))?
+                match combinatorics::ruling_point_side(
+                    jd,
+                    def,
+                    loops,
+                    &self.foot,
+                    self.height.clone(),
+                )
+                .map_err(|r| self.refuse(r))?
                 {
                     RingSide::Inside => Ok(true),
                     RingSide::Outside => Ok(false),
@@ -357,7 +365,7 @@ impl TouchPoint for StretchPoint {
 struct SidesPoint([nacre_exact::NumDef; 3]);
 
 impl SidesPoint {
-    fn of(cyls: &[crate::planes::WorkingCyl], name: PieceName) -> Option<Self> {
+    fn of<N: WorldNum>(cyls: &[crate::planes::WorkingCyl<N>], name: PieceName) -> Option<Self> {
         let [low, _] = name.cyls();
         let (_, piece) = cyls[low].piece_named(name)?;
         let up = piece.run.upright()?;
@@ -368,7 +376,7 @@ impl SidesPoint {
     }
 }
 
-impl TouchPoint for SidesPoint {
+impl<N: WorldNum> TouchPoint<N> for SidesPoint {
     fn refuse(&self, reason: RejectReason) -> BoolError {
         match self.0.each_ref().map(nacre_exact::NumDef::nearest_f64) {
             [Some(x), Some(y), Some(z)] => {
@@ -381,24 +389,29 @@ impl TouchPoint for SidesPoint {
 
     fn in_face(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         lf: &LocalFace,
     ) -> Result<bool, BoolError> {
         use combinatorics::{BoundEdges, Said, StatedPoint};
         let cf = super::grouping::comp_face(jd, cyls, lf)?;
         let (ClassIx::Cyl(k), BoundEdges::Lateral(loops)) = (lf.surf, &cf.outer) else {
-            return Err(self.refuse(RejectReason::CylinderStagesDisagree));
+            return Err(TouchPoint::<N>::refuse(
+                self,
+                RejectReason::CylinderStagesDisagree,
+            ));
         };
         let def = &cyls[k].def;
         let frame = nacre_exact::cylinder_pair::Frame::new(def);
         let at = StatedPoint::new(def, &frame, &self.0);
-        match combinatorics::loop_parity(jd, def, loops, &at).map_err(|r| self.refuse(r))? {
+        match combinatorics::loop_parity(jd, def, loops, &at)
+            .map_err(|r| TouchPoint::<N>::refuse(self, r))?
+        {
             RingSide::Inside => Ok(true),
             RingSide::Outside => Ok(false),
             // A bound that comes to the line inside the stretch is a third surface's, and the pair rule
             // refuses it before: a net over that.
-            RingSide::OnBoundary => Err(self.refuse(Said::Abstain.reason())),
+            RingSide::OnBoundary => Err(TouchPoint::<N>::refuse(self, Said::Abstain.reason())),
         }
     }
 }
@@ -411,9 +424,9 @@ impl TouchPoint for SidesPoint {
 /// bodies, some of them shared: only then is the point made and asked of the faces, since where it
 /// cannot be made the answer may not need it. A face that cannot be
 /// read stays a candidate, and refuses by its own name where the answer hangs on it.
-fn one_body<P: TouchPoint>(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn one_body<P: TouchPoint<N>, N: Num>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
     group_of: &[usize],
     classes: [ClassIx; 2],
@@ -469,15 +482,15 @@ fn one_body<P: TouchPoint>(
 /// chart gives the same end (`tangent_ends`). Read off the result, after the cleaning pass, not off
 /// what the arrangement drew: a knife the wall's class carried is no edge of its faces where it ends
 /// inside one.
-fn line_is_an_edge(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn line_is_an_edge<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
-    t: &TangentStretch,
+    t: &TangentStretch<N>,
 ) -> Result<bool, BoolError> {
     let def = &cyls[t.cyl].def;
     let height = |n| combinatorics::axis_param_on_cylinder(jd, cyls, n, def);
-    let mut spans: Vec<[crate::planes::AxisParam; 2]> = Vec::new();
+    let mut spans: Vec<[crate::planes::AxisParam<N>; 2]> = Vec::new();
     let mut unread = false;
     for [a, b] in edges_on_line(faces, t.wall, t.cyl) {
         let ends = height(a).zip(height(b));
@@ -487,7 +500,7 @@ fn line_is_an_edge(
             None => unread = true,
         }
     }
-    match crate::planes::pieces_cover(spans, &[t.span]) {
+    match crate::planes::pieces_cover(spans, std::slice::from_ref(&t.span)) {
         Some(true) => Ok(true),
         Some(false) if !unread => Ok(false),
         _ => {
@@ -535,16 +548,16 @@ fn edges_on_line(faces: &[LocalFace], wall: usize, cyl: usize) -> Vec<[NodeId; 2
 /// this function rather than of where the rejects happen to sit. [`reconstruct`](fn@reconstruct)
 /// does the work and never touches the live set.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn assemble_fuse_cut(
+pub(crate) fn assemble_fuse_cut<N: WorldNum>(
     model: &mut Model,
     a: Handle<Solid>,
     b: Handle<Solid>,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     seam: &[SeamVertex],
     faces: &[LocalFace],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     rims: &crate::draft::HeldRims,
-    tangencies: Tangencies<'_>,
+    tangencies: Tangencies<'_, N>,
     memo: &mut crate::realize::PlaneMemo,
 ) -> Result<Vec<Handle<Solid>>, BoolError> {
     let out = reconstruct(model, jd, seam, faces, cyls, rims, tangencies, memo)?;
@@ -625,9 +638,9 @@ pub(crate) fn assemble_fuse_cut(
 /// unasked. Two bodies touching there are two groups and are not asked; an edge of a lateral's own
 /// rings bounds it and is not asked either — the line a lateral's own slit cut is such an edge, used
 /// four times, and the edge-use guard names that shape (`closed_shell_reject`).
-pub(super) fn self_touch_reject(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn self_touch_reject<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     pt: &NodeReach,
     groups: &[Vec<usize>],
     by_comp_lf: &[Vec<&LocalFace>],
@@ -748,7 +761,7 @@ pub(super) fn self_touch_reject(
         // perf folds: 932k distinct (node, plane) pairs of 1.33M asks; a table of implicit points,
         // to share a turned class's Cramer parts, cost more in hashing than it saved).
         let side = |n: NodeId, q: usize| node_side(jd, cyls, n, q);
-        let mut read: HashMap<usize, combinatorics::CompFace> = HashMap::new();
+        let mut read: HashMap<usize, combinatorics::CompFace<N>> = HashMap::new();
         'edges: for (key, own) in &owners {
             // An arc lies in a plane face only on its own circle's plane, where the face would
             // overlap the arc's own face in area — the coplanar merge's case, not a line contact.
@@ -959,7 +972,7 @@ pub(super) fn self_touch_reject(
         nodes.sort_unstable();
         nodes.dedup();
         for &(k, lf) in &laterals {
-            let mut cf: Option<Result<combinatorics::CompFace, BoolError>> = None;
+            let mut cf: Option<Result<combinatorics::CompFace<N>, BoolError>> = None;
             let (mut bl, mut bh) = ([f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
             let mut grow = |plane: usize, cyl: usize| {
                 let (cl, ch) = crate::planes::box_reach(cyls.get(cyl).and_then(|c| {
@@ -1125,7 +1138,10 @@ pub(super) fn self_touch_reject(
 
 /// The witness a refusal names at a point of two cylinders' curve no table of the result's nodes
 /// holds: its exact place, each coordinate the nearest `f64`.
-fn named_witness(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Option<crate::RejectWhere> {
+fn named_witness<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    n: NodeId,
+) -> Option<crate::RejectWhere> {
     let [x, y, z] = combinatorics::pair_point_at(jd, n)?;
     let at = [x.nearest_f64()?, y.nearest_f64()?, z.nearest_f64()?];
     Some(crate::RejectWhere::Point(Point3::from_array(at)))
@@ -1136,9 +1152,9 @@ fn named_witness(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Option<crate::Rejec
 /// refused by ([`combinatorics::undecided_reason`]), over the classes that reading read — the planes
 /// of the nodes' names and the ones asked of them. A face's reading names its own failure
 /// ([`combinatorics::RingRead::Cannot`]).
-fn unread(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn unread<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     nodes: &[NodeId],
     planes: &[usize],
 ) -> BoolError {
@@ -1155,9 +1171,9 @@ fn unread(
     clippy::disallowed_methods,
     reason = "a point question: where a result node lies against a face's plane"
 )]
-pub(super) fn node_side(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn node_side<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
     q: usize,
 ) -> Option<i8> {

@@ -67,7 +67,7 @@ fn a_planes_narrow_world_coefficients_fail_by_their_cause() {
     let one = Rat::from_int(1);
     let mut rows: Vec<(&str, Answer, Answer)> = Vec::new();
     let mut read = |m: &Model, label: &'static str, h: Handle<Surface>, want| {
-        let got = world_narrow(m, h).map(|c| {
+        let got = world_narrow::<nacre_exact::Rat>(m, h).map(|c| {
             assert_eq!(
                 Some(&c),
                 m.world_plane_name(h).as_ref().ok().and_then(|n| n.narrow()),
@@ -399,7 +399,12 @@ fn faces_on(m: &Model, solid: Handle<nacre_topo::Solid>, coeffs: &[Rat; 4]) -> V
     std::iter::once(&s.outer)
         .chain(s.cavities.iter())
         .flat_map(|&sh| m.shell(sh).faces.iter().copied())
-        .filter(|&fh| world_narrow(m, m.face(fh).surface).ok().as_ref() == Some(coeffs))
+        .filter(|&fh| {
+            world_narrow::<nacre_exact::Rat>(m, m.face(fh).surface)
+                .ok()
+                .as_ref()
+                == Some(coeffs)
+        })
         .collect()
 }
 
@@ -421,8 +426,9 @@ fn a_corner_no_exact_spelling_names_is_read_on_its_box() {
     for &fh in &faces {
         let face = m.face(fh);
         for he in &face.outer.half_edges {
-            let c = corner_of(&PaidVertices::default(), &m, face, &face.outer, he)
-                .expect("every corner of the face is read");
+            let c =
+                corner_of::<nacre_exact::Rat>(&PaidVertices::default(), &m, face, &face.outer, he)
+                    .expect("every corner of the face is read");
             assert!(c.on_plane(&wall), "the corner is shown on its face's plane");
             match c {
                 Corner::Bounded { cause, .. } => {
@@ -469,7 +475,10 @@ fn a_corner_past_the_cheap_roads_cost_is_read_on_the_box_its_paid_realization_pr
             let face = m.face(fh);
             for he in &face.outer.half_edges {
                 let v = m.he_start(*he);
-                if matches!(exact_start(m, v), Err(CornerFail::Shape)) {
+                if matches!(
+                    exact_start::<nacre_exact::Rat>(m, v),
+                    Err(CornerFail::Shape)
+                ) {
                     out.push((
                         *m.vertex_cache(v),
                         corner_of(paid, m, face, &face.outer, he),
@@ -687,7 +696,10 @@ fn a_vertex_states_the_point_it_stands_at() {
                     Vertex::CylinderPair { .. } => 2,
                     other => panic!("no such corner here: {other:?}"),
                 }] += 1;
-                let (at, stands) = (point_of(&m, v).expect("stated"), m.vertex_point(v));
+                let (at, stands) = (
+                    point_of::<nacre_exact::Rat>(&m, v).expect("stated"),
+                    m.vertex_point(v),
+                );
                 let at = Point3::from_array(at.map(|x| x.nearest_f64().expect("a figure")));
                 assert!(
                     (at - stands).norm() < 1e-12,

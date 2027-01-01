@@ -5,7 +5,7 @@ use super::*;
 /// rational by construction rather than lifted from f64 coefficients. `None` on `i128` overflow.
 #[doc(hidden)]
 pub fn plane_from_point_normal(n: [Rat; 3], point: [Rat; 3]) -> Option<[Rat; 4]> {
-    canonical_plane_coeffs(plane_coeffs_at_rat(&n, &point)?)
+    scalar::plane_through(&n, &point)
 }
 
 /// The plane with normal `n` through `p` as stated — `scalar::plane_coeffs_at` over [`Rat`]: its

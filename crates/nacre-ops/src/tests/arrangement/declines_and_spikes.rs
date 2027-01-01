@@ -10,7 +10,7 @@ fn axis_aligned_cubes_decline_nothing() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [1.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [0.0, 0.0, 1.0], [1.0, 1.0, 2.0]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     for wc in 0..setup.geom.len() {
         let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);
@@ -72,7 +72,7 @@ fn direction_families_partition_the_walls() {
             // The audit needs the *same* judging context the boolean uses, and the walls of each
             // class as the tracer finds them — so it re-runs the setup and the trace, then checks
             // the partition the collector would build.
-            let setup = plane_index_setup(&m, acc, fin).expect("setup");
+            let setup = plane_index_setup::<nacre_exact::Rat>(&m, acc, fin).expect("setup");
             let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
             let trace_in = combinatorics::trace_input(
                 &m,
@@ -359,7 +359,7 @@ fn measure_spike_cull_potential() {
 
 fn count_cull(m: &Model, a: Handle<Solid>, b: Handle<Solid>) -> Counts {
     let mut c = Counts::default();
-    let Ok(setup) = plane_index_setup(m, a, b) else {
+    let Ok(setup) = plane_index_setup::<nacre_exact::Rat>(m, a, b) else {
         return c;
     };
     let PlaneSetup {

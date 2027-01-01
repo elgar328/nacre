@@ -201,7 +201,8 @@ fn a_loop_whose_points_do_not_all_turn_still_faces_the_right_way() {
         .expect("the pad")
         .solid();
 
-    let faces = collect_planes(&m, solid).expect("the planes of a padded block");
+    let faces =
+        collect_planes::<nacre_exact::Rat>(&m, solid).expect("the planes of a padded block");
     // The population has to be present, or this asserts over nothing.
     let straight = faces
         .iter()
@@ -321,8 +322,8 @@ fn plane_classes_merge_only_what_interning_merged() {
         ("corner caches", crate::tests::rounded_corner_walls()),
     ] {
         for (x, y) in [(b, c), (c, b)] {
-            let mut faces = collect_planes(&m, x).unwrap();
-            faces.extend(collect_planes(&m, y).unwrap());
+            let mut faces = collect_planes::<nacre_exact::Rat>(&m, x).unwrap();
+            faces.extend(collect_planes::<nacre_exact::Rat>(&m, y).unwrap());
             let surfaces: std::collections::HashSet<_> =
                 faces.iter().map(|f| f.plane().surf).collect();
             assert!(
@@ -363,8 +364,8 @@ fn a_faces_facing_reads_no_plane_cache() {
     let a = crate::transform::transform(&mut m, a, &turn(30)).expect("a turn");
     let b = crate::transform::transform(&mut m, b, &turn(10)).expect("a turn");
     let b = crate::transform::transform(&mut m, b, &turn(20)).expect("a turn");
-    let mut faces = collect_planes(&m, a).expect("a's faces");
-    faces.extend(collect_planes(&m, b).expect("b's faces"));
+    let mut faces = collect_planes::<nacre_exact::Rat>(&m, a).expect("a's faces");
+    faces.extend(collect_planes::<nacre_exact::Rat>(&m, b).expect("b's faces"));
     let canon = plane_classes(&test_judge(&faces));
     let (mut planes, plane_ix, _) = dense_planes(&faces, &canon);
     let rows: Vec<(usize, usize)> = (0..faces.len())
@@ -448,8 +449,8 @@ fn a_proved_side_is_the_judges_side() {
         &Isometry::translation([Rat::from_int(10), Rat::from_int(10), Rat::from_int(0)]),
     )
     .unwrap();
-    let setup =
-        crate::arrangement::plane_index_setup(&m, cube, moved).expect("no cylinder, no gate");
+    let setup = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, cube, moved)
+        .expect("no cylinder, no gate");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // The cube's planes by their world names: `x = k`, `y = k`, `z = k` for k ∈ {0, 1}.
     let class_at = |axis: usize, k: i128| {

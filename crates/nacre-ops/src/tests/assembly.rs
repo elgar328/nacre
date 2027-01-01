@@ -843,7 +843,8 @@ fn a_wedge_on_a_line_of_touch_has_a_face_of_each_cylinder() {
         crate::fixtures::cylinder(&mut m, foot, up, 1.0, 2.0).solid
     };
     let (a, b) = (rod(-1.0), rod(1.0));
-    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the setup");
+    let setup =
+        crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("the setup");
     let [touch] = &setup.cyls[0].crossings[0].pieces[..] else {
         panic!("one stretch")
     };

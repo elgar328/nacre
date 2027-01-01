@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// Face `f`'s outer-loop vertices as three-plane triples: `f`'s own plane, and the
 /// neighbouring planes of the two edges meeting there.
 ///
@@ -8,14 +9,14 @@ use super::*;
 /// other: by its definition when a cylinder made it, else by its incident faces' classes —
 /// refused when fewer than three of them, or three sharing a line, meet it.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn face_vertex_triples(
+pub(crate) fn face_vertex_triples<N: WorldNum>(
     model: &Model,
     f: Handle<Face>,
     p: usize,
     inc: &EdgeFaces,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     plane_ix: &[ClassIx],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
 ) -> Result<LoopRing, BoolError> {
     loop_triples(
         model,
@@ -34,14 +35,14 @@ pub(crate) fn face_vertex_triples(
 /// one class, where corners split a rim; or a chain of arcs and rulings) and its holes, one that
 /// does not by its outer loop and its holes — so no loop is cut or joined to be read.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn lateral_cycles(
+pub(crate) fn lateral_cycles<N: WorldNum>(
     model: &Model,
     f: Handle<Face>,
     p: usize,
     inc: &EdgeFaces,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     plane_ix: &[ClassIx],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
 ) -> Result<Vec<LoopRing>, BoolError> {
     let face = model.face(f);
     std::iter::once(&face.outer)
@@ -147,14 +148,14 @@ pub(crate) struct TraceInput {
 /// what keeps the table's index space the `planes` one — a face missing from `surf_ix` cannot
 /// happen, since `surf_ix` was built from the same two solids.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn trace_input(
+pub(crate) fn trace_input<N: WorldNum>(
     model: &Model,
     operands: [(Handle<Solid>, &EdgeFaces); 2],
     surf_ix: &HashMap<Handle<Face>, usize>,
     n_faces: usize,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     plane_ix: &[ClassIx],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
 ) -> TraceInput {
     let _ = n_faces;
     let mut faces = [Vec::new(), Vec::new()];
@@ -203,14 +204,14 @@ pub(crate) fn trace_input(
 /// keeps its stored direction: clockwise about `f`'s outward normal, which is what makes it a
 /// hole.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn hole_rings(
+pub(crate) fn hole_rings<N: WorldNum>(
     model: &Model,
     f: Handle<Face>,
     p: usize,
     inc: &EdgeFaces,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     plane_ix: &[ClassIx],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
 ) -> Result<Vec<LoopRing>, BoolError> {
     model
         .face(f)
@@ -244,14 +245,14 @@ pub(crate) fn hole_rings(
 /// The straight-through case is the one place a three-class corner is asked about
 /// independence ([`Judge::plane_pair_dir_sign`]).
 #[allow(clippy::too_many_arguments)]
-fn loop_triples(
+fn loop_triples<N: WorldNum>(
     model: &Model,
     hes: &[nacre_topo::HalfEdge],
     p: usize,
     inc: &EdgeFaces,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     plane_ix: &[ClassIx],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
 ) -> Result<LoopRing, BoolError> {
     let edge = |he: &nacre_topo::HalfEdge| -> Result<([Handle<Vertex>; 2], [usize; 2]), BoolError> {
         inc.get(&he.edge)
@@ -505,9 +506,9 @@ fn incident_plane_classes(
 ///
 /// Not `direction::arc_side`, which is the *turn* of an arc against a segment in the face's own
 /// plane (the winding walk's question, in the stored frame); this is a half-space of `q`.
-pub(crate) fn arc_departure(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn arc_departure<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     node: NodeId,
     p: usize,
     q: usize,
@@ -554,17 +555,17 @@ pub(crate) fn arc_departure(
 /// overflows, or when the tangent reads zero with the centre on `q` (a plane through the centre
 /// crosses the section, it does not touch it — a contradiction, refused rather than guessed). The
 /// side is in `q`'s own sense, the sign of its equation.
-pub(crate) fn arc_leaving_side(
-    p: Option<&[nacre_exact::Rat; 4]>,
-    q: &[nacre_exact::Rat; 4],
-    def: &nacre_topo::CylinderRat,
-    at: (&nacre_exact::quad::MeetLine, &nacre_exact::QuadVal),
+pub(crate) fn arc_leaving_side<N: WorldNum>(
+    p: Option<&[N; 4]>,
+    q: &[N; 4],
+    def: &nacre_exact::Cylinder<N>,
+    at: (&nacre_exact::quad::MeetLine<N>, &nacre_exact::QuadVal<N>),
     ccw: bool,
 ) -> Option<(i8, bool)> {
-    let np = p.map_or_else(|| def.dir(), |w| [w[0], w[1], w[2]]);
+    let np = p.map_or_else(|| def.dir(), |w| [w[0].clone(), w[1].clone(), w[2].clone()]);
     let ts = nacre_exact::quad::ccw_tangent_side(
         &np,
-        &[q[0], q[1], q[2]],
+        &[q[0].clone(), q[1].clone(), q[2].clone()],
         &def.origin(),
         &def.dir(),
         at,
@@ -573,7 +574,7 @@ pub(crate) fn arc_leaving_side(
         return Some((if ccw { ts } else { -ts }, false));
     }
     let centre = nacre_exact::axis_plane_meet(p?, &def.origin(), &def.dir())?;
-    match nacre_exact::plane_side_rat(q, &centre) {
+    match nacre_exact::point_side(q, &centre) {
         nacre_exact::Orient::Zero => None,
         o => Some((o.signum(), true)),
     }
@@ -613,10 +614,10 @@ pub(crate) fn arc_leaving_side(
 /// *exactly* — which is why the pierce name comes in: [`pierce_meet`] realizes it as the `(line, s)`
 /// that function takes. A ruling with an end on another cylinder is read off that end's coordinates; one
 /// whose end is neither has no such point and is refused rather than guessed.
-fn curved_wall(
+fn curved_wall<N: WorldNum>(
     model: &Model,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     he: &nacre_topo::HalfEdge,
     cyl: usize,
     near: usize,
@@ -645,7 +646,7 @@ fn curved_wall(
             let def = cyls.get(cyl).ok_or_else(curved)?.def.clone();
             let edge = model.edge(he.edge);
             // The plane of the end's name that places it along the generator.
-            let section = |v: Handle<Vertex>| -> Option<[nacre_exact::Rat; 4]> {
+            let section = |v: Handle<Vertex>| -> Option<[N; 4]> {
                 let nacre_topo::Vertex::Pierce { planes, .. } = *model.vertex(v) else {
                     return None;
                 };

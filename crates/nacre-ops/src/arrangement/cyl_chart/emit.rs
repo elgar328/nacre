@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// **The lateral faces of every cylinder class, emitted from the chart** — the regions road
 /// ([`regions::regions`], [`regions::faces`]). Per class: the chart, its cells, each cell read off the
 /// neighbouring classes ([`Chart::read_cell`]), then the walk. A class may carry the lateral faces
@@ -20,12 +21,12 @@ use super::*;
 /// split's (`Curved::split_rims` — the result's one cleaning pass drops a node from the cap and
 /// the lateral together, `whole_result_faces`), and the winding is the cycle's arc units
 /// (`regions`).
-pub(crate) fn emit_lateral(
+pub(crate) fn emit_lateral<N: WorldNum>(
     kind: crate::BoolKind,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[WorkingCyl],
-    curved: &Curved,
-    rows: &[crate::bands::CylRow],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[WorkingCyl<N>],
+    curved: &Curved<N>,
+    rows: &[crate::bands::CylRow<N>],
 ) -> Result<(Vec<LocalFace>, Vec<PieceName>), BoolError> {
     let mut out: Vec<LocalFace> = Vec::new();
     // The stretches one chart has named, and those both have.

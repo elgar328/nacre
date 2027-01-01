@@ -1,17 +1,18 @@
 use super::*;
+use crate::planes::WorldNum;
 use nacre_exact::cylinder_pair::PieceEnds;
 use std::collections::hash_map::Entry;
 /// Rebuild the result solids from the arrangement's faces. Pushes into the arena; it does not take
 /// the operands at all, which is the point — the live set is its caller's to move.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn reconstruct(
+pub(crate) fn reconstruct<N: WorldNum>(
     model: &mut Model,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     seam: &[SeamVertex],
     faces: &[LocalFace],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     rims: &crate::draft::HeldRims,
-    tangencies: Tangencies<'_>,
+    tangencies: Tangencies<'_, N>,
     memo: &mut crate::realize::PlaneMemo,
 ) -> Result<Vec<Handle<Solid>>, BoolError> {
     let planes = jd.planes;
@@ -597,9 +598,9 @@ pub(crate) fn reconstruct(
 }
 
 /// **The edge of a closed piece of two cylinders' curve**, from its anchor back to it.
-fn whole_piece_edge(
+fn whole_piece_edge<N: WorldNum>(
     model: &mut Model,
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     name: PieceName,
     memo: &mut crate::realize::PlaneMemo,
 ) -> Result<Handle<Edge>, BoolError> {
@@ -641,9 +642,9 @@ fn whole_piece_edge(
 /// **The edge of a piece of two cylinders' curve**, from `ends[0]` to `ends[1]` the way the
 /// piece runs — stated, as the piece is named, about the lower class. On parallel axes the curve is
 /// two straight lines, and the edge's ends tell which.
-fn piece_edge(
+fn piece_edge<N: WorldNum>(
     model: &mut Model,
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     name: PieceName,
     ends: [Handle<Vertex>; 2],
     memo: &mut crate::realize::PlaneMemo,

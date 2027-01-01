@@ -1,15 +1,16 @@
 use super::*;
+use crate::planes::WorldNum;
 /// The DCEL walk itself: half-edges into cells, over the **two** ranges an arrangement can hold
 /// ([`ClassEdges`]).
 ///
 /// - pieces `[0, 2·np)` — every two-ended edge, whatever curve it lies on;
 /// - uncut circles, appended **after** the walk on pseudo-half-edges `2·np + 2i`, because a
 ///   closed curve with no vertex is not an orbit the walk can express.
-pub(super) fn walk_cells(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn walk_cells<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    edges: &ClassEdges<'_>,
+    edges: &ClassEdges<'_, N>,
 ) -> Result<(Vec<Cell>, HashMap<usize, usize>), BoolError> {
     let circles = &edges.circles;
     let he_count = edges.he_count();
@@ -104,7 +105,7 @@ pub(super) fn walk_cells(
             // handles. The endpoint names cannot supply them: a canonical name need not mention
             // this line's planes at all, and an arc's carrier is not a plane class it could name
             // anyway.
-            let ring: Vec<combinatorics::RingEdge> = cyc.iter().map(|&h| edge_of(h)).collect();
+            let ring: Vec<combinatorics::RingEdge<N>> = cyc.iter().map(|&h| edge_of(h)).collect();
             let w = combinatorics::loop_winding(jd, cyls, wc, &ring)?;
             cells.push(Cell {
                 half_edges: cyc,
@@ -171,12 +172,12 @@ pub(super) fn walk_cells(
 /// cell — that is the one unbounded region, however many cycles bound it. Having none of them is
 /// the only impossibility (a closed figure always has an outside), and that is `HoleRoots`. A hole
 /// whose owner is not uniquely determined is `HoleDepth` (see [`innermost_host`]).
-pub(super) fn nest_cells(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn nest_cells<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     cells: &[Cell],
-    edges: &ClassEdges<'_>,
+    edges: &ClassEdges<'_, N>,
 ) -> Result<Nesting, BoolError> {
     let circles = &edges.circles;
     let n = cells.len();
@@ -192,13 +193,13 @@ pub(super) fn nest_cells(
     // The walk knows each edge's carrier and both handles, so the ring carries them instead of
     // leaving them to be re-derived from the endpoint names. A circle cell has no ring — its
     // containment questions run on the cylinder's exact statement instead.
-    let ring_of = |c: &Cell| -> Vec<combinatorics::RingEdge> {
+    let ring_of = |c: &Cell| -> Vec<combinatorics::RingEdge<N>> {
         if circle_of(c).is_some() {
             return Vec::new();
         }
         c.half_edges.iter().map(|&he| edges.edge_at(he)).collect()
     };
-    let rings: Vec<Vec<combinatorics::RingEdge>> = cells.iter().map(ring_of).collect();
+    let rings: Vec<Vec<combinatorics::RingEdge<N>>> = cells.iter().map(ring_of).collect();
     let pos: Vec<usize> = (0..n).filter(|&i| cells[i].winding == 1).collect();
 
     // Union-find over cells (the pattern of `component_count`, but joining cells, not vertices).
@@ -207,7 +208,7 @@ pub(super) fn nest_cells(
     let circle_ix: Vec<Option<usize>> = cells.iter().map(circle_of).collect();
     // The nesting engine asks a circle for its exact statement and nothing else, so it is
     // handed the defs rather than this pass's merged circles.
-    let circle_defs: Vec<&nacre_topo::CylinderRat> =
+    let circle_defs: Vec<&nacre_exact::Cylinder<N>> =
         circles.iter().map(|c| &cyls[c.cyl].def).collect();
     let mut holes: HashMap<usize, Vec<usize>> = HashMap::new();
     let mut roots: Vec<usize> = Vec::new();
@@ -264,12 +265,12 @@ pub(super) fn nest_cells(
 /// Containment is read the same way [`nest_cells`] reads it: one representative vertex through
 /// [`combinatorics::point_in_ring`], and candidates sharing a node are adjacent rather than nested, so
 /// they cannot be ordered and the honest answer is to reject.
-fn innermost_host(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn innermost_host<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    rings: &[Vec<combinatorics::RingEdge>],
-    circle_defs: &[&nacre_topo::CylinderRat],
+    rings: &[Vec<combinatorics::RingEdge<N>>],
+    circle_defs: &[&nacre_exact::Cylinder<N>],
     circle_ix: &[Option<usize>],
     hosts: &[usize],
 ) -> Result<usize, BoolError> {
@@ -504,10 +505,10 @@ pub(super) fn disk_side_agrees(
 /// infinity, where neither solid is. An arrangement restricted to a region of space cannot say
 /// that — its unbounded region is an artifact of the restriction — and must be told instead. That
 /// is the parameter's whole reason to exist; the only caller passes `[false; 4]`.
-pub(super) fn label_cells(
+pub(super) fn label_cells<N: WorldNum>(
     cells: &[Cell],
     face_of: &HashMap<usize, usize>,
-    edges: &ClassEdges<'_>,
+    edges: &ClassEdges<'_, N>,
     nesting: &Nesting,
     seed: Label,
 ) -> Result<Vec<Label>, BoolError> {

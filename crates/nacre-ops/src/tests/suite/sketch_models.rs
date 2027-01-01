@@ -398,8 +398,10 @@ fn pierce_meets(m: &Model, s: Handle<Solid>) -> Vec<String> {
             };
             let def = m.world_cylinder_rat(cylinder).expect("a stated cylinder");
             let meet = nacre_exact::quad::plane_plane_cylinder(
-                &crate::planes::world_narrow(m, planes[0]).expect("a stated plane"),
-                &crate::planes::world_narrow(m, planes[1]).expect("a stated plane"),
+                &crate::planes::world_narrow::<nacre_exact::Rat>(m, planes[0])
+                    .expect("a stated plane"),
+                &crate::planes::world_narrow::<nacre_exact::Rat>(m, planes[1])
+                    .expect("a stated plane"),
                 &def.origin(),
                 &def.dir(),
                 def.r2(),
@@ -897,7 +899,7 @@ fn the_gate_reads_the_arc_not_the_circle() {
         let mut m = Model::new();
         let a = sector(&mut m);
         let b = gusset(&mut m, mirror_y);
-        let recorded: usize = plane_index_setup(&m, a, b)
+        let recorded: usize = plane_index_setup::<nacre_exact::Rat>(&m, a, b)
             .expect("the gate passes")
             .cyls
             .iter()

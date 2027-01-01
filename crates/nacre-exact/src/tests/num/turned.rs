@@ -180,10 +180,7 @@ fn a_zero_of_an_arrangement_is_small_to_write_out() {
         let (o, m) = (turned.origin(), turned.dir());
         let w = [0, 1, 2].map(|k| p[k].sub(&o[k]));
         let (mm, wm) = (dot(&m, &m), dot(&w, &m));
-        let e = dot(&w, &w)
-            .sub(turned.squared_radius())
-            .mul(&mm)
-            .sub(&wm.mul(&wm));
+        let e = dot(&w, &w).sub(turned.r2()).mul(&mm).sub(&wm.mul(&wm));
         let mut c = Compiler::<Int>::default();
         let n = c.frac(&e).0;
         assert_eq!(c.tower.sign(&n), Orient::Zero);

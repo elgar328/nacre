@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// Why a ring of names could not be carried.
 ///
 /// **One variant.** A corner with no three-plane name and a carrier riding a cylinder are not
@@ -61,14 +62,14 @@ fn plane_ring(
 /// Every emitted segment rides `wall = fp` (its line is `W ∩ fp`); the side walls appear only as
 /// the third plane naming each endpoint. `mat = orient_sign(fp)` is a per-face constant.
 #[allow(clippy::too_many_arguments)]
-fn trace_transversal_face(
+fn trace_transversal_face<N: WorldNum>(
     fp: usize,
     loops: &combinatorics::FaceLoops,
     which: SolidSide,
     wc: usize,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     out: &mut Trace,
 ) {
@@ -543,10 +544,10 @@ fn trace_transversal_face(
 /// ([`crate::planes::face_facing_noted`] — the two are one plane class, so it is `±1`). Everything
 /// here is exact.
 #[allow(clippy::too_many_arguments)]
-fn run_body_above(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+fn run_body_above<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     wc: usize,
     fc: usize,
     fp: usize,
@@ -567,13 +568,13 @@ fn run_body_above(
 /// `faces_in` is that solid's `(slot, rings)` pairs — see [`combinatorics::TraceInput`]. The rings
 /// are derived once, not per class here: nothing about them depends on `wc`.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn trace_one(
+pub(super) fn trace_one<N: WorldNum>(
     faces_in: &[(usize, combinatorics::FaceLoops)],
     which: SolidSide,
     wc: usize,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     aliases: &Aliases,
     out: &mut Trace,

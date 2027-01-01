@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// Merge every group of coplanar, same-facing result faces into one face per connected piece — the
 /// first half of the mandatory post-boolean defeature; the second, dissolving straight-angle
 /// vertices ([`dissolve_straight_angles`]), runs once the lateral faces are in the list too
@@ -31,11 +32,11 @@ use super::*;
 /// Abstains rather than guesses — the group is emitted as it came — where two faces claim one side
 /// of an edge, where an opposed pair is ambiguous, or where the cyclic order at a node the region
 /// passes twice cannot be read ([`merge_component`]).
-pub(crate) fn unify_coplanar_faces(
+pub(crate) fn unify_coplanar_faces<N: WorldNum>(
     faces: Vec<LocalFace>,
     others: &[LocalFace],
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
 ) -> Result<Vec<LocalFace>, BoolError> {
     let n = faces.len();
     // One plane class, one flip.
@@ -218,10 +219,10 @@ type RegionRings = (Bound, Vec<Bound>);
 /// the closed-shell guard, the every-vertex-named-by-its-faces check) then name the shape with
 /// their own sentences — and with a witness, which a capability name raised from here has none
 /// of.
-fn merge_component(
+fn merge_component<N: WorldNum>(
     group: &[&LocalFace],
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
 ) -> Result<Option<Vec<RegionRings>>, BoolError> {
     // 1. Collect directed edges **with their walls in the key**: between one pair of pierce
     //    vertices a chord and an arc — or two complementary arcs — are *different edges*, and
@@ -347,7 +348,7 @@ fn merge_component(
     //    sequence of single steps. A node whose order cannot be read leaves the group as it is
     //    (the abstention above).
     // The edge as the ring that carries it states it — looked up only at such a node.
-    let edge_of = |k: &Key| -> Option<combinatorics::RingEdge> {
+    let edge_of = |k: &Key| -> Option<combinatorics::RingEdge<N>> {
         group
             .iter()
             .flat_map(|lf| lf.poly_rings())

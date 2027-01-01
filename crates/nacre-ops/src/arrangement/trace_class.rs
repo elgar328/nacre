@@ -1,12 +1,13 @@
 use super::*;
+use crate::planes::WorldNum;
 /// Both operands' traces on plane class `wc`, merged into one `Trace` (segments keep their
 /// `solid` tag).
-pub(super) fn trace_on_class(
+pub(super) fn trace_on_class<N: WorldNum>(
     input: &combinatorics::TraceInput,
     wc: usize,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     aliases: &Aliases,
 ) -> Trace {
@@ -31,14 +32,14 @@ pub(super) fn trace_on_class(
 /// spot. Production derives it once per boolean (`trace_result_faces`) because it is the same for
 /// every class; a test that traces a single class should not have to say so.
 #[cfg(test)]
-pub(super) fn trace_on_class_of(
+pub(super) fn trace_on_class_of<N: WorldNum>(
     model: &Model,
     a: Handle<Solid>,
     b: Handle<Solid>,
     wc: usize,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    setup: &PlaneSetup,
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    setup: &PlaneSetup<N>,
 ) -> Trace {
     let input = combinatorics::trace_input(
         model,
@@ -67,14 +68,14 @@ pub(super) fn trace_on_class_of(
 /// the parity sweep, and ordering them along the line asks the cylinder's statement.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub(super) fn trace_one_of(
+pub(super) fn trace_one_of<N: WorldNum>(
     model: &Model,
     solid: Handle<Solid>,
     which: SolidSide,
     wc: usize,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     surf_ix: &HashMap<Handle<Face>, usize>,
     inc: &combinatorics::EdgeFaces,
     plane_ix: &[ClassIx],
@@ -133,8 +134,8 @@ pub(crate) struct MergedSeg {
 /// (direction-independent) — into one `MergedSeg`, collecting their contributions. Partial overlap
 /// (same `wall`, *different* extent) is left for the per-wall interval overlay in
 /// `split_at_crossings` to resolve into non-overlapping sub-segments with unioned contributions.
-pub(super) fn merge_coincident(
-    jd: &Judge<'_, WorkingPlane>,
+pub(super) fn merge_coincident<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     segs: &[Seg],
     wc: usize,
     aliases: &Aliases,

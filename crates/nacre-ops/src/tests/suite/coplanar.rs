@@ -102,10 +102,10 @@ fn plane_classes_merge_a_shared_wall() {
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [1.0; 3]);
     let b = crate::fixtures::cuboid(&mut m, [1.0, 0.0, 0.0], [2.0, 1.0, 1.0]);
-    let planes_a = collect_planes(&m, a).unwrap();
+    let planes_a = collect_planes::<nacre_exact::Rat>(&m, a).unwrap();
     let na = planes_a.len();
     let mut planes = planes_a;
-    planes.extend(collect_planes(&m, b).unwrap());
+    planes.extend(collect_planes::<nacre_exact::Rat>(&m, b).unwrap());
     // Find a plane by outward-normal x-sign and its x coordinate, within an index range.
     let find = |rng: std::ops::Range<usize>, nx: f64, x: f64| -> usize {
         rng.clone()
@@ -238,10 +238,10 @@ fn two_faces_of_one_judged_surface_are_one_class() {
 
     // The judgment table over the two pieces: their base-cap faces share the judged surface
     // and must fold into one class.
-    let planes_a = collect_planes(&m, pieces[0]).unwrap();
+    let planes_a = collect_planes::<nacre_exact::Rat>(&m, pieces[0]).unwrap();
     let na = planes_a.len();
     let mut planes = planes_a;
-    planes.extend(collect_planes(&m, pieces[1]).unwrap());
+    planes.extend(collect_planes::<nacre_exact::Rat>(&m, pieces[1]).unwrap());
     let on_datum: Vec<usize> = (0..planes.len())
         .filter(|&i| planes[i].surf() == plane)
         .collect();

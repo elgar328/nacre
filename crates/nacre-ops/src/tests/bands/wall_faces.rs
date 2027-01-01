@@ -534,7 +534,7 @@ fn an_oblique_cross_above_the_stud_is_two_bodies_whether_its_caps_planes_miss_it
             2.0,
         )
         .solid;
-        let recorded = plane_index_setup(&m, low, high)
+        let recorded = plane_index_setup::<nacre_exact::Rat>(&m, low, high)
             .unwrap_or_else(|e| panic!("z = {z}: {e:?}"))
             .cyls
             .iter()
@@ -1167,7 +1167,7 @@ fn a_wide_boss_in_a_wall_gap_common_builds() {
 #[test]
 fn a_hole_edge_on_the_tangent_line_hands_the_line_to_the_structure() {
     let (m, block, boss) = wide_boss_in_a_wall_gap(WallGap::HoleAlongLine);
-    let rows = crate::arrangement::plane_index_setup(&m, block, boss)
+    let rows = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, block, boss)
         .expect("the gate passes")
         .tangencies;
     assert_eq!(rows.len(), 1, "{rows:?}");

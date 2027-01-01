@@ -51,7 +51,7 @@ fn read(m: &Model, s: Handle<Solid>, a: [f64; 3], b: [f64; 3], convex: bool, int
     // `dᵢ` runs into face `i`: the face's plane holds the edge and `dᵢ`, so its normal is square to
     // `dᵢ`; and the sweep runs from the origin to the other end, the length's own way.
     for (f, d) in w.faces.iter().zip([w.d1, w.d2]) {
-        let c = crate::planes::world_narrow(m, m.face(*f).surface).unwrap();
+        let c = crate::planes::world_narrow::<nacre_exact::Rat>(m, m.face(*f).surface).unwrap();
         assert_eq!(nacre_exact::dot_rat(&[c[0], c[1], c[2]], &d), Some(q(0)));
     }
     let ends = [a, b].map(|p| p.map(|x| Rat::from_decimal(x).unwrap()));

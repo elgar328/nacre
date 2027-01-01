@@ -14,7 +14,7 @@
 //! module-graph gate asserts exactly it.
 
 use crate::combinatorics::{NodeId, NodeKind, Wall};
-use crate::planes::{ClassIx, PieceName, WorkingPlane};
+use crate::planes::{ClassIx, PieceName, WorkingPlane, WorldNum};
 use crate::tolerant::Judge;
 use crate::{BoolError, RejectReason, combinatorics, reject};
 use nacre_store::Handle;
@@ -58,9 +58,9 @@ impl Def {
     /// more cylinders, by the first two and the first class of its row that pin it. The seam table
     /// realizes this one; the naming may define the vertex by other surfaces through the same point.
     /// `None` for a shared point nothing pins.
-    pub(crate) fn of_name(
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+    pub(crate) fn of_name<N: WorldNum>(
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         node: NodeId,
     ) -> Option<Def> {
         match node.kind() {
@@ -76,9 +76,9 @@ impl Def {
     /// The definition of the shared point `point` by two of the cylinder classes `on`, with the first
     /// of `planes` that pins it on them. A class that holds a whole curve of the two pins none; with no
     /// class, the point is pinned where a piece of the two's curve ends at it whatever cuts it.
-    pub(crate) fn on_two(
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+    pub(crate) fn on_two<N: WorldNum>(
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         point: usize,
         on: &[usize],
         planes: &[usize],
@@ -128,11 +128,11 @@ impl Def {
     /// are interval boxes) or one `Rat` cannot hold (`WitnessNotRational`, as for an overflow); a
     /// name whose crossing the meet does not hold is an earlier stage's record broken
     /// (`CylinderStagesDisagree`).
-    pub(crate) fn vertex(
+    pub(crate) fn vertex<N: WorldNum>(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        planes: &[WorkingPlane],
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        planes: &[WorkingPlane<N>],
+        cyls: &[crate::planes::WorkingCyl<N>],
     ) -> Result<Vertex, BoolError> {
         Ok(match *self {
             Def::Three(t) => {
@@ -272,12 +272,12 @@ impl Ring {
 
     /// This ring's edges, ready for the exact predicates — [`combinatorics::ring_edges`] of its
     /// nodes and walls; `p` is the plane class the ring lies in, `None` on a lateral.
-    pub(crate) fn edges(
+    pub(crate) fn edges<N: WorldNum>(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         p: Option<usize>,
-    ) -> Result<Vec<combinatorics::RingEdge>, BoolError> {
+    ) -> Result<Vec<combinatorics::RingEdge<N>>, BoolError> {
         combinatorics::ring_edges(jd, cyls, &self.nodes, &self.walls, p)
     }
 }

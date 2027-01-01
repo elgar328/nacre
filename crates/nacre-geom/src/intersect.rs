@@ -12,6 +12,7 @@ use crate::{Line, Plane};
 use nacre_math::Point3;
 
 // The types and the sign the rational ring predicates below are stated in.
+use nacre_exact::Num;
 pub use nacre_exact::{Orient, Rat, orient2d_rat};
 
 /// The point where a line crosses a plane — `p = l(t)` with
@@ -140,21 +141,27 @@ pub fn ray_step_crossing(ya: Orient, yb: Orient, side: Orient) -> Option<bool> {
 /// checks it — run [`ring_self_intersection_rat`] first. A sketch or profile, which can carry
 /// arcs, is judged by `ops::Profile2d::check`.
 pub fn point_in_ring_2d_rat(p: [Rat; 2], ring: &[[Rat; 2]]) -> RingSide {
+    point_in_ring_2d(&p, ring)
+}
+
+/// [`point_in_ring_2d_rat`] over any number.
+#[doc(hidden)]
+pub fn point_in_ring_2d<N: Num>(p: &[N; 2], ring: &[[N; 2]]) -> RingSide {
     let n = ring.len();
     if n < 3 {
         return RingSide::Outside;
     }
     let mut inside = false;
     for i in 0..n {
-        let (a, b) = (ring[i], ring[(i + 1) % n]);
-        let side = orient2d_rat(a, b, p);
-        if side == 0 && on_segment_2d_rat(a, b, p) {
+        let (a, b) = (&ring[i], &ring[(i + 1) % n]);
+        let side = nacre_exact::orient2d(a, b, p);
+        if side == Orient::Zero && on_segment_2d(a, b, p) {
             return RingSide::OnBoundary;
         }
         match ray_step_crossing(
-            Orient::from(a[1].cmp(&p[1])),
-            Orient::from(b[1].cmp(&p[1])),
-            Orient::from(side.cmp(&0)),
+            Orient::from(a[1].order(&p[1])),
+            Orient::from(b[1].order(&p[1])),
+            side,
         ) {
             Some(true) => inside = !inside,
             Some(false) => {}
@@ -282,10 +289,15 @@ pub(crate) fn segments_meet_2d_rat(p1: [Rat; 2], p2: [Rat; 2], q1: [Rat; 2], q2:
 /// Whether the **collinear** point `p` lies within segment `ab`'s extent (callers check
 /// collinearity with `orient2d_rat` first, so this is a bounding-box question only).
 pub(crate) fn on_segment_2d_rat(a: [Rat; 2], b: [Rat; 2], p: [Rat; 2]) -> bool {
-    p[0] >= a[0].min(b[0])
-        && p[0] <= a[0].max(b[0])
-        && p[1] >= a[1].min(b[1])
-        && p[1] <= a[1].max(b[1])
+    on_segment_2d(&a, &b, &p)
+}
+
+/// [`on_segment_2d_rat`] over any number.
+fn on_segment_2d<N: Num>(a: &[N; 2], b: &[N; 2], p: &[N; 2]) -> bool {
+    (0..2).all(|k| {
+        let (from, to) = (p[k].order(&a[k]), p[k].order(&b[k]));
+        !(from.is_lt() && to.is_lt() || from.is_gt() && to.is_gt())
+    })
 }
 
 #[cfg(test)]

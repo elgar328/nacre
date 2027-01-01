@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 use nacre_judge::cylinder::CylPoint;
 /// Build one ring node's key.
 ///
@@ -8,12 +10,12 @@ use nacre_judge::cylinder::CylPoint;
 /// node is an arc endpoint" — is what a **chord** refutes: a cell bounded by a cap's chord
 /// alone has pierce corners and only plane carriers, and the search refuses an honestly-named
 /// point (`PierceVertexUnnamed` on the straddling flush corpus, measured).
-fn coord_key(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    ring: &[RingEdge],
+fn coord_key<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    ring: &[RingEdge<N>],
     i: usize,
-) -> Result<NodePoint, BoolError> {
+) -> Result<NodePoint<N>, BoolError> {
     let node = ring[i].node;
     let NodeKind::Pierce { planes, cyl, .. } = node.kind() else {
         // A `match` and not a fallback: a third variant must light this up rather than fall into
@@ -41,15 +43,15 @@ fn coord_key(
 
 /// **What ordering two ring nodes on one world axis needs besides the two keys** — the judge, and
 /// the cylinder table a refusal reads its name from ([`undecided_reason`]).
-struct KeyCmp<'a> {
-    jd: &'a Judge<'a, WorkingPlane>,
-    cyls: &'a [crate::planes::WorkingCyl],
+struct KeyCmp<'a, N: Num = nacre_exact::Rat> {
+    jd: &'a Judge<'a, WorkingPlane<N>>,
+    cyls: &'a [crate::planes::WorkingCyl<N>],
 }
 
 /// The world axis a class's plane holds constant — the one nonzero component of its world normal.
 /// `None` for a plane no world axis is normal to, or one with no world statement.
-fn flat_axis(jd: &Judge<'_, WorkingPlane>, p: usize) -> Option<usize> {
-    let zeros = jd.planes[p].world.as_ref().ok()?.name.normal_zeros();
+fn flat_axis<N: WorldNum>(jd: &Judge<'_, WorkingPlane<N>>, p: usize) -> Option<usize> {
+    let zeros = N::name_zeros(&jd.planes[p].world.as_ref().ok()?.name);
     let mut nonzero = (0..3).filter(|&k| !zeros[k]);
     let k = nonzero.next()?;
     nonzero.next().is_none().then_some(k)
@@ -58,14 +60,20 @@ fn flat_axis(jd: &Judge<'_, WorkingPlane>, p: usize) -> Option<usize> {
 /// The exact pair the `a + b√c` comparators read — a meet without one has no road in [`KeyCmp`].
 /// Never handed an interval box: [`KeyCmp::cmp`] sends any pair with one to [`KeyCmp::bounded`]
 /// first, so the refusal here is the width of a named meet.
-fn exact(
-    m: &PiercePoint,
-) -> Result<(&nacre_exact::quad::MeetLine, &nacre_exact::quad::QuadVal), BoolError> {
+fn exact<N: WorldNum>(
+    m: &PiercePoint<N>,
+) -> Result<
+    (
+        &nacre_exact::quad::MeetLine<N>,
+        &nacre_exact::quad::QuadVal<N>,
+    ),
+    BoolError,
+> {
     m.exact()
         .ok_or_else(|| reject(RejectReason::WitnessNotRational))
 }
 
-impl KeyCmp<'_> {
+impl<N: WorldNum> KeyCmp<'_, N> {
     /// Order two ring nodes along one world axis — `+1` when `a`'s coordinate is the larger.
     ///
     /// The mixed pair is `nacre_exact::quad::cmp_coord_meet_branch`, which is exact and **total**:
@@ -74,28 +82,28 @@ impl KeyCmp<'_> {
     /// no door has to be opened in `nacre-exact` for it. A three-plane node with no rational meet
     /// (a class with no world statement among its three) is ordered by intervals instead
     /// ([`Self::unstated`]).
-    fn cmp(&self, a: &NodePoint, b: &NodePoint, axis: usize) -> Result<i8, BoolError> {
+    fn cmp(&self, a: &NodePoint<N>, b: &NodePoint<N>, axis: usize) -> Result<i8, BoolError> {
         use nacre_exact::quad;
         let jd = self.jd;
         if matches!(a, NodePoint::Stated(_)) || matches!(b, NodePoint::Stated(_)) {
-            let at = |k: &NodePoint| -> Result<nacre_exact::NumDef, BoolError> {
+            let at = |k: &NodePoint<N>| -> Result<nacre_exact::NumDef, BoolError> {
                 Ok(match k {
                     NodePoint::Stated(at) => at[axis].clone(),
                     NodePoint::Pierce(m) => {
                         let (line, s) = exact(m)?;
-                        let along = nacre_exact::NumDef::from(line.dir()[axis]).mul(&s.into());
-                        nacre_exact::NumDef::from(line.base()[axis]).add(&along)
+                        let along = line.dir()[axis].stated().mul(&s.into());
+                        line.base()[axis].stated().add(&along)
                     }
                     NodePoint::Three(t) => {
                         let at = node_coords_rat(jd, NodeId::three_planes(Canon3::three(*t)))
                             .ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
-                        at[axis].into()
+                        at[axis].stated()
                     }
                 })
             };
             return Ok(nacre_exact::Orient::from(at(a)?.cmp_value(&at(b)?)).signum());
         }
-        let bounded = |k: &NodePoint| matches!(k, NodePoint::Pierce(m) if m.exact().is_none());
+        let bounded = |k: &NodePoint<N>| matches!(k, NodePoint::Pierce(m) if m.exact().is_none());
         if bounded(a) || bounded(b) {
             return self.bounded(a, b, axis);
         }
@@ -103,8 +111,7 @@ impl KeyCmp<'_> {
         // meet is stated once. The round-trip through the name is free: the solve is symmetric in
         // its three planes, so canonical order changes nothing.
         let meet = |t: [usize; 3]| {
-            node_coords_rat(jd, NodeId::three_planes(Canon3::three(t)))
-                .map(nacre_exact::MeetPoint::Narrow)
+            node_coords_rat(jd, NodeId::three_planes(Canon3::three(t))).map(N::point_at)
         };
         let order = match (a, b) {
             (NodePoint::Three(x), NodePoint::Three(y)) => jd.cmp_coord(*x, *y, axis),
@@ -145,36 +152,36 @@ impl KeyCmp<'_> {
     ///   two points of one half are two points;
     /// * otherwise their interval boxes, and a pair the boxes cannot separate is refused, never
     ///   read as a tie ([`undecided_reason`] names it).
-    fn bounded(&self, a: &NodePoint, b: &NodePoint, axis: usize) -> Result<i8, BoolError> {
+    fn bounded(&self, a: &NodePoint<N>, b: &NodePoint<N>, axis: usize) -> Result<i8, BoolError> {
         let jd = self.jd;
-        let zero = nacre_exact::Rat::from_int(0);
-        let flat_value = |c: usize| -> Option<nacre_exact::Rat> {
+        let flat_value = |c: usize| -> Option<N> {
             if flat_axis(jd, c) != Some(axis) {
                 return None;
             }
             let w = jd.world_rat(c)?;
-            zero.checked_sub(w[3])?
-                .checked_mul(nacre_exact::Rat::new(w[axis].denom(), w[axis].numer())?)
+            w[3].negated()?.checked_div(&w[axis])
         };
-        let stated = |k: &NodePoint| -> Option<nacre_exact::Rat> {
+        let stated = |k: &NodePoint<N>| -> Option<N> {
             match k {
                 NodePoint::Three(t) => t.iter().find_map(|&c| flat_value(c)),
                 NodePoint::Pierce(m) => match m.exact() {
-                    Some((line, _)) => (line.dir()[axis] == zero).then(|| line.base()[axis]),
+                    Some((line, _)) => {
+                        (line.dir()[axis].is_nought()).then(|| line.base()[axis].clone())
+                    }
                     None => m.name_planes()?.iter().find_map(|&c| flat_value(c)),
                 },
                 NodePoint::Stated(_) => None,
             }
         };
         if let (Some(x), Some(y)) = (stated(a), stated(b)) {
-            return Ok(nacre_exact::Orient::from(x.cmp(&y)).signum());
+            return Ok(nacre_exact::Orient::from(x.order(&y)).signum());
         }
         if let (NodePoint::Pierce(x), NodePoint::Pierce(y)) = (a, b)
             && let (Some((px, cx)), Some((py, cy))) =
                 (x.name_planes_and_cyl(), y.name_planes_and_cyl())
             && cx == cy
             && let Some(cyl) = self.cyls.get(cx)
-            && cyl.def.dir()[axis] == zero
+            && cyl.def.dir()[axis].is_nought()
             && let Some(&w) = px
                 .iter()
                 .find(|&&c| py.contains(&c) && cyl.sections_along(c))
@@ -202,7 +209,7 @@ impl KeyCmp<'_> {
     /// A three-plane node no rational meet states, against a pierce point: exactly where both
     /// state the coordinate ([`Self::both_stated`]), else the two as intervals ([`Judge::world_order`]) — two distinct names, so a comparison the intervals cannot separate is
     /// refused, never read as a tie ([`undecided_reason`] names it).
-    fn unstated(&self, t: [usize; 3], m: &PiercePoint, axis: usize) -> Result<i8, BoolError> {
+    fn unstated(&self, t: [usize; 3], m: &PiercePoint<N>, axis: usize) -> Result<i8, BoolError> {
         if let Some(order) = m
             .exact()
             .and_then(|(line, _)| self.both_stated(t, line, axis))
@@ -225,11 +232,10 @@ impl KeyCmp<'_> {
     fn both_stated(
         &self,
         t: [usize; 3],
-        line: &nacre_exact::quad::MeetLine,
+        line: &nacre_exact::quad::MeetLine<N>,
         axis: usize,
     ) -> Option<i8> {
-        let zero = nacre_exact::Rat::from_int(0);
-        if line.dir()[axis] != zero {
+        if !line.dir()[axis].is_nought() {
             return None;
         }
         let w = t.iter().find_map(|&c| {
@@ -239,8 +245,8 @@ impl KeyCmp<'_> {
         })?;
         // `−d/n − base` has the sign of `−(n·base + d)·n`, and `n·base + d` is the plane's
         // residual at `base` — its other two normal components are zero.
-        let v = nacre_exact::plane_side_rat(&w, &line.base()).signum();
-        Some(-v * w[axis].sign().signum())
+        let v = nacre_exact::point_side(&w, &line.base()).signum();
+        Some(-v * w[axis].orient().signum())
     }
 }
 
@@ -280,22 +286,22 @@ impl KeyCmp<'_> {
 /// asks: its own arrangement carries no arc (a class that sections a cylinder cuts it in rulings,
 /// and a cylinder beside or apart from it leaves none on its plane), so `p` and every arc end here
 /// are stated.
-fn arc_extremum_winding(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn arc_extremum_winding<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
-    ring: &[RingEdge],
-    keys: &[NodePoint],
+    ring: &[RingEdge<N>],
+    keys: &[NodePoint<N>],
     lo: usize,
 ) -> Result<Option<i8>, BoolError> {
+    use nacre_exact::Orient;
     use nacre_exact::quad::{CylinderMeet, plane_plane_cylinder};
-    use nacre_exact::{Orient, Rat};
     let width = || reject(RejectReason::WitnessNotRational);
     let kc = KeyCmp { jd, cyls };
     let key = |i: usize| &keys[i];
     // `x` against `y`, axis by axis — `-1` when `x` is lexicographically the smaller, `0` when
     // they are the same point.
-    let lex = |x: &NodePoint, y: &NodePoint| -> Result<i8, BoolError> {
+    let lex = |x: &NodePoint<N>, y: &NodePoint<N>| -> Result<i8, BoolError> {
         for ax in 0..3 {
             let o = kc.cmp(x, y, ax)?;
             if o != 0 {
@@ -305,8 +311,8 @@ fn arc_extremum_winding(
         Ok(0)
     };
     let n = ring.len();
-    let zero = Rat::from_int(0);
-    let mut best: Option<(NodePoint, i8)> = None;
+    let zero = N::int(0);
+    let mut best: Option<(NodePoint<N>, i8)> = None;
     for (i, e) in ring.iter().enumerate() {
         let Carrier::Arc(ac) = &e.carrier else {
             continue;
@@ -316,7 +322,7 @@ fn arc_extremum_winding(
         dir_at(jd, cyls, p, e, e.node)?;
         let (o, m, r2) = (ac.def.origin(), ac.def.dir(), ac.def.r2());
         let cap = jd.world_rat(p).ok_or_else(width)?;
-        let n_p = [cap[0], cap[1], cap[2]];
+        let n_p = [cap[0].clone(), cap[1].clone(), cap[2].clone()];
         // **Coordinate `a` along the section is the circle's question with a tilted axis
         // vector.** A point of `P` is its foot `y` across the axis plus a height along `m` that is
         // linear in `y` (`n·(y + h·m) + d = 0`), so on the section `x_a = (g*/(n·m))·y + const`
@@ -325,19 +331,19 @@ fn arc_extremum_winding(
         // (`n ∥ m`) `e'` is `ê_a`'s part off the axis, the circle's own. The first world axis the
         // section spans is the first with `g* ≠ 0` (`g* = 0` is a plane `x_a = const`, on which
         // the coordinate does not move).
-        let nm = nacre_exact::dot_rat(&n_p, &m).ok_or_else(width)?;
-        let g_star = |a: usize| -> Option<[Rat; 3]> {
-            let mut g = [zero; 3];
+        let nm = nacre_exact::dot(&n_p, &m).ok_or_else(width)?;
+        let g_star = |a: usize| -> Option<[N; 3]> {
+            let mut g = N::noughts();
             for k in 0..3 {
-                let e = if k == a { nm } else { zero };
-                g[k] = e.checked_sub(m[a].checked_mul(n_p[k])?)?;
+                let e = if k == a { nm.clone() } else { zero.clone() };
+                g[k] = e.checked_sub(&m[a].checked_mul(&n_p[k])?)?;
             }
             Some(g)
         };
         let mut picked = None;
         for a in 0..3 {
             let g = g_star(a).ok_or_else(width)?;
-            if g != [zero; 3] {
+            if !nacre_exact::same_all(&g, &N::noughts()) {
                 picked = Some((a, g));
                 break;
             }
@@ -346,19 +352,23 @@ fn arc_extremum_winding(
         let (a, g) = picked.ok_or_else(width)?;
         // `H`: through the axis, so through the section's centre, with normal `m × e'`, `e' = g*/(n·m)`
         // — across the axis that is `ê_a`'s part off the axis, so `m × e' = m × ê_a`, the circle's.
-        let inv = Rat::new(nm.denom(), nm.numer()).ok_or_else(width)?;
+        let inv = nm.recip().ok_or_else(width)?;
         let n_h = (|| {
-            let e = nacre_exact::vec_scale_rat(&g, inv)?;
-            nacre_exact::cross3_rat(&m, &e)
+            let e = nacre_exact::vec_scale(&g, &inv)?;
+            nacre_exact::cross3(&m, &e)
         })()
         .ok_or_else(width)?;
-        let h_plane = nacre_exact::plane_coeffs_at_rat(&n_h, &o).ok_or_else(width)?;
+        let h_plane = nacre_exact::plane_coeffs_at(&n_h, &o).ok_or_else(width)?;
         let ext = match plane_plane_cylinder(&cap, &h_plane, &o, &m, r2).ok_or_else(width)? {
             // `s` ascends along `line.dir()`, and the two roots are the section's extremes of
             // coordinate `a` — they differ in `a`, so `dir[a] ≠ 0` and the smaller one is read off
             // that one sign.
             CylinderMeet::Pair { line, s: [s0, s1] } => {
-                let s = if line.dir()[a] > zero { s0 } else { s1 };
+                let s = if line.dir()[a].orient() == nacre_exact::Orient::Positive {
+                    s0
+                } else {
+                    s1
+                };
                 NodePoint::Pierce(Box::new(PiercePoint::Exact(line, s)))
             }
             // `H` holds the axis, which the cap plane crosses at the centre — inside the cylinder,
@@ -397,12 +407,12 @@ fn arc_extremum_winding(
         // needed whichever way the axis points. An end *on* `H` is θ = 0° — θ = 180° is the
         // minimum itself, taken out above — and it belongs to the half the walk is in beside it:
         // a start leaves θ = 0° into the upper half, an end arrives at it from the lower.
-        let half = |k: &NodePoint, is_start: bool| -> Result<bool, BoolError> {
+        let half = |k: &NodePoint<N>, is_start: bool| -> Result<bool, BoolError> {
             let o = match k {
                 NodePoint::Three(t) => {
                     let q = node_coords_rat(jd, NodeId::three_planes(Canon3::three(*t)))
                         .ok_or_else(width)?;
-                    nacre_exact::plane_side_rat(&h_plane, &q)
+                    nacre_exact::point_side(&h_plane, &q)
                 }
                 NodePoint::Pierce(b) => {
                     let (line, s) = b.exact().ok_or_else(width)?;
@@ -475,7 +485,7 @@ pub(crate) fn ring_floor(any_arc: bool, self_loop_arc: bool) -> usize {
 
 /// **A ring with fewer edges than [`ring_floor`] allows** — what [`loop_winding`], [`every_ray`]
 /// and [`rational_ring_side`] refuse as `DegenerateRing`.
-pub(crate) fn ring_below_floor(ring: &[RingEdge]) -> bool {
+pub(crate) fn ring_below_floor<N: WorldNum>(ring: &[RingEdge<N>]) -> bool {
     let self_loop =
         ring.len() == 1 && matches!(ring[0].carrier, Carrier::Arc(_)) && ring[0].node == ring[0].to;
     let any_arc = ring.iter().any(|e| matches!(e.carrier, Carrier::Arc(_)));
@@ -522,11 +532,11 @@ pub(crate) fn ring_below_floor(ring: &[RingEdge]) -> bool {
 /// no angle sum — only its tangent there. The lexicographic minimum runs on [`NodePoint`], which
 /// holds a pierce node's `a + b√c` coordinate beside a name and compares across the two through
 /// the quad tower.
-pub(crate) fn loop_winding(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn loop_winding<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
-    ring: &[RingEdge],
+    ring: &[RingEdge<N>],
 ) -> Result<i8, BoolError> {
     if ring_below_floor(ring) {
         return Err(reject(RejectReason::DegenerateRing));
@@ -543,7 +553,7 @@ pub(crate) fn loop_winding(
     // pierce key is a *solve* ([`pierce_meet`] re-derives the point from the name), and the scan
     // below asks for each node's key on the order of six times, so re-solving per read would
     // multiply the exact work by that. One pass, one `Vec`.
-    let keys: Vec<NodePoint> = (0..ring.len())
+    let keys: Vec<NodePoint<N>> = (0..ring.len())
         .map(|i| coord_key(jd, cyls, ring, i))
         .collect::<Result<_, BoolError>>()?;
     let key = |i: usize| &keys[i];
@@ -595,7 +605,7 @@ pub(crate) fn loop_winding(
     // leaves on, and the reverse of the one it arrives on. Every node is compared — a pinch is
     // one more passage, not a refusal.
     let n = ring.len();
-    let mut found: Vec<(EdgeDir, bool)> = Vec::new();
+    let mut found: Vec<(EdgeDir<N>, bool)> = Vec::new();
     for i in 0..n {
         let mut at_p = true;
         for axis in 0..3 {
@@ -631,7 +641,7 @@ pub(crate) fn loop_winding(
             }
         }
     }
-    let (dirs, leaves): (Vec<EdgeDir>, Vec<bool>) = found
+    let (dirs, leaves): (Vec<EdgeDir<N>>, Vec<bool>) = found
         .into_iter()
         .zip(gone)
         .filter(|(_, g)| !g)
@@ -728,7 +738,7 @@ pub(crate) fn loop_winding(
 /// census and the self-touch probes; read so only where the minimum is a node (the arc extremum
 /// rung, [`arc_extremum_winding`], keeping both halves), by the user's folds and fully rounded
 /// plates (`sketch_models`, `user_models`) and the self-touch chord scoreboard.
-fn smooth_extremum_winding(arc: &ArcDir) -> i8 {
+fn smooth_extremum_winding<N: WorldNum>(arc: &ArcDir<N>) -> i8 {
     arc.ccw_in_frame()
 }
 
@@ -743,7 +753,12 @@ fn smooth_extremum_winding(arc: &ArcDir) -> i8 {
 /// hope. What keeps it honest is the winding: `collect_planes` winds the witness triangle by the
 /// truth's sense and the face's orientation, and `validate` pins the loop itself as
 /// `FaceMisoriented`.
-pub(crate) fn dir_sign(jd: &Judge<'_, WorkingPlane>, p: usize, q: usize, r: usize) -> i8 {
+pub(crate) fn dir_sign<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    p: usize,
+    q: usize,
+    r: usize,
+) -> i8 {
     let planes = jd.planes;
     jd.plane_pair_dir_sign(p, q, r) * planes[r].frame_sign
 }

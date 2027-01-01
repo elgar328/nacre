@@ -1,5 +1,6 @@
 use super::*;
-use crate::planes::AxisParam;
+use crate::planes::{AxisParam, WorldNum};
+use nacre_exact::Num;
 use nacre_geom::intersect::RingSide;
 /// **Is the point `p` inside this component**, asked along the ray `p + t·dir` — the coordinate
 /// twin of [`point_in_component`].
@@ -28,22 +29,20 @@ use nacre_geom::intersect::RingSide;
 /// could place; [`Said::Unformed`] one that needed a value past `Rat` — the ray's own planes, a
 /// crossing, a face's reading. In each the caller has other directions to try, and names the
 /// list it runs out by ([`WitnessTally`]).
-pub(crate) fn point_in_faces_rat(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    p: &[nacre_exact::Rat; 3],
-    dir: &[nacre_exact::Rat; 3],
-    faces: &[CompFace],
+pub(crate) fn point_in_faces_rat<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    p: &[N; 3],
+    dir: &[N; 3],
+    faces: &[CompFace<N>],
 ) -> Result<Said, BoolError> {
-    let zero = nacre_exact::Rat::from_int(0);
-    if dir.iter().all(|c| *c == zero) {
+    if dir.iter().all(|c| c.is_nought()) {
         return Err(reject(RejectReason::DegenerateWitness));
     }
     // The half this road counts is **ahead** of the origin, so its cut plane's negative side is
     // `dir·(x − p) > 0` — the mirror of the named road, which counts behind. Either half has the
     // same parity; what matters is that one road picks one.
-    let Some(ahead) = (|| nacre_exact::plane_coeffs_at_rat(&nacre_exact::vec_neg_rat(dir)?, p))()
-    else {
+    let Some(ahead) = (|| nacre_exact::plane_coeffs_at(&nacre_exact::vec_neg(dir)?, p))() else {
         return Ok(Said::Unformed);
     };
     let Some(walls) = planes_through_line(p, dir) else {
@@ -54,8 +53,8 @@ pub(crate) fn point_in_faces_rat(
         cyls,
         &Ray {
             walls: &walls,
-            base: *p,
-            dir: *dir,
+            base: p.clone(),
+            dir: dir.clone(),
             start: Start::Base { ahead: &ahead },
         },
         faces,
@@ -64,11 +63,11 @@ pub(crate) fn point_in_faces_rat(
 
 /// **Is the point `ray` starts from inside this component** — [`point_in_faces_rat`] for a point
 /// whose place on its line is a radical.
-pub(crate) fn root_in_faces(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    ray: &RootRay,
-    faces: &[CompFace],
+pub(crate) fn root_in_faces<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    ray: &RootRay<N>,
+    faces: &[CompFace<N>],
 ) -> Result<Said, BoolError> {
     ray_in_faces(
         jd,
@@ -85,42 +84,43 @@ pub(crate) fn root_in_faces(
 
 /// A ray as [`ray_in_faces`] reads it: the line `base + t·dir`, which two rational planes also
 /// state, from a start on it.
-struct Ray<'a> {
-    walls: &'a [[nacre_exact::Rat; 4]; 2],
-    base: [nacre_exact::Rat; 3],
-    dir: [nacre_exact::Rat; 3],
-    start: Start<'a>,
+struct Ray<'a, N: Num = nacre_exact::Rat> {
+    walls: &'a [[N; 4]; 2],
+    base: [N; 3],
+    dir: [N; 3],
+    start: Start<'a, N>,
 }
 
 /// Where on its line a [`Ray`] starts.
-enum Start<'a> {
+enum Start<'a, N: Num = nacre_exact::Rat> {
     /// At `t = 0`; `ahead` is the plane across the line there, the ray on its negative side.
-    Base { ahead: &'a [nacre_exact::Rat; 4] },
+    Base { ahead: &'a [N; 4] },
     /// At [`RootRay::from`], in the parameter of [`RootRay::line`].
-    Root(&'a RootRay),
+    Root(&'a RootRay<N>),
 }
 
-impl Ray<'_> {
+impl<N: WorldNum> Ray<'_, N> {
     /// Where the parameter `t` is against the start. `None`: past `Rat`.
-    fn about_start(&self, t: nacre_exact::Rat) -> Option<core::cmp::Ordering> {
+    fn about_start(&self, t: N) -> Option<core::cmp::Ordering> {
         match &self.start {
-            Start::Base { .. } => Some(t.sign().into()),
-            Start::Root(ray) => nacre_exact::quad::QuadVal::from_rat(t).cmp_value(&ray.from),
+            Start::Base { .. } => Some(t.orient().into()),
+            Start::Root(ray) => nacre_exact::quad::QuadVal::plain(t).cmp_value(&ray.from),
         }
     }
 
     /// The side of the start a crossing of the line with a cylinder is on, `Negative` ahead of it.
     fn half(
         &self,
-        line: &nacre_exact::quad::MeetLine,
-        s: &nacre_exact::quad::QuadVal,
+        line: &nacre_exact::quad::MeetLine<N>,
+        s: &nacre_exact::quad::QuadVal<N>,
     ) -> Option<nacre_exact::Orient> {
         match &self.start {
             Start::Base { ahead } => Some(nacre_exact::quad::plane_side(ahead, line, s)),
             Start::Root(ray) => {
                 // The parameter of a meet is the two planes' alone, whichever cylinder is asked;
                 // on two parameters the order would say nothing.
-                let one = line.base() == ray.line.base() && line.dir() == ray.line.dir();
+                let one = nacre_exact::same_all(&line.base(), &ray.line.base())
+                    && nacre_exact::same_all(&line.dir(), &ray.line.dir());
                 debug_assert!(one, "two planes' line under two parameters");
                 one.then(|| ray.from.cmp_value(s).map(nacre_exact::Orient::from))
                     .flatten()
@@ -131,15 +131,15 @@ impl Ray<'_> {
 
 /// **The one count behind a coordinate ray and a root's**: how many times it passes through the
 /// component's faces, past its start.
-fn ray_in_faces(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    ray: &Ray<'_>,
-    faces: &[CompFace],
+fn ray_in_faces<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    ray: &Ray<'_, N>,
+    faces: &[CompFace<N>],
 ) -> Result<Said, BoolError> {
     use core::cmp::Ordering;
-    use nacre_exact::Rat;
-    let zero = Rat::from_int(0);
+
+    let zero = N::int(0);
     let Ray {
         walls: line,
         base: p,
@@ -189,10 +189,10 @@ fn ray_in_faces(
             }
             return Ok(Said::Silent);
         };
-        let n = [coeffs[0], coeffs[1], coeffs[2]];
+        let n = [coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()];
         let (Some(nd), Some(residual)) = (
-            nacre_exact::dot_rat(&n, dir),
-            nacre_exact::dot_rat(&n, p).and_then(|v| v.checked_add(coeffs[3])),
+            nacre_exact::dot(&n, dir),
+            nacre_exact::dot(&n, p).and_then(|v| v.checked_add(&coeffs[3])),
         ) else {
             return Ok(Said::Unformed);
         };
@@ -203,8 +203,8 @@ fn ray_in_faces(
         // has no answer. That is exactly the `t == 0` policy below, so the two are one arm: a
         // coplanar ray is the origin's own crossing. An origin with no rational coordinates is
         // not asked of the face: the ray misses the face, or this ray says nothing.
-        let t = if nd == zero {
-            if residual != zero {
+        let t = if nd.is_nought() {
+            if !residual.is_nought() {
                 continue;
             }
             if matches!(ray.start, Start::Root(_)) {
@@ -213,24 +213,22 @@ fn ray_in_faces(
                 }
                 return Ok(Said::Abstain);
             }
-            zero
+            zero.clone()
         } else {
-            let Some(t) = (|| -> Option<Rat> {
-                zero.checked_sub(residual)?
-                    .checked_mul(Rat::new(nd.denom(), nd.numer())?)
-            })() else {
+            let Some(t) =
+                (|| -> Option<N> { zero.checked_sub(&residual)?.checked_mul(&nd.recip()?) })()
+            else {
                 return Ok(Said::Unformed);
             };
             t
         };
-        let Some(place) = ray.about_start(t) else {
+        let Some(place) = ray.about_start(t.clone()) else {
             return Ok(Said::Unformed);
         };
         if place == Ordering::Less {
             continue; // behind the origin
         }
-        let Some(x) = (|| nacre_exact::vec_add_rat(p, &nacre_exact::vec_scale_rat(dir, t)?))()
-        else {
+        let Some(x) = (|| nacre_exact::vec_add(p, &nacre_exact::vec_scale(dir, &t)?))() else {
             return Ok(Said::Unformed);
         };
         // The face is read by the one coordinate reading of a face ([`rational_point_in_face`]); a
@@ -264,12 +262,12 @@ fn ray_in_faces(
 /// origin, the half this road does not count — asked where a rational plane parts the two halves,
 /// so not of a ray that starts at a root. `false` — not shown, not "crossed" — for an outline that
 /// is not a ring or a point the precision could not separate. `q` is the face's class.
-fn ray_misses_face(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn ray_misses_face<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     q: usize,
-    ray: &Ray<'_>,
-    f: &CompFace,
+    ray: &Ray<'_, N>,
+    f: &CompFace<N>,
 ) -> bool {
     let BoundEdges::Ring(r) = &f.outer else {
         return false;
@@ -278,7 +276,7 @@ fn ray_misses_face(
         return false;
     };
     let prec = jd.standard.prec;
-    let one_side = |plane: &[nacre_exact::Rat; 4]| {
+    let one_side = |plane: &[N; 4]| {
         let signs: Vec<Option<bool>> = corners
             .iter()
             .map(|x| plane_sign_hp(plane, x, prec))
@@ -296,7 +294,7 @@ fn ray_misses_face(
 /// circle bound being `cylinder ∩ plane`, so "inside the disk" is "inside the cylinder's radius";
 /// a named point asks the judge's radial side ([`named_point_in_disk`]), which reads the same rule
 /// at the name's exact point.
-pub(crate) fn point_in_disk(p: &[nacre_exact::Rat; 3], def: &nacre_topo::CylinderRat) -> RingSide {
+pub(crate) fn point_in_disk<N: WorldNum>(p: &[N; 3], def: &nacre_exact::Cylinder<N>) -> RingSide {
     disk_side(nacre_exact::cylinder_radial_side(
         p,
         &def.origin(),
@@ -306,9 +304,9 @@ pub(crate) fn point_in_disk(p: &[nacre_exact::Rat; 3], def: &nacre_topo::Cylinde
 }
 
 /// [`point_in_disk`] of a stated point.
-pub(crate) fn stated_point_in_disk(
+pub(crate) fn stated_point_in_disk<N: WorldNum>(
     p: &[nacre_exact::NumDef; 3],
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
 ) -> RingSide {
     disk_side(nacre_exact::cylinder_radial_side_stated(
         p,
@@ -331,12 +329,12 @@ fn disk_side(radial: nacre_exact::Orient) -> RingSide {
 /// [`Said::Abstain`]s; what keeps the reading from saying is said as it said it. The 2-D coordinate
 /// witness (`nesting`) asks it of a cell, and the one coordinate reading of a face
 /// ([`rational_point_in_face`]) of each of the face's rings.
-pub(crate) fn rational_point_in_ring(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn rational_point_in_ring<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    p: &[nacre_exact::Rat; 3],
-    ring: &[RingEdge],
+    p: &[N; 3],
+    ring: &[RingEdge<N>],
 ) -> Result<Said, BoolError> {
     Ok(rational_ring_side(jd, cyls, wc, p, ring)?.said())
 }
@@ -390,23 +388,22 @@ impl RingRead {
 ///    spells — takes the walk ([`point_in_mixed_ring`]), which reads such a corner as the judge's
 ///    box for it. The walk reads the class chart ([`Chart2dRat`]) in `Rat`, formed here once, so
 ///    a chart axis or a point past it is [`Said::Unformed`].
-pub(crate) fn rational_ring_side(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn rational_ring_side<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    p: &[nacre_exact::Rat; 3],
-    ring: &[RingEdge],
+    p: &[N; 3],
+    ring: &[RingEdge<N>],
 ) -> Result<RingRead, BoolError> {
     let silent = names_a_silent_class(cyls, ring);
     if silent {
         let prec = jd.standard.prec;
-        let ph = p.map(|v| nacre_exact::HpBounded::of_rat(v, prec));
+        let ph = p.clone().map(|v| v.near(prec));
         if let Said::Out = ring_box_says(jd, cyls, wc, &ph, ring) {
             return Ok(RingRead::At(RingSide::Outside));
         }
     }
-    let coords: Vec<Option<[nacre_exact::Rat; 3]>> =
-        ring.iter().map(|e| node_coords_rat(jd, e.node)).collect();
+    let coords: Vec<Option<[N; 3]>> = ring.iter().map(|e| node_coords_rat(jd, e.node)).collect();
     let unspelled = ring
         .iter()
         .zip(&coords)
@@ -431,7 +428,7 @@ pub(crate) fn rational_ring_side(
         return Ok(cannot(Said::Unformed));
     };
     if ring_has_pair_point(ring) {
-        let at = p.map(nacre_exact::NumDef::from);
+        let at = p.clone().map(|x| x.stated());
         return stated_ring_side(jd, cyls, wc, &at, ring);
     }
     // A polygon: no arc, and every corner rational. With no pierce corner (`!mixed`), a corner
@@ -445,7 +442,10 @@ pub(crate) fn rational_ring_side(
     }
     // The walk reads the class chart in `Rat`; formed here, a chart or a point past it is a value
     // that could not be formed rather than the walk's abstention.
-    let Some((chart, q)) = Chart2dRat::with_point(&[coeffs[0], coeffs[1], coeffs[2]], p) else {
+    let Some((chart, q)) = Chart2dRat::with_point(
+        &[coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()],
+        p,
+    ) else {
         return Ok(cannot(Said::Unformed));
     };
     #[expect(
@@ -472,12 +472,12 @@ pub(crate) fn rational_ring_side(
 /// (loops bound a cylinder, never a plane), and a ring's own `Abstain`, `Silent` or `Unformed` as
 /// it said it; what each costs is the reader's to decide. `Err` is the ring reading's, a producer
 /// defect.
-pub(crate) fn rational_point_in_face(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn rational_point_in_face<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     q: usize,
-    x: &[nacre_exact::Rat; 3],
-    f: &CompFace,
+    x: &[N; 3],
+    f: &CompFace<N>,
 ) -> Result<Said, BoolError> {
     let mut why = Said::Abstain;
     let side = material_of(f, |b| {
@@ -513,22 +513,22 @@ pub(crate) fn rational_point_in_face(
 /// side answers ([`Judge::radial_side`](nacre_judge::predicate::Judge::radial_side)) — exactly for a
 /// three-plane meet of stated planes or a pierce point of another cylinder (one `a + b√c` sign), by
 /// its proved box where a plane of its name has no world statement; `None` where neither can say.
-pub(crate) fn named_point_in_disk(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn named_point_in_disk<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
 ) -> Option<RingSide> {
     let planes = name_planes(jd, n);
     if cyls
         .iter()
-        .find(|cy| cy.def == *def)
+        .find(|cy| cy.def.same_numbers(def))
         .is_some_and(|cy| planes.iter().any(|&k| cy.beside(k).is_some()))
     {
         return Some(RingSide::Outside);
     }
     if let Some((_, cyl, _)) = pierce_name(n)
-        && cyls.get(cyl).is_some_and(|cy| cy.def == *def)
+        && cyls.get(cyl).is_some_and(|cy| cy.def.same_numbers(def))
     {
         return Some(RingSide::OnBoundary);
     }
@@ -539,7 +539,7 @@ pub(crate) fn named_point_in_disk(
             let pair = &jd.pair_point(p)?.on;
             if pair
                 .iter()
-                .any(|&k| cyls.get(k).is_some_and(|cy| cy.def == *def))
+                .any(|&k| cyls.get(k).is_some_and(|cy| cy.def.same_numbers(def)))
             {
                 return Some(RingSide::OnBoundary);
             }
@@ -562,12 +562,12 @@ pub(crate) fn named_point_in_disk(
 /// **Where the point named `n` is against the lateral face `loops` bound on `def`** — the lateral
 /// arm of [`named_point_in_face`]: `Outside` off the cylinder's surface, otherwise the loops'
 /// parity at the point ([`loop_parity`]); `Err` is why the point could not be placed.
-fn named_point_on_lateral(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn named_point_on_lateral<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
-    def: &nacre_topo::CylinderRat,
-    loops: &[LateralLoop],
+    def: &nacre_exact::Cylinder<N>,
+    loops: &[LateralLoop<N>],
 ) -> Result<RingSide, RejectReason> {
     match named_point_in_disk(jd, cyls, n, def)
         .ok_or_else(|| undecided_reason(cyls, &name_planes(jd, n)))?
@@ -590,16 +590,15 @@ fn named_point_on_lateral(
 /// meets the plane across the axis at its height ([`ruling_point_at`]). `Err` is why the point
 /// cannot be stated: a description missing (the gate's silence, a value past `Rat`), a name with no
 /// plane across the axis ([`section_unread`]), or the arithmetic.
-fn point_on_cylinder(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn point_on_cylinder<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
-    def: &nacre_topo::CylinderRat,
-) -> Result<ChartPoint<'static>, RejectReason> {
-    use nacre_exact::Rat;
+    def: &nacre_exact::Cylinder<N>,
+) -> Result<ChartPoint<'static, N>, RejectReason> {
     let width = RejectReason::WitnessNotRational;
     if let Some((_, c, _)) = pierce_name(n)
-        && cyls.get(c).is_some_and(|cy| cy.def == *def)
+        && cyls.get(c).is_some_and(|cy| cy.def.same_numbers(def))
     {
         // The name alone gives the table's answer: the gate passes a class with no world
         // statement only as silent.
@@ -619,10 +618,10 @@ fn point_on_cylinder(
         .or_else(|| pierce_coords_rat(jd, cyls, n))
         .ok_or_else(|| undecided_reason(cyls, &name_planes(jd, n)))?;
     let (o, m) = (def.origin(), def.dir());
-    let w = nacre_exact::vec_sub_rat(&p, &o).ok_or(width)?;
+    let w = nacre_exact::vec_sub(&p, &o).ok_or(width)?;
     let t = (|| {
-        let mm = nacre_exact::dot_rat(&m, &m)?;
-        nacre_exact::dot_rat(&m, &w)?.checked_mul(Rat::new(mm.denom(), mm.numer())?)
+        let mm = nacre_exact::dot(&m, &m)?;
+        nacre_exact::dot(&m, &w)?.checked_mul(&mm.recip()?)
     })()
     .ok_or(width)?;
     let (rim, line, s) = ruling_point_at(def, &p, t).ok_or(width)?;
@@ -633,7 +632,7 @@ fn point_on_cylinder(
 /// `None`): a plane of its name with no narrow world statement is that plane's silence or width
 /// ([`name_undecided`]); a name whose planes are all stated has none across the axis — both run
 /// along it — so nothing in the name pins the point's height.
-fn section_unread(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> RejectReason {
+fn section_unread<N: WorldNum>(jd: &Judge<'_, WorkingPlane<N>>, n: NodeId) -> RejectReason {
     if name_planes(jd, n)
         .iter()
         .all(|&c| jd.world_rat(c).is_some())
@@ -649,7 +648,7 @@ fn section_unread(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> RejectReason {
 /// statement passed the gate only as silent about the cylinders (the gate refuses it otherwise), so
 /// the cause is the gate's undecidedness; else the world holds the planes and `Rat` does not (a
 /// `Wide` name, an overflow).
-fn name_undecided(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> RejectReason {
+fn name_undecided<N: WorldNum>(jd: &Judge<'_, WorkingPlane<N>>, n: NodeId) -> RejectReason {
     if name_planes(jd, n)
         .iter()
         .any(|&c| jd.planes[c].world.is_err())
@@ -667,22 +666,22 @@ fn name_undecided(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> RejectReason {
 /// cylinder. The one construction of a ruling's point at a height — a rational point of the
 /// cylinder at its own height ([`point_on_cylinder`]), a ruling piece's middle
 /// ([`ruling_meets_lateral`]). `None` where the arithmetic runs out or `at` is off the cylinder.
-fn ruling_point_at(
-    def: &nacre_topo::CylinderRat,
-    at: &[nacre_exact::Rat; 3],
-    t: nacre_exact::Rat,
+fn ruling_point_at<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    at: &[N; 3],
+    t: N,
 ) -> Option<(
-    [nacre_exact::Rat; 4],
-    nacre_exact::quad::MeetLine,
-    nacre_exact::quad::QuadVal,
+    [N; 4],
+    nacre_exact::quad::MeetLine<N>,
+    nacre_exact::quad::QuadVal<N>,
 )> {
     use nacre_exact::quad::{CylinderMeet, QuadVal};
     let (o, m, r2) = (def.origin(), def.dir(), def.r2());
-    let w = nacre_exact::vec_sub_rat(at, &o)?;
-    let touching = nacre_exact::plane_from_point_normal(nacre_exact::off_axis(&w, &m)?, *at)?;
+    let w = nacre_exact::vec_sub(at, &o)?;
+    let touching = nacre_exact::plane_through(&nacre_exact::off_axis(&w, &m)?, at)?;
     let rim = rim_plane(def, t)?;
     match nacre_exact::quad::plane_plane_cylinder(&touching, &rim, &o, &m, r2)? {
-        CylinderMeet::Tangent { line, s } => Some((rim, line, QuadVal::from_rat(s))),
+        CylinderMeet::Tangent { line, s } => Some((rim, line, QuadVal::plain(s))),
         _ => None,
     }
 }
@@ -691,14 +690,14 @@ fn ruling_point_at(
 /// axis parameter `(x − o)·m / (m·m)` ([`crate::planes::axis_param_of_plane`]'s scale), off the
 /// point as [`point_on_cylinder`] states it, or a point of two cylinders' curve as it is stated.
 /// `None` where that statement is missing or the arithmetic runs out.
-pub(crate) fn axis_param_on_cylinder(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn axis_param_on_cylinder<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
-    def: &nacre_topo::CylinderRat,
-) -> Option<AxisParam> {
+    def: &nacre_exact::Cylinder<N>,
+) -> Option<AxisParam<N>> {
+    use nacre_exact::dot;
     use nacre_exact::quad::QuadVal;
-    use nacre_exact::{Rat, dot_rat};
     if let Some(at) = pair_point_at(jd, n) {
         let height = nacre_exact::cylinder_pair::Frame::new(def).ruling_of(at).1;
         return Some(AxisParam::Stated(Box::new(height)));
@@ -707,11 +706,11 @@ pub(crate) fn axis_param_on_cylinder(
     let (meet, s) = point.generator()?;
     let (o, m) = (def.origin(), def.dir());
     let base = meet.base();
-    let rel = nacre_exact::vec_sub_rat(&base, &o)?;
-    let mm = dot_rat(&m, &m)?;
-    let inv = Rat::new(mm.denom(), mm.numer())?;
-    QuadVal::from_rat(dot_rat(&rel, &m)?.checked_mul(inv)?)
-        .checked_add(&s.checked_mul_rat(dot_rat(&meet.dir(), &m)?.checked_mul(inv)?)?)
+    let rel = nacre_exact::vec_sub(&base, &o)?;
+    let mm = dot(&m, &m)?;
+    let inv = mm.recip()?;
+    QuadVal::plain(dot(&rel, &m)?.checked_mul(&inv)?)
+        .checked_add(&s.scaled(&dot(&meet.dir(), &m)?.checked_mul(&inv)?)?)
         .map(AxisParam::Quad)
 }
 
@@ -721,14 +720,14 @@ pub(crate) fn axis_param_on_cylinder(
 /// `Err` is the abandon-this-ray answer, and says why: [`Said::Silent`] for a ray on a class the
 /// gate passed silent, which has no statement to count with, [`Said::Abstain`] for the rest —
 /// a graze, a `Wide` name, arithmetic that cannot answer.
-fn curved_count(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn curved_count<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     a: usize,
     b: usize,
     c: usize,
-    def: &nacre_topo::CylinderRat,
-    loops: &[LateralLoop],
+    def: &nacre_exact::Cylinder<N>,
+    loops: &[LateralLoop<N>],
 ) -> Result<usize, Said> {
     // **A ray on a plane the gate proved the whole cylinder beside crosses none of it.** The ray
     // lies in both `a` and `b`; if the gate recorded this cylinder beside either
@@ -737,7 +736,7 @@ fn curved_count(
     // it. The record and not a second asking of the boxes: those exist only when the boolean has a
     // nameless class, so a shortcut on them would answer for a named ray depending on an unrelated
     // class, and would miss the axis-distance proof.
-    if let Some(cy) = cyls.iter().find(|cy| cy.def == *def)
+    if let Some(cy) = cyls.iter().find(|cy| cy.def.same_numbers(def))
         && (cy.beside(a).is_some() || cy.beside(b).is_some())
     {
         return Ok(0);
@@ -758,8 +757,8 @@ fn curved_count(
     // by it, 334 of the suite's 627 rays counted the lateral faces on the other half.
     let Some(half) = (|| {
         let d = stored_line_dir(jd, a, b)?;
-        let at = nacre_exact::three_planes_rat([ca, cb, cc])?;
-        nacre_exact::plane_coeffs_at_rat(&d, &at)
+        let at = N::meet([ca.clone(), cb.clone(), cc])?;
+        nacre_exact::plane_coeffs_at(&d, &at)
     })() else {
         return Err(Said::Abstain);
     };
@@ -773,13 +772,10 @@ fn curved_count(
 /// A rim's plane restated with the **axis** as its normal — `[m, −m·(o + t·m)]`, so
 /// [`nacre_exact::quad::plane_side`] at a point of the cylinder is the sign of `z − t` along
 /// the axis. The loops road builds it for every ⊥ class it meets.
-pub(super) fn rim_plane(
-    def: &nacre_topo::CylinderRat,
-    t: nacre_exact::Rat,
-) -> Option<[nacre_exact::Rat; 4]> {
+pub(super) fn rim_plane<N: WorldNum>(def: &nacre_exact::Cylinder<N>, t: N) -> Option<[N; 4]> {
     let (o, m) = (def.origin(), def.dir());
-    let at = nacre_exact::vec_add_rat(&o, &nacre_exact::vec_scale_rat(&m, t)?)?;
-    nacre_exact::plane_coeffs_at_rat(&m, &at)
+    let at = nacre_exact::vec_add(&o, &nacre_exact::vec_scale(&m, &t)?)?;
+    nacre_exact::plane_coeffs_at(&m, &at)
 }
 
 /// **A point of a lateral's chart, as [`loop_parity`] asks it** — the plane whose section the
@@ -796,21 +792,20 @@ pub(super) fn rim_plane(
 /// **A point with no exact meet** — a pierce name one of whose planes has no world statement — has
 /// no generator at all, and carries its name instead ([`ChartPoint::named`]): [`loop_parity`] asks
 /// what needs the generator of the name's interval box (which proves a side, never an equality).
-pub(crate) struct ChartPoint<'a> {
-    section: [nacre_exact::Rat; 4],
-    at: core::cell::OnceCell<Option<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)>>,
-    realize:
-        Option<&'a dyn Fn() -> Option<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)>>,
+pub(crate) struct ChartPoint<'a, N: Num = nacre_exact::Rat> {
+    section: [N; 4],
+    at: core::cell::OnceCell<Option<ExactPoint<N>>>,
+    realize: Option<&'a dyn Fn() -> Option<ExactPoint<N>>>,
     /// The pierce name and its cylinder, for a point with no exact meet.
     name: Option<(usize, NodeId)>,
 }
 
-impl<'a> ChartPoint<'a> {
+impl<'a, N: WorldNum> ChartPoint<'a, N> {
     /// A point already realized, on the plane `section`.
     pub(crate) fn realized(
-        section: [nacre_exact::Rat; 4],
-        line: nacre_exact::quad::MeetLine,
-        s: nacre_exact::quad::QuadVal,
+        section: [N; 4],
+        line: nacre_exact::quad::MeetLine<N>,
+        s: nacre_exact::quad::QuadVal<N>,
     ) -> Self {
         Self {
             section,
@@ -821,7 +816,7 @@ impl<'a> ChartPoint<'a> {
     }
 
     /// The pierce name `n` of cylinder `cyl` on the plane `section`, a point with no exact meet.
-    pub(crate) fn named(section: [nacre_exact::Rat; 4], cyl: usize, n: NodeId) -> Self {
+    pub(crate) fn named(section: [N; 4], cyl: usize, n: NodeId) -> Self {
         Self {
             section,
             at: core::cell::OnceCell::from(None),
@@ -832,8 +827,11 @@ impl<'a> ChartPoint<'a> {
 
     /// A point on the plane `section` that `realize` states when a question needs it.
     pub(crate) fn lazy(
-        section: [nacre_exact::Rat; 4],
-        realize: &'a dyn Fn() -> Option<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)>,
+        section: [N; 4],
+        realize: &'a dyn Fn() -> Option<(
+            nacre_exact::quad::MeetLine<N>,
+            nacre_exact::quad::QuadVal<N>,
+        )>,
     ) -> Self {
         Self {
             section,
@@ -866,7 +864,10 @@ impl<'a> ChartPoint<'a> {
     /// The point, realized once; `None` where it cannot be stated.
     pub(crate) fn generator(
         &self,
-    ) -> Option<&(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal)> {
+    ) -> Option<&(
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    )> {
         self.at
             .get_or_init(|| self.realize.and_then(|f| f()))
             .as_ref()
@@ -880,8 +881,8 @@ impl<'a> ChartPoint<'a> {
     /// `None` for a curve along the axis or a point that cannot be realized when it is needed.
     pub(crate) fn order(
         &self,
-        curve: &[nacre_exact::Rat; 4],
-        def: &nacre_topo::CylinderRat,
+        curve: &[N; 4],
+        def: &nacre_exact::Cylinder<N>,
     ) -> Option<core::cmp::Ordering> {
         use nacre_exact::quad::{
             SectionMeet, SectionOrder, Toward, section_height_order, section_meet,
@@ -944,11 +945,11 @@ impl<'a> ChartPoint<'a> {
 /// arc, `arc_span`'s other `None`, is refused before a face is read); a ruling's end with no section
 /// ([`section_unread`]); and what the earlier stages settled — a curve along the axis, a plane
 /// carrier on a lateral loop (`CylinderStagesDisagree`).
-pub(crate) fn loop_parity(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
-    loops: &[LateralLoop],
-    x: &impl OnLateral,
+pub(crate) fn loop_parity<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
+    loops: &[LateralLoop<N>],
+    x: &impl OnLateral<N>,
 ) -> Result<RingSide, RejectReason> {
     use core::cmp::Ordering::{Equal, Greater, Less};
     let stated = |c: usize| jd.world_rat(c).ok_or_else(|| jd.planes[c].world_absent());
@@ -1039,19 +1040,19 @@ pub(crate) fn loop_parity(
 
 /// **What [`loop_parity`] asks of a point of a cylinder** — four questions, each answered by the
 /// way the point is held. The walk over the loops is one, whatever holds the point.
-pub(crate) trait OnLateral {
+pub(crate) trait OnLateral<N: Num = nacre_exact::Rat> {
     /// Where the point stands to the section of plane `w` on its own generator: `Less` below it —
     /// the ray up the axis crosses the section — `Equal` on it.
     fn height(
         &self,
-        def: &nacre_topo::CylinderRat,
-        w: &[nacre_exact::Rat; 4],
+        def: &nacre_exact::Cylinder<N>,
+        w: &[N; 4],
     ) -> Result<core::cmp::Ordering, RejectReason>;
 
     /// Where the point stands along the axis to the stated point `at` of its own generator.
     fn along(
         &self,
-        def: &nacre_topo::CylinderRat,
+        def: &nacre_exact::Cylinder<N>,
         at: &[nacre_exact::NumDef; 3],
     ) -> Result<core::cmp::Ordering, RejectReason>;
 
@@ -1059,8 +1060,8 @@ pub(crate) trait OnLateral {
     /// node twice is the whole circle.
     fn about_arc(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        arc: &ArcCarrier,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        arc: &ArcCarrier<N>,
         lo: NodeId,
         hi: NodeId,
     ) -> Result<ArcSpan, RejectReason>;
@@ -1070,25 +1071,25 @@ pub(crate) trait OnLateral {
     /// through the same line — and on its side, which is `0` for a tangent one.
     fn on_ruling_line(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderRat,
-        rl: &RulingCarrier,
-        w: &[nacre_exact::Rat; 4],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        def: &nacre_exact::Cylinder<N>,
+        rl: &RulingCarrier<N>,
+        w: &[N; 4],
     ) -> Result<bool, RejectReason>;
 
     /// Where the point stands to `branch`, a crossing of its generator with the second cylinder of
     /// `pair`, as [`OnLateral::height`] says it; `None` where the branch is not over the generator.
     fn about_branch(
         &self,
-        def: &nacre_topo::CylinderRat,
-        pair: &nacre_exact::cylinder_pair::Pair,
+        def: &nacre_exact::Cylinder<N>,
+        pair: &nacre_exact::cylinder_pair::Pair<N>,
         branch: &PieceBranch,
     ) -> Result<Option<(ArcSpan, core::cmp::Ordering)>, RejectReason>;
 
     /// Is the point on `up`, its ends included? `up` is as `def` reads it.
     fn on_upright(
         &self,
-        def: &nacre_topo::CylinderRat,
+        def: &nacre_exact::Cylinder<N>,
         up: &crate::planes::Upright,
     ) -> Result<bool, RejectReason>;
 }
@@ -1105,33 +1106,39 @@ pub(super) fn upright_holds(
 }
 
 /// The point the pierce name `n` stands for, exactly or as its box.
-fn pierce_point(
-    jd: &Judge<'_, WorkingPlane>,
+fn pierce_point<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     n: NodeId,
-) -> Result<PiercePoint, RejectReason> {
+) -> Result<PiercePoint<N>, RejectReason> {
     pierce_meet(jd, cyl, def, n).ok_or_else(|| name_undecided(jd, n))
 }
 
 /// The exact point the end `n` of `arc` stands for — `CylinderGateUndecided` where its name has a
 /// box alone.
-pub(crate) fn arc_end(
-    jd: &Judge<'_, WorkingPlane>,
-    arc: &ArcCarrier,
+pub(crate) fn arc_end<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    arc: &ArcCarrier<N>,
     n: NodeId,
-) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), RejectReason> {
+) -> Result<
+    (
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
+    RejectReason,
+> {
     pierce_point(jd, arc.cyl, &arc.def, n)?
         .into_exact()
         .ok_or(RejectReason::CylinderGateUndecided)
 }
 
-impl OnLateral for ChartPoint<'_> {
+impl<N: WorldNum> OnLateral<N> for ChartPoint<'_, N> {
     /// A missing generator is the point's to name; with it, no order is a curve along the axis.
     fn height(
         &self,
-        def: &nacre_topo::CylinderRat,
-        w: &[nacre_exact::Rat; 4],
+        def: &nacre_exact::Cylinder<N>,
+        w: &[N; 4],
     ) -> Result<core::cmp::Ordering, RejectReason> {
         self.order(w, def).ok_or_else(|| {
             self.missing()
@@ -1141,21 +1148,21 @@ impl OnLateral for ChartPoint<'_> {
 
     fn along(
         &self,
-        def: &nacre_topo::CylinderRat,
+        def: &nacre_exact::Cylinder<N>,
         at: &[nacre_exact::NumDef; 3],
     ) -> Result<core::cmp::Ordering, RejectReason> {
         let (line, s) = self
             .generator()
             .ok_or_else(|| self.missing().unwrap_or(RejectReason::WitnessNotRational))?;
-        let m = def.dir().map(nacre_exact::NumDef::from);
+        let m = def.dir().map(|x| x.stated());
         Ok(nacre_exact::NumDef::dot(&line.stated_at(s), &m)
             .cmp_value(&nacre_exact::NumDef::dot(at, &m)))
     }
 
     fn about_arc(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        arc: &ArcCarrier,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        arc: &ArcCarrier<N>,
         lo: NodeId,
         hi: NodeId,
     ) -> Result<ArcSpan, RejectReason> {
@@ -1192,10 +1199,10 @@ impl OnLateral for ChartPoint<'_> {
 
     fn on_ruling_line(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderRat,
-        rl: &RulingCarrier,
-        w: &[nacre_exact::Rat; 4],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        def: &nacre_exact::Cylinder<N>,
+        rl: &RulingCarrier<N>,
+        w: &[N; 4],
     ) -> Result<bool, RejectReason> {
         let width = RejectReason::WitnessNotRational;
         let silent = RejectReason::CylinderGateUndecided;
@@ -1218,8 +1225,8 @@ impl OnLateral for ChartPoint<'_> {
 
     fn about_branch(
         &self,
-        def: &nacre_topo::CylinderRat,
-        pair: &nacre_exact::cylinder_pair::Pair,
+        def: &nacre_exact::Cylinder<N>,
+        pair: &nacre_exact::cylinder_pair::Pair<N>,
         branch: &PieceBranch,
     ) -> Result<Option<(ArcSpan, core::cmp::Ordering)>, RejectReason> {
         let (line, s) = self
@@ -1244,7 +1251,7 @@ impl OnLateral for ChartPoint<'_> {
 
     fn on_upright(
         &self,
-        def: &nacre_topo::CylinderRat,
+        def: &nacre_exact::Cylinder<N>,
         up: &crate::planes::Upright,
     ) -> Result<bool, RejectReason> {
         let (line, s) = self
@@ -1280,14 +1287,14 @@ impl OnLateral for ChartPoint<'_> {
 ///
 /// `None` is a crossing pair whose roots `Rat` cannot carry, or order against the origin — an
 /// honest decline, never a guess.
-pub(crate) fn lateral_face_crossings(
-    jd: &Judge<'_, WorkingPlane>,
-    line: [&[nacre_exact::Rat; 4]; 2],
-    def: &nacre_topo::CylinderRat,
-    loops: &[LateralLoop],
+pub(crate) fn lateral_face_crossings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    line: [&[N; 4]; 2],
+    def: &nacre_exact::Cylinder<N>,
+    loops: &[LateralLoop<N>],
     half: impl Fn(
-        &nacre_exact::quad::MeetLine,
-        &nacre_exact::quad::QuadVal,
+        &nacre_exact::quad::MeetLine<N>,
+        &nacre_exact::quad::QuadVal<N>,
     ) -> Option<nacre_exact::Orient>,
 ) -> Option<CurvedHit> {
     use nacre_exact::Orient;
@@ -1304,7 +1311,7 @@ pub(crate) fn lateral_face_crossings(
         ) => return Some(CurvedHit::Graze),
         Err(LineShape::Pair) => return None,
     };
-    let (meet, roots): (_, [QuadVal; 2]) = match meet {
+    let (meet, roots): (_, [QuadVal<N>; 2]) = match meet {
         CylinderMeet::Pair { line, s } => (line, s),
         CylinderMeet::Tangent { .. } | CylinderMeet::OnRuling(_) => {
             return Some(CurvedHit::Graze);
@@ -1317,7 +1324,8 @@ pub(crate) fn lateral_face_crossings(
         }
     };
     // A meet with roots is no line along the axis, so one of its two planes is not along it either.
-    let Some(section) = crate::planes::section_plane([*line[0], *line[1]], def) else {
+    let Some(section) = crate::planes::section_plane([line[0].clone(), line[1].clone()], def)
+    else {
         return Some(CurvedHit::Graze);
     };
     let mut count = 0usize;
@@ -1326,7 +1334,7 @@ pub(crate) fn lateral_face_crossings(
             jd,
             def,
             loops,
-            &ChartPoint::realized(section, meet.clone(), *s),
+            &ChartPoint::realized(section.clone(), meet.clone(), s.clone()),
         ) {
             // On the boundary, an unreadable loop, arithmetic out: this ray cannot count this
             // face — the banded arm's `Graze` on a rim, generalized.
@@ -1378,33 +1386,35 @@ pub(crate) fn lateral_face_crossings(
 /// plane with no world statement (its silence or width), an end whose name has no plane across the
 /// ruling and that has no statement of its own (`RingNaming`), a piece [`loop_parity`] cannot place,
 /// checked arithmetic running out.
-pub(crate) fn ruling_meets_lateral(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    def: &nacre_topo::CylinderRat,
-    loops: &[LateralLoop],
-    at: [nacre_exact::Rat; 3],
+pub(crate) fn ruling_meets_lateral<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    def: &nacre_exact::Cylinder<N>,
+    loops: &[LateralLoop<N>],
+    at: [N; 3],
     ends: [NodeId; 2],
 ) -> Result<RingSide, RejectReason> {
-    use nacre_exact::{NumDef, Rat, dot_rat};
+    use nacre_exact::{NumDef, dot};
     let width = RejectReason::WitnessNotRational;
     let (o, m) = (def.origin(), def.dir());
     // The ruling's point, as an axis parameter: `m·(at − o) / m·m`.
     let at_base = (|| {
-        let mm = dot_rat(&m, &m)?;
-        let d = nacre_exact::vec_sub_rat(&at, &o)?;
-        dot_rat(&m, &d)?.checked_mul(Rat::new(mm.denom(), mm.numer())?)
+        let mm = dot(&m, &m)?;
+        let d = nacre_exact::vec_sub(&at, &o)?;
+        dot(&m, &d)?.checked_mul(&mm.recip()?)
     })()
     .ok_or(width)?;
     // Where plane class `c` crosses this ruling — a rim's, an arc's (a circle's and a section's
     // alike), or one an end is named by; `Ok(None)` for a plane along the axis, which crosses none.
-    let on_ruling = |c: usize| -> Result<Option<Rat>, RejectReason> {
+    let on_ruling = |c: usize| -> Result<Option<N>, RejectReason> {
         let w = jd.world_rat(c).ok_or_else(|| jd.planes[c].world_absent())?;
-        if nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &m) == nacre_exact::Orient::Zero {
+        if nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], &m)
+            == nacre_exact::Orient::Zero
+        {
             return Ok(None);
         }
         nacre_exact::axis_param_of_plane(&w, &at, &m)
-            .and_then(|t| at_base.checked_add(t))
+            .and_then(|t| at_base.checked_add(&t))
             .map(Some)
             .ok_or(width)
     };
@@ -1416,7 +1426,7 @@ pub(crate) fn ruling_meets_lateral(
         let mut why = RejectReason::RingNaming;
         for c in name_planes(jd, n) {
             match on_ruling(c) {
-                Ok(Some(t)) => return Ok(NumDef::from(t)),
+                Ok(Some(t)) => return Ok(t.stated()),
                 Ok(None) => {}
                 Err(e) => why = e,
             }
@@ -1435,9 +1445,9 @@ pub(crate) fn ruling_meets_lateral(
     let mut boundary = false;
     for lp in loops {
         match lp {
-            LateralLoop::Rim(c) => ts.push(NumDef::from(crossing(*c)?)),
+            LateralLoop::Rim(c) => ts.push(crossing(*c)?.stated()),
             LateralLoop::Piece(piece) => {
-                let on = frame.ruling_of(&at.map(NumDef::from)).0;
+                let on = frame.ruling_of(&at.clone().map(|x| x.stated())).0;
                 for branch in &piece.branches {
                     // Met, not counted: an end of the branch is on it too.
                     if branch.over(&on)? == ArcSpan::Outside {
@@ -1456,7 +1466,7 @@ pub(crate) fn ruling_meets_lateral(
             LateralLoop::Ring(edges) => {
                 for e in edges {
                     if let Carrier::Arc(arc) = &e.carrier {
-                        ts.push(NumDef::from(crossing(arc.plane)?));
+                        ts.push(crossing(arc.plane)?.stated());
                     }
                 }
             }
@@ -1468,7 +1478,7 @@ pub(crate) fn ruling_meets_lateral(
     let mut unread = None;
     for piece in ts.windows(2) {
         let read = NumDef::rational_between(&piece[0], &piece[1])
-            .and_then(|mid| ruling_point_at(def, &at, mid))
+            .and_then(|mid| ruling_point_at(def, &at, N::of_rat(mid)))
             .ok_or(width)
             .and_then(|(rim, line, s)| {
                 loop_parity(jd, def, loops, &ChartPoint::realized(rim, line, s))
@@ -1522,24 +1532,24 @@ pub(crate) enum EdgeOnLateral {
 /// past `Rat`, an end the line does not pin (`RingNaming`), what an earlier stage settled (the
 /// edge's two planes are one line's — `CylinderStagesDisagree`), a root the ends or the loops cannot
 /// place. A root that cannot be read leaves the other one asked, and rides beside it.
-pub(crate) fn segment_meets_lateral(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn segment_meets_lateral<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     cyl: usize,
-    loops: &[LateralLoop],
+    loops: &[LateralLoop<N>],
     [p, w]: [usize; 2],
     [u, v]: [NodeId; 2],
 ) -> Result<EdgeOnLateral, RejectReason> {
     use nacre_judge::cylinder::LineMeet;
     let cy = cyls.get(cyl).ok_or(RejectReason::CylinderStagesDisagree)?;
-    let along = |at: [nacre_exact::Rat; 3]| {
+    let along = |at: [N; 3]| {
         ruling_meets_lateral(jd, cyls, &cy.def, loops, at, [u, v]).map(|side| match side {
             RingSide::Outside => EdgeOnLateral::Clear,
             RingSide::Inside | RingSide::OnBoundary => EdgeOnLateral::AlongRuling,
         })
     };
     if let Some(sr) = cy.shared_of(p, w) {
-        return along(sr.at);
+        return along(sr.at.clone());
     }
     let Some(meet) = lateral_line_meet(jd, cy, p, w) else {
         return Ok(EdgeOnLateral::Clear);
@@ -1592,7 +1602,7 @@ pub(crate) fn segment_meets_lateral(
 }
 
 /// A component as its faces, each boundary already carrying its edges' walls.
-pub(crate) type ComponentFaces = Vec<CompFace>;
+pub(crate) type ComponentFaces<N = nacre_exact::Rat> = Vec<CompFace<N>>;
 
 /// **Where the point named `n` is against the face `f`** — inside it, outside it, or on its
 /// boundary; `None` where a bound could not tell. On a plane face `n` lies on the face's class and
@@ -1620,11 +1630,11 @@ pub(crate) type ComponentFaces = Vec<CompFace>;
 /// **A name holding a class the gate passed silent** has no rational coordinates, so where a ring
 /// bound says nothing it is asked the one question its interval answers — whether it stands
 /// outside the ring's box ([`silent_name_by_box`], the rule the 2-D witnesses read).
-pub(crate) fn named_point_in_face(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn named_point_in_face<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
-    f: &CompFace,
+    f: &CompFace<N>,
 ) -> Result<RingRead, BoolError> {
     // What keeps a point with no reading of its own from being placed — the gate's silence where
     // its name holds a class the gate passed silent, else a value past the rational vessel.
@@ -1653,7 +1663,7 @@ pub(crate) fn named_point_in_face(
     let silent = crate::planes::silent_among(cyls, &name_planes(jd, n));
     // A ring by the point's rational coordinates, then by its rays, then — for a name holding a
     // silent class — by the ring's box; what none could say is named by the strongest cause.
-    let ring_read = |r: &[RingEdge]| -> Result<RingRead, BoolError> {
+    let ring_read = |r: &[RingEdge<N>]| -> Result<RingRead, BoolError> {
         let mut why = WitnessTally::default();
         // A point of two cylinders' curve, or a ring with one: the name casts no ray, and the ring
         // has no coordinates but stated ones.
@@ -1713,11 +1723,11 @@ pub(crate) fn named_point_in_face(
     Ok(side.map_or(RingRead::Cannot(why), RingRead::At))
 }
 
-pub(crate) fn point_in_component(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn point_in_component<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     query: [usize; 3],
-    faces: &[CompFace],
+    faces: &[CompFace<N>],
 ) -> Result<Said, BoolError> {
     let mut vplanes = query.to_vec();
     vplanes.sort_unstable();
@@ -1836,12 +1846,12 @@ pub(crate) fn point_in_component(
 }
 
 /// Where the ruling's point at axis parameter `t` is against the lateral face `loops` bound.
-pub(crate) fn ruling_point_side(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
-    loops: &[LateralLoop],
-    at: &[nacre_exact::Rat; 3],
-    t: nacre_exact::Rat,
+pub(crate) fn ruling_point_side<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
+    loops: &[LateralLoop<N>],
+    at: &[N; 3],
+    t: N,
 ) -> Result<RingSide, RejectReason> {
     let (rim, line, s) = ruling_point_at(def, at, t).ok_or(RejectReason::WitnessNotRational)?;
     loop_parity(jd, def, loops, &ChartPoint::realized(rim, line, s))

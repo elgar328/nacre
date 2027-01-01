@@ -151,7 +151,7 @@ impl<N: Num> Pair<N> {
                 form[j][i] = form[i][j].clone();
             }
         }
-        let rb2 = Q(c1.squared_radius().clone());
+        let rb2 = Q(c1.r2().clone());
         form[0][0] = &form[0][0] - &rb2 * &mbmb;
         Pair {
             frame,

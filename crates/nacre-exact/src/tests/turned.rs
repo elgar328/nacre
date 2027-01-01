@@ -265,15 +265,14 @@ impl Turn {
             self.point(&c.origin()),
             self.dir(&c.dir()),
             self.dir(&c.ref_dir()),
-            c.squared_radius().clone(),
+            c.r2().clone(),
         ))
         .expect("a turn of a cylinder")
     }
     /// A cylinder this turn's axis is the axis of: the same surface, its seam alone turned.
     pub(crate) fn seam_of(&self, c: &Cylinder<NumDef>) -> Cylinder<NumDef> {
         let seam = self.dir(&c.ref_dir());
-        Cylinder::stated_in(c.origin(), c.dir(), seam, c.squared_radius().clone())
-            .expect("the same surface")
+        Cylinder::stated_in(c.origin(), c.dir(), seam, c.r2().clone()).expect("the same surface")
     }
 }
 
@@ -574,7 +573,21 @@ fn vectors<N: Num>(s: &Scene<N>, to: &mut Answers) {
     say!(to.dir: vec_neg(&w));
     say!(to.dir: vec_sub(&s.points[0], &s.points[1]));
     say!(to.point: vec_add(&s.points[0], &q));
+    // Lengths along two directions are a turn's to keep, so they are a plane's two coordinates here.
+    let [x, y, z] = s.points.each_ref().map(|x| {
+        let arm = vec_sub(x, &s.points[0]).expect("narrow");
+        [p, &m].map(|v| dot(&arm, v).expect("narrow"))
+    });
+    say!(to.word: orient2d(&x, &y, &z));
+    for y in &s.points {
+        say!(to.word: same_all(&s.points[0], y));
+    }
     for x in &s.points {
+        let c = ask!(plane_through(&q, x)).expect("narrow");
+        to.word(
+            "the plane through a point",
+            (point_side(&c, x), parallel(normal(&c), q)),
+        );
         let c = ask!(plane_coeffs_at(&q, x)).expect("narrow");
         to.dir("the normal through a point", Some(normal(&c).clone()));
         for y in &s.points {
@@ -593,7 +606,22 @@ fn one_cylinder<N: Num>(s: &Scene<N>, to: &mut Answers) {
     to.dir("a ref_dir", Some(ask!(Cylinder::ref_dir(a))));
     for c in &s.cylinders {
         let (o, m) = (ask!(Cylinder::origin(c)), ask!(Cylinder::dir(c)));
-        let r2 = ask!(Cylinder::squared_radius(c));
+        let r2 = ask!(Cylinder::r2(c));
+        // Each answers where the number holds the answer, which is not at every turn.
+        if let Some(c) = ask!(Cylinder::rational(c)) {
+            assert!(
+                same_all(&c.origin().map(N::of_rat), &o) && same_all(&c.dir().map(N::of_rat), &m)
+            );
+        }
+        if let Some((u, v)) = ask!(cyl_unit_frame(&m, &c.ref_dir())) {
+            let by = |x: &V<N>, y: &V<N>| dot(x, y).expect("narrow");
+            assert!(
+                [&u, &v]
+                    .iter()
+                    .all(|x| by(x, x).same(&N::int(1)) && by(x, &m).is_nought())
+            );
+            assert!(by(&u, &v).is_nought() && turn_sign(&u, &v, &m) == Orient::Positive);
+        }
         for x in &s.points {
             say!(to.word: cylinder_radial_side(x, &o, &m, r2));
             let arm = vec_sub(x, &o).expect("narrow");
@@ -676,9 +704,10 @@ fn three_planes_of<N: Num>(s: &Scene<N>, to: &mut Answers) -> Option<N::Point> {
 fn two_cylinders<N: Num>(s: &Scene<N>, to: &mut Answers) {
     let [a, b] = &s.cylinders;
     for (a, b) in [(a, b), (b, a), (a, a)] {
-        let (oa, ma, ra) = (&a.origin(), &a.dir(), a.squared_radius());
-        let (ob, mb, rb) = (&b.origin(), &b.dir(), b.squared_radius());
+        let (oa, ma, ra) = (&a.origin(), &a.dir(), a.r2());
+        let (ob, mb, rb) = (&b.origin(), &b.dir(), b.r2());
         say!(to.word: Cylinder::same_surface(a, b));
+        say!(to.word: Cylinder::same_numbers(a, b));
         say!(to.word: cylinders_clear(oa, ma, ra, ob, mb, rb));
         if parallel(ma, mb) {
             say!(to.word: cylinders_nested(oa, ma, ra, ob, rb));
@@ -689,7 +718,7 @@ fn two_cylinders<N: Num>(s: &Scene<N>, to: &mut Answers) {
 /// The lines two planes share, and where they cross the cylinders.
 fn lines<N: Num>(s: &Scene<N>, to: &mut Answers) {
     let c = &s.cylinders[0];
-    let (o, m, e, r2) = (c.origin(), c.dir(), c.ref_dir(), c.squared_radius());
+    let (o, m, e, r2) = (c.origin(), c.dir(), c.ref_dir(), c.r2());
     let mut found: Vec<(MeetLine<N>, QuadVal<N>)> = vec![];
     for (i, j) in [(0, 1), (1, 2), (2, 0)] {
         let (p, q) = (&s.planes[i], &s.planes[j]);
@@ -701,6 +730,15 @@ fn lines<N: Num>(s: &Scene<N>, to: &mut Answers) {
         to.word("a pair of planes' meet", LineShape::of(&meet));
         let exact = ask!(line_meet_exact(p, q, c)).expect("narrow");
         to.word("the meet or its shape", LineShape::of(&exact));
+        let near = |p: &[N; 4]| p.each_ref().map(|x| x.near(200));
+        let hp = ask!(plane_plane_cylinder_hp(&near(p), &near(q), &o, &m, r2, 200));
+        if let (Some(hp), CylinderMeet::Pair { .. }) = (&hp, &meet) {
+            assert_ne!(
+                hp.disc(200).sign(),
+                Some(false),
+                "two roots and no discriminant for them"
+            );
+        }
         for root in [QuadRoot::Lo, QuadRoot::Hi, QuadRoot::Double] {
             let at = ask!(QuadRoot::crossing(root, &meet));
             to.word("a root there", at.is_some());
@@ -725,6 +763,10 @@ fn lines<N: Num>(s: &Scene<N>, to: &mut Answers) {
     for (l, t) in &found {
         let at = (l, t);
         let here = l.stated_at(t);
+        let off = |x: f64, y: &NumDef| (x - Num::to_f64(y)).abs() / (1.0 + x.abs());
+        assert!(off(ask!(QuadVal::to_f64_approx(t)), &NumDef::from(t)) < 1e-9);
+        let near = ask!(branch_point_approx(l, t));
+        assert!((0..3).all(|k| off(near[k], &here[k]) < 1e-9));
         for c in &s.cylinders {
             say!(to.word: radial_side_signed(c, at));
         }
@@ -738,7 +780,7 @@ fn lines<N: Num>(s: &Scene<N>, to: &mut Answers) {
             for c in &s.cylinders {
                 let (o, m) = (c.origin(), c.dir());
                 if side == Orient::Zero && dot_sign(v, &m) == Orient::Zero {
-                    say!(to.word: cylinder_strip_side_branch(p, l, t, &o, &m, c.squared_radius()));
+                    say!(to.word: cylinder_strip_side_branch(p, l, t, &o, &m, c.r2()));
                 }
             }
             if let Some(k) = axis_param_of_plane(p, &o, &m) {
@@ -886,7 +928,7 @@ pub(crate) fn near(x: &NumDef, up: bool, bits: i32) -> NumDef {
 pub(crate) fn near_cylinder(c: &Cylinder<NumDef>, up: bool, bits: i32) -> Cylinder<NumDef> {
     let near = |x: V<NumDef>| x.map(|x| near(&x, up, bits));
     let (o, m, e) = (near(c.origin()), near(c.dir()), near(c.ref_dir()));
-    Cylinder::stated_in(o, m, e, c.squared_radius().clone()).expect("a cylinder")
+    Cylinder::stated_in(o, m, e, c.r2().clone()).expect("a cylinder")
 }
 
 /// Whether an arrangement stands off every tie its numbers fall on easily, read in `f64` and not
@@ -918,7 +960,7 @@ pub(crate) fn apart(
         .iter()
         .map(|c| {
             let m = read(&c.dir());
-            let r2 = c.squared_radius().nearest_f64().expect("in range");
+            let r2 = c.r2().nearest_f64().expect("in range");
             (read(&c.origin()), by(&m, size(&m).recip()), r2.sqrt())
         })
         .collect();

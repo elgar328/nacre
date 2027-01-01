@@ -29,7 +29,7 @@ fn yz_prism_face(tri: [(f64, f64); 3]) -> (Model, Handle<Face>, [Rat; 4]) {
         .faces
         .iter()
         .find_map(|&f| {
-            let name = world_narrow(&m, m.face(f).surface).ok()?;
+            let name = world_narrow::<nacre_exact::Rat>(&m, m.face(f).surface).ok()?;
             (name[1] == zero && name[2] == zero && name[3] == zero).then_some((f, name))
         })
         .expect("the face on x = 0");
@@ -110,12 +110,12 @@ fn a_line_through_a_boxed_corner_does_not_read_the_face() {
     let mut asked = 0;
     for &fh in &m.shell(sol.outer).faces {
         let face = m.face(fh);
-        if world_narrow(&m, face.surface).ok() != Some(wall) {
+        if world_narrow::<nacre_exact::Rat>(&m, face.surface).ok() != Some(wall) {
             continue;
         }
         for he in &face.outer.half_edges {
             let Ok(crate::planes::corners::Corner::Bounded { .. }) =
-                corner_of(&PaidVertices::default(), &m, face, &face.outer, he)
+                corner_of::<nacre_exact::Rat>(&PaidVertices::default(), &m, face, &face.outer, he)
             else {
                 continue;
             };
@@ -173,7 +173,7 @@ fn yz_slab_face(
         .faces
         .iter()
         .find_map(|&f| {
-            let name = world_narrow(&m, m.face(f).surface).ok()?;
+            let name = world_narrow::<nacre_exact::Rat>(&m, m.face(f).surface).ok()?;
             (name[1] == zero && name[2] == zero && name[3] == Rat::from_int(-x0))
                 .then_some((f, name))
         })
@@ -439,7 +439,7 @@ fn the_line_reader_names_what_stopped_it() {
     let bitten = m.face(face_of(true));
     assert!(
         bitten.outer.half_edges.iter().any(|he| matches!(
-            corner_of(&PaidVertices::default(), &m, bitten, &bitten.outer, he),
+            corner_of::<nacre_exact::Rat>(&PaidVertices::default(), &m, bitten, &bitten.outer, he),
             Err(CornerFail::Shape)
         )),
         "the corner reader cannot spell the bitten face"
@@ -546,7 +546,7 @@ fn face_on_axis_plane(m: &Model, solid: Handle<Solid>, k: usize) -> (&nacre_topo
         .iter()
         .find_map(|&fh| {
             let face = m.face(fh);
-            let w = world_narrow(m, face.surface).ok()?;
+            let w = world_narrow::<nacre_exact::Rat>(m, face.surface).ok()?;
             (0..4).all(|j| (w[j] == z) != (j == k)).then_some((face, w))
         })
         .expect("a face on the coordinate plane")

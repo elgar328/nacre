@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 pub(crate) struct Named {
     /// The grouping — always one that answered: a grouping that cannot answer is the naming's
     /// refusal. (`pub(crate)`: the grouping fence reads it directly.)
@@ -17,11 +18,11 @@ pub(crate) struct Named {
 /// A named function rather than the top of `reconstruct`, for the same reason `seam_table` is
 /// one: a fence calls it directly on the faces production feeds it. Model-immutable by signature:
 /// nothing here takes `&mut Model`.
-pub(crate) fn name_result_vertices(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn name_result_vertices<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     seam: &[SeamVertex],
     faces: &[LocalFace],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     rims: &HeldRims,
 ) -> Result<Named, BoolError> {
     // **The split-twin subdivision — every pierce node is cut into every edge it lies on.**
@@ -63,7 +64,8 @@ pub(crate) fn name_result_vertices(
         // Per line and node, whether it holds the node; per node, its solved point — one point is
         // asked against every line its faces' edges ride.
         let mut on_line: HashMap<([usize; 2], NodeId), bool> = HashMap::new();
-        let mut points: HashMap<NodeId, Option<Box<combinatorics::PiercePoint>>> = HashMap::new();
+        let mut points: HashMap<NodeId, Option<Box<combinatorics::PiercePoint<N>>>> =
+            HashMap::new();
         let mut v = faces.to_vec();
         for lf in &mut v {
             let ClassIx::Plane(own) = lf.surf else {

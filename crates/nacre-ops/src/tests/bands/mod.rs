@@ -19,7 +19,7 @@ fn bands(
     b: Handle<Solid>,
     kind: BoolKind,
 ) -> (Vec<LocalFace>, Vec<(usize, f64)>) {
-    let setup = plane_index_setup(m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(m, a, b).unwrap();
     let PlaneSetup {
         planes: faces_tab,
         geom,

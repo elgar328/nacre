@@ -20,7 +20,7 @@ use crate::{Operation, apply};
 /// `WorkingPlane` the engine does. A single convex operand has no coplanar pair, so the numbering
 /// is the identity — indices below name a face and its plane interchangeably.
 fn plane_table(m: &Model, s: Handle<Solid>) -> Vec<WorkingPlane> {
-    let faces = collect_planes(m, s).unwrap();
+    let faces = collect_planes::<nacre_exact::Rat>(m, s).unwrap();
     let canon = crate::planes::plane_classes(&crate::planes::test_judge(&faces));
     crate::planes::dense_planes(&faces, &canon).0
 }
@@ -290,7 +290,7 @@ fn planes_coplanar_guards_degeneracy_and_survives_rotation() {
         });
         assert!(
             matches!(
-                collect_planes(&m, planted),
+                collect_planes::<nacre_exact::Rat>(&m, planted),
                 Err(crate::BoolError::Rejected {
                     reason: crate::RejectReason::DegenerateFace,
                     ..
@@ -713,7 +713,7 @@ fn two_spellings() -> (Vec<WorkingPlane>, Vec<WorkingPlane>) {
         },
         None,
     );
-    let plain = collect_planes(&m, s).unwrap();
+    let plain = collect_planes::<nacre_exact::Rat>(&m, s).unwrap();
     // The same faces, described as the image of their own reflection: base = `−coord`, one
     // `Mirror` node, and the realized coordinate lands back on `coord`.
     let mirrored: Vec<crate::planes::FaceRow> = plain
@@ -1122,7 +1122,7 @@ fn cap_pair(m: &Model, faces: &[crate::planes::FaceRow]) -> (usize, usize) {
 fn two_caps_reached_by_different_arithmetic_are_one_plane() {
     for (recipe, want_same) in [(Recipe::Split, true), (Recipe::Single, true)] {
         let (m, s, _) = two_caps_on_a_tilted_face(recipe);
-        let faces = collect_planes(&m, s).unwrap();
+        let faces = collect_planes::<nacre_exact::Rat>(&m, s).unwrap();
         let canon = crate::planes::plane_classes(&crate::planes::test_judge(&faces));
         let (ia, ib) = cap_pair(&m, &faces);
         let ha = nacre_props::face_props(&m, faces[ia].face().unwrap())
@@ -1271,7 +1271,7 @@ fn two_caps_described_exactly_are_one_plane() {
     use nacre_judge::{ProofStandard, WitnessPoint};
 
     let (m, s, _) = two_caps_on_a_tilted_face(Recipe::Split);
-    let faces = collect_planes(&m, s).unwrap();
+    let faces = collect_planes::<nacre_exact::Rat>(&m, s).unwrap();
     let (ia, ib) = cap_pair(&m, &faces);
 
     // The exact definition each cap already carries: frame coefficients + the motion.
@@ -1324,7 +1324,7 @@ fn two_caps_described_exactly_are_one_plane() {
     // shortcut out of it, so what runs is the interval route.
     let mk = |d: [WitnessPoint; 3]| {
         let tri = d.clone().map(|p| Point3::from_array(p.coord_approx()));
-        WorkingPlane {
+        WorkingPlane::<nacre_exact::Rat> {
             base_rat: None,
             world: Err(nacre_topo::WorldFail::Unstated),
             name_ints: None,
@@ -1432,7 +1432,7 @@ fn two_caps_described_exactly_are_one_plane() {
 fn every_plane_that_can_records_its_three_exact_points() {
     for (name, recipe) in [("split", Recipe::Split), ("single", Recipe::Single)] {
         let (m, s, _) = two_caps_on_a_tilted_face(recipe);
-        let faces = collect_planes(&m, s).unwrap();
+        let faces = collect_planes::<nacre_exact::Rat>(&m, s).unwrap();
         let (mut with, mut without) = (0usize, 0usize);
         for fi in &faces {
             let nacre_topo::Surface::Plane {
@@ -1643,7 +1643,7 @@ fn a_prism_on_a_tilted_plane_takes_the_exact_road() {
             panic!("{name}: extrude returned no solid")
         };
 
-        let faces = collect_planes(&m, s).unwrap();
+        let faces = collect_planes::<nacre_exact::Rat>(&m, s).unwrap();
         let (mut exact, mut f64_only) = (0usize, 0usize);
         for fi in &faces {
             // A plane truth *is* three exact points and a motion — the type guarantees the
@@ -1923,10 +1923,10 @@ mod name_integer_road {
     fn wide_cap_beside_a_cuboid(m: &mut Model) -> Vec<WorkingPlane> {
         let tool = wide_datum_tool(m, 0.4, 1.2).expect("a wide datum carries a tool");
         let cub = crate::fixtures::cuboid(m, [-1.0, -1.0, -1.0], [5.0, 5.0, 4.0]);
-        let faces: Vec<crate::planes::FaceRow> = collect_planes(m, cub)
+        let faces: Vec<crate::planes::FaceRow> = collect_planes::<nacre_exact::Rat>(m, cub)
             .unwrap()
             .into_iter()
-            .chain(collect_planes(m, tool).unwrap())
+            .chain(collect_planes::<nacre_exact::Rat>(m, tool).unwrap())
             .collect();
         let canon = crate::planes::plane_classes(&crate::planes::test_judge(&faces));
         crate::planes::dense_planes(&faces, &canon).0
@@ -2412,8 +2412,8 @@ fn every_answer_on_unmoved_named_planes_is_the_names_answer() {
     ] {
         let case = format!("x = {xs}, y = {ys}, wall y = {k}x");
         let (m, bx, prism) = crate::tests::decimal_coincidence(xs, ys, k);
-        let mut faces = collect_planes(&m, bx).unwrap();
-        faces.extend(collect_planes(&m, prism).unwrap());
+        let mut faces = collect_planes::<nacre_exact::Rat>(&m, bx).unwrap();
+        faces.extend(collect_planes::<nacre_exact::Rat>(&m, prism).unwrap());
         let canon = crate::planes::plane_classes(&crate::planes::test_judge(&faces));
         let planes = crate::planes::dense_planes(&faces, &canon).0;
         let jd = crate::planes::test_judge(&planes);

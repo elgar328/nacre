@@ -13,17 +13,17 @@
 
 use super::pair_contact::{faces_hold, lateral_faces_of};
 use super::*;
-use crate::planes::{Reading, Sheets, edge_piece, pair_vertex, stated_in_class};
+use crate::planes::{Reading, Sheets, WorldNum, edge_piece, pair_vertex, stated_in_class};
 use nacre_exact::cylinder_pair::{PairCurve, exchanged, triple_points};
-use nacre_exact::{NumDef, Orient};
+use nacre_exact::{Num, NumDef, Orient};
 use nacre_topo::{Edge, EdgePiece, PairPoint, Surface, Vertex};
 
 /// An operand's own edges and vertices on one pair of cylinder classes.
-pub(super) struct Own {
+pub(super) struct Own<N: Num = nacre_exact::Rat> {
     /// The two classes, the lower first.
     pub(super) pair: (usize, usize),
     /// Their curve, read with the lower class first, and with the higher.
-    pub(super) readings: [Reading; 2],
+    pub(super) readings: [Reading<N>; 2],
     pub(super) edges: Vec<OwnEdge>,
     pub(super) verts: Vec<(Handle<Vertex>, [NumDef; 3])>,
 }
@@ -42,7 +42,7 @@ pub(super) struct OwnEdge {
     pub(super) sheets: Sheets,
 }
 
-impl Own {
+impl<N: WorldNum> Own<N> {
     fn at(&self, v: Handle<Vertex>) -> Option<usize> {
         self.verts.iter().position(|(x, _)| *x == v)
     }
@@ -89,17 +89,17 @@ impl Own {
 ///
 /// A vertex whose place is stated in a frame, and not in the world, is refused
 /// (`WitnessNotRational`).
-pub(super) fn own_of(
+pub(super) fn own_of<N: WorldNum>(
     model: &Model,
-    setup: &PlaneSetup,
-    cyls: &[WorkingCyl],
-) -> Result<Vec<Own>, BoolError> {
+    setup: &PlaneSetup<N>,
+    cyls: &[WorkingCyl<N>],
+) -> Result<Vec<Own<N>>, BoolError> {
     let stages = || reject(RejectReason::CylinderStagesDisagree);
     let class = |h: Handle<Surface>| {
         cyls.iter()
             .position(|c| stated_in_class(model, c, h).is_some())
     };
-    let mut out: Vec<Own> = Vec::new();
+    let mut out: Vec<Own<N>> = Vec::new();
     for (side, inc) in [(SolidSide::A, &setup.inc_a), (SolidSide::B, &setup.inc_b)] {
         let mut edges: Vec<_> = inc.iter().collect();
         edges.sort_unstable_by_key(|(e, _)| e.index());
@@ -144,7 +144,11 @@ pub(super) fn own_of(
 }
 
 /// The entry of the pair `(i, j)`, made where there is none.
-fn of_pair<'o>(out: &'o mut Vec<Own>, cyls: &[WorkingCyl], (i, j): (usize, usize)) -> &'o mut Own {
+fn of_pair<'o, N: WorldNum>(
+    out: &'o mut Vec<Own<N>>,
+    cyls: &[WorkingCyl<N>],
+    (i, j): (usize, usize),
+) -> &'o mut Own<N> {
     let pair = (i.min(j), i.max(j));
     let at = out.iter().position(|o| o.pair == pair).unwrap_or_else(|| {
         out.push(Own {
@@ -161,11 +165,11 @@ fn of_pair<'o>(out: &'o mut Vec<Own>, cyls: &[WorkingCyl], (i, j): (usize, usize
 /// The edge `e` between the faces `faces`, the lower class's first. `None` where the model does not
 /// state it on the curve of the two classes.
 #[allow(clippy::too_many_arguments)]
-fn read_edge(
+fn read_edge<N: WorldNum>(
     model: &Model,
-    setup: &PlaneSetup,
-    cyls: &[WorkingCyl],
-    own: &Own,
+    setup: &PlaneSetup<N>,
+    cyls: &[WorkingCyl<N>],
+    own: &Own<N>,
     e: Handle<Edge>,
     side: SolidSide,
     faces: [usize; 2],
@@ -199,7 +203,7 @@ fn read_edge(
     // `n × (n × n′) = n (n·n′) − n′ |n|²`. Two cylinders that touch along the ruling part no sheet, and
     // the bit is which half of its own the face is: on `+θ` ([`Sheets`]), the left of a walk down
     // the axis seen from outside.
-    let inside = |reading: &Reading, local: usize, same: bool, f: usize| -> Option<bool> {
+    let inside = |reading: &Reading<N>, local: usize, same: bool, f: usize| -> Option<bool> {
         let row = &setup.planes[f];
         let FaceRow::Cylinder(cyl) = row else {
             return None;
@@ -246,12 +250,12 @@ fn read_edge(
 /// ends on planes of their boundaries, which name the ends. A length of it on all three has no edge to be
 /// — an edge states two cylinders — and the chart, where two others then draw one length of a vertical,
 /// refuses it by the same name (`cyl_chart::events_of`).
-pub(super) fn no_three(
+pub(super) fn no_three<N: WorldNum>(
     model: &Model,
-    setup: &PlaneSetup,
-    cyls: &[WorkingCyl],
+    setup: &PlaneSetup<N>,
+    cyls: &[WorkingCyl<N>],
     pairs: &[(usize, usize)],
-    own: &[Own],
+    own: &[Own<N>],
 ) -> Result<(), BoolError> {
     let three = || reject(RejectReason::CylinderPairEdge);
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
@@ -262,7 +266,7 @@ pub(super) fn no_three(
         for m in (0..cyls.len()).filter(|&m| m != i && m != j && near(i, m) && near(j, m)) {
             let def = &cyls[m].def;
             if matches!(o.readings[0].curve, PairCurve::Lines(_))
-                && nacre_exact::parallel_rat(&cyls[i].def.dir(), &def.dir())
+                && nacre_exact::parallel(&cyls[i].def.dir(), &def.dir())
             {
                 continue;
             }

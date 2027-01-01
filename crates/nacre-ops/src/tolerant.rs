@@ -10,6 +10,7 @@
 //! in `nacre-judge`.
 
 use crate::planes::{FaceRow, WorkingPlane};
+use nacre_exact::Num;
 use nacre_judge::WitnessPoint;
 use nacre_judge::predicate::{PlaneWitness, Witness};
 
@@ -19,11 +20,12 @@ use nacre_judge::predicate::{PlaneWitness, Witness};
 use nacre_judge::predicate::plane_def;
 pub(crate) use nacre_judge::predicate::{ImplicitPoint, Judge};
 
-impl Witness for WorkingPlane {
+impl<N: Num> Witness for WorkingPlane<N> {
+    type N = N;
     fn base_coeffs_rat(&self) -> Option<[nacre_exact::Rat; 4]> {
         self.base_rat
     }
-    fn world_name(&self) -> Option<&nacre_exact::PlaneName> {
+    fn world_name(&self) -> Option<&N::Name> {
         self.world.as_ref().ok().map(|w| &w.name)
     }
     fn tri_pt3(&self) -> &[WitnessPoint; 3] {
@@ -34,7 +36,8 @@ impl Witness for WorkingPlane {
     }
 }
 
-impl Witness for FaceRow {
+impl<N: Num> Witness for FaceRow<N> {
+    type N = N;
     // Every arm reads through [`FaceRow::plane`], which **panics on a cylinder row**: the
     // only predicate that runs on the face table is `Judge::planes_coplanar` during class
     // discovery, and that sweep filters to plane rows before asking (a cylinder's identity is
@@ -43,7 +46,7 @@ impl Witness for FaceRow {
     fn base_coeffs_rat(&self) -> Option<[nacre_exact::Rat; 4]> {
         self.plane().base_rat
     }
-    fn world_name(&self) -> Option<&nacre_exact::PlaneName> {
+    fn world_name(&self) -> Option<&N::Name> {
         self.plane().world.as_ref().ok().map(|w| &w.name)
     }
     fn tri_pt3(&self) -> &[WitnessPoint; 3] {
@@ -54,7 +57,7 @@ impl Witness for FaceRow {
     }
 }
 
-impl PlaneWitness for WorkingPlane {
+impl<N: Num> PlaneWitness for WorkingPlane<N> {
     fn chain_id(&self) -> u64 {
         self.chain_id
     }

@@ -32,7 +32,7 @@ fn rod_against(
         let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         (0..setup.geom.len())
             .find(|&k| {
-                jd.world_rat(k).is_some_and(|w| {
+                jd.world_rat(k).is_some_and(|w: [Rat; 4]| {
                     w[0] != z(0)
                         && w[1] == z(0)
                         && w[2] == z(0)

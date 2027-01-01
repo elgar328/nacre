@@ -1729,7 +1729,7 @@ fn rim_tilt(
     };
     if budget == Budget::Cheap
         && (motion.is_some_and(|leaf| model.chain_deeper_than(leaf, CHEAP_REPLAY_COST_CAP))
-            || (crate::planes::world_narrow(model, cap).is_err()
+            || (crate::planes::world_narrow::<nacre_exact::Rat>(model, cap).is_err()
                 && model.plane_replay_depth(cap, CHEAP_REPLAY_COST_CAP) > CHEAP_REPLAY_COST_CAP))
     {
         return Road::Ceiling;
@@ -1796,7 +1796,7 @@ fn rim_centre(
     };
     if budget == Budget::Cheap
         && (deep(*motion)
-            || (crate::planes::world_narrow(model, cap).is_err()
+            || (crate::planes::world_narrow::<nacre_exact::Rat>(model, cap).is_err()
                 && model.plane_replay_depth(cap, CHEAP_REPLAY_COST_CAP) > CHEAP_REPLAY_COST_CAP))
     {
         return Road::Ceiling;
@@ -1844,7 +1844,7 @@ fn line_direction(
     // history, and a push must not pay for a history the cheap road would not.
     if budget == Budget::Cheap
         && s.iter().any(|&h| {
-            crate::planes::world_narrow(model, h).is_err()
+            crate::planes::world_narrow::<nacre_exact::Rat>(model, h).is_err()
                 && model.plane_replay_depth(h, CHEAP_REPLAY_COST_CAP) > CHEAP_REPLAY_COST_CAP
         })
     {
@@ -1878,7 +1878,7 @@ fn plane_coeffs_hp(
     bits: usize,
     memo: &mut PlaneMemo,
 ) -> Result<[HpBounded; 4], RealizeError> {
-    match crate::planes::world_narrow(model, h) {
+    match crate::planes::world_narrow::<nacre_exact::Rat>(model, h) {
         Ok(c) => Ok(c.map(|r| HpBounded::of_rat(r, bits))),
         Err(_) => memo.plane(model, h, bits),
     }
@@ -2254,7 +2254,7 @@ fn seam_point_stated(
     bits: usize,
 ) -> Option<[HpBounded; 3]> {
     let def = model.world_cylinder_rat(cyl).ok()?;
-    let coeffs = crate::planes::world_narrow(model, cap).ok()?;
+    let coeffs = crate::planes::world_narrow::<nacre_exact::Rat>(model, cap).ok()?;
     let (o, m, r2, e) = (def.origin(), def.dir(), def.r2(), def.ref_dir());
     let centre = nacre_exact::axis_plane_meet(&coeffs, &o, &m)?;
     let e1 = nacre_exact::off_axis_scaled(&e, &m)?;
@@ -2454,7 +2454,7 @@ fn ruling_point_exact(
     plane: Handle<Surface>,
     foot: [nacre_exact::Rat; 3],
 ) -> Option<Result<Realization, RealizeError>> {
-    let cap = crate::planes::world_narrow(model, plane).ok()?;
+    let cap = crate::planes::world_narrow::<nacre_exact::Rat>(model, plane).ok()?;
     let (foot, dir) = match chain {
         None => (foot, def.dir()),
         Some(leaf) => (
@@ -2663,7 +2663,7 @@ fn pierce_point(
         }
     };
     let world = model.world_cylinder_rat(cylinder).ok().and_then(|w| {
-        let read = planes.map(|h| crate::planes::world_narrow(model, h).ok());
+        let read = planes.map(|h| crate::planes::world_narrow::<nacre_exact::Rat>(model, h).ok());
         Some((wall_of(read, w.dir())?, w))
     });
     let ((wall, other), frame, chain) = match world {

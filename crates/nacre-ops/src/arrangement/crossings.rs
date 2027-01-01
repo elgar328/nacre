@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 /// `split_circles`' product: `None` when nothing crossed (the caller keeps its slices), else the
 /// split segments, the still-whole circles, the arcs, and each cut circle's [`CutRim`].
 type SplitCircles = Option<(
@@ -20,9 +22,9 @@ type SplitCircles = Option<(
 ///
 /// A circle nothing crosses is returned **whole**, on its own road. The parallel
 /// road shrinks to the population it is actually about.
-pub(super) fn split_circles(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn split_circles<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     segs: &[MergedSeg],
     circles: &[MergedCircle],
@@ -62,7 +64,7 @@ pub(super) fn split_circles(
     // **Where a segment's ends are, asked once per segment — and a missing one is not
     // fatal.** A pierce end has no rational coordinate at any width, and nothing below needs a
     // coordinate to decide anything; the one thing that reads it is a **filter**.
-    let seg_coords: Vec<[Option<[Rat; 3]>; 2]> = segs
+    let seg_coords: Vec<[Option<[N; 3]>; 2]> = segs
         .iter()
         .map(|s| s.end.map(|t| combinatorics::node_coords_rat(jd, t)))
         .collect();
@@ -94,7 +96,8 @@ pub(super) fn split_circles(
             // segment that leans along the axis as one that does not, and drop a real crossing.
             if !cyls[cyl].sections_oblique(wc)
                 && let [Some(p0), Some(p1)] = &seg_coords[si]
-                && (p0 == p1 || !nacre_exact::segment_meets_cylinder(p0, p1, &o, &m, r2))
+                && (nacre_exact::same_all(p0, p1)
+                    || !nacre_exact::segment_meets_cylinder(p0, p1, &o, &m, r2))
             {
                 return Ok(Vec::new());
             }
@@ -314,9 +317,9 @@ pub(super) fn split_circles(
 /// ([`split_at_crossings`]) or a piece this function cut from one between points
 /// [`order_recording_ties`] told apart — so this step does not ask it again; a debug build
 /// asserts it on entry.
-pub(super) fn split_segments_at(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn split_segments_at<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     segs: &[MergedSeg],
     on_seg: &mut [Vec<NodeId>],
@@ -430,7 +433,7 @@ pub(super) fn split_segments_at(
         }
         // The comparison's **second**-argument form, once per point — the hoist `Located`'s own doc
         // measured: a first argument is built a few times, a second is stored and asked repeatedly.
-        let on: Vec<combinatorics::OnLine> = keyed
+        let on: Vec<combinatorics::OnLine<N>> = keyed
             .iter()
             .map(|k| combinatorics::on_line(jd, cyls, pair[0], pair[1], k.0).ok_or_else(undecided))
             .collect::<Result<_, BoolError>>()?;
@@ -526,11 +529,11 @@ pub(super) fn split_segments_at(
 /// endpoint, and a fence is a *plane*, which an end a cylinder pins does not have. Extent is an
 /// ordering question, so it belongs with the rule that answers ordering for both kinds of end
 /// ([`combinatorics::closed_contains`]).
-fn circle_crossings(
-    jd: &Judge<'_, WorkingPlane>,
+fn circle_crossings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
     circ: &MergedCircle,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     sg: &MergedSeg,
 ) -> Result<Option<Vec<combinatorics::NodeId>>, BoolError> {
     use crate::combinatorics::QuadRoot;
@@ -579,15 +582,15 @@ fn circle_crossings(
 /// an interval box where a class has no world statement; the side and extent tests below read it
 /// without re-solving). `None` where the exact road cannot say: the wall has no narrow world
 /// statement, a `Wide` name, an overflow, or a ruling whose angle has no rational spelling.
-fn lateral_crossings(
-    jd: &Judge<'_, WorkingPlane>,
+fn lateral_crossings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
     cyl: usize,
-    cy: &crate::planes::WorkingCyl,
+    cy: &crate::planes::WorkingCyl<N>,
     sg: &MergedSeg,
     on_a_shared_line: bool,
-    pieces: impl FnOnce() -> Vec<crate::planes::Footprint>,
-) -> Result<Option<Vec<LateralCrossing>>, BoolError> {
+    pieces: impl FnOnce() -> Vec<crate::planes::Footprint<N>>,
+) -> Result<Option<Vec<LateralCrossing<N>>>, BoolError> {
     use crate::combinatorics::QuadRoot;
     use nacre_judge::cylinder::LineMeet;
     let def = &cy.def;
@@ -603,7 +606,7 @@ fn lateral_crossings(
     );
     let along_axis = combinatorics::line_along_axis(jd, cy, wc, sg.wall);
     let undecided = || reject(RejectReason::CylinderGateUndecided);
-    let crossing = |root: QuadRoot, at: combinatorics::PiercePoint| {
+    let crossing = |root: QuadRoot, at: combinatorics::PiercePoint<N>| {
         (combinatorics::NodeId::pierce(wc, sg.wall, cyl, root), at)
     };
     // A point of the segment the interval road can box: a three-plane end.
@@ -627,7 +630,7 @@ fn lateral_crossings(
         // is cut at, named as the scan names it.
         LineMeet::Tangent(line, s) => Ok(Some(vec![crossing(
             QuadRoot::Double,
-            combinatorics::PiercePoint::Exact(line, nacre_exact::quad::QuadVal::from_rat(s)),
+            combinatorics::PiercePoint::Exact(line, nacre_exact::quad::QuadVal::plain(s)),
         )])),
         LineMeet::Miss | LineMeet::AxisParallelMiss => Ok(Some(Vec::new())),
         // The segment's line lies on the cylinder: a line the gate recorded
@@ -665,7 +668,7 @@ fn lateral_crossings(
 
 /// One crossing [`lateral_crossings`] found: its Pierce name, and the meet it was solved as (the
 /// side and extent tests read it without re-solving).
-type LateralCrossing = (combinatorics::NodeId, combinatorics::PiercePoint);
+type LateralCrossing<N = nacre_exact::Rat> = (combinatorics::NodeId, combinatorics::PiercePoint<N>);
 
 /// **A point's coordinate along a cylinder's axis** (`m · x`), for a name with a plane — the one
 /// reader the ruling split and the fold both order by. Exact where the point states it: three
@@ -674,20 +677,20 @@ type LateralCrossing = (combinatorics::NodeId, combinatorics::PiercePoint);
 /// **Exact comes first** because an interval cannot prove two coordinates equal — two ends on one
 /// cap must compare as `Equal`, which only a stated value can say.
 #[derive(Clone)]
-enum AxisCoord {
-    Exact(nacre_exact::quad::QuadVal),
+enum AxisCoord<N: Num = nacre_exact::Rat> {
+    Exact(nacre_exact::quad::QuadVal<N>),
     /// A point of two cylinders' curve.
     Stated(nacre_exact::NumDef),
-    Pierce(Box<combinatorics::PiercePoint>),
+    Pierce(Box<combinatorics::PiercePoint<N>>),
     Three([usize; 3]),
 }
 
-impl AxisCoord {
+impl<N: WorldNum> AxisCoord<N> {
     /// The coordinate of point `n` along cylinder `cyl`'s axis. A pierce point is solved on its own
     /// name's cylinder, which need not be `cyl` (a segment's end where another cylinder cut it).
     fn of(
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         cyl: usize,
         n: combinatorics::NodeId,
     ) -> Option<Self> {
@@ -695,15 +698,15 @@ impl AxisCoord {
         match n.kind() {
             NodeKind::ThreePlane(t) => {
                 if let Some(p) = combinatorics::node_coords_rat(jd, n) {
-                    return Some(Self::Exact(nacre_exact::quad::QuadVal::from_rat(
-                        nacre_exact::dot_rat(&p, &def.dir())?,
+                    return Some(Self::Exact(nacre_exact::quad::QuadVal::plain(
+                        nacre_exact::dot(&p, &def.dir())?,
                     )));
                 }
                 Some(Self::across_axis(jd, def, &t)?.unwrap_or(Self::Three(t)))
             }
             NodeKind::PairPoint(_) => {
                 let at = combinatorics::pair_point_at(jd, n)?;
-                let m = def.dir().map(nacre_exact::NumDef::from);
+                let m = def.dir().map(|x| x.stated());
                 Some(Self::Stated(nacre_exact::NumDef::dot(&m, at)))
             }
             NodeKind::Pierce { cyl: own, .. } => Self::of_meet(
@@ -717,10 +720,10 @@ impl AxisCoord {
 
     /// The coordinate of pierce point `n` already solved as `meet`.
     fn of_meet(
-        jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderRat,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        def: &nacre_exact::Cylinder<N>,
         n: combinatorics::NodeId,
-        meet: &combinatorics::PiercePoint,
+        meet: &combinatorics::PiercePoint<N>,
     ) -> Option<Self> {
         if meet.exact().is_some() {
             return Some(Self::Exact(meet.stated_axis(def)?));
@@ -737,8 +740,8 @@ impl AxisCoord {
     /// compare as equal. `Some(None)` where no plane of the name is across the axis; `None` on
     /// overflow.
     fn across_axis(
-        jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderRat,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        def: &nacre_exact::Cylinder<N>,
         planes: &[usize],
     ) -> Option<Option<Self>> {
         let m = def.dir();
@@ -748,9 +751,9 @@ impl AxisCoord {
             return Some(None);
         };
         let t = crate::planes::axis_param_of_plane(&w, def)?;
-        Some(Some(Self::Exact(nacre_exact::quad::QuadVal::from_rat(
-            nacre_exact::dot_rat(&def.origin(), &m)?
-                .checked_add(t.checked_mul(nacre_exact::dot_rat(&m, &m)?)?)?,
+        Some(Some(Self::Exact(nacre_exact::quad::QuadVal::plain(
+            nacre_exact::dot(&def.origin(), &m)?
+                .checked_add(&t.checked_mul(&nacre_exact::dot(&m, &m)?)?)?,
         ))))
     }
 
@@ -763,7 +766,7 @@ impl AxisCoord {
         }
     }
 
-    fn value(&self) -> nacre_judge::cylinder::AxisValue<'_> {
+    fn value(&self) -> nacre_judge::cylinder::AxisValue<'_, N> {
         use nacre_judge::cylinder::{AxisValue, CylPoint};
         match self {
             Self::Exact(q) => AxisValue::Stated(q),
@@ -776,8 +779,8 @@ impl AxisCoord {
     fn cmp(
         &self,
         other: &Self,
-        jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderRat,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        def: &nacre_exact::Cylinder<N>,
     ) -> Option<core::cmp::Ordering> {
         if matches!(self, Self::Stated(_)) || matches!(other, Self::Stated(_)) {
             return Some(self.stated()?.cmp_value(&other.stated()?));
@@ -808,10 +811,10 @@ type SplitRulings = Option<(Vec<MergedSeg>, Vec<MergedRuling>)>;
 /// comparator on the **axis coordinate** (`m · x`, evaluated exactly from each node's re-solved
 /// name).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn split_rulings(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[FaceRow],
+pub(super) fn split_rulings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     wc: usize,
     segs: &[MergedSeg],
@@ -1016,9 +1019,9 @@ pub(super) fn split_rulings(
 /// the table after every tie is in. A class whose records cannot be read (`shared` is `None`) has
 /// no segment on a line here — the ruling split refuses it by name.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn cut_lines_at_their_vertices(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn cut_lines_at_their_vertices<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     segs: Vec<MergedSeg>,
     rulings: Vec<MergedRuling>,
@@ -1118,9 +1121,10 @@ pub(super) fn cut_lines_at_their_vertices(
             }
         }
     }
-    let mut at: Vec<Option<AxisCoord>> = vec![None; vertices.len()];
-    let mut ruling_extent: Vec<Option<[AxisCoord; 2]>> = vec![None; rulings.len()];
-    let mut seg_extent: Vec<Option<([AxisCoord; 2], [NodeId; 2])>> = vec![None; segs.len()];
+    let mut at: Vec<Option<AxisCoord<N>>> = vec![None; vertices.len()];
+    let mut ruling_extent: Vec<Option<[AxisCoord<N>; 2]>> = vec![None; rulings.len()];
+    type Reach<N> = ([AxisCoord<N>; 2], [NodeId; 2]);
+    let mut seg_extent: Vec<Option<Reach<N>>> = vec![None; segs.len()];
     let mut on_ruling: Vec<Vec<NodeId>> = vec![Vec::new(); rulings.len()];
     let mut on_seg: Vec<Vec<NodeId>> = vec![Vec::new(); segs.len()];
     for (vi, statement) in visits {
@@ -1199,14 +1203,14 @@ enum OnPiece {
 /// **Where a point at axis coordinate `c` lands on class's ruling pieces of cylinder `cyl`, side
 /// `side`** — every piece it touches ([`on_extent`]); beyond every piece is the empty list. The
 /// crossings' placement (`split_rulings`). `None` is a comparison that could not answer.
-fn place_on_rulings(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
-    c: &AxisCoord,
+fn place_on_rulings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
+    c: &AxisCoord<N>,
     cyl: usize,
     side: i8,
     rulings: &[MergedRuling],
-    ends: &[[AxisCoord; 2]],
+    ends: &[[AxisCoord<N>; 2]],
 ) -> Option<Vec<(usize, OnPiece)>> {
     let mut out = Vec::new();
     for (ri, r) in rulings.iter().enumerate() {
@@ -1224,11 +1228,11 @@ fn place_on_rulings(
 /// line — `Some(None)` off it (beyond a piece the surface continues, the face does not), `None` a
 /// comparison that could not answer. The coordinates alone, never the names: a point on an end is
 /// that end by this comparison. The upper end is asked only of a point past the lower.
-fn on_extent(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
-    c: &AxisCoord,
-    [lo, hi]: &[AxisCoord; 2],
+fn on_extent<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
+    c: &AxisCoord<N>,
+    [lo, hi]: &[AxisCoord<N>; 2],
 ) -> Option<Option<OnPiece>> {
     use core::cmp::Ordering::{Equal, Greater, Less};
     Some(match c.cmp(lo, jd, def)? {
@@ -1243,12 +1247,12 @@ fn on_extent(
 }
 
 /// Each ruling piece's two end coordinates along its axis, re-solved from the names.
-fn ruling_ends(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn ruling_ends<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     rulings: &[MergedRuling],
     undecided: &impl Fn() -> BoolError,
-) -> Result<Vec<[AxisCoord; 2]>, BoolError> {
+) -> Result<Vec<[AxisCoord<N>; 2]>, BoolError> {
     rulings
         .iter()
         .map(|r| {
@@ -1266,11 +1270,11 @@ fn ruling_ends(
 /// knows: the vertices of the line ([`cut_lines_at_their_vertices`]) and where a segment crosses it
 /// (`split_rulings`, knives included). Both run inside the alias rounds, so a tie is recorded.
 /// OCCT's extra paves: an edge is split at every vertex any interference puts on it.
-fn cut_rulings(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn cut_rulings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     rulings: &[MergedRuling],
-    ends: impl Fn(usize) -> [AxisCoord; 2],
+    ends: impl Fn(usize) -> [AxisCoord<N>; 2],
     mut cuts: Vec<Vec<NodeId>>,
     undecided: &impl Fn() -> BoolError,
     aliases: &mut Aliases,
@@ -1284,7 +1288,7 @@ fn cut_rulings(
         }
         nodes.sort_unstable();
         nodes.dedup();
-        let mut keyed: Vec<(AxisCoord, combinatorics::NodeId)> = Vec::new();
+        let mut keyed: Vec<(AxisCoord<N>, combinatorics::NodeId)> = Vec::new();
         for &n in &nodes {
             keyed.push((AxisCoord::of(jd, cyls, r.cyl, n).ok_or_else(undecided)?, n));
         }
@@ -1367,9 +1371,9 @@ fn cut_rulings(
 /// solid — the lateral ending on a flat face where another part of the body crosses that line. That
 /// is the self-touch verdict's to refuse (`assembly::self_touch_reject`, which asks a lateral's
 /// ruling edge against the solid's plane faces).
-fn fold_onto_rulings(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn fold_onto_rulings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     segs: Vec<MergedSeg>,
     rulings: &mut [MergedRuling],
     shared_here: &[combinatorics::SharedLine],
@@ -1428,7 +1432,7 @@ fn fold_onto_rulings(
 type Collected = (Vec<Vec<NodeId>>, Vec<(usize, NodeId)>);
 
 /// A crossing, by name, with the meet it was solved as where its kind reads it again.
-type Crossing = (NodeId, Option<combinatorics::PiercePoint>);
+type Crossing<N = nacre_exact::Rat> = (NodeId, Option<combinatorics::PiercePoint<N>>);
 
 /// **Every crossing a segment holds, for one kind of curve** — the one walk the curve splits make over a
 /// class's segments, whatever it cuts them against. The kind supplies only its own answers: the
@@ -1456,15 +1460,15 @@ type Crossing = (NodeId, Option<combinatorics::PiercePoint>);
 /// on this class leaves first. Only a proof counts: a landing the pieces cannot judge waits for the
 /// segment's answer and is refused only where the segment holds the crossing.
 #[allow(clippy::too_many_arguments)]
-fn collect(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn collect<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     segs: &[MergedSeg],
     aliases: &mut Aliases,
     here: &[usize],
-    crossings: impl Fn(usize, &MergedSeg, usize) -> Result<Vec<Crossing>, BoolError>,
-    land: impl Fn(&Aliases, usize, NodeId, Option<&combinatorics::PiercePoint>) -> Landing,
+    crossings: impl Fn(usize, &MergedSeg, usize) -> Result<Vec<Crossing<N>>, BoolError>,
+    land: impl Fn(&Aliases, usize, NodeId, Option<&combinatorics::PiercePoint<N>>) -> Landing,
 ) -> Result<Collected, BoolError> {
     // A class with no world statement (it sections the cylinder) refuses by the gate's name.
     let undecided = || reject(combinatorics::undecided_reason(cyls, &[wc]));
@@ -1474,7 +1478,7 @@ fn collect(
         if sg.end[0] == sg.end[1] {
             continue;
         }
-        let mut ends: Option<[combinatorics::OnLine; 2]> = None;
+        let mut ends: Option<[combinatorics::OnLine<N>; 2]> = None;
         for &cyl in here {
             if cyls.get(cyl).is_some_and(|cy| cy.is_silent(sg.wall)) {
                 continue;
@@ -1574,9 +1578,9 @@ enum Landing {
 /// (`CoincidentNodes`). A pair that cannot be told apart is `undecided`'s, and so is a failure the
 /// sort met: it may have asked the pair the other way round, and a failure is no answer.
 #[allow(clippy::too_many_arguments)]
-fn order_recording_ties(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn order_recording_ties<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     names: &[NodeId],
     ends: [usize; 2],
     cmp: impl Fn(usize, usize) -> Option<core::cmp::Ordering>,

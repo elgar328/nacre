@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 use std::collections::BTreeMap;
 /// The first topological defect in a boolean's output, checked **per solid** so one bad piece is
 /// never masked by another (a sum-of-all Euler parity misses two odd-χ solids; a global count
@@ -173,9 +174,9 @@ pub(crate) fn check_result_topology(
 /// faces that merely lie on the same plane without touching must each survive on their own".
 ///
 /// An enclosed void is its own component — its boundary shares no edge with the outer.
-pub(crate) fn face_components(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn face_components<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
 ) -> Result<(Vec<usize>, usize), BoolError> {
     let mut parent: Vec<usize> = (0..faces.len()).collect();
@@ -332,9 +333,9 @@ impl RimSpoke {
 /// A lateral on the arc is one of cylinder `k`'s, the cylinder the arc's key names: an arc on two
 /// cylinders' laterals is a contact the arrangement refuses (`CylinderPairContact`), so another reads as
 /// the stages disagreeing.
-fn arc_spoke(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn arc_spoke<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
     i: usize,
     wall: Wall,
@@ -374,9 +375,9 @@ fn arc_spoke(
 /// [`crate::planes::WorkingPlane::world_absent`], as `reconstruct` reads the same facing — the gate
 /// keeps a class with no world statement off a cylinder's circles) and neighbours whose sides
 /// disagree (`LabelConflict`) are refused.
-fn circle_star(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn circle_star<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
     k: usize,
     c: usize,
@@ -447,9 +448,9 @@ impl EdgeUse<'_> {
 /// spokes are half-planes and half-laterals about the line, ordered by [`ruling_spokes`] where the
 /// line is a ruling of a cylinder some face states it on, by [`plane_spokes`] where only planes
 /// hold it.
-fn line_star(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn line_star<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
     us: &[EdgeUse<'_>],
 ) -> Result<Vec<(usize, usize)>, BoolError> {
@@ -488,9 +489,9 @@ fn line_star(
 /// the line, so `n_a × n_b` runs along it, and two classes are two planes. Two faces of one class
 /// leaving on one side use one half-plane twice and have no order between them —
 /// [`combinatorics::cyclic_order`] names that (`UnorderedEdges`).
-fn plane_spokes(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn plane_spokes<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
     us: &[EdgeUse<'_>],
 ) -> Result<Vec<(usize, bool)>, BoolError> {
@@ -513,7 +514,7 @@ fn plane_spokes(
         halves.push((a, jd.planes[a].frame_sign * tau));
         material.push(tau == -phi);
     }
-    let dir = |(carrier, sense): (usize, i8)| combinatorics::EdgeDir::Line { carrier, sense };
+    let dir = |(carrier, sense): (usize, i8)| combinatorics::EdgeDir::<N>::Line { carrier, sense };
     let order = combinatorics::cyclic_order(
         halves.len(),
         |i, j| {
@@ -562,9 +563,9 @@ fn plane_spokes(
 /// Every lateral and ruling wall here is cylinder `k`'s: a line two cylinders' laterals share is named
 /// as a stretch of their curve ([`Wall::Piece`]), never as a [`Wall::Ruling`], and a ruling's `side`
 /// means nothing against another cylinder, so a stranger reads as the stages disagreeing.
-fn ruling_spokes(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn ruling_spokes<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
     us: &[EdgeUse<'_>],
     k: usize,
@@ -661,8 +662,8 @@ fn ruling_spokes(
 /// two faces of one cylinder, one on each wedge. A face's ring is stated about its cylinder's normal,
 /// so `forward != flip` is its walk about its outward one: with which cylinder the face is on, that is
 /// the wedge.
-pub(super) fn piece_star(
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn piece_star<N: WorldNum>(
+    cyls: &[crate::planes::WorkingCyl<N>],
     faces: &[LocalFace],
     name: PieceName,
     on: &[(usize, bool)],

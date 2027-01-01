@@ -3,6 +3,7 @@
 //! own bounds out, and the closed-shell guard ([`closed_shell_reject`]).
 
 use super::*;
+use crate::planes::WorldNum;
 use nacre_geom::intersect::RingSide;
 
 /// **One piece of a face's boundary** — a straight edge on the line `q ∩ wall` (a plane face's
@@ -168,9 +169,9 @@ enum Meet {
 /// answer, as a reading that decides one question is that question's though another of its readings
 /// is unread ([`Readings`]), and only a face with none raises the held failure (`WitnessNotRational`
 /// — the statement a question needed is not there).
-pub(crate) fn face_bounds_meet(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn face_bounds_meet<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     pt: &NodeReach,
     faces: &[LocalFace],
 ) -> Result<(), BoolError> {
@@ -338,9 +339,9 @@ pub(crate) fn face_bounds_meet(
 /// where, `Err(None)` where no reading decides it and one cannot be read. Two segments read each
 /// end's side of the other's line once and answer both parts from it. Each piece comes with whether
 /// a node's proven reach meets its box: a node outside it is not inside the piece, and is not asked.
-fn pair_meets(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn pair_meets<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     surf: ClassIx,
     (a, near_a): (&BoundPiece, &dyn Fn(NodeId) -> bool),
     (b, near_b): (&BoundPiece, &dyn Fn(NodeId) -> bool),
@@ -474,9 +475,9 @@ impl Readings {
 
 /// **Which side of plane `w` node `n` lies on** — `0` where its name holds `w` (a point named by a
 /// plane lies on it, whatever else can be read), [`node_side`] otherwise.
-fn side_on(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn side_on<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
     w: usize,
 ) -> Option<i8> {
@@ -500,12 +501,12 @@ fn piece_witness(a: &BoundPiece, b: &BoundPiece) -> Meet {
 /// nodes[i + 1]`): of the ring's departures from `u`, [`combinatorics::way_out`] from each arrival
 /// must be that visit's own. `None` where no visit leaves by another's way and a direction or their
 /// order cannot be read — two departures on one ray among them, an overlap part 2 proves.
-fn leaves_as_the_face_walks(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn leaves_as_the_face_walks<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     q: usize,
     nodes: &[NodeId],
-    edges: &[combinatorics::RingEdge],
+    edges: &[combinatorics::RingEdge<N>],
     u: NodeId,
 ) -> Option<bool> {
     let k = nodes.len();
@@ -537,9 +538,9 @@ fn leaves_as_the_face_walks(
 /// edge no lateral has (`Wall::Plane`), or a height is asked and the cylinder is not in the table
 /// or the node has no exact point on it, or two lines of two planes are level beside it or cannot be
 /// ordered there. The point is computed only when two lines leaving one side are compared.
-fn leaves_as_the_chart_walks(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn leaves_as_the_chart_walks<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     k: usize,
     r: &Ring,
     u: NodeId,
@@ -547,12 +548,17 @@ fn leaves_as_the_chart_walks(
     use combinatorics::ChartWay;
     use core::cmp::Ordering;
     use nacre_exact::quad::Toward;
-    #[derive(Clone, Copy)]
-    enum Line<'a> {
+    enum Line<'a, N: nacre_exact::Num> {
         Section(usize),
         /// The crossing, and whether it is the upper branch.
-        Branch(&'a crate::planes::LateralCrossing, bool),
+        Branch(&'a crate::planes::LateralCrossing<N>, bool),
     }
+    impl<N: nacre_exact::Num> Clone for Line<'_, N> {
+        fn clone(&self) -> Self {
+            *self
+        }
+    }
+    impl<N: nacre_exact::Num> Copy for Line<'_, N> {}
     let at = std::cell::OnceCell::new();
     let way = |w: Wall, leaving: bool| match w {
         Wall::Arc { ccw, plane, .. } if ccw == leaving => {
@@ -588,10 +594,10 @@ fn leaves_as_the_chart_walks(
         }
         Wall::Plane(_) => None,
     };
-    let height = |east: bool, p: Line, w: Line| -> Option<Ordering> {
+    let height = |east: bool, p: Line<N>, w: Line<N>| -> Option<Ordering> {
         let toward = if east { Toward::After } else { Toward::Before };
         let def = &cyls.get(k)?.def;
-        let against = |c: usize, x: &crate::planes::LateralCrossing, upper: bool| {
+        let against = |c: usize, x: &crate::planes::LateralCrossing<N>, upper: bool| {
             let at = combinatorics::node_ruling(jd, k, def, u)?;
             x.pair
                 .section_beside_branch(&jd.world_rat(c)?, upper, &at, toward)
@@ -651,9 +657,9 @@ fn leaves_as_the_chart_walks(
 /// ends?** — strictly between them, or at an end's point under another name (two names, one point:
 /// a meet, as at an arc's end), by [`combinatorics::closed_contains`]. `None` where a point cannot
 /// be placed on the line.
-fn on_straight(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn on_straight<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     q: usize,
     wall: usize,
     [u, v]: [NodeId; 2],
@@ -682,9 +688,9 @@ fn on_straight(
 /// a curve it shares). So a plane
 /// face asks a node of its curves whether it is on the cylinder, as it always has, and a lateral
 /// asks whether it is on the curve's plane.
-fn node_inside(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn node_inside<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     surf: ClassIx,
     n: NodeId,
     p: &BoundPiece,
@@ -754,10 +760,10 @@ fn node_inside(
 /// the axis: at an end's height (`At`, the end `u` first), strictly between the ends' (`Inside`),
 /// or past them; `None` unread. An end's height on that ruling is the end's point, under whatever
 /// name — two names, one point, as at an arc's end.
-fn ruling_place(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    def: &nacre_topo::CylinderRat,
+fn ruling_place<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    def: &nacre_exact::Cylinder<N>,
     n: NodeId,
     [u, v]: [NodeId; 2],
 ) -> Option<combinatorics::ThetaPlace> {
@@ -777,9 +783,9 @@ fn ruling_place(
 /// `None` unread. An end of the segment named as this cylinder's pierce of that very line proves it
 /// (the line meets the cylinder at isolated points, so it is no ruling); otherwise the wall's world
 /// normal against the axis decides.
-fn crosses_axis(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn crosses_axis<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     q: usize,
     wall: usize,
     cyl: usize,
@@ -794,14 +800,17 @@ fn crosses_axis(
     }
     let w = jd.world_rat(wall)?;
     let axis = cyls.get(cyl)?.def.dir();
-    Some(nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &axis) != nacre_exact::Orient::Zero)
+    Some(
+        nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], &axis)
+            != nacre_exact::Orient::Zero,
+    )
 }
 
 /// The proven box of a piece: its ends' reach for a straight piece, the arc's own box on its
 /// section, the whole section's; unbounded where nothing is proven, which keeps every pair.
-fn piece_box(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn piece_box<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: &BoundPiece,
     pt: &NodeReach,
 ) -> crate::planes::CacheReach {
@@ -822,9 +831,9 @@ fn piece_box(
 /// **Do the interiors of two pieces of one face meet?** — after every end, T and overlap has been
 /// asked of the nodes ([`node_inside`]); two segments [`pair_meets`] answers itself. `None` where it
 /// cannot be read.
-fn interiors_meet(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn interiors_meet<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     surf: ClassIx,
     a: &BoundPiece,
     b: &BoundPiece,
@@ -879,7 +888,7 @@ fn interiors_meet(
                     combinatorics::node_coords_rat(jd, ends[0]),
                     combinatorics::node_coords_rat(jd, ends[1]),
                 )
-                && (p0 == p1
+                && (nacre_exact::same_all(&p0, &p1)
                     || !nacre_exact::segment_meets_cylinder(
                         &p0,
                         &p1,
@@ -1000,9 +1009,9 @@ fn interiors_meet(
 /// meet there, at the point their curves meet, so `m` at an end of one that is an end of the other
 /// too is that corner, whatever name each spells it by, and no meet. At an end of one only it is a meet (two names, one
 /// point — part 2's rule). `None` where it cannot be read.
-fn meets_inside_both(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn meets_inside_both<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     a: &BoundPiece,
     b: &BoundPiece,
     m: NodeId,

@@ -4,7 +4,7 @@
 //! belongs to.
 
 use super::*;
-use nacre_exact::Rat;
+use nacre_exact::Exact as _;
 /// **The chart's lines and cells, checked where they are made.** It ships no capability: it
 /// rebuilds every cylinder class's chart beside the emitter, asserts the chart's invariants on
 /// it, and records the counts `cyl_chart`'s tests read.
@@ -13,13 +13,13 @@ use nacre_exact::Rat;
 /// reads; nothing downstream reads it.
 #[cfg(test)]
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn census(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[WorkingCyl],
+pub(crate) fn census<N: crate::planes::WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[WorkingCyl<N>],
     kind: crate::BoolKind,
     plane_faces: &[LocalFace],
-    curved: &Curved,
-    rows: &[crate::bands::CylRow],
+    curved: &Curved<N>,
+    rows: &[crate::bands::CylRow<N>],
     emission: &Result<(Vec<LocalFace>, Vec<PieceName>), BoolError>,
 ) {
     for (k, _) in cyls.iter().enumerate() {
@@ -31,7 +31,7 @@ pub(crate) fn census(
         };
         // How today's road sees the same cylinder: one row per lateral *face*, each with its own
         // clipped span. The chart has one line set for the whole class.
-        let mine: Vec<&crate::bands::CylRow> = rows.iter().filter(|r| r.class == k).collect();
+        let mine: Vec<&crate::bands::CylRow<N>> = rows.iter().filter(|r| r.class == k).collect();
         // The boundary lines, for the merge counters; a refusal is a skip, as for the chart.
         let Ok(boundary) = boundary_lines(jd, k, plane_faces, curved) else {
             continue;
@@ -40,7 +40,9 @@ pub(crate) fn census(
         // rim class lands, with exact equality of its plane, on a line the chart collected.
         for w in &boundary {
             assert!(
-                sections(&chart).any(|c| jd.world_rat(c) == Some(*w)),
+                sections(&chart).any(|c| jd
+                    .world_rat(c)
+                    .is_some_and(|v| nacre_exact::same_all(&v, w))),
                 "a chart lost a line its own boundary rule names: cyl {k}, plane {w:?}"
             );
         }
@@ -146,9 +148,11 @@ pub(crate) fn census(
                 );
             }
             // A turn of a crossing is on no section, and asks nothing of their order.
-            let EventAt::Node(at) = &chart.events[(u + 1) % n].at else {
+            let Some(node) = chart.events[(u + 1) % n].at.0 else {
                 continue;
             };
+            let at = &crate::combinatorics::exact_point(jd, k, def, node)
+                .expect("the chart placed this event at the node");
             let of_sections = |u: usize| -> Vec<usize> {
                 let mut v = chart.slabs[u].clone();
                 v.retain(|&l| chart.section(l).is_some());
@@ -177,7 +181,10 @@ pub(crate) fn census(
             let w = jd
                 .world_rat(section(&chart, l))
                 .expect("a line has a world statement");
-            !crate::planes::class_carries_circle(&[w[0], w[1], w[2]], &cyls[k].def.dir())
+            !crate::planes::class_carries_circle(
+                &[0, 1, 2].map(|i| w[i].clone()),
+                &cyls[k].def.dir(),
+            )
         };
         let cells = chart.cells();
 
@@ -461,7 +468,7 @@ pub(crate) fn census(
                 .map(|j| &chart.theta[j])
                 .collect();
             let walls: Vec<&WallRuling> = alive.iter().filter_map(|t| t.wall()).collect();
-            let crossed: Vec<&crate::planes::LateralCrossing> = alive
+            let crossed: Vec<&crate::planes::LateralCrossing<N>> = alive
                 .iter()
                 .filter_map(|t| match t.by {
                     Vertical::Stretch { crossing, .. } => Some(&cyls[k].crossings[crossing]),
@@ -500,10 +507,10 @@ pub(crate) fn census(
                 };
                 let other = &cyls[j].def;
                 if feet.len() == 1 {
-                    let axis = other.origin().map(NumDef::from);
+                    let axis = other.origin().map(|x| x.stated());
                     let side =
                         cylinder_radial_side_stated(&axis, &def.origin(), &def.dir(), def.r2());
-                    return side != Orient::Negative || def.r2() < other.r2();
+                    return side != Orient::Negative || def.r2().order(other.r2()).is_lt();
                 }
                 crossed.iter().filter(|x| x.other == j).count() == 2
             });
@@ -512,7 +519,7 @@ pub(crate) fn census(
                     let Some(w) = jd.world_rat(j) else {
                         return false;
                     };
-                    match nacre_exact::axis_relation(&[w[0], w[1], w[2]], &def.dir()) {
+                    match nacre_exact::axis_relation(&[0, 1, 2].map(|i| w[i].clone()), &def.dir()) {
                         nacre_exact::AxisRelation::Across => true,
                         nacre_exact::AxisRelation::Oblique => {
                             use nacre_exact::quad::{SectionOrder, Toward, section_height_order};
@@ -630,7 +637,11 @@ pub(crate) fn census(
 /// **The plane classes where this cylinder's rim is a boundary the arrangement already made**:
 /// (i) the circles a plane face emitted as a `Bound::Circle`, and (ii) the circles the arrangement
 /// split, which emit arcs instead — the census's list of where a lateral face may end.
-pub(crate) fn rim_classes(k: usize, plane_faces: &[LocalFace], curved: &Curved) -> Vec<usize> {
+pub(crate) fn rim_classes<N: crate::planes::WorldNum>(
+    k: usize,
+    plane_faces: &[LocalFace],
+    curved: &Curved<N>,
+) -> Vec<usize> {
     let mut classes: Vec<usize> = Vec::new();
     let mut push = |c: usize| {
         if !classes.contains(&c) {
@@ -665,21 +676,26 @@ pub(crate) fn rim_classes(k: usize, plane_faces: &[LocalFace], curved: &Curved) 
 /// [`rim_classes`]), by their planes. A band-shaped emission may continue
 /// across any other line, so [`emit_lateral`] merges there and nowhere else, and the census asserts
 /// the chart's lines' planes ⊇ this list where it is made.
-pub(crate) fn boundary_lines(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn boundary_lines<N: crate::planes::WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     k: usize,
     plane_faces: &[LocalFace],
-    curved: &Curved,
-) -> Result<Vec<[Rat; 4]>, BoolError> {
-    let mut out: Vec<[Rat; 4]> = rim_classes(k, plane_faces, curved)
+    curved: &Curved<N>,
+) -> Result<Vec<[N; 4]>, BoolError> {
+    let mut out: Vec<[N; 4]> = rim_classes(k, plane_faces, curved)
         .into_iter()
         .map(|c| {
             jd.world_rat(c)
                 .ok_or_else(|| crate::reject(crate::RejectReason::WitnessNotRational))
         })
         .collect::<Result<_, _>>()?;
-    out.sort();
-    out.dedup();
+    out.sort_by(|a, b| {
+        (a.iter().zip(b))
+            .map(|(x, y)| x.order(y))
+            .find(|o| o.is_ne())
+            .unwrap_or(core::cmp::Ordering::Equal)
+    });
+    out.dedup_by(|a, b| nacre_exact::same_all(a, b));
     Ok(out)
 }
 

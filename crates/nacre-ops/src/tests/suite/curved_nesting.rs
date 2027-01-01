@@ -7,7 +7,7 @@ use super::*;
 /// loop panics (the census locks that none is). The tracer's inputs are set up as
 /// `pinned_ends_ordered` does.
 fn lateral_cycle_census(m: &Model, r: Handle<Solid>) -> [usize; 3] {
-    let faces_tab = collect_planes(m, r).expect("the result's face table");
+    let faces_tab = collect_planes::<nacre_exact::Rat>(m, r).expect("the result's face table");
     let mut surf_ix: HashMap<Handle<Face>, usize> = HashMap::new();
     for (i, pi) in faces_tab.iter().enumerate() {
         if let Some(fh) = pi.face() {
@@ -771,7 +771,7 @@ fn on_the_cube_ring(check: impl FnOnce(&Judge<'_, WorkingPlane>, [NodeId; 6], us
     let mut m = Model::new();
     let a = crate::fixtures::cuboid(&mut m, [0.0; 3], [1.0, 1.0, 1.0]);
     let b = crate::fixtures::cuboid(&mut m, [5.0; 3], [6.0; 3]);
-    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("setup");
+    let setup = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("setup");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // A class by the coordinate all three of its triangle's points share.
     let class = |axis: usize, at: f64| {
@@ -1227,7 +1227,7 @@ fn a_ring_whose_arc_bulges_past_its_nodes_reads_the_winding_there() {
 fn a_disk_inside_a_disk_is_decided_by_its_rim() {
     let mut m = Model::new();
     let s = crate::fixtures::cuboid(&mut m, [-10.0, -10.0, 0.0], [10.0, 10.0, 5.0]);
-    let faces_tab = collect_planes(&m, s).unwrap();
+    let faces_tab = collect_planes::<nacre_exact::Rat>(&m, s).unwrap();
     let canon = plane_classes(&crate::planes::test_judge(&faces_tab));
     let (planes, _plane_ix, _cyls) = dense_planes(&faces_tab, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -1295,7 +1295,7 @@ fn an_oblique_class_carries_no_circle_and_so_offers_no_rim() {
     let zero = q(0);
     let mut m = Model::new();
     let s = crate::fixtures::cuboid(&mut m, [-10.0, -10.0, 0.0], [10.0, 10.0, 5.0]);
-    let faces_tab = collect_planes(&m, s).unwrap();
+    let faces_tab = collect_planes::<nacre_exact::Rat>(&m, s).unwrap();
     let canon = plane_classes(&crate::planes::test_judge(&faces_tab));
     let (planes, _plane_ix, _cyls) = dense_planes(&faces_tab, &canon);
     let jd = crate::planes::test_judge(&planes);
@@ -1351,7 +1351,7 @@ fn an_oblique_class_nests_sections_whatever_their_axes() {
     let zero = q(0);
     let mut m = Model::new();
     let s = crate::fixtures::cuboid(&mut m, [-10.0, -10.0, 0.0], [10.0, 10.0, 5.0]);
-    let faces_tab = collect_planes(&m, s).unwrap();
+    let faces_tab = collect_planes::<nacre_exact::Rat>(&m, s).unwrap();
     let canon = plane_classes(&crate::planes::test_judge(&faces_tab));
     let (planes, _plane_ix, _cyls) = dense_planes(&faces_tab, &canon);
     let jd = crate::planes::test_judge(&planes);

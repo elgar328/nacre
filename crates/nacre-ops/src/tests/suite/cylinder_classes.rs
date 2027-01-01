@@ -94,7 +94,8 @@ fn the_gate_records_a_wall_the_boss_is_seated_on() {
     )
     .solid;
     // The gate *deciding* is half the claim.
-    let setup = crate::arrangement::plane_index_setup(&m, first, b).expect("the gate decides");
+    let setup = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, first, b)
+        .expect("the gate decides");
     // And recording is the other half: a missing entry here means the gate answered "clear" about
     // a wall a cylinder is standing in.
     //
@@ -595,7 +596,7 @@ fn named_in_class_space(at: [f64; 3]) -> (Vec<bool>, Vec<i8>) {
     let out = boolean(&mut m, BoolKind::Fuse, plate, boss).expect("the boss builds");
     let r = out[0];
 
-    let faces_tab = collect_planes(&m, r).expect("the result's face table");
+    let faces_tab = collect_planes::<nacre_exact::Rat>(&m, r).expect("the result's face table");
     let mut surf_ix: HashMap<Handle<Face>, usize> = HashMap::new();
     for (i, pi) in faces_tab.iter().enumerate() {
         if let Some(fh) = pi.face() {

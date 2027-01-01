@@ -26,7 +26,7 @@ use crate::BoolKind;
 #[cfg(any(debug_assertions, test))]
 use crate::combinatorics::NodeKind;
 use crate::draft::LocalFace;
-use crate::planes::{ClassIx, FaceRow, SolidSide, WorkingPlane};
+use crate::planes::{ClassIx, FaceRow, SolidSide, WorkingPlane, WorldNum};
 use nacre_judge::WitnessPoint;
 use nacre_store::Handle;
 use nacre_topo::{Model, Solid, Vertex};
@@ -166,13 +166,13 @@ fn solid_points(model: &Model, s: Handle<Solid>) -> Option<Vec<WitnessPoint>> {
 ///
 /// A class both operands bound (`class_owner == None`) is a coplanar contact and is always
 /// arranged: the two solids meet there by definition.
-pub(crate) fn class_plans(
+pub(crate) fn class_plans<N: WorldNum>(
     model: &Model,
     reuse: ClassReuse,
     kind: BoolKind,
     a: Handle<Solid>,
     b: Handle<Solid>,
-    geom: &[WorkingPlane],
+    geom: &[WorkingPlane<N>],
     class_owner: &[Option<SolidSide>],
 ) -> Vec<ClassPlan> {
     let mut plans = vec![ClassPlan::Arrange; geom.len()];
@@ -230,9 +230,9 @@ pub(crate) struct VertexClasses {
 
 impl VertexClasses {
     /// Over the faces of one operand — `faces[range]` — collect each vertex's plane classes.
-    pub(crate) fn of(
+    pub(crate) fn of<N: WorldNum>(
         model: &Model,
-        faces: &[FaceRow],
+        faces: &[FaceRow<N>],
         plane_ix: &[ClassIx],
         range: std::ops::Range<usize>,
     ) -> VertexClasses {
@@ -390,11 +390,11 @@ pub(crate) fn canonical(faces: &[LocalFace]) -> Vec<CanonFace> {
 /// `None` when any vertex cannot be named — the class is then arranged: the ordinary path, and
 /// never wrong.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn pass_through(
+pub(crate) fn pass_through<N: WorldNum>(
     model: &Model,
-    jd: &nacre_judge::predicate::Judge<'_, WorkingPlane>,
+    jd: &nacre_judge::predicate::Judge<'_, WorkingPlane<N>>,
     wc: usize,
-    faces: &[FaceRow],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     range: std::ops::Range<usize>,
     vc: &VertexClasses,

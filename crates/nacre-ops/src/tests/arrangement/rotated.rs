@@ -155,7 +155,7 @@ fn rotated_tunnel_area_and_faces() {
         notes,
         cyls,
         ..
-    } = plane_index_setup(&m, a, b).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let trace_in = combinatorics::trace_input(
         &m,
@@ -240,7 +240,7 @@ fn rotated_tunnel_declines_nothing() {
     let b = cuboid(&mut m, [1.0, 1.0, -1.0], [2.0, 2.0, 4.0]);
     let a = tilt(&mut m, a, &[Axis::Z, Axis::X]);
     let b = tilt(&mut m, b, &[Axis::Z, Axis::X]);
-    let setup = plane_index_setup(&m, a, b).unwrap();
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     for wc in 0..setup.geom.len() {
         let tr = trace_on_class_of(&m, a, b, wc, &jd, &[], &setup);

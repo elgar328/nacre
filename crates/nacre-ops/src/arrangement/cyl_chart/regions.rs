@@ -37,7 +37,7 @@ use crate::assembly::Pinch;
 use crate::combinatorics::Wall;
 use crate::combinatorics::{ChartWay, NodeId, chart_way_out};
 use crate::draft::{Bound, LocalFace, Ring};
-use crate::planes::{ClassIx, LateralCrossing, PieceName, WorkingPlane};
+use crate::planes::{ClassIx, LateralCrossing, PieceName, WorkingPlane, WorldNum};
 use crate::tolerant::Judge;
 use crate::{BoolError, OrReject, RejectReason, reject};
 
@@ -206,9 +206,9 @@ pub(crate) fn by_slab(chart: &Chart, cells: &[Cell]) -> Vec<Vec<usize>> {
 }
 
 #[allow(clippy::too_many_lines)]
-pub(crate) fn regions(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn regions<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     k: usize,
     kind: crate::BoolKind,
     chart: &Chart,
@@ -477,9 +477,9 @@ fn ends(chart: &Chart, e: Edge) -> (Corner, Corner) {
 
 /// **The stretch of another cylinder's curve an edge is on** — its crossing and place among that
 /// crossing's stretches, and whether it is walked the way the stretch runs.
-fn stretch_of(
+fn stretch_of<N: WorldNum>(
     chart: &Chart,
-    crossings: &[LateralCrossing],
+    crossings: &[LateralCrossing<N>],
     e: Edge,
 ) -> Option<(usize, usize, bool)> {
     let Edge::Line { line, ccw, .. } = e else {
@@ -499,10 +499,10 @@ fn stretch_of(
 
 /// **A run along a stretch of another cylinder's curve, as a wall** of class `k`'s face — the whole
 /// stretch, walked once: a named point ends it, and nothing else leaves it.
-fn along_stretch(
+fn along_stretch<N: WorldNum>(
     k: usize,
     chart: &Chart,
-    crossings: &[LateralCrossing],
+    crossings: &[LateralCrossing<N>],
     run: &[Edge],
 ) -> Result<(PieceName, bool), BoolError> {
     let (x, p, way) = stretch_of(chart, crossings, run[0]).ok_or_else(split_disagrees)?;
@@ -528,15 +528,15 @@ fn along_stretch(
 
 /// **Each region as a face**: its cycles cut into the neighbouring classes' own pieces.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-pub(crate) fn faces(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn faces<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     k: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     chart: &Chart,
     cells: &[Cell],
     reads: &[CellRead<'_>],
-    curved: &Curved,
-    crossings: &[LateralCrossing],
+    curved: &Curved<N>,
+    crossings: &[LateralCrossing<N>],
     found: &Regions,
 ) -> Result<Vec<LocalFace>, BoolError> {
     let ns = chart.events.len();

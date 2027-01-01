@@ -621,7 +621,10 @@ pub fn sqrt_hp_big(v: &BigRat, prec: usize) -> Option<HpBounded> {
 /// not its provenance, so a tangency's rational root takes the rational road even though it
 /// arrived through the same variant as an irrational one.
 #[doc(hidden)]
-pub fn quad_hp(q: &quad::QuadVal, prec: usize) -> Option<HpBounded> {
+pub fn quad_hp<N: Num>(q: &quad::QuadVal<N>, prec: usize) -> Option<HpBounded> {
+    N::quad_near(q, prec)
+}
+pub(crate) fn quad_hp_rat(q: &quad::QuadVal, prec: usize) -> Option<HpBounded> {
     if let Some(r) = q.as_rat() {
         // The rational is the value; the only error is this realization's own rounding — charged
         // unconditionally rather than through `HpBounded::of_rat`'s exact branch, so that this
@@ -638,9 +641,9 @@ pub fn quad_hp(q: &quad::QuadVal, prec: usize) -> Option<HpBounded> {
 /// `base + dir·s` for exact rational `base`/`dir` and a realized `s` — the last step of a point
 /// that lives at a parameter along an exactly-stated line.
 #[doc(hidden)]
-pub fn affine_hp(base: Rat, dir: Rat, s: &HpBounded, prec: usize) -> Option<HpBounded> {
-    let term = HpBounded::of_rat(dir, prec).mul(s, prec);
-    Some(HpBounded::of_rat(base, prec).add(&term, prec))
+pub fn affine_hp<N: Num>(base: &N, dir: &N, s: &HpBounded, prec: usize) -> Option<HpBounded> {
+    let term = dir.near(prec).mul(s, prec);
+    Some(base.near(prec).add(&term, prec))
 }
 
 /// **A rim's point on its cylinder's `+ref` generator, realized at `prec` bits.**

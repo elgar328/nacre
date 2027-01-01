@@ -3,8 +3,8 @@ use crate::scalar::{
     Exact, Field, Num, W, dot, dot_sign, normal, parallel, point_side, vec_add, vec_scale, vec_sub,
     whole_cross, whole_dot,
 };
-/// **A cylinder's rational unit cross-section frame** — `û₁ = ref_dir/‖ref_dir‖`,
-/// `û₂ = (dir × ref_dir)/(‖dir‖‖ref_dir‖)`, both exact rationals ⊥ the axis and to each other.
+/// **A cylinder's unit cross-section frame in its own numbers** — `û₁ = ref_dir/‖ref_dir‖`,
+/// `û₂ = (dir × ref_dir)/(‖dir‖‖ref_dir‖)`, both exact, ⊥ the axis and to each other.
 ///
 /// `None` — and the three causes are told apart on purpose:
 /// * `ref_dir` is **parallel to the axis** (a zero vector included — [`parallel_rat`] says so):
@@ -14,22 +14,23 @@ use crate::scalar::{
 ///   needs the frame of a `CylinderRat` gets a frame whose `û·dir = 0` is a *fact*, not a
 ///   derivation, because everything downstream (`quad::cylinder_radial_side` reduces to
 ///   `‖dir‖²·r²·(û·û − 1)`) is sound only when that holds exactly.
-/// * a norm is **irrational**, or the arithmetic left `i128` ([`inv_sqrt_rat`]).
+/// * the number does not hold a norm ([`Num::root_recip`]: over [`Rat`] an irrational one), or the
+///   arithmetic left `i128`.
 ///
 /// Every cylinder the modelling road states satisfies the first two by construction — a sketch
 /// frame is checked orthonormal exactly, and `ref_dir` is either its `x̂` or a rim chord divided
 /// by its own radius — so `None` there means the third cause alone.
 #[doc(hidden)]
-pub fn cyl_unit_frame(dir: &[Rat; 3], ref_dir: &[Rat; 3]) -> Option<([Rat; 3], [Rat; 3])> {
-    if parallel_rat(ref_dir, dir) || dot_sign_rat(ref_dir, dir) != Orient::Zero {
+pub fn cyl_unit_frame<N: Num>(dir: &[N; 3], ref_dir: &[N; 3]) -> Option<([N; 3], [N; 3])> {
+    if parallel(ref_dir, dir) || dot_sign(ref_dir, dir) != Orient::Zero {
         return None;
     }
-    let cross = cross3_rat(dir, ref_dir)?;
-    let inv_e = inv_sqrt_rat(dot_rat(ref_dir, ref_dir)?)?;
-    let inv_m = inv_sqrt_rat(dot_rat(dir, dir)?)?;
+    let cross = scalar::cross3(dir, ref_dir)?;
+    let inv_e = dot(ref_dir, ref_dir)?.root_recip()?;
+    let inv_m = dot(dir, dir)?.root_recip()?;
     Some((
-        vec_scale_rat(ref_dir, inv_e)?,
-        vec_scale_rat(&cross, inv_e.checked_mul(inv_m)?)?,
+        vec_scale(ref_dir, &inv_e)?,
+        vec_scale(&cross, &inv_e.checked_mul(&inv_m)?)?,
     ))
 }
 
@@ -740,10 +741,32 @@ impl<N: Num> Cylinder<N> {
         self.ref_dir.clone()
     }
 
-    /// The squared radius, exact, over any number. Positive by construction.
-    #[doc(hidden)]
-    pub fn squared_radius(&self) -> &N::Square {
+    /// The squared radius, exact. Positive by construction.
+    pub fn r2(&self) -> &N::Square {
         &self.r2
+    }
+
+    /// The statement in rationals, where every number of it is seen to be one.
+    #[doc(hidden)]
+    pub fn rational(&self) -> Option<CylinderRat> {
+        let v = |x: &[N; 3]| Some([x[0].rat()?, x[1].rat()?, x[2].rat()?]);
+        Some(Cylinder {
+            origin: v(&self.origin)?,
+            dir: v(&self.dir)?,
+            ref_dir: v(&self.ref_dir)?,
+            r2: N::square_rat(&self.r2)?,
+        })
+    }
+
+    /// Whether the two statements give the same numbers — what `==` is over [`Rat`], where a number
+    /// has one spelling.
+    #[doc(hidden)]
+    pub fn same_numbers(&self, other: &Self) -> bool {
+        let same = |a: &[N; 3], b: &[N; 3]| a.iter().zip(b).all(|(x, y)| x.same(y));
+        same(&self.origin, &other.origin)
+            && same(&self.dir, &other.dir)
+            && same(&self.ref_dir, &other.ref_dir)
+            && self.r2.same(&other.r2)
     }
 
     /// **Are these two statements one surface?** — one axis line and one squared radius, whatever
@@ -798,11 +821,6 @@ impl Cylinder<Rat> {
     /// width of the numbers is never a cause.
     pub fn new(origin: [Rat; 3], dir: [Rat; 3], ref_dir: [Rat; 3], r2: BigRat) -> Option<Self> {
         Cylinder::stated_in(origin, dir, ref_dir, r2)
-    }
-
-    /// The squared radius, exact. Positive by construction.
-    pub fn r2(&self) -> &BigRat {
-        &self.r2
     }
 
     /// The radius as an exact rational, when the squared radius has one — true of every radius a

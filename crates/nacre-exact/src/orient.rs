@@ -15,40 +15,15 @@ use super::*;
 // denominator, which multiplies the determinant by `Da²·Db·Dc > 0` and therefore cannot move the
 // sign.
 pub fn orient2d_rat(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
-    // The exact-`Rat` twin of `nacre_predicates::orient2d` (same convention); the `BigInt` arm
-    // clears denominators in `plane_name_big`'s shape.
-    let narrow = || -> Option<i8> {
-        let u = vec_sub_rat(&b, &a)?;
-        let v = vec_sub_rat(&c, &a)?;
-        let det = u[0]
-            .checked_mul(v[1])?
-            .checked_sub(u[1].checked_mul(v[0])?)?;
-        Some(det.sign().signum())
-    };
-    narrow().unwrap_or_else(|| orient2d_big(a, b, c))
+    scalar::orient2d(&a, &b, &c).signum()
 }
 
 /// [`orient2d_rat`]'s unbounded arm, always taken — the differential test needs to call it on
 /// inputs the `Rat` route handles, which it cannot do through the filter (the 2-D analogue of
 /// [`plane_name_big`]'s arrangement).
+#[cfg(test)]
 pub(crate) fn orient2d_big(a: [Rat; 2], b: [Rat; 2], c: [Rat; 2]) -> i8 {
-    use num_bigint::BigInt;
-    use num_integer::Integer;
-
-    // Clear each point's denominators once (positive by `Ratio`'s reduction invariant), then the
-    // arithmetic is plain integers and the determinant is the true one times `Da²·Db·Dc`.
-    let lift = |p: [Rat; 2]| -> ([BigInt; 2], BigInt) {
-        let den = p.map(|r| BigInt::from(r.denom()));
-        let d = den[0].lcm(&den[1]);
-        let num = core::array::from_fn(|i| BigInt::from(p[i].numer()) * (&d / &den[i]));
-        (num, d)
-    };
-    let ((pa, da), (pb, db), (pc, dc)) = (lift(a), lift(b), lift(c));
-    let edge = |q: &[BigInt; 2], dq: &BigInt| -> [BigInt; 2] {
-        core::array::from_fn(|i| &q[i] * &da - &pa[i] * dq)
-    };
-    let (u, v) = (edge(&pb, &db), edge(&pc, &dc));
-    big_sign(&(&u[0] * &v[1] - &u[1] * &v[0]))
+    scalar::orient2d_whole(&a, &b, &c).signum()
 }
 
 /// **The sign of a plane's residual at a rational point** — `sign(a·x + b·y + c·z + d)` for the
@@ -143,11 +118,41 @@ fn axis_relation_int(n: &[num_bigint::BigInt; 3], d: &[num_bigint::BigInt; 3]) -
     }
 }
 
-/// [`AxisRelation`] of a plane with normal `n` to an axis `d` — each lifted to integers by its own
-/// positive denominator, which the relation cannot see.
+/// [`AxisRelation`] of a plane with normal `n` to an axis `d`, over any number: total, and blind to
+/// either vector's scale and sign.
 #[doc(hidden)]
-pub fn axis_relation(n: &[Rat; 3], d: &[Rat; 3]) -> AxisRelation {
-    axis_relation_int(&lift(n).0, &lift(d).0)
+pub fn axis_relation<N: Num>(n: &[N; 3], d: &[N; 3]) -> AxisRelation {
+    if scalar::parallel(n, d) {
+        AxisRelation::Across
+    } else if scalar::dot_sign(n, d) == Orient::Zero {
+        AxisRelation::Along
+    } else {
+        AxisRelation::Oblique
+    }
+}
+
+/// **A direction as its smallest integer vector** — denominators cleared, the content divided out.
+/// A direction is unchanged by a positive rescale, and the planes built on it stay narrow; so is a
+/// plane, by its four coefficients.
+pub(crate) fn primitive_rat<const K: usize>(v: [Rat; K]) -> Option<[Rat; K]> {
+    fn gcd(a: i128, b: i128) -> i128 {
+        let (mut a, mut b) = (a.checked_abs().unwrap_or(0), b.checked_abs().unwrap_or(0));
+        while b != 0 {
+            (a, b) = (b, a % b);
+        }
+        a
+    }
+    let mut l = 1i128;
+    for c in &v {
+        let d = c.denom();
+        l = l.checked_mul(d / gcd(l, d).max(1))?;
+    }
+    let mut ints = [0i128; K];
+    for (x, c) in ints.iter_mut().zip(&v) {
+        *x = c.numer().checked_mul(l / c.denom())?;
+    }
+    let g = ints.iter().fold(0, |g, &x| gcd(g, x)).max(1);
+    Some(ints.map(|x| Rat::from_int(x / g)))
 }
 
 /// **A direction's line, in integers** — no sign and no scale, which is all a plane–axis

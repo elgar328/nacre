@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 /// The identity of the motion a plane was moved by — `0` for none, else the motion-history leaf's
 /// index plus one — what [`PlaneWitness::chain_id`](nacre_judge::predicate::PlaneWitness::chain_id)
 /// reports.
@@ -24,7 +26,7 @@ pub(super) fn chain_id_of(motion: Option<Handle<nacre_topo::MotionNode>>) -> u64
 /// direction fact anyone needs from it is [`WorkingPlane::frame_sign`]. Everything else here is a
 /// witness: three points known to lie on this plane, used to reconstruct it exactly.
 #[derive(Clone)]
-pub(crate) struct WorkingPlane {
+pub(crate) struct WorkingPlane<N: Num = nacre_exact::Rat> {
     pub(crate) plane: Plane,
     /// The class root's exact rational coefficients — see [`FaceInfo::base_rat`].
     pub(crate) base_rat: Option<[nacre_exact::Rat; 4]>,
@@ -33,7 +35,7 @@ pub(crate) struct WorkingPlane {
     /// description the cylinder roads compare against a world axis — and the same turned to face
     /// the way the plane does
     /// ([`Judge::stored_world_rat`](crate::tolerant::Judge::stored_world_rat)).
-    pub(crate) world: Result<WorldName, nacre_topo::WorldFail>,
+    pub(crate) world: Result<WorldName<N>, nacre_topo::WorldFail>,
     /// The class's representative surface — what `assemble_fuse_cut` records in a
     /// `Vertex::ThreePlane`.
     pub(crate) surf: Handle<Surface>,
@@ -92,7 +94,7 @@ pub(crate) struct PairLineName {
     pub(crate) pierce: Option<(usize, nacre_exact::quad::QuadRoot)>,
 }
 
-impl WorkingPlane {
+impl<N: WorldNum> WorkingPlane<N> {
     /// **Why a reader that needs this class's narrow world statement has none** — the one place
     /// the cause is decided: a truth that states no rational world image is geometry (`Unstated`),
     /// a statement `Rat` cannot hold is width (`Width`). A `Wide` name has a world statement but no
@@ -158,9 +160,9 @@ impl WorkingPlane {
 /// `Err` only where the judge could not separate the two turns, with what it did establish — a
 /// reader that answers for the result records it ([`face_facing_noted`]); one that can do without the
 /// answer (reuse, which then arranges the class) drops it.
-pub(crate) fn face_facing(
-    jd: &Judge<'_, WorkingPlane>,
-    faces: &[FaceRow],
+pub(crate) fn face_facing<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    faces: &[FaceRow<N>],
     fp: usize,
     c: usize,
 ) -> Result<i8, nacre_judge::Decision> {
@@ -169,7 +171,7 @@ pub(crate) fn face_facing(
         return Ok(face.orient_sign * root.frame_sign);
     }
     if let (Ok(fw), Ok(rw)) = (&face.world, &root.world)
-        && fw.name == rw.name
+        && N::name_same(&fw.name, &rw.name)
     {
         return Ok(face.orient_sign * fw.sense.sign() * rw.sense.sign() * root.frame_sign);
     }
@@ -187,9 +189,9 @@ pub(crate) fn face_facing(
 /// [`face_facing`] for a reader whose answer the result rests on: an undecided facing is recorded
 /// as evidence, so the operation refuses by that judgement's name (`undecided_reject`) before
 /// anything built on it is used — the rule every undecided judgement follows.
-pub(crate) fn face_facing_noted(
-    jd: &Judge<'_, WorkingPlane>,
-    faces: &[FaceRow],
+pub(crate) fn face_facing_noted<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    faces: &[FaceRow<N>],
     fp: usize,
     c: usize,
 ) -> Option<i8> {

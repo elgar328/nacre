@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 use nacre_judge::predicate::SharedPoint;
 /// Sort a triple and reject it if two of its planes coincide.
 ///
@@ -42,10 +43,10 @@ pub(super) fn decline_to_reject(kind: DeclineKind, face: Option<Handle<Face>>) -
 /// So is every point of two or more cylinders that two plane classes hold, on each of them: the
 /// names the planes' lines give it are one point from the first round. `Err` is such a point the table
 /// cannot hold as one ([`Aliases::join_points`]).
-pub(super) fn seed_from_operands(
+pub(super) fn seed_from_operands<N: WorldNum>(
     aliases: &mut Aliases,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     trace_in: &combinatorics::TraceInput,
 ) -> Result<(), RejectReason> {
     aliases.nameless = (0..jd.planes.len())
@@ -217,9 +218,9 @@ pub(crate) struct Aliases {
 impl Aliases {
     /// Record that every plane in `s` (sorted, deduped) passes through one point. Every union is
     /// made; `Err` when one of them is refused ([`Aliases::join_points`]).
-    pub(super) fn record(
+    pub(super) fn record<N: WorldNum>(
         &mut self,
-        jd: &Judge<'_, WorkingPlane>,
+        jd: &Judge<'_, WorkingPlane<N>>,
         s: &[usize],
     ) -> Result<(), TwoCylinders> {
         // The representative is [`combinatorics::canonical_triple`]'s answer — the one
@@ -271,10 +272,10 @@ impl Aliases {
     /// ([`Aliases::record_cylinder_point`]).
     /// All of them are folded here, before any trace, so the rulings road and the plane roads —
     /// which mint the names on their own — find them already one point.
-    pub(crate) fn record_on_cylinder(
+    pub(crate) fn record_on_cylinder<N: WorldNum>(
         &mut self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         corner: NodeId,
         wc: usize,
     ) -> Result<(), TwoCylinders> {
@@ -299,10 +300,10 @@ impl Aliases {
     /// stands on ([`Aliases::record_cylinder_point`]), and the two names are joined. A union the table
     /// refuses ([`Aliases::join_points`]) is `CylinderPairContact`; two roots of one pair are two
     /// points, and a tie between them is the arithmetic's defect (`CoincidentNodes`).
-    pub(super) fn record_same_point(
+    pub(super) fn record_same_point<N: WorldNum>(
         &mut self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         a: NodeId,
         b: NodeId,
     ) -> Result<(), RejectReason> {
@@ -337,10 +338,10 @@ impl Aliases {
     /// [`Aliases::record_same_point`] for a trace, whose refusals are declines: two cylinders'
     /// crossings decline as [`DeclineKind::CylinderPair`], two roots of one pair as
     /// [`DeclineKind::CoincidentFeatures`].
-    pub(super) fn record_same_point_traced(
+    pub(super) fn record_same_point_traced<N: WorldNum>(
         &mut self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         a: NodeId,
         b: NodeId,
     ) -> Result<(), DeclineKind> {
@@ -355,10 +356,10 @@ impl Aliases {
     /// cylinder ends here, and so does its set: `s` is recorded as every set through a point is
     /// ([`Aliases::record`] — a pencil among it is a line). Every union is made; `Err` when one of
     /// them is refused — a name already standing on another cylinder ([`Aliases::join_points`]).
-    fn record_cylinder_point(
+    fn record_cylinder_point<N: WorldNum>(
         &mut self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         cyl: usize,
         at: NodeId,
         s: &[usize],
@@ -395,12 +396,12 @@ impl Aliases {
     /// record's call gathers the named classes holding it; or a grazing class, which the gate
     /// refuses beside a named partner on the line; or an apart class along the axis, which the
     /// same paragraph leaves a risk (population 0).
-    pub(super) fn record_shared_ruling(
+    pub(super) fn record_shared_ruling<N: WorldNum>(
         &mut self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         cyl: usize,
-        sr: &crate::planes::SharedRuling,
+        sr: &crate::planes::SharedRuling<N>,
     ) {
         let (t1, t2) = sr.line;
         let axis = cyls[cyl].def.dir();
@@ -408,7 +409,7 @@ impl Aliases {
             .filter(|&h| h != t1 && h != t2)
             .filter(|&h| {
                 jd.world_rat(h)
-                    .is_some_and(|w| crate::planes::plane_holds_ruling(&w, sr.at, &axis))
+                    .is_some_and(|w| crate::planes::plane_holds_ruling(&w, &sr.at.clone(), &axis))
             })
             .collect();
         for c in 0..jd.planes.len() {
@@ -448,12 +449,12 @@ impl Aliases {
     /// shortcut in `nesting` would misread («a corner a silent class names lies on its faces»). It does
     /// not, because the representative is the pierce name (`rep_rank` puts an interval pierce before
     /// a three-plane one, and rings carry representatives) — asserted here, where the fold is made.
-    pub(super) fn record_graze_line(
+    pub(super) fn record_graze_line<N: WorldNum>(
         &mut self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[crate::planes::WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[crate::planes::WorkingCyl<N>],
         cyl: usize,
-        gl: &crate::planes::GrazeLine,
+        gl: &crate::planes::GrazeLine<N>,
     ) {
         let Some(wcy) = cyls.get(cyl) else { return };
         let def = &wcy.def;
@@ -462,13 +463,17 @@ impl Aliases {
             let Some(wk) = jd.world_rat(k) else {
                 continue;
             };
-            if !class_carries_circle(&[wk[0], wk[1], wk[2]], &m) {
+            if !class_carries_circle(&[wk[0].clone(), wk[1].clone(), wk[2].clone()], &m) {
                 continue; // only a class across the axis meets the line in a point
             }
             let Some(t) = crate::planes::axis_param_of_plane(&wk, def) else {
                 continue;
             };
-            if !gl.spans.iter().any(|[lo, hi]| *lo <= t && t <= *hi) {
+            if !gl
+                .spans
+                .iter()
+                .any(|[lo, hi]| lo.order(&t).is_le() && t.order(hi).is_le())
+            {
                 continue;
             }
             let mut s = [k, gl.section, gl.graze];
@@ -625,9 +630,9 @@ impl Aliases {
 
     /// Learn everything `other` holds. A union refused here is two tables' knowledge putting one
     /// point on two cylinders, `CylinderPairContact` ([`Aliases::join_points`]).
-    pub(super) fn absorb(
+    pub(super) fn absorb<N: WorldNum>(
         &mut self,
-        jd: &Judge<'_, WorkingPlane>,
+        jd: &Judge<'_, WorkingPlane<N>>,
         other: &Aliases,
     ) -> Result<(), RejectReason> {
         if self.nameless.is_empty() {
@@ -654,7 +659,12 @@ impl Aliases {
     /// Learn that every class in `held` (ascending, three or more) holds one line `cut` cuts. A
     /// pierce name already in the table under another pair of that line is joined with its
     /// restatement, so the table keeps one component per point whichever pair a key was learnt by.
-    fn learn_line(&mut self, jd: &Judge<'_, WorkingPlane>, held: &[usize], cut: usize) {
+    fn learn_line<N: WorldNum>(
+        &mut self,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        held: &[usize],
+        cut: usize,
+    ) {
         let named = |c: usize| jd.world_rat(c).is_some();
         let sense = |p, q, cut| combinatorics::line_sense(jd, p, q, cut);
         self.learn_line_by(jd.shared_points(), held, cut, named, sense);
@@ -702,11 +712,11 @@ impl Aliases {
 /// **The crossing of named classes `c` and `x` on the line a [`crate::planes::SharedRuling`] records**
 /// — `Pierce{[c, x]}` at the root the record holds on the line (a tangency's `Double` likewise);
 /// `None` where `x` has no world statement or no root of the pair is on the line.
-fn record_root(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn record_root<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     cyl: usize,
-    sr: &crate::planes::SharedRuling,
+    sr: &crate::planes::SharedRuling<N>,
     c: usize,
     x: usize,
 ) -> Option<NodeId> {
@@ -715,7 +725,7 @@ fn record_root(
     let def = &cyls.get(cyl)?.def;
     let (o, m, r2) = (def.origin(), def.dir(), def.r2());
     let (wc, wx) = (jd.world_rat(c)?, jd.world_rat(x)?);
-    let on_line = |line: &nacre_exact::quad::MeetLine, sv: &QuadVal| {
+    let on_line = |line: &nacre_exact::quad::MeetLine<N>, sv: &QuadVal<N>| {
         sr.holds(&wx, &m, line, sv) == Some(true)
     };
     match nacre_exact::quad::plane_plane_cylinder(&wc, &wx, &o, &m, r2)? {
@@ -723,7 +733,7 @@ fn record_root(
             .into_iter()
             .find(|(_, sv)| on_line(&line, sv))
             .map(|(root, _)| NodeId::pierce(c, x, cyl, root)),
-        CylinderMeet::Tangent { line, s } if on_line(&line, &QuadVal::from_rat(s)) => {
+        CylinderMeet::Tangent { line, s } if on_line(&line, &QuadVal::plain(s.clone())) => {
             Some(NodeId::pierce(c, x, cyl, QuadRoot::Double))
         }
         _ => None,
@@ -907,7 +917,7 @@ impl Lines {
 }
 
 /// The cylinder classes the name `n` stands on.
-fn name_cylinders(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Vec<usize> {
+fn name_cylinders<N: WorldNum>(jd: &Judge<'_, WorkingPlane<N>>, n: NodeId) -> Vec<usize> {
     match n.kind() {
         NodeKind::ThreePlane(_) => Vec::new(),
         NodeKind::Pierce { cyl, .. } => vec![cyl],

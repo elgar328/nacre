@@ -259,7 +259,7 @@ fn one_plane_is_one_class_whatever_the_face_size() {
         geom: _planes,
         plane_ix,
         ..
-    } = plane_index_setup(&m, a, b).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, a, b).unwrap();
     // The two `+X` walls: same plane x = dx, different face sizes (heights h1 vs h2). Two
     // *faces*, so this searches the face table — the plane table holds one entry for both,
     // which is the property under test.
@@ -623,7 +623,7 @@ fn a_vertex_is_named_by_the_planes_that_touch_it() {
         standard,
         notes,
         ..
-    } = plane_index_setup(&m, overhung, cutter).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, overhung, cutter).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let _ = &faces_tab;
     let mut checked = 0usize;
@@ -677,8 +677,8 @@ fn dense_plane_ids_are_monotone_in_canon() {
     // Rebuild the pieces `dense_planes` consumes, so this locks its contract without needing
     // `canon` to escape `plane_index_setup`. `plane_classes` is the same union-find the setup
     // runs; `dense_planes` the same ranking.
-    let mut faces = collect_planes(&m, chained).unwrap();
-    faces.extend(collect_planes(&m, probe).unwrap());
+    let mut faces = collect_planes::<nacre_exact::Rat>(&m, chained).unwrap();
+    faces.extend(collect_planes::<nacre_exact::Rat>(&m, probe).unwrap());
     let canon = plane_classes(&crate::planes::test_judge(&faces));
     let (geom, plane_ix, _cyls) = dense_planes(&faces, &canon);
     assert!(
@@ -727,7 +727,7 @@ fn plane_triples_are_always_canon() {
         standard,
         notes,
         ..
-    } = plane_index_setup(&m, chained, probe).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, chained, probe).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     // The fixture must actually merge two faces into one plane, or this proves nothing.
     assert!(
@@ -794,7 +794,7 @@ fn a_vertex_on_the_cut_plane_reads_zero_whichever_face_names_it() {
         standard,
         notes,
         ..
-    } = plane_index_setup(&m, chained, probe).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, chained, probe).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     assert!(
         planes.len() < faces_tab.len(),
@@ -854,7 +854,7 @@ fn a_pinched_caps_twice_passed_corner_has_one_name() {
         notes,
         cyls,
         ..
-    } = plane_index_setup(&m, w, apart).unwrap();
+    } = plane_index_setup::<nacre_exact::Rat>(&m, w, apart).unwrap();
     let jd = Judge::new(&planes, standard, &notes);
     let mut pinched = 0usize;
     for sh in solid_shell_handles(&m, w) {

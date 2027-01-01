@@ -162,7 +162,8 @@ fn a_framed_prisms_corners_solve_for_reuse() {
     // cuboid asks for the *prism's* points, so it can leave `Arrange`. (The other direction —
     // prism-owned classes consulting the cuboid — proves nothing here.)
     let cub = crate::fixtures::cuboid(&mut m, [-2.0, -2.0, -2.0], [10.0, 10.0, 10.0]);
-    let setup = crate::arrangement::plane_index_setup(&m, prism, cub).expect("plane setup");
+    let setup = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, prism, cub)
+        .expect("plane setup");
     let plans = class_plans(
         &m,
         ClassReuse::Proved,

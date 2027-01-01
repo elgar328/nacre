@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 
 /// The exact side of plane `q` that the implicit point `t` lies on: `0` means *on* it.
 ///
@@ -28,9 +29,9 @@ use super::*;
 /// own face's plane from its plane-named neighbours (measured: `sides = [1, -1, -1, -1, -1, 1]`,
 /// the two `1`s being the pierce nodes). Read wrongly, those are crossings that are not there,
 /// named with a plane triple that never meets, and `orient3d` answers `D = 0`.
-pub(crate) fn side_of(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn side_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
     q: usize,
 ) -> Option<i8> {
@@ -232,9 +233,9 @@ pub(crate) fn past_run_ends(
 /// read from the edge's off-line end and flipped at every crossing: so a crossing is a sign
 /// change between two nodes or between two pieces of one edge, and a node on the line is flanked
 /// by the piece beside it — an arc that crossed once on its way in arrives from the far side.
-pub(crate) fn ring_against_plane(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn ring_against_plane<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     nodes: &[NodeId],
     q: usize,
     on_meet: impl Fn(usize) -> Option<EdgeMeet>,
@@ -406,12 +407,12 @@ pub(crate) fn ring_against_plane(
 /// `v` must not lie *on* `ring` — a hole ring never touches the outer ring it sits in, and a seam
 /// loop never touches `∂f` — and this is where it is finally checked: an intersection at
 /// `X == v` strictly inside an edge, or an arc the ray grazes at `v`, is the `PointOnRing` reject.
-pub(crate) fn point_in_ring(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn point_in_ring<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
     v: NodeId,
-    ring: &[RingEdge],
+    ring: &[RingEdge<N>],
 ) -> Result<bool, BoolError> {
     every_ray(jd, cyls, p, v, ring)?
         .first()

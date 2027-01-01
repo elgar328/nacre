@@ -81,6 +81,11 @@ pub use rat::*;
 pub use realize::*;
 pub use rigid::*;
 pub use scalar::Num;
+#[doc(hidden)]
+pub use scalar::{
+    Exact, Field, cross3, dot, dot_sign, orient2d, parallel, plane_coeffs_at, plane_through,
+    point_side, same_all, turn_sign, vec_add, vec_neg, vec_scale, vec_sub,
+};
 pub use sqrt::*;
 pub use winding::*;
 

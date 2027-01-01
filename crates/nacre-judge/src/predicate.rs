@@ -141,18 +141,20 @@ impl Notes {
 /// [`Judge::planes_coplanar`] uses the face form — it is the predicate that *defines* the classes,
 /// so it necessarily runs before a plane table exists.
 pub trait Witness {
+    /// The number the world names are written in, and the one their judge counts in.
+    type N: nacre_exact::Num;
     /// The plane's canonical name **in the world** — `None` where the truth cannot be stated
     /// there (a turn off the quarters, a frame, a moved wide name, an overflow).
     ///
-    /// **Two `Some` names answer "same plane?" both ways**: the name is canonical (content-free
-    /// integers, sign-normalised, and a value that fits `i128` is always the narrow variant), so
-    /// `==` is plane identity and `!=` is a proof of difference — no judgement, no tolerance.
+    /// **Two `Some` names answer "same plane?" both ways**: a plane has one name as a value, so
+    /// [`nacre_exact::Num::name_same`] is plane identity and its `false` a proof of difference —
+    /// no judgement, no tolerance.
     /// Required, with no default: a witness that has no name says so.
     ///
     /// An unmoved `Through` plane whose vertices meet in a pre-motion frame is named in that
     /// frame, not the world — the premise every name reader shares (interning, the name-integer
     /// road). No producer makes one today; nothing checks it.
-    fn world_name(&self) -> Option<&nacre_exact::PlaneName>;
+    fn world_name(&self) -> Option<&<Self::N as nacre_exact::Num>::Name>;
     /// Three points on the plane as exact [`WitnessPoint`] definitions, **always present**, and
     /// spanning it — three collinear points lie on every plane through their line, so the table
     /// that builds a witness refuses one whose points do not.
@@ -354,7 +356,7 @@ pub fn name_stored_ints(
 ///
 /// The witness table stays a **pure description** of geometry, which is what makes one
 /// implementation able to serve both index spaces (a plane class and a single face).
-pub struct Judge<'a, W> {
+pub struct Judge<'a, W: Witness> {
     /// The witness table these indices name.
     pub planes: &'a [W],
     /// How deeply to realize, and how close counts as one thing.
@@ -400,20 +402,20 @@ pub struct Judge<'a, W> {
     /// (`iv` rests on the same), so the answer for a name is the answer every time it is asked;
     /// the arrangement asks one name over and over.
     #[cfg(debug_assertions)]
-    compared: ComparedCell,
+    compared: ComparedCell<W::N>,
 }
 
 /// [`Judge::compared`]'s table. The cylinder is held and compared rather than trusted to the
 /// class index beside it.
 #[cfg(debug_assertions)]
-pub(crate) type Compared = std::collections::HashMap<
+pub(crate) type Compared<N> = std::collections::HashMap<
     ([usize; 2], usize, nacre_exact::quad::QuadRoot),
-    nacre_exact::CylinderRat,
+    nacre_exact::Cylinder<N>,
 >;
 #[cfg(all(debug_assertions, feature = "parallel"))]
-type ComparedCell = std::sync::Mutex<Compared>;
+type ComparedCell<N> = std::sync::Mutex<Compared<N>>;
 #[cfg(all(debug_assertions, not(feature = "parallel")))]
-type ComparedCell = std::cell::RefCell<Compared>;
+type ComparedCell<N> = std::cell::RefCell<Compared<N>>;
 
 /// Lazily-filled cell for one plane's interval coefficients — `OnceLock` under `parallel` because
 /// the boolean hands every worker the same `&Judge`, `OnceCell` otherwise.
@@ -441,7 +443,7 @@ pub struct SharedPoint {
     pub planes: Vec<usize>,
 }
 
-impl<'a, W> Judge<'a, W> {
+impl<'a, W: Witness> Judge<'a, W> {
     /// This judge, stating the points on two or more cylinders by `points`.
     pub fn stating(self, points: &'a [SharedPoint]) -> Judge<'a, W> {
         Judge { points, ..self }
@@ -480,7 +482,7 @@ impl<'a, W> Judge<'a, W> {
 
     /// Run `read` on the names already compared.
     #[cfg(debug_assertions)]
-    pub(crate) fn with_compared<R>(&self, read: impl FnOnce(&mut Compared) -> R) -> R {
+    pub(crate) fn with_compared<R>(&self, read: impl FnOnce(&mut Compared<W::N>) -> R) -> R {
         #[cfg(feature = "parallel")]
         return read(&mut self.compared.lock().expect("compared lock"));
         #[cfg(not(feature = "parallel"))]
@@ -675,7 +677,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
         *self.zeros[k].get_or_init(|| {
             let plane = &self.planes[k];
             if let Some(name) = plane.world_name() {
-                return name.normal_zeros();
+                return <W::N as nacre_exact::Num>::name_zeros(name);
             }
             let def = plane_def(self.planes, k);
             let (Some((axis, _)), Some(name)) = (single_axis_motion(def), plane.name_ints()) else {
@@ -836,7 +838,7 @@ impl<W: PlaneWitness> Judge<'_, W> {
 ///
 /// One lifetime suffices: `Judge`'s fields are `&'a [W]`, `ProofStandard`, `&'a Notes` and owned
 /// `Vec`s, all covariant in `'a`, so `&'p Judge<'a, W>` coerces to `&'p Judge<'p, W>`.
-pub struct ImplicitPoint<'a, W> {
+pub struct ImplicitPoint<'a, W: Witness> {
     jd: &'a Judge<'a, W>,
     p: usize,
     q: usize,
@@ -883,7 +885,7 @@ impl<W: Witness> Judge<'_, W> {
     pub fn planes_coplanar(&self, i: usize, j: usize) -> bool {
         let planes = self.planes;
         if let (Some(a), Some(b)) = (planes[i].world_name(), planes[j].world_name()) {
-            return a == b;
+            return <W::N as nacre_exact::Num>::name_same(a, b);
         }
         // Compose the two motions and compare the exact planes. This is the only route that can
         // *prove* two differently-turned planes identical: everything below decides by narrowing
@@ -928,11 +930,16 @@ impl<W: Witness> Judge<'_, W> {
     pub fn planes_parallel(&self, i: usize, j: usize) -> Option<bool> {
         debug_assert_ne!(i, j, "a plane asked whether it is parallel to itself");
         let planes = self.planes;
-        let narrow = |k: usize| planes[k].world_name().and_then(|n| n.narrow()).copied();
+        let narrow = |k: usize| {
+            planes[k]
+                .world_name()
+                .and_then(<W::N as nacre_exact::Num>::name_row)
+                .cloned()
+        };
         if let (Some(a), Some(b)) = (narrow(i), narrow(j)) {
-            return Some(nacre_exact::parallel_rat(
-                &[a[0], a[1], a[2]],
-                &[b[0], b[1], b[2]],
+            return Some(nacre_exact::parallel(
+                &[a[0].clone(), a[1].clone(), a[2].clone()],
+                &[b[0].clone(), b[1].clone(), b[2].clone()],
             ));
         }
         parallel_by_composed_rotation(planes, i, j)

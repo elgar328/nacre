@@ -2,9 +2,10 @@
 //! branches over the rulings of that cylinder.
 
 use super::*;
-use nacre_exact::NumDef;
+use crate::planes::WorldNum;
 use nacre_exact::cylinder_pair::{Pair, PieceEnds, Ruling, restate};
-use nacre_topo::{CylinderRat, EdgePiece, PairPoint};
+use nacre_exact::{Num, NumDef};
+use nacre_topo::{EdgePiece, PairPoint};
 
 /// Where a point of an arc's circle sits against the arc's CCW span `lo → hi`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -100,20 +101,20 @@ pub(crate) fn span_about_seam<P: Copy>(
 
 /// One curve, read with one cylinder first.
 #[derive(Clone)]
-pub(crate) struct Reading {
-    pub(crate) pair: Pair,
+pub(crate) struct Reading<N: Num = nacre_exact::Rat> {
+    pub(crate) pair: Pair<N>,
     pub(crate) curve: PairCurve,
 }
 
-impl Reading {
-    pub(crate) fn of(a: &CylinderRat, b: &CylinderRat) -> Reading {
+impl<N: WorldNum> Reading<N> {
+    pub(crate) fn of(a: &nacre_exact::Cylinder<N>, b: &nacre_exact::Cylinder<N>) -> Reading<N> {
         let pair = Pair::new(a, b);
         let curve = pair.curve();
         Reading { pair, curve }
     }
 
     /// The curve of the two, read with each first.
-    pub(crate) fn both([a, b]: [&CylinderRat; 2]) -> [Reading; 2] {
+    pub(crate) fn both([a, b]: [&nacre_exact::Cylinder<N>; 2]) -> [Reading<N>; 2] {
         [Reading::of(a, b), Reading::of(b, a)]
     }
 
@@ -210,10 +211,10 @@ pub(crate) fn over_rulings(ends: Option<&[Ruling; 2]>, at: &Ruling) -> Option<Ar
 /// **The piece of the curve of `to` an edge of two cylinders states**, and whether the edge runs from
 /// its first vertex to its second as that curve's reading does. `stated` is a handle's cylinder in the
 /// statement `to` has. `None` for an edge that names no piece of a curve, or one `to` does not have.
-pub(crate) fn edge_piece(
+pub(crate) fn edge_piece<N: WorldNum>(
     edge: &Edge,
-    to: [&CylinderRat; 2],
-    stated: impl Fn(Handle<Surface>) -> Option<CylinderRat>,
+    to: [&nacre_exact::Cylinder<N>; 2],
+    stated: impl Fn(Handle<Surface>) -> Option<nacre_exact::Cylinder<N>>,
 ) -> Option<(usize, bool)> {
     let EdgePiece::Of {
         about_second,
@@ -248,7 +249,7 @@ pub(crate) fn pair_vertex(
     }
 }
 
-impl Reading {
+impl<N: WorldNum> Reading<N> {
     /// Is `edge`, on piece `local`, the whole of a closed piece? A closed piece no plane cuts has the
     /// one vertex, a point of the curve's own.
     pub(crate) fn whole(&self, model: &Model, edge: &Edge, local: usize) -> bool {

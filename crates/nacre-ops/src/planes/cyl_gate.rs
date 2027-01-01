@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 /// **The population gate** — decides, exactly, whether this operand pair stays inside the
 /// population the cylinder arrangement serves — plane classes across the axis, along it, or
 /// oblique to it in whole sections — and names the refusal otherwise. Signs over world-stated
@@ -30,15 +32,15 @@ use super::*;
 /// and what they share is recorded or refused there (`arrangement::pair_contact`). **Every caller
 /// that goes on to arrange owes that question.**
 #[allow(clippy::type_complexity)]
-pub(crate) fn cylinder_gate(
+pub(crate) fn cylinder_gate<N: WorldNum>(
     model: &Model,
     cyl_surfs: &[Handle<Surface>],
-    faces: &[FaceRow],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     n_a: usize,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     paid: &PaidVertices,
-) -> Result<(Vec<WorkingCyl>, Vec<Tangency>, Vec<(usize, usize)>), BoolError> {
+) -> Result<(Vec<WorkingCyl<N>>, Vec<Tangency<N>>, Vec<(usize, usize)>), BoolError> {
     let geom = jd.planes;
     // Every question below is a **sign**, and the `nacre-exact` layer answers signs totally: local
     // checked-`Rat` closures would decline on overflow, putting a width limit inside
@@ -51,7 +53,7 @@ pub(crate) fn cylinder_gate(
         ClassIx::Cyl(k) => Some(k),
         ClassIx::Plane(_) => None,
     });
-    let mut tangencies: Vec<RowDraft> = Vec::new();
+    let mut tangencies: Vec<RowDraft<N>> = Vec::new();
     let mut cyls = Vec::with_capacity(cyl_surfs.len());
     for (k, &surf) in cyl_surfs.iter().enumerate() {
         // **The world statement or nothing.** A moved cylinder's def is written before its
@@ -106,7 +108,10 @@ pub(crate) fn cylinder_gate(
     // below pair a row's ranges with `cyls[k].def`.
     debug_assert!(
         faces.iter().zip(plane_ix).all(|(row, ix)| match (row, ix) {
-            (FaceRow::Cylinder(cf), ClassIx::Cyl(k)) => cf.def.as_ref() == Some(&cyls[*k].def),
+            (FaceRow::Cylinder(cf), ClassIx::Cyl(k)) => cf
+                .def
+                .as_ref()
+                .is_some_and(|d| d.same_numbers(&cyls[*k].def)),
             _ => true,
         }),
         "a lateral row is not stated in its class's statement"
@@ -140,13 +145,13 @@ pub(crate) fn cylinder_gate(
         jd,
         rims: &rims,
     };
-    let mut meets: Vec<Vec<ClassMeet>> = Vec::with_capacity(cyls.len());
-    let mut throughs: Vec<Vec<LateralThrough>> = Vec::with_capacity(cyls.len());
+    let mut meets: Vec<Vec<ClassMeet<N>>> = Vec::with_capacity(cyls.len());
+    let mut throughs: Vec<Vec<LateralThrough<N>>> = Vec::with_capacity(cyls.len());
     for (ci, cyl) in cyls.iter().enumerate() {
         // The footprint's second axis, gathered **lazily and at most once** per cylinder: it does
         // not depend on the plane class the loop below walks, but almost no boolean ever asks for
         // it — the plane clears the axis by more than the radius first.
-        let mut footprints: Option<Vec<Footprint>> = None;
+        let mut footprints: Option<Vec<Footprint<N>>> = None;
         let mut row = Vec::with_capacity(geom.len());
         let mut through = Vec::new();
         for c in 0..geom.len() {
@@ -162,11 +167,11 @@ pub(crate) fn cylinder_gate(
     }
     // The classes whose answer about cylinder `ci` is `want`, and the tangent ones, whether or not
     // their faces wrote rows.
-    let meeting = |ci: usize, want: ClassMeet| {
+    let meeting = |ci: usize, want: fn(&ClassMeet<N>) -> bool| {
         meets[ci]
             .iter()
             .enumerate()
-            .filter(move |(_, meet)| **meet == want)
+            .filter(move |(_, meet)| want(meet))
             .map(|(c, _)| c)
     };
     let tangent_walls_of = |ci: usize| {
@@ -196,24 +201,27 @@ pub(crate) fn cylinder_gate(
     // meet: the class puts no point and no line of the cylinder on its arrangement, its faces end
     // outside the lateral boxes, and the other class ends nothing at a class whose faces are not
     // there.
-    let mut hinged: Vec<(usize, SharedRuling)> = Vec::new();
-    let mut grazed: Vec<(usize, GrazeLine)> = Vec::new();
+    let mut hinged: Vec<(usize, SharedRuling<N>)> = Vec::new();
+    let mut grazed: Vec<(usize, GrazeLine<N>)> = Vec::new();
     for (ci, cyl) in cyls.iter().enumerate() {
-        let mut pieces: Option<Vec<Footprint>> = None;
-        for c in meeting(ci, ClassMeet::Silent(Silence::Sectioned)) {
-            let fps: &[Footprint] =
+        let mut pieces: Option<Vec<Footprint<N>>> = None;
+        for c in meeting(ci, |m| matches!(m, ClassMeet::Silent(Silence::Sectioned))) {
+            let fps: &[Footprint<N>] =
                 pieces.get_or_insert_with(|| lateral_pieces(faces, plane_ix, ci));
-            let others = meeting(ci, ClassMeet::Cuts)
+            let others = meeting(ci, |meet| matches!(meet, ClassMeet::Cuts))
                 .chain(tangencies.iter().filter(|t| t.cyl == ci).map(|t| t.wall))
                 .chain(tangent_walls_of(ci))
-                .chain(meeting(ci, ClassMeet::Silent(Silence::Sectioned)).filter(move |&x| x != c));
+                .chain(
+                    meeting(ci, |m| matches!(m, ClassMeet::Silent(Silence::Sectioned)))
+                        .filter(move |&x| x != c),
+                );
             for x in others {
                 if line_off_lateral(jd, c, x, &cyl.def, fps) {
                     continue;
                 }
                 // A cutting class states the line as a chart station; the sectioned class draws
                 // it on its own arrangement only, so it is not one of `stated_by`.
-                let at = (meets[ci][x] == ClassMeet::Cuts)
+                let at = matches!(meets[ci][x], ClassMeet::Cuts)
                     .then(|| hinge_ruling(model, jd, c, x, &cyl.def))
                     .flatten()
                     .filter(|at| ruling_on_a_face(&cyl.def, fps, at) == Some(true))
@@ -244,19 +252,24 @@ pub(crate) fn cylinder_gate(
         // through the line reaches this refusal too, and with it off the split refuses that shape
         // by the same name (`arrangement::split`) — measured on the same prism with the box's wall
         // face across the tangent point, both orders, all three operations.
-        for g in meeting(ci, ClassMeet::Silent(Silence::Grazes)) {
-            let fps: &[Footprint] =
+        for g in meeting(ci, |m| matches!(m, ClassMeet::Silent(Silence::Grazes))) {
+            let fps: &[Footprint<N>] =
                 pieces.get_or_insert_with(|| lateral_pieces(faces, plane_ix, ci));
-            let others = meeting(ci, ClassMeet::Cuts)
+            let others = meeting(ci, |meet| matches!(meet, ClassMeet::Cuts))
                 .chain(tangencies.iter().filter(|t| t.cyl == ci).map(|t| t.wall))
                 .chain(tangent_walls_of(ci))
-                .chain(meeting(ci, ClassMeet::Silent(Silence::Sectioned)))
-                .chain(meeting(ci, ClassMeet::Silent(Silence::Grazes)).filter(move |&x| x != g));
+                .chain(meeting(ci, |m| {
+                    matches!(m, ClassMeet::Silent(Silence::Sectioned))
+                }))
+                .chain(
+                    meeting(ci, |m| matches!(m, ClassMeet::Silent(Silence::Grazes)))
+                        .filter(move |&x| x != g),
+                );
             for x in others {
                 if line_off_lateral(jd, g, x, &cyl.def, fps) {
                     continue;
                 }
-                if meets[ci][x] != ClassMeet::Silent(Silence::Sectioned)
+                if !matches!(meets[ci][x], ClassMeet::Silent(Silence::Sectioned))
                     || !graze_ruling(model, jd, x, g, &cyl.def)
                 {
                     return Err(undecided());
@@ -303,7 +316,7 @@ pub(crate) fn cylinder_gate(
     if meets
         .iter()
         .flatten()
-        .any(|meet| *meet == ClassMeet::Undrawable)
+        .any(|meet| matches!(meet, ClassMeet::Undrawable))
     {
         return Err(reject(RejectReason::ObliqueCylinderCut));
     }
@@ -349,7 +362,7 @@ pub(crate) fn cylinder_gate(
                 // Parallel axes with one infinite cylinder strictly inside the other — a pin in a
                 // bore, a boss under a smaller pin — never meet as surfaces either: the second
                 // sufficient condition the distance rule has for parallel pairs.
-                _ if nacre_exact::parallel_rat(&a.def.dir(), &b.def.dir())
+                _ if nacre_exact::parallel(&a.def.dir(), &b.def.dir())
                     && nacre_exact::cylinders_nested(
                         &a.def.origin(),
                         &a.def.dir(),
@@ -399,7 +412,7 @@ pub(crate) fn cylinder_gate(
 /// class's arrangement meets on the cylinder, or what proves it meets none. Read only by the gate:
 /// its refusals (an ellipse, the sectioned settlement) and the records it hands on.
 #[derive(Debug, PartialEq, Eq)]
-enum ClassMeet {
+enum ClassMeet<N: Num = nacre_exact::Rat> {
     /// The plane is perpendicular to the axis: it meets the lateral in circles, which the faces'
     /// rims carry.
     Across,
@@ -414,10 +427,7 @@ enum ClassMeet {
     /// it (`a_tangent_point_leaving_rat_is_refused_by_the_gate`). `holders` are the classes holding
     /// that line ([`classes_holding_the_line`]); with a cutting holder the line is half of
     /// [`SharedRuling`]'s population.
-    Tangent {
-        holders: Vec<usize>,
-        at: [nacre_exact::Rat; 3],
-    },
+    Tangent { holders: Vec<usize>, at: [N; 3] },
     /// A class with no world statement, silent about the cylinder. `Sectioned` is a candidate
     /// until [`cylinder_gate`] settles it.
     Silent(Silence),
@@ -434,13 +444,13 @@ enum ClassMeet {
 /// What [`class_meet`] reads besides the pair: the operands' face table and the judge, the
 /// operands' vertex caches as paid for, and what loops each cylinder bounds.
 #[derive(Clone, Copy)]
-struct PairCx<'a, 'j> {
+struct PairCx<'a, 'j, N: Num = nacre_exact::Rat> {
     model: &'a Model,
     paid: &'a PaidVertices,
-    faces: &'a [FaceRow],
+    faces: &'a [FaceRow<N>],
     plane_ix: &'a [ClassIx],
     n_a: usize,
-    jd: &'a Judge<'j, WorkingPlane>,
+    jd: &'a Judge<'j, WorkingPlane<N>>,
     rims: &'a [Rims],
 }
 
@@ -478,14 +488,14 @@ struct PairCx<'a, 'j> {
 /// The order of the questions is the order of the refusals they can raise, and so part of what
 /// this function answers: a `Zero` pair asks the lateral faces before its line's point and the
 /// classes holding it, and those before its faces.
-fn class_meet(
-    cx: &PairCx<'_, '_>,
+fn class_meet<N: WorldNum>(
+    cx: &PairCx<'_, '_, N>,
     c: usize,
     ci: usize,
-    cyl: &WorkingCyl,
-    footprints: &mut Option<Vec<Footprint>>,
-    through: &mut Vec<LateralThrough>,
-) -> Result<(ClassMeet, Vec<RowDraft>), BoolError> {
+    cyl: &WorkingCyl<N>,
+    footprints: &mut Option<Vec<Footprint<N>>>,
+    through: &mut Vec<LateralThrough<N>>,
+) -> Result<(ClassMeet<N>, Vec<RowDraft<N>>), BoolError> {
     let PairCx {
         model,
         paid,
@@ -535,7 +545,7 @@ fn class_meet(
         }
         return Err(undecided());
     };
-    let n = [coeffs[0], coeffs[1], coeffs[2]];
+    let n = [coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()];
     // A perpendicular cut is the circle population, and it passes — **including a cap seated
     // flush on the other body's face**. Refusing that seating would be wider than anything the
     // refusal could name: what makes a seated circle hard is its boundary meeting the
@@ -565,7 +575,7 @@ fn class_meet(
             // the lateral's chart reads as a line, wherever the plane touches none of the lateral's
             // circles ([`ClassMeet::Sections`], [`oblique_section_meet`]).
             let fps = footprints.get_or_insert_with(|| lateral_footprints(faces, plane_ix, ci));
-            let wide = |(_, cf): (usize, &CylFaceInfo)| {
+            let wide = |(_, cf): (usize, &CylFaceInfo<N>)| {
                 cf.face.is_some_and(|fh| {
                     pair_neighbours(model, model.face(fh))
                         .into_iter()
@@ -652,10 +662,10 @@ fn class_meet(
             // already the world description (a class without one never reaches here). A
             // frame guard here would refuse every moved class outright and keep a
             // translated body out of the cylinder roads.
-            let spans: Vec<[nacre_exact::Rat; 2]> = footprints
+            let spans: Vec<[N; 2]> = footprints
                 .get_or_insert_with(|| lateral_footprints(faces, plane_ix, ci))
                 .iter()
-                .map(|f| f.span.expect("a listed footprint has a span"))
+                .map(|f| f.span.clone().expect("a listed footprint has a span"))
                 .collect();
             if !wall_faces_clear(paid, model, faces, plane_ix, c, &coeffs, &o, &m, r2, &spans)? {
                 // **A tangency is a graze, not a crossing** — it divides nothing, so it passes,
@@ -740,7 +750,7 @@ fn class_meet(
 /// half-cylinder family) — which a [`Tangency`] row asks too, where the face's own stretches of the
 /// line cannot be read.
 #[derive(Clone, Debug)]
-pub(crate) struct SharedRuling {
+pub(crate) struct SharedRuling<N: Num = nacre_exact::Rat> {
     /// The two plane classes, ascending.
     pub(crate) line: (usize, usize),
     /// Which of the two state the ruling as a station of the cylinder's chart — the ones that cut
@@ -750,7 +760,7 @@ pub(crate) struct SharedRuling {
     pub(crate) stated_by: Vec<usize>,
     /// A point of the line, exact: the line is the ruling through it, so a reader needs neither
     /// class's coefficients to say where it is — a sectioned partner has none.
-    pub(crate) at: [nacre_exact::Rat; 3],
+    pub(crate) at: [N; 3],
     /// **For a tangent partner, where its faces lie on the line's `+τ` and `−τ` sides, per solid**
     /// — the [`Tangency`] rows' halves of that class and cylinder, gathered for each wall solid
     /// that has rows (closed pieces in the axis parameter, joined), solid `A` first. One side alone
@@ -760,14 +770,14 @@ pub(crate) struct SharedRuling {
     /// are read apart: `A` ending on one side and `B` on the other are two spokes, which their
     /// union would read as one face running through. `None` for a pair of secant or sectioned
     /// partners.
-    pub(crate) tangent_halves: Option<Vec<[Pieces; 2]>>,
+    pub(crate) tangent_halves: Option<Vec<[Pieces<N>; 2]>>,
 }
 
-impl SharedRuling {
+impl<N: WorldNum> SharedRuling<N> {
     /// The vector from the axis of `def` out to the line, square to the axis — the line's
     /// direction across the cylinder, read off [`SharedRuling::at`]. `None` is overflow.
-    pub(crate) fn radial(&self, def: &nacre_topo::CylinderRat) -> Option<[nacre_exact::Rat; 3]> {
-        let w = nacre_exact::vec_sub_rat(&self.at, &def.origin())?;
+    pub(crate) fn radial(&self, def: &nacre_exact::Cylinder<N>) -> Option<[N; 3]> {
+        let w = nacre_exact::vec_sub(&self.at, &def.origin())?;
         nacre_exact::off_axis(&w, &def.dir())
     }
 
@@ -778,13 +788,13 @@ impl SharedRuling {
     /// ruling, or of another cylinder, alike. `None` is overflow.
     pub(crate) fn holds(
         &self,
-        wx: &[nacre_exact::Rat; 4],
-        m: &[nacre_exact::Rat; 3],
-        line: &nacre_exact::quad::MeetLine,
-        s: &nacre_exact::quad::QuadVal,
+        wx: &[N; 4],
+        m: &[N; 3],
+        line: &nacre_exact::quad::MeetLine<N>,
+        s: &nacre_exact::quad::QuadVal<N>,
     ) -> Option<bool> {
-        let n = nacre_exact::cross3_rat(&[wx[0], wx[1], wx[2]], m)?;
-        let across = nacre_exact::plane_from_point_normal(n, self.at)?;
+        let n = nacre_exact::cross3(&[wx[0].clone(), wx[1].clone(), wx[2].clone()], m)?;
+        let across = nacre_exact::plane_coeffs_at(&n, &self.at)?;
         Some(nacre_exact::quad::plane_side(&across, line, s) == nacre_exact::Orient::Zero)
     }
 }
@@ -797,14 +807,14 @@ impl SharedRuling {
 /// (`Aliases::record_graze_line`). [`SharedRuling`] cannot carry it: its point of the line is world
 /// rational, and a ruling turned off the quarters about the axis has none.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) struct GrazeLine {
+pub(crate) struct GrazeLine<N: Num = nacre_exact::Rat> {
     /// The class that sections the cylinder ([`Silence::Sectioned`]).
     pub(crate) section: usize,
     /// The class touching the cylinder along the line ([`Silence::Grazes`]).
     pub(crate) graze: usize,
     /// The lateral faces' axis spans: a class across the axis meets the line on a face only where
     /// its station falls within one.
-    pub(crate) spans: Vec<[nacre_exact::Rat; 2]>,
+    pub(crate) spans: Vec<[N; 2]>,
 }
 
 /// **A point of the line a wall tangent to the cylinder `def` touches it along** — the foot of the
@@ -813,60 +823,66 @@ pub(crate) struct GrazeLine {
 /// tangent arm of [`class_meet`]); the point is **rational**, because nothing in
 /// `o − ((n·o + d)/(n·n))·n` leaves the field, and the line is that point plus `t·m`. `None` is a
 /// coordinate leaving `i128`.
-pub(crate) fn tangent_point(
-    coeffs: &[nacre_exact::Rat; 4],
-    def: &nacre_topo::CylinderRat,
-) -> Option<[nacre_exact::Rat; 3]> {
+pub(crate) fn tangent_point<N: WorldNum>(
+    coeffs: &[N; 4],
+    def: &nacre_exact::Cylinder<N>,
+) -> Option<[N; 3]> {
     debug_assert!(
-        nacre_exact::axis_relation(&[coeffs[0], coeffs[1], coeffs[2]], &def.dir())
-            == nacre_exact::AxisRelation::Along
+        nacre_exact::axis_relation(
+            &[coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()],
+            &def.dir()
+        ) == nacre_exact::AxisRelation::Along
             && nacre_exact::point_plane_clearance(coeffs, &def.origin(), def.r2())
                 == nacre_exact::Orient::Zero,
         "a tangent wall runs along the axis exactly r from it"
     );
-    nacre_exact::axis_plane_meet(coeffs, &def.origin(), &[coeffs[0], coeffs[1], coeffs[2]])
+    nacre_exact::axis_plane_meet(
+        coeffs,
+        &def.origin(),
+        &[coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()],
+    )
 }
 
 /// The named plane classes other than `wall` that hold `wall`'s tangent line — the line through
 /// `at` ([`tangent_point`]) along `axis` — asked by [`plane_holds_ruling`]. The line is the one
 /// ruling the wall's plane holds, so the radius is never read.
-fn classes_holding_the_line(
-    jd: &Judge<'_, WorkingPlane>,
+fn classes_holding_the_line<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wall: usize,
-    at: &[nacre_exact::Rat; 3],
-    axis: &[nacre_exact::Rat; 3],
+    at: &[N; 3],
+    axis: &[N; 3],
 ) -> Vec<usize> {
     (0..jd.planes.len())
         .filter(|&k| k != wall)
         .filter(|&k| {
             jd.world_rat(k)
-                .is_some_and(|w| plane_holds_ruling(&w, *at, axis))
+                .is_some_and(|w| plane_holds_ruling(&w, at, axis))
         })
         .collect()
 }
 
 /// Build the [`SharedRuling`] record from the gate's own records — see its doc for the
 /// population. `None` is arithmetic that could not answer.
-fn shared_rulings(
-    faces: &[FaceRow],
+fn shared_rulings<N: WorldNum>(
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[WorkingCyl],
-    meets: &[Vec<ClassMeet>],
-    tangencies: &[Tangency],
-) -> Option<Vec<(usize, SharedRuling)>> {
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[WorkingCyl<N>],
+    meets: &[Vec<ClassMeet<N>>],
+    tangencies: &[Tangency<N>],
+) -> Option<Vec<(usize, SharedRuling<N>)>> {
     let mut out = Vec::new();
     for (ci, cyl) in cyls.iter().enumerate() {
         // In class order, so sorted.
         let secants: Vec<usize> = meets[ci]
             .iter()
             .enumerate()
-            .filter(|(_, meet)| **meet == ClassMeet::Cuts)
+            .filter(|(_, meet)| matches!(meet, ClassMeet::Cuts))
             .map(|(c, _)| c)
             .collect();
         let (o, m, r2) = (cyl.def.origin(), cyl.def.dir(), cyl.def.r2());
         let fps = lateral_pieces(faces, plane_ix, ci);
-        let on_a_face = |p: &[nacre_exact::Rat; 3]| ruling_on_a_face(&cyl.def, &fps, p);
+        let on_a_face = |p: &[N; 3]| ruling_on_a_face(&cyl.def, &fps, p);
         for (i, &s) in secants.iter().enumerate() {
             let ws = jd.world_rat(s)?;
             for &t in &secants[i + 1..] {
@@ -905,7 +921,7 @@ fn shared_rulings(
             for &s in holders {
                 if secants.binary_search(&s).is_ok() {
                     if halves.is_none() {
-                        let mut acc: [Option<[Pieces; 2]>; 2] = [None, None];
+                        let mut acc: [Option<[Pieces<N>; 2]>; 2] = [None, None];
                         for row in tangencies
                             .iter()
                             .filter(|row| row.wall == t && row.cyl == ci)
@@ -913,7 +929,7 @@ fn shared_rulings(
                             let to = acc[row.wall_solid.ix()]
                                 .get_or_insert_with(|| [Vec::new(), Vec::new()]);
                             for (to, from) in to.iter_mut().zip(&row.reading.wall) {
-                                to.extend(from.iter().copied());
+                                to.extend(from.iter().cloned());
                             }
                         }
                         let mut per_solid = Vec::new();
@@ -927,7 +943,7 @@ fn shared_rulings(
                         SharedRuling {
                             line: (s.min(t), s.max(t)),
                             stated_by: vec![s],
-                            at: *at,
+                            at: at.clone(),
                             tangent_halves: halves.clone(),
                         },
                     ));
@@ -940,10 +956,10 @@ fn shared_rulings(
 
 /// Whether the line through `p` along the axis of `def` lies on one of the lateral faces `fps`
 /// ([`line_apart`]); `None` is arithmetic that could not say.
-fn ruling_on_a_face(
-    def: &nacre_topo::CylinderRat,
-    fps: &[Footprint],
-    p: &[nacre_exact::Rat; 3],
+fn ruling_on_a_face<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    fps: &[Footprint<N>],
+    p: &[N; 3],
 ) -> Option<bool> {
     let line = Footprint {
         span: None,
@@ -962,32 +978,30 @@ fn ruling_on_a_face(
 /// ([`hinge_ruling`]), by the gate of the classes holding a tangent wall's line
 /// ([`classes_holding_the_line`]), and by the alias table's seed of every class a recorded line lies
 /// on (`Aliases::record_shared_ruling`).
-pub(crate) fn plane_holds_ruling(
-    w: &[nacre_exact::Rat; 4],
-    at: [nacre_exact::Rat; 3],
-    dir: &[nacre_exact::Rat; 3],
-) -> bool {
-    nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], dir) == nacre_exact::Orient::Zero
-        && nacre_exact::plane_side_rat(w, &at) == nacre_exact::Orient::Zero
+pub(crate) fn plane_holds_ruling<N: WorldNum>(w: &[N; 4], at: &[N; 3], dir: &[N; 3]) -> bool {
+    nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], dir)
+        == nacre_exact::Orient::Zero
+        && nacre_exact::point_side(w, at) == nacre_exact::Orient::Zero
 }
 
 /// **The ruling a sectioned class `c` shares with the cutting class `x`, as a proof** — `c`'s
 /// plane holds the line its chain turns it about ([`Model::plane_hinge`]), and that line lies on
 /// `x`'s plane and on the cylinder `def`: then `c ∩ x` is that ruling. `None` where any of it is
 /// not shown.
-fn hinge_ruling(
+fn hinge_ruling<N: WorldNum>(
     model: &Model,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     c: usize,
     x: usize,
-    def: &nacre_topo::CylinderRat,
-) -> Option<[nacre_exact::Rat; 3]> {
+    def: &nacre_exact::Cylinder<N>,
+) -> Option<[N; 3]> {
     use nacre_exact::Orient::Zero;
     let (p, d) = model.plane_hinge(jd.planes[c].surf)?;
+    let (p, d) = (p.map(N::of_rat), d.map(N::of_rat));
     let w = jd.world_rat(x)?;
     let (o, m) = (def.origin(), def.dir());
-    let along = nacre_exact::parallel_rat(&d, &m);
-    let on_x = plane_holds_ruling(&w, p, &d);
+    let along = nacre_exact::parallel(&d, &m);
+    let on_x = plane_holds_ruling(&w, &p, &d);
     let on_cyl = nacre_exact::quad::cylinder_radial_side(&p, &o, &m, def.r2()) == Zero;
     (along && on_x && on_cyl).then_some(p)
 }
@@ -1009,17 +1023,17 @@ fn hinge_ruling(
 /// use, not per cylinder — measured with it eager, an ordinary cut over a 16-bore plate builds it
 /// 16 times and reads it **zero** times.
 #[allow(clippy::too_many_arguments)]
-fn wall_faces_clear(
+fn wall_faces_clear<N: WorldNum>(
     paid: &PaidVertices,
     model: &Model,
-    faces: &[FaceRow],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     c: usize,
-    coeffs: &[nacre_exact::Rat; 4],
-    o: &[nacre_exact::Rat; 3],
-    m: &[nacre_exact::Rat; 3],
-    r2: &nacre_exact::BigRat,
-    spans: &[[nacre_exact::Rat; 2]],
+    coeffs: &[N; 4],
+    o: &[N; 3],
+    m: &[N; 3],
+    r2: &N::Square,
+    spans: &[[N; 2]],
 ) -> Result<bool, BoolError> {
     let mut seen = 0usize;
     let mut unread = None;
@@ -1079,7 +1093,7 @@ fn wall_faces_clear(
 /// lower's height on the upper's side writes no row for the upper (no built shape has two such
 /// faces yet).
 #[derive(Clone, Debug)]
-pub(crate) struct Tangency<R = TangentReading> {
+pub(crate) struct TangencyRow<R> {
     /// The plane class the wall face lies on.
     pub(crate) wall: usize,
     /// The cylinder class the lateral face lies on.
@@ -1093,6 +1107,9 @@ pub(crate) struct Tangency<R = TangentReading> {
     pub(crate) reading: R,
 }
 
+/// A tangency row whose line was read, which is every row past the gate.
+pub(crate) type Tangency<N = nacre_exact::Rat> = TangencyRow<TangentReading<N>>;
+
 /// **A tangency row as [`tangency_rows`] writes it: read, or refused by the first cause that
 /// stopped it** — a wall face the footprint reader could not read (the very refusal
 /// [`wall_faces_clear`] raises for it), width ([`RejectReason::WitnessNotRational`]), a facing the
@@ -1101,11 +1118,11 @@ pub(crate) struct Tangency<R = TangentReading> {
 /// ([`RowDraft::stated`] in [`cylinder_gate`]): no default is safe — a face read on a side of the
 /// line it does not lie on convicts a touch that is not there, and one left out passes a pinch
 /// nothing else sees.
-type RowDraft = Tangency<Result<TangentReading, BoolError>>;
+type RowDraft<N = nacre_exact::Rat> = TangencyRow<Result<TangentReading<N>, BoolError>>;
 
-impl RowDraft {
+impl<N: WorldNum> RowDraft<N> {
     /// The row the verdict reads, or the refusal that says why it could not be read.
-    fn stated(self) -> Result<Tangency, BoolError> {
+    fn stated(self) -> Result<Tangency<N>, BoolError> {
         let Self {
             wall,
             cyl,
@@ -1114,7 +1131,7 @@ impl RowDraft {
             cyl_orient,
             reading,
         } = self;
-        Ok(Tangency {
+        Ok(TangencyRow {
             wall,
             cyl,
             wall_solid,
@@ -1128,7 +1145,7 @@ impl RowDraft {
 /// **What a tangency row read on its line** — every field stated; a row with any of them unread
 /// is a refused [`RowDraft`].
 #[derive(Clone, Debug)]
-pub(crate) struct TangentReading {
+pub(crate) struct TangentReading<N: Num = nacre_exact::Rat> {
     /// Is the cylinder's side of the wall plane the wall **face**'s material side? Read from that
     /// face's own facing against the class ([`face_facing`]), not from the class frame alone — one
     /// class can carry faces of both operands with opposite material sides.
@@ -1136,10 +1153,10 @@ pub(crate) struct TangentReading {
     /// **Where this wall face lies on the line's `+τ` side and on its `−τ` side** — `τ = m × r` the
     /// lateral's `+θ` tangent at the line, `r` from the axis out to it; closed pieces in the axis
     /// parameter, over this row's lateral's stretches ([`line_runs_through_face`]).
-    pub(crate) wall: [Pieces; 2],
+    pub(crate) wall: [Pieces<N>; 2],
     /// **Where this lateral face lies on the line's `+τ` side and on its `−τ` side**
     /// ([`lateral_sides_on_ruling`]).
-    pub(crate) lateral: [Pieces; 2],
+    pub(crate) lateral: [Pieces<N>; 2],
     /// The tangency point — `RejectWhere`'s doc asks for a witness that is actually there: the
     /// piece [`row_witness`] picks, at its middle, or at its stretch's middle where its ends are
     /// irrational.
@@ -1147,7 +1164,7 @@ pub(crate) struct TangentReading {
 }
 
 /// Closed pieces of the tangent line, in the axis parameter.
-pub(crate) type Pieces = Vec<[nacre_exact::QuadVal; 2]>;
+pub(crate) type Pieces<N = nacre_exact::Rat> = Vec<[nacre_exact::QuadVal<N>; 2]>;
 
 /// **Why part of a tangency row could not be read** — a wall face the footprint reading could not
 /// read, by that very refusal (the same value whichever row reaches it), or a cause this row's own
@@ -1169,14 +1186,14 @@ impl RowFail {
 }
 
 /// One lateral face as [`tangency_rows`] reads it against the tangent line.
-struct LateralOnLine<'a> {
+struct LateralOnLine<'a, N: Num = nacre_exact::Rat> {
     /// Its row in the face table.
     ix: usize,
-    cf: &'a CylFaceInfo,
+    cf: &'a CylFaceInfo<N>,
     /// Where it lies on the line's two sides.
-    sides: Result<[Pieces; 2], RejectReason>,
+    sides: Result<[Pieces<N>; 2], RejectReason>,
     /// The stretches of the line it lies on: what the two sides cover, else the face's axial span.
-    stretches: Result<Pieces, RejectReason>,
+    stretches: Result<Pieces<N>, RejectReason>,
 }
 
 /// **The rows a tangent `(class, cylinder)` pair writes** — one per (wall face, lateral face) pair
@@ -1196,21 +1213,21 @@ struct LateralOnLine<'a> {
 /// edited tables (`a_tangency_row_refuses_by_its_first_cause`), the producers' names where they are
 /// produced; the width of the joins and of the witness's point is not.
 #[allow(clippy::too_many_arguments)]
-fn tangency_rows(
+fn tangency_rows<N: WorldNum>(
     paid: &PaidVertices,
     model: &Model,
-    faces: &[FaceRow],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     n_a: usize,
     c: usize,
     ci: usize,
-    coeffs: &[nacre_exact::Rat; 4],
-    at: &[nacre_exact::Rat; 3],
-    def: &nacre_topo::CylinderRat,
+    coeffs: &[N; 4],
+    at: &[N; 3],
+    def: &nacre_exact::Cylinder<N>,
     cyl_solids: [bool; 2],
-    jd: &Judge<'_, WorkingPlane>,
-    through: &mut Vec<LateralThrough>,
-) -> Vec<RowDraft> {
+    jd: &Judge<'_, WorkingPlane<N>>,
+    through: &mut Vec<LateralThrough<N>>,
+) -> Vec<RowDraft<N>> {
     let (o, m, r2) = (def.origin(), def.dir(), def.r2());
     let side_of = |i: usize| SolidSide::of_row(i, n_a);
     // Which side of the wall plane the cylinder is on — the lens' side. A tangency puts the
@@ -1224,14 +1241,14 @@ fn tangency_rows(
         .world
         .as_ref()
         .ok()
-        .map(|w| nacre_exact::plane_residual_sign(&w.name, o))
+        .map(|w| N::name_side(&w.name, &o).signum())
         .filter(|&s| s != 0);
     // Built **once**, not once per face (the rule `wall_faces_clear`'s doc gives).
     let spans = lateral_spans(faces, plane_ix, ci);
     // The lateral faces of this cylinder (`LateralOnLine`), read once per pair: where each lies
     // on the tangent line depends on the line and the lateral, not on the wall face. A face whose
     // sides could not be read keeps its bounding rectangle, and its row refuses by that cause.
-    let laterals: Vec<LateralOnLine<'_>> = lateral_rows(faces, plane_ix, ci)
+    let laterals: Vec<LateralOnLine<'_, N>> = lateral_rows(faces, plane_ix, ci)
         .map(|(i, cf)| {
             let sides = (|| {
                 let unread = RejectReason::CylinderGateUndecided;
@@ -1243,7 +1260,8 @@ fn tangency_rows(
                 Ok([ccw, cw]) => cover_of(ccw, cw).ok_or(RejectReason::WitnessNotRational),
                 Err(e) => cf
                     .stretch
-                    .map(|whole| vec![whole.map(nacre_exact::QuadVal::from_rat)])
+                    .clone()
+                    .map(|whole| vec![whole.map(nacre_exact::QuadVal::plain)])
                     .ok_or(*e),
             };
             LateralOnLine {
@@ -1386,10 +1404,18 @@ fn tangency_rows(
                 let stretches = stretches.as_ref().map_err(|&e| RowFail::At(e))?;
                 stretches
                     .iter()
-                    .map(|&sp| {
-                        line_runs_through_face(paid, model, model.face(fh), coeffs, at, &m, sp)
-                            .map(|c| (sp, c))
-                            .map_err(RowFail::At)
+                    .map(|sp| {
+                        line_runs_through_face(
+                            paid,
+                            model,
+                            model.face(fh),
+                            coeffs,
+                            at,
+                            &m,
+                            sp.clone(),
+                        )
+                        .map(|c| (sp.clone(), c))
+                        .map_err(RowFail::At)
                     })
                     .collect()
             })();
@@ -1414,13 +1440,14 @@ fn tangency_rows(
             // own row's: what the faces make together is read off the rows
             // (`assembly::tangent_stretches`).
             let cyl_solid = side_of(*cy_ix);
-            let sides = (|| -> Result<([Pieces; 2], [Pieces; 2]), RowFail> {
-                let mut wall: [Pieces; 2] = [Vec::new(), Vec::new()];
+            type Sides<N> = [Pieces<N>; 2];
+            let sides = (|| -> Result<(Sides<N>, Sides<N>), RowFail> {
+                let mut wall: Sides<N> = [Vec::new(), Vec::new()];
                 for (_, c) in per_stretch.as_ref().map_err(|e| *e)? {
                     for (piece, on) in c.contact.iter().zip(&c.sides) {
                         for (to, &here) in wall.iter_mut().zip(on) {
                             if here {
-                                to.push(*piece);
+                                to.push(piece.clone());
                             }
                         }
                     }
@@ -1432,16 +1459,20 @@ fn tangency_rows(
             // was not read, and with no stretch either, that failure is why there is no witness.
             let witness = (|| -> Result<Point3, RowFail> {
                 let width = || RowFail::At(RejectReason::WitnessNotRational);
-                let span = match chosen {
-                    Ok((sp, _)) => sp,
-                    Err(fail) => cf.stretch.ok_or(fail)?.map(nacre_exact::QuadVal::from_rat),
+                let span = match &chosen {
+                    Ok((sp, _)) => sp.clone(),
+                    Err(fail) => cf
+                        .stretch
+                        .clone()
+                        .ok_or(*fail)?
+                        .map(nacre_exact::QuadVal::plain),
                 };
-                let mid = match chosen.ok().and_then(|(_, mid)| mid) {
+                let mid = match chosen.as_ref().ok().and_then(|(_, mid)| mid.clone()) {
                     Some(v) => v,
                     None => rational_inside(&span).ok_or_else(width)?,
                 };
-                let step = nacre_exact::vec_scale_rat(&m, mid).ok_or_else(width)?;
-                let p = nacre_exact::vec_add_rat(at, &step).ok_or_else(width)?;
+                let step = nacre_exact::vec_scale(&m, &mid).ok_or_else(width)?;
+                let p = nacre_exact::vec_add(at, &step).ok_or_else(width)?;
                 Ok(Point3::from_array(p.map(|x| x.to_f64())))
             })();
             let mat_side = read_mat_side();
@@ -1464,7 +1495,7 @@ fn tangency_rows(
             // own direction the reach reads no span: `lateral_reach`), the lens' side, the material
             // side, the witness, and the sides of the line the two faces lie on — placed at the
             // witness, as every refusal of a stated row is.
-            let reading = (|| -> Result<TangentReading, BoolError> {
+            let reading = (|| -> Result<TangentReading<N>, BoolError> {
                 if let Some(e) = unread {
                     return Err(e);
                 }
@@ -1491,7 +1522,7 @@ fn tangency_rows(
                     witness,
                 })
             })();
-            out.push(Tangency {
+            out.push(TangencyRow {
                 wall: c,
                 cyl: ci,
                 wall_solid: side_of(fi_ix),
@@ -1523,8 +1554,8 @@ fn tangency_rows(
 
 /// **What of the line a lateral face lies on**, from the pieces it covers on each side: their union,
 /// without a piece of no length, where the face comes to the line at one point.
-fn cover_of(ccw: &Pieces, cw: &Pieces) -> Option<Pieces> {
-    let all = joined(ccw.iter().chain(cw).copied().collect())?;
+fn cover_of<N: WorldNum>(ccw: &Pieces<N>, cw: &Pieces<N>) -> Option<Pieces<N>> {
+    let all = joined(ccw.iter().chain(cw).cloned().collect())?;
     let mut out = Vec::with_capacity(all.len());
     for p in all {
         if p[0].cmp_value(&p[1])?.is_lt() {
@@ -1535,28 +1566,30 @@ fn cover_of(ccw: &Pieces, cw: &Pieces) -> Option<Pieces> {
 }
 
 /// A rational strictly between a stretch's ends: its middle where they are rational.
-fn rational_inside([lo, hi]: &[nacre_exact::QuadVal; 2]) -> Option<nacre_exact::Rat> {
-    match (lo.as_rat(), hi.as_rat()) {
-        (Some(a), Some(b)) => a.checked_add(b)?.checked_mul(nacre_exact::Rat::new(1, 2)?),
-        _ => nacre_exact::NumDef::rational_between(&lo.into(), &hi.into()),
+fn rational_inside<N: WorldNum>([lo, hi]: &[nacre_exact::QuadVal<N>; 2]) -> Option<N> {
+    match (N::quad_num(lo), N::quad_num(hi)) {
+        (Some(a), Some(b)) => a
+            .checked_add(&b)?
+            .checked_mul(&N::of_rat(nacre_exact::Rat::new(1, 2)?)),
+        _ => nacre_exact::NumDef::rational_between(&lo.into(), &hi.into()).map(N::of_rat),
     }
 }
 
 /// **What the tangent line meets of one wall face, over one lateral face's axis span** — the
 /// answer [`line_runs_through_face`] gives when it could read the face.
 #[derive(Clone, Debug)]
-struct LineContact {
+struct LineContact<N: Num = nacre_exact::Rat> {
     /// **Where** the closed face meets the open stretch in positive length — the closed pieces
     /// `[lo, hi]` of the line, in the axis parameter, through the interior or along the boundary
     /// alike.
-    contact: Vec<[nacre_exact::QuadVal; 2]>,
+    contact: Vec<[nacre_exact::QuadVal<N>; 2]>,
     /// Beside each piece of `contact`, whether the face lies on the line's `+w` side and on its
     /// `−w` side there (`w = n × m`, the direction across the line in the face's plane): both is
     /// the line running through the face's interior, one is the line along its boundary.
     sides: Vec<[bool; 2]>,
 }
 
-impl LineContact {
+impl<N: WorldNum> LineContact<N> {
     /// The line runs through the face's **interior** over positive length.
     #[cfg(any(test, feature = "tangency-trace"))]
     fn runs_through(&self) -> bool {
@@ -1567,49 +1600,46 @@ impl LineContact {
 /// **The row's witness** — over the row's stretches in order, the first piece the line runs
 /// through, else the first piece it meets: that piece's stretch, and its middle when its ends are
 /// rational. `None` where no piece meets the line.
-fn row_witness(
-    per_stretch: &[([nacre_exact::QuadVal; 2], LineContact)],
-) -> Option<([nacre_exact::QuadVal; 2], Option<nacre_exact::Rat>)> {
+fn row_witness<N: WorldNum>(
+    per_stretch: &[([nacre_exact::QuadVal<N>; 2], LineContact<N>)],
+) -> Option<([nacre_exact::QuadVal<N>; 2], Option<N>)> {
     let pieces = || {
-        per_stretch.iter().flat_map(|(sp, c)| {
-            c.contact
-                .iter()
-                .zip(&c.sides)
-                .map(move |(p, s)| (*sp, p, s))
-        })
+        per_stretch
+            .iter()
+            .flat_map(|(sp, c)| c.contact.iter().zip(&c.sides).map(move |(p, s)| (sp, p, s)))
     };
     let (sp, [lo, hi], _) = pieces()
         .find(|(_, _, s)| s[0] && s[1])
         .or_else(|| pieces().next())?;
-    let mid = lo
-        .as_rat()
-        .zip(hi.as_rat())
-        .and_then(|(a, b)| a.checked_add(b)?.checked_mul(nacre_exact::Rat::new(1, 2)?));
-    Some((sp, mid))
+    let mid = N::quad_num(lo).zip(N::quad_num(hi)).and_then(|(a, b)| {
+        a.checked_add(&b)?
+            .checked_mul(&N::of_rat(nacre_exact::Rat::new(1, 2)?))
+    });
+    Some((sp.clone(), mid))
 }
 
 /// **`(∪a) ∩ (∪b)`** for closed pieces of the line, as sorted disjoint pieces of positive length —
 /// `None` where two ends could not be compared.
-fn meet_unions(
-    a: &[[nacre_exact::QuadVal; 2]],
-    b: &[[nacre_exact::QuadVal; 2]],
-) -> Option<Vec<[nacre_exact::QuadVal; 2]>> {
+fn meet_unions<N: WorldNum>(
+    a: &[[nacre_exact::QuadVal<N>; 2]],
+    b: &[[nacre_exact::QuadVal<N>; 2]],
+) -> Option<Vec<[nacre_exact::QuadVal<N>; 2]>> {
     use core::cmp::Ordering;
-    let mut met: Vec<[nacre_exact::QuadVal; 2]> = Vec::new();
+    let mut met: Vec<[nacre_exact::QuadVal<N>; 2]> = Vec::new();
     for x in a {
         for y in b {
             let lo = if x[0].cmp_value(&y[0])? == Ordering::Less {
-                y[0]
+                &y[0]
             } else {
-                x[0]
+                &x[0]
             };
             let hi = if x[1].cmp_value(&y[1])? == Ordering::Less {
-                x[1]
+                &x[1]
             } else {
-                y[1]
+                &y[1]
             };
-            if lo.cmp_value(&hi)? == Ordering::Less {
-                met.push([lo, hi]);
+            if lo.cmp_value(hi)? == Ordering::Less {
+                met.push([lo.clone(), hi.clone()]);
             }
         }
     }
@@ -1618,7 +1648,9 @@ fn meet_unions(
 
 /// **Closed pieces of the line, sorted by the lower end with overlapping and touching pieces
 /// joined** — `None` where two ends could not be compared.
-fn joined(met: Vec<[nacre_exact::QuadVal; 2]>) -> Option<Vec<[nacre_exact::QuadVal; 2]>> {
+fn joined<N: WorldNum>(
+    met: Vec<[nacre_exact::QuadVal<N>; 2]>,
+) -> Option<Vec<[nacre_exact::QuadVal<N>; 2]>> {
     joined_by(met, nacre_exact::QuadVal::cmp_value)
 }
 
@@ -1664,18 +1696,18 @@ fn joined_by<T: Clone>(
 /// **Does the union of `union` cover every piece of `pieces`?** — closed pieces of one line, the
 /// union [`joined`] and each piece inside one of its pieces. `None` where two ends cannot be
 /// compared and the answer hangs on them.
-pub(crate) fn pieces_cover(
-    union: Vec<[crate::planes::AxisParam; 2]>,
-    pieces: &[[nacre_exact::QuadVal; 2]],
+pub(crate) fn pieces_cover<N: WorldNum>(
+    union: Vec<[crate::planes::AxisParam<N>; 2]>,
+    pieces: &[[nacre_exact::QuadVal<N>; 2]],
 ) -> Option<bool> {
     use crate::planes::AxisParam;
     use core::cmp::Ordering;
     let union = joined_by(union, AxisParam::cmp_value)?;
-    let at_most = |a: &AxisParam, b: &AxisParam| a.cmp_value(b).map(Ordering::is_le);
+    let at_most = |a: &AxisParam<N>, b: &AxisParam<N>| a.cmp_value(b).map(Ordering::is_le);
     let mut open = false;
-    for &[lo, hi] in pieces {
-        let (lo, hi) = (lo.into(), hi.into());
-        let inside = |[a, b]: &[AxisParam; 2]| match (at_most(a, &lo), at_most(&hi, b)) {
+    for [lo, hi] in pieces {
+        let (lo, hi) = (lo.clone().into(), hi.clone().into());
+        let inside = |[a, b]: &[AxisParam<N>; 2]| match (at_most(a, &lo), at_most(&hi, b)) {
             (Some(true), Some(true)) => Some(true),
             (Some(false), _) | (_, Some(false)) => Some(false),
             _ => None,
@@ -1693,32 +1725,32 @@ pub(crate) fn pieces_cover(
 }
 
 /// How one loop of the wall face meets the tangent line.
-enum LoopOnLine {
+enum LoopOnLine<N: Num = nacre_exact::Rat> {
     /// The loop's pieces all lie strictly on one side: its region meets the line nowhere.
     Clear,
     /// Where its boundary changes sides of the line.
-    Changes(Vec<SideChange>),
+    Changes(Vec<SideChange<N>>),
 }
 
 /// **Where a loop's boundary changes sides of the tangent line** — once, exactly at a point, or an
 /// odd or even number of times somewhere in a proven range.
 #[derive(Clone, Copy, Debug)]
-struct SideChange {
+struct SideChange<N: Num = nacre_exact::Rat> {
     /// Per half-open reading — `[0]` counts a piece on the line as below it, `[1]` as above —
     /// whether the boundary changes sides an odd number of times here.
     odd: [bool; 2],
     /// The closed range of the line holding those changes, in the axis parameter: `[v, v]` for an
     /// exact one, `None` where nothing bounds them.
-    at: Option<[nacre_exact::QuadVal; 2]>,
+    at: Option<[nacre_exact::QuadVal<N>; 2]>,
     /// Why they are not placed exactly; `None` for an exact change.
     cause: Option<RejectReason>,
 }
 
-impl SideChange {
-    fn exact(v: nacre_exact::QuadVal, odd: [bool; 2]) -> Self {
+impl<N: WorldNum> SideChange<N> {
+    fn exact(v: nacre_exact::QuadVal<N>, odd: [bool; 2]) -> Self {
         Self {
             odd,
-            at: Some([v, v]),
+            at: Some([v.clone(), v]),
             cause: None,
         }
     }
@@ -1791,53 +1823,55 @@ impl SideChange {
 /// disagreeing with itself, not a piece this road cannot spell, refusing by its own name; where
 /// both stand, the one met first names it. The caller never reads it as a silent acquittal.
 #[allow(clippy::too_many_arguments)]
-fn line_runs_through_face(
+fn line_runs_through_face<N: WorldNum>(
     paid: &PaidVertices,
     model: &Model,
     face: &Face,
-    coeffs: &[nacre_exact::Rat; 4],
-    foot: &[nacre_exact::Rat; 3],
-    m: &[nacre_exact::Rat; 3],
-    span: [nacre_exact::QuadVal; 2],
-) -> Result<LineContact, RejectReason> {
+    coeffs: &[N; 4],
+    foot: &[N; 3],
+    m: &[N; 3],
+    span: [nacre_exact::QuadVal<N>; 2],
+) -> Result<LineContact<N>, RejectReason> {
     use super::corners::Corner;
     use core::cmp::Ordering;
-    use nacre_exact::{BigRat, QuadVal, Rat, StripSide, cross3_rat, dot_rat};
+    use nacre_exact::{QuadVal, StripSide, cross3, dot};
     debug_assert!(
-        nacre_exact::point_on_plane_exact(coeffs, &nacre_exact::MeetPoint::Narrow(*foot)),
+        nacre_exact::point_on_plane_exact(coeffs, &N::point_at(foot.clone())),
         "the line lies on the face's plane"
     );
-    let line_r2 = BigRat::zero();
-    let zero = Rat::from_int(0);
+    let line_r2 = N::int(0).wide();
+    let zero = N::int(0);
     let width = RejectReason::WitnessNotRational;
     let misfit = RejectReason::CylinderGateUndecided;
     let unreadable = || unreadable_reason(model, face);
-    let n = [coeffs[0], coeffs[1], coeffs[2]];
+    let n = [0, 1, 2].map(|k| coeffs[k].clone());
     // `w` is the direction across the line in the wall's plane; `StripSide::Plus` is its side.
-    let w = cross3_rat(&n, m).ok_or(width)?;
-    let mm = dot_rat(m, m).ok_or(width)?;
-    let inv_mm = Rat::new(mm.denom(), mm.numer()).ok_or(width)?;
+    let w = cross3(&n, m).ok_or(width)?;
+    let mm = dot(m, m).ok_or(width)?;
+    let inv_mm = mm.recip().ok_or(width)?;
     // A point's `(u, v)`: its offset across the line along `w`, and its axis parameter.
-    let uv =
-        |base: &[Rat; 3], dir: &[Rat; 3], s: QuadVal| -> Result<(QuadVal, QuadVal), RejectReason> {
-            let rel = nacre_exact::vec_sub_rat(base, foot).ok_or(width)?;
-            let along = |e: &[Rat; 3], scale: Rat| -> Option<QuadVal> {
-                QuadVal::from_rat(dot_rat(&rel, e)?.checked_mul(scale)?)
-                    .checked_add(&s.checked_mul_rat(dot_rat(dir, e)?.checked_mul(scale)?)?)
-            };
-            Ok((
-                along(&w, Rat::from_int(1)).ok_or(width)?,
-                along(m, inv_mm).ok_or(width)?,
-            ))
+    let uv = |base: &[N; 3],
+              dir: &[N; 3],
+              s: QuadVal<N>|
+     -> Result<(QuadVal<N>, QuadVal<N>), RejectReason> {
+        let rel = nacre_exact::vec_sub(base, foot).ok_or(width)?;
+        let along = |e: &[N; 3], scale: N| -> Option<QuadVal<N>> {
+            QuadVal::plain(dot(&rel, e)?.checked_mul(&scale)?)
+                .checked_add(&s.scaled(&dot(dir, e)?.checked_mul(&scale)?)?)
         };
-    let point_uv = |c: &Corner| -> Result<(QuadVal, QuadVal), RejectReason> {
+        Ok((
+            along(&w, N::int(1)).ok_or(width)?,
+            along(m, inv_mm.clone()).ok_or(width)?,
+        ))
+    };
+    let point_uv = |c: &Corner<N>| -> Result<(QuadVal<N>, QuadVal<N>), RejectReason> {
         match c {
             Corner::Rational(p) => uv(
-                p.narrow().ok_or(width)?,
-                &[zero; 3],
-                QuadVal::from_rat(zero),
+                &N::point_nums(p).ok_or(width)?,
+                &N::noughts(),
+                QuadVal::plain(zero.clone()),
             ),
-            Corner::Pierce(line, s) => uv(&line.base(), &line.dir(), *s),
+            Corner::Pierce(line, s) => uv(&line.base(), &line.dir(), s.clone()),
             Corner::Round { .. } | Corner::Bounded { .. } => Err(c.refusal(model, face)),
         }
     };
@@ -1849,114 +1883,118 @@ fn line_runs_through_face(
         Unread(RejectReason),
     }
     // The direction of the straight edge `he`, `a → b` being its two ends' pieces.
-    let step_dir = |he: &nacre_topo::HalfEdge, a: &Corner, b: &Corner| -> Result<[Rat; 3], Fail> {
-        if let (Corner::Rational(pa), Corner::Rational(pb)) = (a, b)
-            && let (Some(pa), Some(pb)) = (pa.narrow(), pb.narrow())
-        {
-            return nacre_exact::vec_sub_rat(pb, pa).ok_or(Fail::Unread(width));
-        }
-        let [s0, s1] = model.edge(he.edge).surfaces;
-        let other = match (s0 == face.surface, s1 == face.surface) {
-            (true, false) => s1,
-            (false, true) => s0,
-            _ => return Err(Fail::Misfit),
+    let step_dir =
+        |he: &nacre_topo::HalfEdge, a: &Corner<N>, b: &Corner<N>| -> Result<[N; 3], Fail> {
+            if let (Corner::Rational(pa), Corner::Rational(pb)) = (a, b)
+                && let (Some(pa), Some(pb)) = (N::point_nums(pa), N::point_nums(pb))
+            {
+                return nacre_exact::vec_sub(&pb, &pa).ok_or(Fail::Unread(width));
+            }
+            let [s0, s1] = model.edge(he.edge).surfaces;
+            let other = match (s0 == face.surface, s1 == face.surface) {
+                (true, false) => s1,
+                (false, true) => s0,
+                _ => return Err(Fail::Misfit),
+            };
+            let stated = |f: CornerFail| Fail::Unread(f.reason_on(model, face));
+            match model.surface(other) {
+                nacre_topo::Surface::Plane { .. } => {
+                    let q: [N; 4] = world_narrow(model, other).map_err(stated)?;
+                    cross3(&n, &[0, 1, 2].map(|k| q[k].clone())).ok_or(Fail::Unread(width))
+                }
+                nacre_topo::Surface::Cylinder { .. } => {
+                    Ok(world_cylinder(model, other).map_err(stated)?.dir())
+                }
+            }
         };
-        let stated = |f: CornerFail| Fail::Unread(f.reason_on(model, face));
-        match model.surface(other) {
-            nacre_topo::Surface::Plane { .. } => {
-                let q = world_narrow(model, other).map_err(stated)?;
-                cross3_rat(&n, &[q[0], q[1], q[2]]).ok_or(Fail::Unread(width))
-            }
-            nacre_topo::Surface::Cylinder { .. } => {
-                Ok(world_cylinder(model, other).map_err(stated)?.dir())
-            }
-        }
-    };
     // Where the straight edge `he` from `a` to `b` meets `u = 0`: from an end `(u, v)` along its
     // direction `d`, `v − u·(d·m)/((d·w)(m·m))`.
-    let crossing = |he: &nacre_topo::HalfEdge, a: &Corner, b: &Corner| -> Result<QuadVal, Fail> {
-        let d = step_dir(he, a, b)?;
-        let dw = dot_rat(&d, &w).ok_or(Fail::Unread(width))?;
-        if dw == zero {
-            return Err(Fail::Misfit);
-        }
-        let kk = dot_rat(&d, m)
-            .and_then(|dm| dm.checked_mul(Rat::new(dw.denom(), dw.numer())?))
-            .and_then(|x| x.checked_mul(inv_mm))
-            .ok_or(Fail::Unread(width))?;
-        let (u, v) = point_uv(a).or_else(|_| point_uv(b)).map_err(Fail::Unread)?;
-        u.checked_mul_rat(kk)
-            .and_then(|uk| v.checked_sub(&uk))
-            .ok_or(Fail::Unread(width))
-    };
+    let crossing =
+        |he: &nacre_topo::HalfEdge, a: &Corner<N>, b: &Corner<N>| -> Result<QuadVal<N>, Fail> {
+            let d = step_dir(he, a, b)?;
+            let dw = dot(&d, &w).ok_or(Fail::Unread(width))?;
+            if dw.is_nought() {
+                return Err(Fail::Misfit);
+            }
+            let kk = dot(&d, m)
+                .and_then(|dm| dm.checked_mul(&dw.recip()?))
+                .and_then(|x| x.checked_mul(&inv_mm))
+                .ok_or(Fail::Unread(width))?;
+            let (u, v) = point_uv(a).or_else(|_| point_uv(b)).map_err(Fail::Unread)?;
+            u.scaled(&kk)
+                .and_then(|uk| v.checked_sub(&uk))
+                .ok_or(Fail::Unread(width))
+        };
     // **Bounds, for a piece the reader cannot place exactly.** `1/|m|` and `|w|` from above turn a
     // point's reach in space into its reach along the line (`v` is `rel·m/(m·m)`) and across it
     // (`u` is `rel·w`); a box's `rho` is at least its Euclidean radius.
-    let reach_v = nacre_exact::sqrt_upper_rat(inv_mm);
-    let reach_u = dot_rat(&w, &w).and_then(nacre_exact::sqrt_upper_rat);
+    let reach_v = inv_mm.root_above();
+    let reach_u = dot(&w, &w).and_then(|ww| ww.root_above());
     // A range's ends moved outward onto the `f64` grid: the range is only compared afterwards.
-    let outward = |[lo, hi]: [Rat; 2]| -> Option<[Rat; 2]> {
-        Some([
-            super::corners::grid_outward_rat(lo, false)?,
-            super::corners::grid_outward_rat(hi, true)?,
-        ])
-    };
+    let outward =
+        |[lo, hi]: [N; 2]| -> Option<[N; 2]> { Some([lo.outward(false)?, hi.outward(true)?]) };
     // A corner's `[u, v]` as closed rational ranges — a rational corner's a point, a box's its
     // reach; `None` for a pierce corner (its value is quadratic) or where `Rat` overflows.
-    let rat_box = |c: &Corner| -> Option<[[Rat; 2]; 2]> {
+    let rat_box = |c: &Corner<N>| -> Option<[[N; 2]; 2]> {
         let (centre, rho) = match c {
-            Corner::Rational(p) => (*p.narrow()?, zero),
-            Corner::Bounded { centre, rho, .. } => (*centre, *rho),
+            Corner::Rational(p) => (N::point_nums(p)?, zero.clone()),
+            Corner::Bounded { centre, rho, .. } => (centre.clone(), rho.clone()),
             _ => return None,
         };
-        let (u, v) = uv(&centre, &[zero; 3], QuadVal::from_rat(zero)).ok()?;
-        let (u, v) = (u.as_rat()?, v.as_rat()?);
-        let (du, dv) = if rho == zero {
-            (zero, zero)
+        let (u, v) = uv(&centre, &N::noughts(), QuadVal::plain(zero.clone())).ok()?;
+        let (u, v) = (N::quad_num(&u)?, N::quad_num(&v)?);
+        let (du, dv) = if rho.is_nought() {
+            (zero.clone(), zero.clone())
         } else {
-            (rho.checked_mul(reach_u?)?, rho.checked_mul(reach_v?)?)
+            (
+                rho.checked_mul(reach_u.as_ref()?)?,
+                rho.checked_mul(reach_v.as_ref()?)?,
+            )
         };
         Some([
-            [u.checked_sub(du)?, u.checked_add(du)?],
-            [v.checked_sub(dv)?, v.checked_add(dv)?],
+            [u.checked_sub(&du)?, u.checked_add(&du)?],
+            [v.checked_sub(&dv)?, v.checked_add(&dv)?],
         ])
     };
     // A corner's range along the line, a pierce corner's exact value included.
-    let v_range = |c: &Corner| -> Option<[QuadVal; 2]> {
+    let v_range = |c: &Corner<N>| -> Option<[QuadVal<N>; 2]> {
         if let Some([_, v]) = rat_box(c) {
-            let v = if v[0] == v[1] { v } else { outward(v)? };
-            return Some(v.map(QuadVal::from_rat));
+            let v = if v[0].same(&v[1]) { v } else { outward(v)? };
+            return Some(v.map(QuadVal::plain));
         }
         match c {
-            Corner::Pierce(..) => point_uv(c).ok().map(|(_, v)| [v, v]),
+            Corner::Pierce(..) => point_uv(c).ok().map(|(_, v)| [v.clone(), v]),
             _ => None,
         }
     };
     // A disk's range along the line: its centre's `v`, give or take its radius from above.
-    let disk_range = |c: &Corner| -> Option<[QuadVal; 2]> {
+    let disk_range = |c: &Corner<N>| -> Option<[QuadVal<N>; 2]> {
         let Corner::Round { centre, rho2, .. } = c else {
             return None;
         };
-        let (_, v) = uv(centre, &[zero; 3], QuadVal::from_rat(zero)).ok()?;
-        let v = v.as_rat()?;
-        let dv = nacre_exact::sqrt_upper_rat(rho2.narrow()?)?.checked_mul(reach_v?)?;
-        Some(outward([v.checked_sub(dv)?, v.checked_add(dv)?])?.map(QuadVal::from_rat))
+        let (_, v) = uv(centre, &N::noughts(), QuadVal::plain(zero.clone())).ok()?;
+        let v = N::quad_num(&v)?;
+        let dv = N::square_num(rho2)?
+            .root_above()?
+            .checked_mul(reach_v.as_ref()?)?;
+        Some(outward([v.checked_sub(&dv)?, v.checked_add(&dv)?])?.map(QuadVal::plain))
     };
     // The smallest closed range holding both; `None` absorbs.
-    let hull = |a: Option<[QuadVal; 2]>, b: Option<[QuadVal; 2]>| -> Option<[QuadVal; 2]> {
-        let ([a0, a1], [b0, b1]) = (a?, b?);
-        let lo = if a0.cmp_value(&b0)? == Ordering::Greater {
-            b0
-        } else {
-            a0
+    let hull =
+        |a: Option<[QuadVal<N>; 2]>, b: Option<[QuadVal<N>; 2]>| -> Option<[QuadVal<N>; 2]> {
+            let ([a0, a1], [b0, b1]) = (a?, b?);
+            let lo = if a0.cmp_value(&b0)? == Ordering::Greater {
+                b0
+            } else {
+                a0
+            };
+            let hi = if a1.cmp_value(&b1)? == Ordering::Less {
+                b1
+            } else {
+                a1
+            };
+            Some([lo, hi])
         };
-        let hi = if a1.cmp_value(&b1)? == Ordering::Less {
-            b1
-        } else {
-            a1
-        };
-        Some([lo, hi])
-    };
     // **Where a straight step crosses, bounded through its ends' boxes**, for ends strictly on
     // opposite sides. With `p = |u_a|`, `q = |u_b|` the crossing is `v_a + t·(v_b − v_a)`,
     // `t = p/(p + q)`, which grows with `p` and shrinks with `q`; the crossing `(1 − t)·v_a + t·v_b`
@@ -1964,55 +2002,56 @@ fn line_runs_through_face(
     // the low ends of `v` and its greatest at the high, each at an end of `t`'s range. Much
     // narrower than the ends' hull on a long step; `None` where an end is no rational box or `Rat`
     // overflows.
-    let crossing_range = |a: &Corner, b: &Corner| -> Option<[QuadVal; 2]> {
+    let crossing_range = |a: &Corner<N>, b: &Corner<N>| -> Option<[QuadVal<N>; 2]> {
         let ([ua, va], [ub, vb]) = (rat_box(a)?, rat_box(b)?);
-        let size = |r: [Rat; 2]| -> Option<[Rat; 2]> {
-            if r[0] > zero {
+        let size = |r: [N; 2]| -> Option<[N; 2]> {
+            if r[0].orient() == nacre_exact::Orient::Positive {
                 Some(r)
-            } else if r[1] < zero {
-                Some([zero.checked_sub(r[1])?, zero.checked_sub(r[0])?])
+            } else if r[1].orient() == nacre_exact::Orient::Negative {
+                Some([zero.checked_sub(&r[1])?, zero.checked_sub(&r[0])?])
             } else {
                 None
             }
         };
         let (p, q) = (size(ua)?, size(ub)?);
-        let share = |p: Rat, q: Rat| -> Option<Rat> {
-            let s = p.checked_add(q)?;
-            p.checked_mul(Rat::new(s.denom(), s.numer())?)
+        let share = |p: N, q: N| -> Option<N> {
+            let s = p.checked_add(&q)?;
+            p.checked_mul(&s.recip()?)
         };
-        let at = |t: Rat, x: Rat, y: Rat| x.checked_add(t.checked_mul(y.checked_sub(x)?)?);
-        let mut range: Option<[Rat; 2]> = None;
-        for t in [share(p[0], q[1])?, share(p[1], q[0])?] {
-            let (lo, hi) = (at(t, va[0], vb[0])?, at(t, va[1], vb[1])?);
-            range = Some(range.map_or([lo, hi], |[l, h]| [l.min(lo), h.max(hi)]));
+        let at = |t: &N, x: &N, y: &N| x.checked_add(&t.checked_mul(&y.checked_sub(x)?)?);
+        let mut range: Option<[N; 2]> = None;
+        let ([p0, p1], [q0, q1]) = (p, q);
+        for t in [share(p0, q1)?, share(p1, q0)?] {
+            let (lo, hi) = (at(&t, &va[0], &vb[0])?, at(&t, &va[1], &vb[1])?);
+            range = Some(match range {
+                Some([l, h]) => [l.lesser(lo), h.greater(hi)],
+                None => [lo, hi],
+            });
         }
-        Some(outward(range?)?.map(QuadVal::from_rat))
+        Some(outward(range?)?.map(QuadVal::plain))
     };
     // Both proven ranges hold the crossing, so their meet does.
-    let narrowest = |a: Option<[QuadVal; 2]>, b: Option<[QuadVal; 2]>| -> Option<[QuadVal; 2]> {
-        match (a, b) {
-            (Some([a0, a1]), Some([b0, b1])) => {
-                let lo = match a0.cmp_value(&b0) {
-                    Some(Ordering::Less) => b0,
-                    Some(_) => a0,
-                    None => return Some([a0, a1]),
-                };
-                let hi = match a1.cmp_value(&b1) {
-                    Some(Ordering::Greater) => b1,
-                    Some(_) => a1,
-                    None => return Some([a0, a1]),
-                };
-                Some([lo, hi])
+    let narrowest =
+        |a: Option<[QuadVal<N>; 2]>, b: Option<[QuadVal<N>; 2]>| -> Option<[QuadVal<N>; 2]> {
+            match (a, b) {
+                (Some([a0, a1]), Some([b0, b1])) => {
+                    let (Some(low), Some(high)) = (a0.cmp_value(&b0), a1.cmp_value(&b1)) else {
+                        return Some([a0, a1]);
+                    };
+                    Some([
+                        if low.is_lt() { b0 } else { a0 },
+                        if high.is_gt() { b1 } else { a1 },
+                    ])
+                }
+                (a, None) => a,
+                (None, b) => b,
             }
-            (a, None) => a,
-            (None, b) => b,
-        }
-    };
-    let side_of = |c: &Corner| c.strip_side(coeffs, foot, m, &line_r2);
+        };
+    let side_of = |c: &Corner<N>| c.strip_side(coeffs, foot, m, &line_r2);
     // A point's state under each reading — above the line or not, `+w` being above in reading `0`
     // and `−w` in reading `1`; an exact point on the line is above in neither. `None` where its
     // side is not proven.
-    let state = |c: &Corner| -> Option<[bool; 2]> {
+    let state = |c: &Corner<N>| -> Option<[bool; 2]> {
         match side_of(c)? {
             StripSide::Plus => Some([true, false]),
             StripSide::Minus => Some([false, true]),
@@ -2026,10 +2065,10 @@ fn line_runs_through_face(
     // no rational orthonormal frame to put its loops in 2-D, and the answer here is stretches of the
     // line rather than one point's side.
     let read_arc = |he: &nacre_topo::HalfEdge,
-                    round: &Corner,
-                    start: Option<&Corner>,
-                    end: Option<&Corner>|
-     -> Result<Vec<SideChange>, RejectReason> {
+                    round: &Corner<N>,
+                    start: Option<&Corner<N>>,
+                    end: Option<&Corner<N>>|
+     -> Result<Vec<SideChange<N>>, RejectReason> {
         let Corner::Round {
             centre,
             rho2,
@@ -2039,26 +2078,26 @@ fn line_runs_through_face(
         else {
             return Err(unreadable());
         };
-        let mut out: Vec<SideChange> = Vec::new();
+        let mut out: Vec<SideChange<N>> = Vec::new();
         // The circle's roots on the line: its centre's `(u, v)`, and the half-chord `h` in the axis
         // scale, `h² = (ρ² − d²)/(m·m)` with `d² = u²/(w·w)`. A tangent circle has one root.
-        let (u, v) = uv(centre, &[zero; 3], QuadVal::from_rat(zero))?;
+        let (u, v) = uv(centre, &N::noughts(), QuadVal::plain(zero.clone()))?;
         let (u, v) = (
-            u.as_rat().ok_or_else(unreadable)?,
-            v.as_rat().ok_or_else(unreadable)?,
+            N::quad_num(&u).ok_or_else(unreadable)?,
+            N::quad_num(&v).ok_or_else(unreadable)?,
         );
         let roots = (|| {
-            let ww = dot_rat(&w, &w)?;
-            let d2 = u
-                .checked_mul(u)?
-                .checked_mul(Rat::new(ww.denom(), ww.numer())?)?;
-            let h2 = rho2.narrow()?.checked_sub(d2)?.checked_mul(inv_mm)?;
-            Some(match h2.sign() {
+            let ww = dot(&w, &w)?;
+            let d2 = u.checked_mul(&u)?.checked_mul(&ww.recip()?)?;
+            let h2 = N::square_num(rho2)?
+                .checked_sub(&d2)?
+                .checked_mul(&inv_mm)?;
+            Some(match h2.orient() {
                 nacre_exact::Orient::Negative => Vec::new(),
-                nacre_exact::Orient::Zero => vec![(QuadVal::from_rat(v), true)],
+                nacre_exact::Orient::Zero => vec![(QuadVal::plain(v.clone()), true)],
                 nacre_exact::Orient::Positive => vec![
-                    (QuadVal::new(v, Rat::from_int(-1), h2)?, false),
-                    (QuadVal::new(v, Rat::from_int(1), h2)?, false),
+                    (QuadVal::new(v.clone(), N::int(-1), h2.clone())?, false),
+                    (QuadVal::new(v.clone(), N::int(1), h2)?, false),
                 ],
             })
         })()
@@ -2067,15 +2106,15 @@ fn line_runs_through_face(
         // step's half-open rule, read on a curve: the end is «not above», so the boundary changes
         // sides there exactly when the arc's side next to it is «above». The neighbouring step
         // reads the same end by its state, so each change is counted once.
-        let mut ends_on_line: Vec<QuadVal> = Vec::new();
+        let mut ends_on_line: Vec<QuadVal<N>> = Vec::new();
         if let Theta::Arc(rim) = theta {
             // `rim` runs counter-clockwise about `axis` in the edge's stored order; the half-edge
             // travels it that way when it is forward.
             let ccw = he.forward;
             let (r_start, r_end) = if ccw {
-                (rim.from, rim.to)
+                (&rim.from, &rim.to)
             } else {
-                (rim.to, rim.from)
+                (&rim.to, &rim.from)
             };
             let start = start.ok_or_else(unreadable)?;
             let end = end.ok_or_else(unreadable)?;
@@ -2088,16 +2127,16 @@ fn line_runs_through_face(
                 // The arc beside the end: along its tangent there, the way it leaves the start or
                 // comes into the end — or, where that tangent runs along the line (the end is the
                 // circle's extreme point across it), towards the centre, the way the circle bends.
-                let beside = match nacre_exact::turn_sign_rat(axis, &radial, &w) {
+                let beside = match nacre_exact::turn_sign(axis, radial, &w) {
                     nacre_exact::Orient::Positive => ccw == leaving,
                     nacre_exact::Orient::Negative => ccw != leaving,
                     nacre_exact::Orient::Zero => {
-                        nacre_exact::dot_sign_rat(&radial, &w) == nacre_exact::Orient::Negative
+                        nacre_exact::dot_sign(radial, &w) == nacre_exact::Orient::Negative
                     }
                 };
                 let (_, v) = point_uv(corner)?;
                 // `beside` is the `+w` side, «above» in reading `0`; reading `1` swaps.
-                out.push(SideChange::exact(v, [beside, !beside]));
+                out.push(SideChange::exact(v.clone(), [beside, !beside]));
                 ends_on_line.push(v);
             }
         }
@@ -2115,11 +2154,11 @@ fn line_runs_through_face(
             let on_arc = match theta {
                 Theta::Whole => true,
                 Theta::Arc(rim) => {
-                    let off = nacre_exact::vec_sub_rat(foot, centre).ok_or(width)?;
-                    let mut x = [QuadVal::from_rat(zero); 3];
+                    let off = nacre_exact::vec_sub(foot, centre).ok_or(width)?;
+                    let mut x = N::noughts().map(QuadVal::plain);
                     for c in 0..3 {
-                        x[c] = QuadVal::from_rat(off[c])
-                            .checked_add(&v.checked_mul_rat(m[c]).ok_or(width)?)
+                        x[c] = QuadVal::plain(off[c].clone())
+                            .checked_add(&v.scaled(&m[c]).ok_or(width)?)
                             .ok_or(width)?;
                     }
                     arc_contains(rim, &x, axis).ok_or(width)?
@@ -2135,18 +2174,18 @@ fn line_runs_through_face(
     // **Each loop's changes of side, one entry per change placed exactly and one per run of pieces
     // that could not be**; `Err` only where the face's descriptions disagree (`misfit`, or a stored
     // pierce name its meet does not offer).
-    let read_loop = |lp: &nacre_topo::Loop| -> Result<LoopOnLine, RejectReason> {
+    let read_loop = |lp: &nacre_topo::Loop| -> Result<LoopOnLine<N>, RejectReason> {
         let k = lp.half_edges.len();
         // Per half-edge, the point it starts at (none for a whole circle) and, for a curved edge,
         // its round piece — each read on its own, so an arc the round reader cannot spell still
         // has the end the step before it needs. A piece that could not be read keeps its cause;
         // a stored name its meet does not offer refuses the face.
-        let read = |r: Result<Corner, CornerFail>| match r {
+        let read = |r: Result<Corner<N>, CornerFail>| match r {
             Err(f @ CornerFail::Inconsistent) => Err(f.reason_on(model, face)),
             r => Ok(r.map_err(|f| f.reason_on(model, face))),
         };
-        let mut starts: Vec<Option<Result<Corner, RejectReason>>> = Vec::with_capacity(k);
-        let mut rounds: Vec<Option<Result<Corner, RejectReason>>> = Vec::with_capacity(k);
+        let mut starts: Vec<Option<Result<Corner<N>, RejectReason>>> = Vec::with_capacity(k);
+        let mut rounds: Vec<Option<Result<Corner<N>, RejectReason>>> = Vec::with_capacity(k);
         for he in &lp.half_edges {
             match &model.edge_curve(he.edge) {
                 nacre_geom::Curve::Line(_) => {
@@ -2165,7 +2204,7 @@ fn line_runs_through_face(
             }
         }
         // A round piece the reader could not spell, bounded by its circle's whole disk.
-        let disks: Vec<Option<Corner>> = lp
+        let disks: Vec<Option<Corner<N>>> = lp
             .half_edges
             .iter()
             .zip(&rounds)
@@ -2223,17 +2262,17 @@ fn line_runs_through_face(
         // **Each piece's changes**: `Placed` where both its ends' states are proven — its changes
         // placed exactly or within a proven range, their parity known either way — or `Unplaced`
         // with the range bounding it, for a run to join.
-        enum Piece {
-            Placed(Vec<SideChange>),
-            Unplaced(Box<(Option<[QuadVal; 2]>, RejectReason)>),
+        enum Piece<N: Num = nacre_exact::Rat> {
+            Placed(Vec<SideChange<N>>),
+            Unplaced(Box<(Option<[QuadVal<N>; 2]>, RejectReason)>),
         }
-        let mut pieces: Vec<Piece> = Vec::with_capacity(k);
+        let mut pieces: Vec<Piece<N>> = Vec::with_capacity(k);
         for (i, he) in lp.half_edges.iter().enumerate() {
             let ends = (states[i], states[(i + 1) % k]);
             let piece = match &rounds[i] {
                 None => {
                     let (a, b) = (corner_at(i), corner_at(i + 1));
-                    let bound = || hull(a.and_then(v_range), b.and_then(v_range));
+                    let bound = || hull(a.and_then(&v_range), b.and_then(&v_range));
                     match (a, b, ends) {
                         (Some(a), Some(b), (Some(sa), Some(sb))) => {
                             let odd = [sa[0] != sb[0], sa[1] != sb[1]];
@@ -2302,9 +2341,9 @@ fn line_runs_through_face(
                                     centre, rho2, axis, ..
                                 }) => {
                                     whole = Corner::Round {
-                                        centre: *centre,
+                                        centre: centre.clone(),
                                         rho2: rho2.clone(),
-                                        axis: *axis,
+                                        axis: axis.clone(),
                                         theta: Theta::Whole,
                                     };
                                     Some(&whole)
@@ -2350,9 +2389,9 @@ fn line_runs_through_face(
         // **Runs**: from a vertex whose state is proven, the unplaced pieces up to the next such
         // vertex change sides as often as those two states differ, somewhere in their ranges' hull.
         // With no proven vertex the whole loop is one run, from a state back to itself.
-        let mut changes: Vec<SideChange> = Vec::new();
+        let mut changes: Vec<SideChange<N>> = Vec::new();
         let Some(first) = (0..k).find(|&i| states[i].is_some()) else {
-            let mut at = Some([QuadVal::from_rat(zero); 2]);
+            let mut at = Some(N::noughts().map(QuadVal::plain));
             let mut cause = None;
             let mut seeded = false;
             for p in pieces {
@@ -2376,8 +2415,9 @@ fn line_runs_through_face(
             }
             return Ok(LoopOnLine::Changes(changes));
         };
-        let mut pieces: Vec<Option<Piece>> = pieces.into_iter().map(Some).collect();
-        let mut run: Option<([bool; 2], Option<[QuadVal; 2]>, RejectReason)> = None;
+        let mut pieces: Vec<Option<Piece<N>>> = pieces.into_iter().map(Some).collect();
+        type Range<N> = Option<[QuadVal<N>; 2]>;
+        let mut run: Option<([bool; 2], Range<N>, RejectReason)> = None;
         for j in first..first + k {
             match pieces[j % k].take().expect("each piece is walked once") {
                 Piece::Placed(cs) => changes.extend(cs),
@@ -2393,13 +2433,14 @@ fn line_runs_through_face(
                     });
                 }
             }
-            if let (Some(to), Some((from, at, cause))) = (states[(j + 1) % k], run) {
+            if let Some(to) = states[(j + 1) % k]
+                && let Some((from, at, cause)) = run.take()
+            {
                 changes.push(SideChange {
                     odd: [from[0] != to[0], from[1] != to[1]],
                     at,
                     cause: Some(cause),
                 });
-                run = None;
             }
         }
         debug_assert!(run.is_none(), "every run ends at a proven vertex");
@@ -2412,15 +2453,15 @@ fn line_runs_through_face(
             sides: Vec::new(),
         });
     }
-    let holes: Vec<LoopOnLine> = face.inner.iter().map(read_loop).collect::<Result<_, _>>()?;
+    let holes: Vec<LoopOnLine<N>> = face.inner.iter().map(read_loop).collect::<Result<_, _>>()?;
     // The breakpoints along the line, in order: every change's place and range, and the span's ends.
-    let mut points: Vec<QuadVal> = span.to_vec();
+    let mut points: Vec<QuadVal<N>> = span.to_vec();
     for l in core::iter::once(&outer).chain(holes.iter()) {
         if let LoopOnLine::Changes(cs) = l {
-            points.extend(cs.iter().filter_map(|c| c.at).flatten());
+            points.extend(cs.iter().filter_map(|c| c.at.clone()).flatten());
         }
     }
-    let mut sorted: Vec<QuadVal> = Vec::with_capacity(points.len());
+    let mut sorted: Vec<QuadVal<N>> = Vec::with_capacity(points.len());
     for p in points {
         let mut at = sorted.len();
         for (i, q) in sorted.iter().enumerate() {
@@ -2442,9 +2483,9 @@ fn line_runs_through_face(
     }
     // Is the gap `(lo, hi)` inside the loop's region under reading `r`? The parity of the changes
     // wholly below it; `Err` with the cause of a change whose range reaches into it.
-    let inside = |l: &LoopOnLine,
-                  lo: QuadVal,
-                  hi: QuadVal,
+    let inside = |l: &LoopOnLine<N>,
+                  lo: &QuadVal<N>,
+                  hi: &QuadVal<N>,
                   r: usize|
      -> Result<Result<bool, RejectReason>, RejectReason> {
         let LoopOnLine::Changes(cs) = l else {
@@ -2452,13 +2493,13 @@ fn line_runs_through_face(
         };
         let mut odd = false;
         for c in cs {
-            let reaches = match c.at {
+            let reaches = match &c.at {
                 Some([a, b]) => {
-                    if b.cmp_value(&lo).ok_or(width)? != Ordering::Greater {
+                    if b.cmp_value(lo).ok_or(width)? != Ordering::Greater {
                         odd ^= c.odd[r];
                         continue;
                     }
-                    a.cmp_value(&hi).ok_or(width)? == Ordering::Less
+                    a.cmp_value(hi).ok_or(width)? == Ordering::Less
                 }
                 None => true,
             };
@@ -2474,7 +2515,7 @@ fn line_runs_through_face(
         sides: Vec::new(),
     };
     for pair in sorted.windows(2) {
-        let (lo, hi) = (pair[0], pair[1]);
+        let (lo, hi) = (&pair[0], &pair[1]);
         if lo.cmp_value(&s0).ok_or(width)? == Ordering::Less
             || hi.cmp_value(&s1).ok_or(width)? == Ordering::Greater
         {
@@ -2495,7 +2536,7 @@ fn line_runs_through_face(
             *slot = known?;
         }
         if reading[0] || reading[1] {
-            out.contact.push([lo, hi]);
+            out.contact.push([lo.clone(), hi.clone()]);
             out.sides.push(reading);
         }
     }
@@ -2511,7 +2552,7 @@ fn line_runs_through_face(
 /// face in the table at all, both come back empty and leave the axis unused. The second could be
 /// argued safe (no lateral face, no band, nothing to protect), but that argument rests on the face
 /// table being complete here, which is a separate premise from the one this function is about.
-fn lateral_spans(faces: &[FaceRow], plane_ix: &[ClassIx], k: usize) -> Vec<[nacre_exact::Rat; 2]> {
+fn lateral_spans<N: WorldNum>(faces: &[FaceRow<N>], plane_ix: &[ClassIx], k: usize) -> Vec<[N; 2]> {
     lateral_footprints(faces, plane_ix, k)
         .into_iter()
         .map(|f| f.span.expect("a listed footprint has a span"))
@@ -2520,31 +2561,35 @@ fn lateral_spans(faces: &[FaceRow], plane_ix: &[ClassIx], k: usize) -> Vec<[nacr
 
 /// **The ranges of a cylinder class's lateral faces** ([`CylFaceInfo::stretch`]), one per face —
 /// `None` if any face's range is not a pair of heights.
-fn lateral_stretches(
-    faces: &[FaceRow],
+fn lateral_stretches<N: WorldNum>(
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     k: usize,
-) -> Option<Vec<[nacre_exact::Rat; 2]>> {
+) -> Option<Vec<[N; 2]>> {
     lateral_rows(faces, plane_ix, k)
-        .map(|(_, cf)| cf.stretch)
+        .map(|(_, cf)| cf.stretch.clone())
         .collect()
 }
 
 /// **The footprints of a cylinder class's lateral faces** — [`lateral_spans`]' rule with the
 /// angular extent alongside: empty if any face's span could not be stated, else one
 /// footprint per face.
-fn lateral_footprints(faces: &[FaceRow], plane_ix: &[ClassIx], k: usize) -> Vec<Footprint> {
+fn lateral_footprints<N: WorldNum>(
+    faces: &[FaceRow<N>],
+    plane_ix: &[ClassIx],
+    k: usize,
+) -> Vec<Footprint<N>> {
     footprints_of(lateral_rows(faces, plane_ix, k).map(|(_, cf)| cf))
 }
 
 /// **A cylinder class's lateral faces** — the face table's rows of class `k`, each with its row
 /// index. The class table says which rows those are (`plane_ix`): a class is a surface, and its
 /// rows may lie on more than one handle ([`plane_classes`]).
-fn lateral_rows<'a>(
-    faces: &'a [FaceRow],
+fn lateral_rows<'a, N: WorldNum>(
+    faces: &'a [FaceRow<N>],
     plane_ix: &'a [ClassIx],
     k: usize,
-) -> impl Iterator<Item = (usize, &'a CylFaceInfo)> {
+) -> impl Iterator<Item = (usize, &'a CylFaceInfo<N>)> {
     faces
         .iter()
         .zip(plane_ix)
@@ -2556,9 +2601,9 @@ fn lateral_rows<'a>(
 }
 
 /// **Every edge of a cylinder class's lateral faces.**
-fn lateral_edges<'a>(
+fn lateral_edges<'a, N: WorldNum>(
     model: &'a Model,
-    faces: &'a [FaceRow],
+    faces: &'a [FaceRow<N>],
     plane_ix: &'a [ClassIx],
     k: usize,
 ) -> impl Iterator<Item = Handle<nacre_topo::Edge>> + 'a {
@@ -2572,13 +2617,13 @@ fn lateral_edges<'a>(
 }
 
 /// [`lateral_rows`] of the operands `solids` marks (`[A, B]`, [`class_presence`]'s order).
-fn lateral_rows_of<'a>(
-    faces: &'a [FaceRow],
+fn lateral_rows_of<'a, N: WorldNum>(
+    faces: &'a [FaceRow<N>],
     plane_ix: &'a [ClassIx],
     n_a: usize,
     k: usize,
     solids: [bool; 2],
-) -> impl Iterator<Item = &'a CylFaceInfo> {
+) -> impl Iterator<Item = &'a CylFaceInfo<N>> {
     lateral_rows(faces, plane_ix, k)
         .filter(move |&(i, _)| solids[SolidSide::of_row(i, n_a).ix()])
         .map(|(_, cf)| cf)
@@ -2587,17 +2632,21 @@ fn lateral_rows_of<'a>(
 /// **Some lateral faces as the pieces a clearance asks about** — `None` where there are none, else
 /// [`pieces_of`] their footprints: a face with no stated span leaves one unbounded piece, so «none
 /// here» and «not listable» stay two answers.
-fn pieces_of_rows<'a>(cfs: impl Iterator<Item = &'a CylFaceInfo>) -> Option<Vec<Footprint>> {
+fn pieces_of_rows<'a, N: WorldNum>(
+    cfs: impl Iterator<Item = &'a CylFaceInfo<N>>,
+) -> Option<Vec<Footprint<N>>> {
     let mut cfs = cfs.peekable();
     cfs.peek()?;
     Some(pieces_of(footprints_of(cfs)))
 }
 
 /// [`lateral_footprints`]' rule over the lateral faces given.
-fn footprints_of<'a>(cfs: impl Iterator<Item = &'a CylFaceInfo>) -> Vec<Footprint> {
-    let mut out: Vec<Footprint> = Vec::new();
+fn footprints_of<'a, N: WorldNum>(
+    cfs: impl Iterator<Item = &'a CylFaceInfo<N>>,
+) -> Vec<Footprint<N>> {
+    let mut out: Vec<Footprint<N>> = Vec::new();
     for cf in cfs {
-        let Some(span) = cf.footprint.span else {
+        let Some(span) = &cf.footprint.span else {
             return Vec::new();
         };
         // The reader below asks "every vertex at or below `span[0]`, or every one at or above
@@ -2605,33 +2654,37 @@ fn footprints_of<'a>(cfs: impl Iterator<Item = &'a CylFaceInfo>) -> Vec<Footprin
         // that same phrasing reads "outside the *union* of two half-lines" and would clear a face
         // sitting squarely in the band. `lateral_axial_reach` orders it; this is where that is
         // relied on, so this is where it is said.
-        debug_assert!(span[0] <= span[1], "a span is stated low end first");
-        out.push(cf.footprint);
+        debug_assert!(
+            span[0].order(&span[1]).is_le(),
+            "a span is stated low end first"
+        );
+        out.push(cf.footprint.clone());
     }
     out
 }
 
-fn lateral_reach(
-    def: &nacre_topo::CylinderRat,
-    fp: &Footprint,
-    d: &[nacre_exact::Rat; 3],
-) -> Option<Reach> {
-    use nacre_exact::Rat;
-    let zero = Rat::from_int(0);
+fn lateral_reach<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    fp: &Footprint<N>,
+    d: &[N; 3],
+) -> Option<Reach<N>> {
     let (o, m, r2) = (def.origin(), def.dir(), def.r2());
-    let dm = nacre_exact::dot_rat(d, &m)?;
-    let base = nacre_exact::dot_rat(d, &o)?;
-    let (lo, hi) = if dm == zero {
-        (base, base)
+    let dm = nacre_exact::dot(d, &m)?;
+    let base = nacre_exact::dot(d, &o)?;
+    let (lo, hi) = if dm.is_nought() {
+        (base.clone(), base)
     } else {
-        let [s0, s1] = fp.span?;
-        let (a, b) = (s0.checked_mul(dm)?, s1.checked_mul(dm)?);
-        (base.checked_add(a.min(b))?, base.checked_add(a.max(b))?)
+        let [s0, s1] = fp.span.clone()?;
+        let (a, b) = (s0.checked_mul(&dm)?, s1.checked_mul(&dm)?);
+        (
+            base.checked_add(&a.clone().lesser(b.clone()))?,
+            base.checked_add(&a.greater(b))?,
+        )
     };
     let (lo_off, rho2_lo, hi_off, rho2_hi) = arc_extent(&fp.theta, r2, &m, d)?;
     Some(Reach {
-        lo: lo.checked_add(lo_off)?,
-        hi: hi.checked_add(hi_off)?,
+        lo: lo.checked_add(&lo_off)?,
+        hi: hi.checked_add(&hi_off)?,
         rho2_lo,
         rho2_hi,
     })
@@ -2643,7 +2696,12 @@ fn lateral_reach(
 /// every other loop of the face. Then the loop goes with the cylinder — a hole's is closed, a disk's
 /// face is not there — and every boundary the class traces still closes. A polygon with one arc of the
 /// cylinder in it would be left open, and so would the holes of a disk that is gone.
-fn rims_of(model: &Model, faces: &[FaceRow], plane_ix: &[ClassIx], k: usize) -> Rims {
+fn rims_of<N: WorldNum>(
+    model: &Model,
+    faces: &[FaceRow<N>],
+    plane_ix: &[ClassIx],
+    k: usize,
+) -> Rims {
     if lateral_rows(faces, plane_ix, k).any(|(_, cf)| cf.face.is_none()) {
         return Rims::Broken;
     }
@@ -2717,15 +2775,15 @@ fn on_cylinders(model: &Model, lp: &nacre_topo::Loop) -> bool {
 ///
 /// The argument is made on the plane, not in space: with a partner beside the class the difference of
 /// the two solids need not close there.
-fn fill_together(
-    cx: &PairCx<'_, '_>,
-    cyls: &[WorkingCyl],
-    meets: &mut [Vec<ClassMeet>],
+fn fill_together<N: WorldNum>(
+    cx: &PairCx<'_, '_, N>,
+    cyls: &[WorkingCyl<N>],
+    meets: &mut [Vec<ClassMeet<N>>],
     c: usize,
 ) -> Result<(), BoolError> {
     let undecided = || reject(RejectReason::CylinderGateUndecided);
-    let filled = |meet: &ClassMeet| *meet == ClassMeet::Silent(Silence::Apart);
-    let cuts = |meet: &ClassMeet| *meet == ClassMeet::Silent(Silence::Sectioned);
+    let filled = |meet: &ClassMeet<N>| matches!(meet, ClassMeet::Silent(Silence::Apart));
+    let cuts = |meet: &ClassMeet<N>| matches!(meet, ClassMeet::Silent(Silence::Sectioned));
     let mut spread: Vec<usize> = (0..cyls.len()).filter(|&i| filled(&meets[i][c])).collect();
     while let Some(i) = spread.pop() {
         if !meets.iter().any(|m| cuts(&m[c])) {
@@ -2766,8 +2824,8 @@ fn fill_together(
 }
 
 /// The edges of the inner loops of every plane face cylinder class `i` bounds from outside.
-fn loops_within(
-    cx: &PairCx<'_, '_>,
+fn loops_within<N: WorldNum>(
+    cx: &PairCx<'_, '_, N>,
     i: usize,
 ) -> std::collections::HashSet<Handle<nacre_topo::Edge>> {
     let mine: std::collections::HashSet<_> =
@@ -2787,9 +2845,9 @@ fn loops_within(
 /// The boxes of the lateral faces of the classes `filled`, and one round those that bound each loop of
 /// several arcs on a plane face of the operand `side` — the pieces of the boundary [`fill_together`]
 /// speaks of.
-fn filled_boxes(
-    cx: &PairCx<'_, '_>,
-    cyls: &[WorkingCyl],
+fn filled_boxes<N: WorldNum>(
+    cx: &PairCx<'_, '_, N>,
+    cyls: &[WorkingCyl<N>],
     side: SolidSide,
     filled: &[usize],
 ) -> Vec<LateralBox> {
@@ -2879,11 +2937,11 @@ enum Stance {
 /// to straddle), within it (`Rulings`), and exactly on it (`Grazes` — the answer an interval never
 /// gives, since it proves two quantities apart and never equal). Any other plane along the axis is
 /// asked on the interval road.
-fn nameless_stance(
+fn nameless_stance<N: WorldNum>(
     model: &Model,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     c: usize,
-    cyl: &WorkingCyl,
+    cyl: &WorkingCyl<N>,
 ) -> Stance {
     let wp = &jd.planes[c];
     if let Some(side) = cyl.clear_of(wp) {
@@ -2893,11 +2951,15 @@ fn nameless_stance(
         return Stance::Unknown;
     }
     let beside_the_axis = || {
-        let axis_point = nacre_judge::WitnessPoint::at(cyl.def.origin());
+        let Some(def) = cyl.def.rational() else {
+            return Stance::Unknown;
+        };
+        let axis_point = nacre_judge::WitnessPoint::at(def.origin());
         wp.misses(std::slice::from_ref(&axis_point))
             .map_or(Stance::Unknown, Stance::Beside)
     };
-    if let Some(before) = model.cylinder_before_chain(wp.surf, &cyl.def)
+    if let Some(before) =
+        (cyl.def.rational()).and_then(|def| model.cylinder_before_chain(wp.surf, &def))
         && let Some(name) = model
             .surface_name(wp.surf)
             .and_then(|n| n.narrow().copied())
@@ -2925,18 +2987,20 @@ fn nameless_stance(
 /// share no line), or when [`line_off_faces`] shows it off the faces from the two planes alone —
 /// off the surface, or at a direction no face's arc holds. `false` where neither is shown, and for
 /// a `Wide` name, which nothing here reads.
-fn line_off_lateral(
-    jd: &Judge<'_, WorkingPlane>,
+fn line_off_lateral<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     x: usize,
-    def: &nacre_topo::CylinderRat,
-    pieces: &[Footprint],
+    def: &nacre_exact::Cylinder<N>,
+    pieces: &[Footprint<N>],
 ) -> bool {
     if jd.planes[x].world.is_ok() {
         let Some(w) = jd.world_rat(x) else {
             return false;
         };
-        if nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &def.dir()) != nacre_exact::Orient::Zero {
+        if nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], &def.dir())
+            != nacre_exact::Orient::Zero
+        {
             return true;
         }
     }
@@ -2951,18 +3015,19 @@ fn line_off_lateral(
 /// ([`nacre_exact::quad::CylinderMeet::OnRuling`]). The chain turns both planes and leaves the
 /// cylinder in place, so the line it carries out is a ruling still. `false` where any step is not
 /// shown.
-fn graze_ruling(
+fn graze_ruling<N: WorldNum>(
     model: &Model,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     s: usize,
     g: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
 ) -> bool {
     let (ss, sg) = (jd.planes[s].surf, jd.planes[g].surf);
     if model.surface_motion(ss) != model.surface_motion(sg) {
         return false;
     }
-    let Some(before) = model.cylinder_before_chain(ss, def) else {
+    let Some(before) = (def.rational()).and_then(|def| model.cylinder_before_chain(ss, &def))
+    else {
         return false;
     };
     let name = |p| model.surface_name(p).and_then(|n| n.narrow().copied());
@@ -2984,10 +3049,10 @@ fn graze_ruling(
 /// **Do the faces on class `c` stand apart from every lateral box?** — the box of each
 /// ([`every_face_reach`]) lies strictly beyond each box on some axis. `false` when there are no
 /// lateral boxes.
-fn faces_apart(
+fn faces_apart<N: WorldNum>(
     paid: &PaidVertices,
     model: &Model,
-    faces: &[FaceRow],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     c: usize,
     boxes: &[LateralBox],
@@ -3002,13 +3067,13 @@ fn faces_apart(
 /// curved edge bulges past its corners) lies in the hull of its own corners, so in the box of their
 /// proven reaches, in rationals ([`vertex_reach_rat`]). `false` for a face with a curved edge, or a
 /// corner with no rational box. A loop's corners are its half-edges' starts, so each is read once.
-fn every_face_reach(
+fn every_face_reach<N: WorldNum>(
     paid: &PaidVertices,
     model: &Model,
-    faces: &[FaceRow],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     c: usize,
-    test: impl Fn(&[nacre_exact::Rat; 3], &[nacre_exact::Rat; 3]) -> bool,
+    test: impl Fn(&[N; 3], &[N; 3]) -> bool,
 ) -> bool {
     faces.iter().zip(plane_ix).all(|(row, ix)| {
         let (FaceRow::Plane(fi), ClassIx::Plane(k)) = (row, ix) else {
@@ -3019,7 +3084,7 @@ fn every_face_reach(
         }
         let Some(fh) = fi.face else { return false };
         let f = model.face(fh);
-        let mut reach: Option<([nacre_exact::Rat; 3], [nacre_exact::Rat; 3])> = None;
+        let mut reach: Option<([N; 3], [N; 3])> = None;
         for lp in loops_of(f) {
             for he in &lp.half_edges {
                 let e = model.edge(he.edge);
@@ -3033,10 +3098,11 @@ fn every_face_reach(
                 let Some((rl, rh)) = vertex_reach_rat(paid, model, model.he_start(*he)) else {
                     return false;
                 };
-                let (lo, hi) = reach.get_or_insert((rl, rh));
+                let (rl, rh) = (rl.map(N::of_rat), rh.map(N::of_rat));
+                let (lo, hi) = reach.get_or_insert((rl.clone(), rh.clone()));
                 for k in 0..3 {
-                    lo[k] = lo[k].min(rl[k]);
-                    hi[k] = hi[k].max(rh[k]);
+                    lo[k] = lo[k].clone().lesser(rl[k].clone());
+                    hi[k] = hi[k].clone().greater(rh[k].clone());
                 }
             }
         }
@@ -3091,16 +3157,11 @@ impl LateralBox {
 
     /// **Is the rational box `[lo, hi]` strictly beyond this one on some axis?** — exactly: an
     /// end with a root in it is compared as the number it is.
-    pub(crate) fn apart_from(
-        &self,
-        lo: &[nacre_exact::Rat; 3],
-        hi: &[nacre_exact::Rat; 3],
-    ) -> bool {
-        use nacre_exact::NumDef;
+    pub(crate) fn apart_from<N: WorldNum>(&self, lo: &[N; 3], hi: &[N; 3]) -> bool {
         use std::cmp::Ordering;
         (0..3).any(|k| {
-            NumDef::from(hi[k]).cmp_value(&self.lo[k]) == Ordering::Less
-                || NumDef::from(lo[k]).cmp_value(&self.hi[k]) == Ordering::Greater
+            hi[k].stated().cmp_value(&self.lo[k]) == Ordering::Less
+                || lo[k].stated().cmp_value(&self.hi[k]) == Ordering::Greater
         })
     }
 
@@ -3136,16 +3197,18 @@ impl LateralBox {
 /// the rib's wall plane where the quarter's box cleared it by 1.6). A reach end carries one radical,
 /// `lo − √ρ²` or `hi + √ρ²`, and the box's end is that expression. `None` is a face with no span,
 /// or an overflow forming its reach.
-pub(crate) fn lateral_box(def: &nacre_topo::CylinderRat, fp: &Footprint) -> Option<LateralBox> {
-    use nacre_exact::{NumDef, Rat};
-    let zero = Rat::from_int(0);
+pub(crate) fn lateral_box<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    fp: &Footprint<N>,
+) -> Option<LateralBox> {
+    use nacre_exact::NumDef;
     let end = |k: usize| -> Option<(NumDef, NumDef)> {
-        let mut d = [zero; 3];
-        d[k] = Rat::from_int(1);
+        let mut d = N::noughts();
+        d[k] = N::int(1);
         let reach = lateral_reach(def, fp, &d)?;
         Some((
-            NumDef::from(reach.lo).sub(&NumDef::from(reach.rho2_lo).sqrt()?),
-            NumDef::from(reach.hi).add(&NumDef::from(reach.rho2_hi).sqrt()?),
+            reach.lo.stated().sub(&reach.rho2_lo.stated().sqrt()?),
+            reach.hi.stated().add(&reach.rho2_hi.stated().sqrt()?),
         ))
     };
     let [(l0, h0), (l1, h1), (l2, h2)] = [end(0)?, end(1)?, end(2)?];
@@ -3155,7 +3218,7 @@ pub(crate) fn lateral_box(def: &nacre_topo::CylinderRat, fp: &Footprint) -> Opti
     })
 }
 
-impl WorkingCyl {
+impl<N: WorldNum> WorkingCyl<N> {
     /// **The side of `wp`'s plane every lateral face of this cylinder lies on**, strictly —
     /// [`WorkingPlane::misses`] over the corners of all the faces' boxes at once (one cylinder can
     /// hold two faces apart along its axis, and a plane between them has no one side). `None`
@@ -3167,7 +3230,7 @@ impl WorkingCyl {
     /// rational box that holds it ([`LateralBox::outward_rat`]): a wider box can only straddle
     /// where the stated one clears. A box with no such reading leaves the whole cylinder
     /// unanswered.
-    fn clear_of(&self, wp: &WorkingPlane) -> Option<i8> {
+    fn clear_of(&self, wp: &WorkingPlane<N>) -> Option<i8> {
         if self.boxes.is_empty() {
             return None;
         }
@@ -3192,23 +3255,30 @@ impl WorkingCyl {
 /// not clear. The footprint's *span* is read **open** instead, so the disk arm in
 /// [`Corner::reaches`] spells its own comparison rather than borrowing this one — the same algebra
 /// with the boundary the other way, and folding them together would move one convention silently.
-fn reaches_apart(a: &Reach, b: &Reach) -> Option<bool> {
+fn reaches_apart<N: WorldNum>(a: &Reach<N>, b: &Reach<N>) -> Option<bool> {
     Some(
-        nacre_exact::exceeds_root_sum(b.lo.checked_sub(a.hi)?, a.rho2_hi, b.rho2_lo)?
-            || nacre_exact::exceeds_root_sum(a.lo.checked_sub(b.hi)?, b.rho2_hi, a.rho2_lo)?,
+        nacre_exact::exceeds_root_sum(
+            b.lo.checked_sub(&a.hi)?,
+            a.rho2_hi.clone(),
+            b.rho2_lo.clone(),
+        )? || nacre_exact::exceeds_root_sum(
+            a.lo.checked_sub(&b.hi)?,
+            b.rho2_hi.clone(),
+            a.rho2_lo.clone(),
+        )?,
     )
 }
 
 /// Is the closed interval `[lo, hi]` (in the reach's own `d·p` units) disjoint from the reach? —
 /// [`reaches_apart`] against the reach a rational interval **is**: no radical at either end. The
 /// station a plane offers is such an interval of one point.
-fn reach_clears(reach: &Reach, lo: nacre_exact::Rat, hi: nacre_exact::Rat) -> Option<bool> {
-    let zero = nacre_exact::Rat::from_int(0);
+fn reach_clears<N: WorldNum>(reach: &Reach<N>, lo: N, hi: N) -> Option<bool> {
+    let zero = N::int(0);
     reaches_apart(
         &Reach {
             lo,
             hi,
-            rho2_lo: zero,
+            rho2_lo: zero.clone(),
             rho2_hi: zero,
         },
         reach,
@@ -3220,20 +3290,21 @@ fn reach_clears(reach: &Reach, lo: nacre_exact::Rat, hi: nacre_exact::Rat) -> Op
 /// plane's station in `n·p` units is `−d`; a face clears when its reach along `n`
 /// ([`lateral_reach`], which reads the face's arc) is disjoint from that one point. An empty span
 /// list is "unusable" ([`lateral_spans`]'s doc), never clear; so is overflow.
-fn laterals_clear_plane(
-    def: &nacre_topo::CylinderRat,
-    footprints: &[Footprint],
-    coeffs: &[nacre_exact::Rat; 4],
+fn laterals_clear_plane<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    footprints: &[Footprint<N>],
+    coeffs: &[N; 4],
 ) -> bool {
     if footprints.is_empty() {
         return false;
     }
-    let n = [coeffs[0], coeffs[1], coeffs[2]];
-    let Some(station) = nacre_exact::Rat::from_int(0).checked_sub(coeffs[3]) else {
+    let n = [coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()];
+    let Some(station) = N::int(0).checked_sub(&coeffs[3]) else {
         return false;
     };
     footprints.iter().all(|fp| {
-        lateral_reach(def, fp, &n).and_then(|reach| reach_clears(&reach, station, station))
+        lateral_reach(def, fp, &n)
+            .and_then(|reach| reach_clears(&reach, station.clone(), station.clone()))
             == Some(true)
     })
 }
@@ -3261,10 +3332,10 @@ pub(crate) enum BoundaryStand {
 /// [`BoundaryStand::Touch`], which takes precedence. The gate's ([`oblique_section_meet`], and the
 /// touch it refuses across the axis too) and the tracer's (`arrangement::trace_on_face`), so the
 /// two cannot part. `None` is a plane along the axis among them.
-pub(crate) fn boundary_stand(
-    def: &nacre_topo::CylinderRat,
-    boundary: &[[nacre_exact::Rat; 4]],
-    coeffs: &[nacre_exact::Rat; 4],
+pub(crate) fn boundary_stand<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    boundary: &[[N; 4]],
+    coeffs: &[N; 4],
 ) -> Option<BoundaryStand> {
     use nacre_exact::quad::{
         SectionMeet, SectionOrder, Toward, section_height_order, section_meet,
@@ -3323,15 +3394,15 @@ fn on_two_cylinders(model: &Model, e: Handle<nacre_topo::Edge>) -> bool {
 /// fillet's quarter): wider than the faces, never narrower. `Some(Clear)` when every face's boundary
 /// is missed, `Some(Sections)` when one is reached, `None` when the proof fails — a cylinder with no
 /// lateral face row, a face with no readable boundary, a touch.
-fn oblique_section_meet(
+fn oblique_section_meet<N: WorldNum>(
     model: &Model,
-    faces: &[FaceRow],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     ci: usize,
-    cyl: &WorkingCyl,
-    fps: &[Footprint],
-    coeffs: &[nacre_exact::Rat; 4],
-) -> Option<ClassMeet> {
+    cyl: &WorkingCyl<N>,
+    fps: &[Footprint<N>],
+    coeffs: &[N; 4],
+) -> Option<ClassMeet<N>> {
     // No lateral face to read is not a clear one (`lateral_spans`' «unusable»).
     if fps.is_empty() {
         return None;
@@ -3360,13 +3431,13 @@ fn oblique_section_meet(
 /// highest or lowest point on the plane. Two planes across the axis never touch (their sections are
 /// one or apart), so a face bounded by circles alone answers `false`; a face whose boundary cannot
 /// be read is left to the tracer, which reads the same boundary and declines by its own name.
-fn touches_a_boundary(
+fn touches_a_boundary<N: WorldNum>(
     model: &Model,
-    faces: &[FaceRow],
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     ci: usize,
-    cyl: &WorkingCyl,
-    coeffs: &[nacre_exact::Rat; 4],
+    cyl: &WorkingCyl<N>,
+    coeffs: &[N; 4],
 ) -> bool {
     lateral_rows(faces, plane_ix, ci).any(|(_, cf)| {
         cf.face.is_some_and(|f| {
@@ -3384,12 +3455,12 @@ fn touches_a_boundary(
 /// arrangement needs, which the surface distance ([`nacre_exact::cylinders_clear`]) is only one
 /// sufficient condition for. Two faces of one solid are not asked: a valid solid's faces meet only
 /// along their edges.
-fn lateral_faces_clear(
-    faces: &[FaceRow],
+fn lateral_faces_clear<N: WorldNum>(
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     n_a: usize,
-    (i, a): (usize, &WorkingCyl),
-    (j, b): (usize, &WorkingCyl),
+    (i, a): (usize, &WorkingCyl<N>),
+    (j, b): (usize, &WorkingCyl<N>),
 ) -> bool {
     // One solid's lateral faces on a class, as the pieces a clearance asks about — none where the
     // solid has no face there.
@@ -3413,13 +3484,17 @@ fn lateral_faces_clear(
 /// decline on an unusable list (the oblique arm, `faces_apart`, the cut record) read
 /// [`lateral_footprints`] and keep that. Built where it is asked, not with the class — the gate's
 /// own footprints are lazy for the reason [`wall_faces_clear`] gives.
-pub(crate) fn lateral_pieces(faces: &[FaceRow], plane_ix: &[ClassIx], k: usize) -> Vec<Footprint> {
+pub(crate) fn lateral_pieces<N: WorldNum>(
+    faces: &[FaceRow<N>],
+    plane_ix: &[ClassIx],
+    k: usize,
+) -> Vec<Footprint<N>> {
     pieces_of_rows(lateral_rows(faces, plane_ix, k).map(|(_, cf)| cf))
         .unwrap_or_else(|| pieces_of(Vec::new()))
 }
 
 /// [`lateral_pieces`]' rule over footprints [`footprints_of`] read off some lateral faces.
-fn pieces_of(v: Vec<Footprint>) -> Vec<Footprint> {
+fn pieces_of<N: WorldNum>(v: Vec<Footprint<N>>) -> Vec<Footprint<N>> {
     if v.is_empty() {
         vec![Footprint {
             span: None,
@@ -3452,28 +3527,27 @@ fn pieces_of(v: Vec<Footprint>) -> Vec<Footprint> {
 /// debug build checks the interval one never proves clear what the exact one does not.
 ///
 /// [`AxisLine`]: nacre_judge::cylinder::AxisLine
-pub(crate) fn line_off_faces(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
-    line: Option<&nacre_exact::quad::MeetLine>,
-    interval_line: Option<nacre_judge::cylinder::AxisLine<'_>>,
-    pieces: &[Footprint],
+pub(crate) fn line_off_faces<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
+    line: Option<&nacre_exact::quad::MeetLine<N>>,
+    interval_line: Option<nacre_judge::cylinder::AxisLine<'_, N>>,
+    pieces: &[Footprint<N>],
 ) -> Option<bool> {
-    use nacre_exact::Rat;
     let interval = || -> bool {
         let Some(at) = interval_line else {
             return false;
         };
-        let arcs: Option<Vec<[[Rat; 3]; 2]>> = pieces
+        let arcs: Option<Vec<[[N; 3]; 2]>> = pieces
             .iter()
-            .map(|fp| match fp.theta {
+            .map(|fp| match fp.theta.clone() {
                 Theta::Arc(a) => Some([a.from, a.to]),
                 // A whole lateral holds every direction: two ends pointing one way are the whole
                 // turn whichever way that is, so `x` need not be radial, and its dot product with
                 // itself does not overflow.
                 Theta::Whole => {
-                    let x = [Rat::from_int(1), Rat::from_int(0), Rat::from_int(0)];
-                    Some([x, x])
+                    let x = [N::int(1), N::int(0), N::int(0)];
+                    Some([x.clone(), x])
                 }
                 Theta::At(_) => None,
             })
@@ -3520,18 +3594,18 @@ pub(crate) fn line_off_faces(
 /// Sound for any piece inside the footprint: every reach and box is an enclosure of the footprint,
 /// wider than the piece, never narrower. `None` along a direction, a box that cannot be stated, a
 /// corner on the surface — each is "not shown", never clear.
-pub(crate) fn pieces_clear(
-    a: &nacre_topo::CylinderRat,
-    x: &Footprint,
-    b: &nacre_topo::CylinderRat,
-    y: &Footprint,
+pub(crate) fn pieces_clear<N: WorldNum>(
+    a: &nacre_exact::Cylinder<N>,
+    x: &Footprint<N>,
+    b: &nacre_exact::Cylinder<N>,
+    y: &Footprint<N>,
 ) -> bool {
     separating_dirs(a, x, b, y)
         .iter()
         .any(|d| separated(a, x, b, y, d) == Some(true))
         || piece_inside(a, x, b)
         || piece_inside(b, y, a)
-        || (nacre_exact::parallel_rat(&a.dir(), &b.dir())
+        || (nacre_exact::parallel(&a.dir(), &b.dir())
             && cross_sections_clear(a, x, b, y) == Some(true))
 }
 
@@ -3543,17 +3617,25 @@ pub(crate) fn pieces_clear(
 /// that must tell «on the face» from «could not say» (the [`SharedRuling`] record, the tangency
 /// rows) ask it here, where [`pieces_clear`] keeps only its `Some(true)`. `None` too for a line
 /// with no single direction.
-fn line_apart(def: &nacre_topo::CylinderRat, line: &Footprint, face: &Footprint) -> Option<bool> {
-    let Theta::At(v) = line.theta else {
+fn line_apart<N: WorldNum>(
+    def: &nacre_exact::Cylinder<N>,
+    line: &Footprint<N>,
+    face: &Footprint<N>,
+) -> Option<bool> {
+    let Theta::At(v) = &line.theta else {
         return None;
     };
-    separated(def, line, def, face, &v)
+    separated(def, line, def, face, v)
 }
 
 /// **Is piece `fp` of cylinder `p`'s lateral strictly inside cylinder `q`'s open solid?** —
 /// [`pieces_clear`]'s second witness: every corner of the piece's box ([`lateral_box`]) strictly
 /// within `q`'s radius. `false` when the box cannot be stated.
-fn piece_inside(p: &nacre_topo::CylinderRat, fp: &Footprint, q: &nacre_topo::CylinderRat) -> bool {
+fn piece_inside<N: WorldNum>(
+    p: &nacre_exact::Cylinder<N>,
+    fp: &Footprint<N>,
+    q: &nacre_exact::Cylinder<N>,
+) -> bool {
     lateral_box(p, fp).is_some_and(|b| {
         (0..8usize).all(|bits| {
             nacre_exact::cylinder_radial_side_stated(&b.corner(bits), &q.origin(), &q.dir(), q.r2())
@@ -3591,21 +3673,21 @@ fn piece_inside(p: &nacre_topo::CylinderRat, fp: &Footprint, q: &nacre_topo::Cyl
 /// `v` is at an end, and both ends are other directions of the same radius. So the half-space
 /// shows a line off a face's arc apart from the face, and a line on an end ruling (`v = from`)
 /// touching it — each reach read about its own statement's axis, whichever way that runs.
-fn separating_dirs(
-    a: &nacre_topo::CylinderRat,
-    x: &Footprint,
-    b: &nacre_topo::CylinderRat,
-    y: &Footprint,
-) -> Vec<[nacre_exact::Rat; 3]> {
+fn separating_dirs<N: WorldNum>(
+    a: &nacre_exact::Cylinder<N>,
+    x: &Footprint<N>,
+    b: &nacre_exact::Cylinder<N>,
+    y: &Footprint<N>,
+) -> Vec<[N; 3]> {
     let (ma, mb) = (a.dir(), b.dir());
-    let mut out = vec![ma, mb];
-    if !nacre_exact::parallel_rat(&ma, &mb)
-        && let Some(perp) = nacre_exact::cross3_rat(&ma, &mb)
+    let mut out = vec![ma.clone(), mb.clone()];
+    if !nacre_exact::parallel(&ma, &mb)
+        && let Some(perp) = nacre_exact::cross3(&ma, &mb)
     {
         out.push(perp);
     }
     for fp in [x, y] {
-        if let Theta::At(v) = fp.theta {
+        if let Theta::At(v) = fp.theta.clone() {
             out.push(v);
         }
     }
@@ -3617,12 +3699,12 @@ fn separating_dirs(
 /// any `d`: a reach is a bounding interval of the face's projection, and two sets whose
 /// projections miss cannot share a point. `None` is "not proved" — an unstatable span, or
 /// overflow.
-fn separated(
-    a: &nacre_topo::CylinderRat,
-    x: &Footprint,
-    b: &nacre_topo::CylinderRat,
-    y: &Footprint,
-    d: &[nacre_exact::Rat; 3],
+fn separated<N: WorldNum>(
+    a: &nacre_exact::Cylinder<N>,
+    x: &Footprint<N>,
+    b: &nacre_exact::Cylinder<N>,
+    y: &Footprint<N>,
+    d: &[N; 3],
 ) -> Option<bool> {
     reaches_apart(&lateral_reach(a, x, d)?, &lateral_reach(b, y, d)?)
 }
@@ -3635,56 +3717,48 @@ fn separated(
 /// touch is not clear. Sound for any face of the class because the extent is the footprint's
 /// bounding arc: wider than a notched face, never narrower. `b`'s arc runs about `b`'s axis, which
 /// may be written the other way along the common direction ([`RimArc::about`]).
-fn cross_sections_clear(
-    a: &nacre_topo::CylinderRat,
-    x: &Footprint,
-    b: &nacre_topo::CylinderRat,
-    y: &Footprint,
+fn cross_sections_clear<N: WorldNum>(
+    a: &nacre_exact::Cylinder<N>,
+    x: &Footprint<N>,
+    b: &nacre_exact::Cylinder<N>,
+    y: &Footprint<N>,
 ) -> Option<bool> {
-    use nacre_exact::Rat;
     use nacre_geom::mixed::ArcSpec;
-    let zero = Rat::from_int(0);
     let (o, m, e) = (a.origin(), a.dir(), a.ref_dir());
-    let mm = nacre_exact::dot_rat(&m, &m)?;
+    let mm = nacre_exact::dot(&m, &m)?;
     let e1 = nacre_exact::off_axis_scaled(&e, &m)?;
-    let inv_e1 = nacre_exact::inv_sqrt_rat(nacre_exact::dot_rat(&e1, &e1)?)?;
-    let inv_m = nacre_exact::inv_sqrt_rat(mm)?;
-    let u1 = nacre_exact::vec_scale_rat(&e1, inv_e1)?;
-    let u2 = nacre_exact::vec_scale_rat(
-        &nacre_exact::cross3_rat(&m, &e1)?,
-        inv_m.checked_mul(inv_e1)?,
-    )?;
-    let chart = |p: &[Rat; 3]| -> Option<[Rat; 2]> {
-        let v = nacre_exact::vec_sub_rat(p, &o)?;
-        Some([
-            nacre_exact::dot_rat(&v, &u1)?,
-            nacre_exact::dot_rat(&v, &u2)?,
-        ])
+    let inv_e1 = nacre_exact::dot(&e1, &e1)?.root_recip()?;
+    let inv_m = mm.root_recip()?;
+    let u1 = nacre_exact::vec_scale(&e1, &inv_e1)?;
+    let u2 = nacre_exact::vec_scale(&nacre_exact::cross3(&m, &e1)?, &inv_m.checked_mul(&inv_e1)?)?;
+    let chart = |p: &[N; 3]| -> Option<[N; 2]> {
+        let v = nacre_exact::vec_sub(p, &o)?;
+        Some([nacre_exact::dot(&v, &u1)?, nacre_exact::dot(&v, &u2)?])
     };
-    let spec = |c: &nacre_topo::CylinderRat, fp: &Footprint| -> Option<ArcSpec> {
+    let spec = |c: &nacre_exact::Cylinder<N>, fp: &Footprint<N>| -> Option<ArcSpec> {
         let centre = chart(&c.origin())?;
         // The 2-D arc court works in `Rat`; a wide square is not judged here (`None`).
-        let r2 = c.r2().narrow()?;
+        let r2 = N::square_num(c.r2())?;
         let (start, end) = match &fp.theta {
             // One direction is no arc of this court ([`ArcSpec`]'s `start == end` is the whole
             // circle); it names its own separating direction ([`separating_dirs`]).
             Theta::At(_) => return None,
             // The chart turns about `a`'s axis; an arc of `b` is stated about `b`'s.
             Theta::Arc(arc) => {
-                let arc = arc.about(&c.dir(), &m);
+                let arc = arc.clone().about(&c.dir(), &m);
                 (
-                    nacre_exact::vec_add_rat(
+                    nacre_exact::vec_add(
                         &centre,
                         &[
-                            nacre_exact::dot_rat(&arc.from, &u1)?,
-                            nacre_exact::dot_rat(&arc.from, &u2)?,
+                            nacre_exact::dot(&arc.from, &u1)?,
+                            nacre_exact::dot(&arc.from, &u2)?,
                         ],
                     )?,
-                    nacre_exact::vec_add_rat(
+                    nacre_exact::vec_add(
                         &centre,
                         &[
-                            nacre_exact::dot_rat(&arc.to, &u1)?,
-                            nacre_exact::dot_rat(&arc.to, &u2)?,
+                            nacre_exact::dot(&arc.to, &u1)?,
+                            nacre_exact::dot(&arc.to, &u2)?,
                         ],
                     )?,
                 )
@@ -3693,15 +3767,16 @@ fn cross_sections_clear(
                 // A whole circle's seam, `centre + (r, 0)`, is a rational point only for a
                 // rational radius; without one this pair is not judged here (`None`, the
                 // caller's honest road).
-                let p = nacre_exact::vec_add_rat(&centre, &[c.radius_rat()?, zero])?;
-                (p, p)
+                let p = nacre_exact::vec_add(&centre, &[N::square_root(c.r2())?, N::int(0)])?;
+                (p.clone(), p)
             }
         };
+        let flat = |[x, y]: [N; 2]| Some([x.rat()?, y.rat()?]);
         Some(ArcSpec {
-            centre,
-            r2,
-            start,
-            end,
+            centre: flat(centre)?,
+            r2: r2.rat()?,
+            start: flat(start)?,
+            end: flat(end)?,
         })
     };
     nacre_geom::mixed::arcs_share_a_point(&spec(a, x)?, &spec(b, y)?).map(|meet| !meet)

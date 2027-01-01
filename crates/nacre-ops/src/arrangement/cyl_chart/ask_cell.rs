@@ -4,10 +4,10 @@
 
 use super::*;
 use crate::arrangement::OperandFaces;
-use crate::planes::ClassIx;
+use crate::planes::{ClassIx, WorldNum};
 use combinatorics::{BoundEdges, CompFace, CompSurf};
 use nacre_exact::cylinder_pair::{Frame, Pair, Ruling};
-use nacre_exact::{HpBounded, NumDef, Orient, Rat, cross3_hp, cross3_rat, dot3_hp};
+use nacre_exact::{HpBounded, Num, NumDef, Orient, Rat, cross3, cross3_hp, dot3_hp};
 use nacre_geom::intersect::RingSide;
 
 /// How many rulings of the cell are tried: a ray that runs through an edge or along a face says
@@ -17,13 +17,13 @@ const RAYS: usize = 4;
 impl Chart {
     /// **Which solids the cylinder's inside is in, at this cell** — `(in_a, in_b)`, the chamber
     /// [`read_bits`] reads off a label. `None` where no ray tried could be read.
-    pub(super) fn ask_cell(
+    pub(super) fn ask_cell<N: WorldNum>(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[WorkingCyl<N>],
         k: usize,
         cell: &Cell,
-        solids: &OperandFaces,
+        solids: &OperandFaces<N>,
     ) -> Option<(bool, bool)> {
         let WorkingCyl { def, crossings, .. } = &cyls[k];
         let frame = Frame::new(def);
@@ -89,24 +89,24 @@ impl Chart {
 
 /// The ray up a ruling of cylinder `def` — `at`, in its `frame` — from the point `from` at height `z`.
 /// It runs along the cylinder; what is asked is asked of the points just inside it.
-struct Ray<'a, 'j> {
-    jd: &'a Judge<'j, WorkingPlane>,
-    cyls: &'a [WorkingCyl],
-    def: &'a nacre_topo::CylinderRat,
-    frame: &'a Frame,
+struct Ray<'a, 'j, N: Num = nacre_exact::Rat> {
+    jd: &'a Judge<'j, WorkingPlane<N>>,
+    cyls: &'a [WorkingCyl<N>],
+    def: &'a nacre_exact::Cylinder<N>,
+    frame: &'a Frame<N>,
     at: &'a Ruling,
     z: &'a NumDef,
     from: [NumDef; 3],
 }
 
-impl Ray<'_, '_> {
+impl<N: WorldNum> Ray<'_, '_, N> {
     /// **Does the ray start in this solid?** — the parity of its faces the ray crosses. The faces on
     /// the ray's own cylinder run beside it. `inner_sheet` is whether the solid has the sheet of
     /// another cylinder inside this one, on the edge the two share on this ruling. `None` where a face
     /// could not be read, or the ray meets it at an edge that says nothing.
     fn starts_in(
         &self,
-        faces: &[(ClassIx, CompFace)],
+        faces: &[(ClassIx, CompFace<N>)],
         inner_sheet: &dyn Fn(usize, bool) -> Option<bool>,
     ) -> Option<bool> {
         let mut inside = false;
@@ -162,11 +162,13 @@ impl Ray<'_, '_> {
     }
 
     /// Whether the ray crosses this face on plane class `c`.
-    fn meets_flat(&self, c: usize, face: &CompFace) -> Option<bool> {
+    fn meets_flat(&self, c: usize, face: &CompFace<N>) -> Option<bool> {
         let Some(w) = self.jd.world_rat(c) else {
             return self.meets_boxed(face);
         };
-        if nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &self.def.dir()) == Orient::Zero {
+        if nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], &self.def.dir())
+            == Orient::Zero
+        {
             // A plane along the ray holds it or misses it.
             let on = nacre_exact::plane_side_stated(&w, &self.from) == Orient::Zero;
             return (!on).then_some(false);
@@ -176,7 +178,7 @@ impl Ray<'_, '_> {
             return Some(false);
         }
         let y = self.frame.point(self.at, &h);
-        let side = |b: &BoundEdges| match b {
+        let side = |b: &BoundEdges<N>| match b {
             BoundEdges::Ring(r) => {
                 combinatorics::stated_side_of(self.jd, self.cyls, &w, &y, r, Some(self.def))
             }
@@ -204,18 +206,18 @@ impl Ray<'_, '_> {
     /// intervals: across the ray the parity of the outline about it, along it the side of the plane
     /// three of the corners state. `None` where an interval proves no sign that is needed, and for a
     /// face an arc bounds.
-    fn meets_boxed(&self, face: &CompFace) -> Option<bool> {
+    fn meets_boxed(&self, face: &CompFace<N>) -> Option<bool> {
         let prec = self.jd.standard.prec;
         let m = self.def.dir();
-        let u = cross3_rat(&m, &self.def.ref_dir())?;
-        let v = cross3_rat(&m, &u)?;
+        let u = cross3(&m, &self.def.ref_dir())?;
+        let v = cross3(&m, &u)?;
         // `(u, v, m)` is right-handed or left-handed as one; only products of two signs are read.
-        let basis = [u, v, m].map(|e| e.map(|r| HpBounded::of_rat(r, prec)));
+        let basis = [u, v, m].map(|e| e.map(|r| r.near(prec)));
         let [Some(x), Some(y), Some(z)] = self.from.each_ref().map(|c| c.hp(prec)) else {
             return None;
         };
         let from = [x, y, z];
-        let outline = |b: &BoundEdges| -> Option<(bool, Vec<[HpBounded; 3]>)> {
+        let outline = |b: &BoundEdges<N>| -> Option<(bool, Vec<[HpBounded; 3]>)> {
             let BoundEdges::Ring(ring) = b else {
                 return None;
             };

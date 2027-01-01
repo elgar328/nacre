@@ -30,27 +30,26 @@ use super::*;
 use crate::combinatorics::{Carrier, LateralLoop, NamedRing, StatedPoint};
 use crate::planes::{
     CrossingPiece, LateralCrossing, NamedPoint, OwnRun, OwnRuns, PairLineName, PieceName, Reading,
-    Run, Sheets,
+    Run, Sheets, WorldNum,
 };
 use nacre_exact::cylinder_pair::{
     CurvePoint, Frame, PairCurve, PairMeet, PieceEnds, PointKind, exchanged, pair_curve,
     plane_cylinder_pair,
 };
-use nacre_exact::{Bounded, NumDef, Orient, Rat};
+use nacre_exact::{Bounded, Field as _, Num, NumDef, Orient, Rat};
 use nacre_geom::intersect::RingSide;
 use nacre_judge::predicate::SharedPoint;
-use nacre_topo::CylinderRat;
 use std::cmp::Ordering;
 use std::collections::{BTreeSet, hash_map::Entry};
 use std::sync::Arc;
 
 /// A lateral face as the question reads it: its cylinder and the loops that bound it.
-pub(super) struct LateralFace<'a> {
-    pub(super) def: &'a CylinderRat,
-    pub(super) loops: Vec<LateralLoop>,
+pub(super) struct LateralFace<'a, N: Num = nacre_exact::Rat> {
+    pub(super) def: &'a nacre_exact::Cylinder<N>,
+    pub(super) loops: Vec<LateralLoop<N>>,
 }
 
-impl LateralFace<'_> {
+impl<N: WorldNum> LateralFace<'_, N> {
     /// The plane classes the face's boundary lies on: a rim's, an arc's, and the wall a ruling was
     /// measured against. An edge of two cylinders lies on none. `Err` for an edge that is none of
     /// these, which no lateral has.
@@ -78,17 +77,17 @@ impl LateralFace<'_> {
 }
 
 /// Two lateral faces a point is asked of, each read on its own cylinder's frame.
-struct Both<'a> {
-    jd: &'a Judge<'a, WorkingPlane>,
-    faces: [(&'a LateralFace<'a>, Frame); 2],
+struct Both<'a, N: Num = nacre_exact::Rat> {
+    jd: &'a Judge<'a, WorkingPlane<N>>,
+    faces: [(&'a LateralFace<'a, N>, Frame<N>); 2],
 }
 
-impl<'a> Both<'a> {
+impl<'a, N: WorldNum> Both<'a, N> {
     fn new(
-        jd: &'a Judge<'a, WorkingPlane>,
-        a: &'a LateralFace<'a>,
-        b: &'a LateralFace<'a>,
-    ) -> Both<'a> {
+        jd: &'a Judge<'a, WorkingPlane<N>>,
+        a: &'a LateralFace<'a, N>,
+        b: &'a LateralFace<'a, N>,
+    ) -> Both<'a, N> {
         Both {
             jd,
             faces: [a, b].map(|f| (f, Frame::new(f.def))),
@@ -130,10 +129,10 @@ impl<'a> Both<'a> {
 /// not be read. Otherwise `Err` where something could not: the reading's own cause, or
 /// `CylinderPairContact` for a plane of a boundary that holds a whole curve of the pair, which
 /// names no point ([`PairMeet::Curve`]).
-pub(super) fn faces_share_a_point(
-    jd: &Judge<'_, WorkingPlane>,
-    a: &LateralFace<'_>,
-    b: &LateralFace<'_>,
+pub(super) fn faces_share_a_point<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    a: &LateralFace<'_, N>,
+    b: &LateralFace<'_, N>,
 ) -> Result<bool, RejectReason> {
     let both = Both::new(jd, a, b);
     let mut unread: Option<RejectReason> = None;
@@ -182,9 +181,9 @@ pub(super) fn faces_share_a_point(
 
 /// **Which solids (`[A, B]`) have `p` on one of `faces`**, the lateral faces of one class, their
 /// boundary included.
-pub(super) fn faces_hold(
-    jd: &Judge<'_, WorkingPlane>,
-    faces: &[(SolidSide, LateralFace<'_>)],
+pub(super) fn faces_hold<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    faces: &[(SolidSide, LateralFace<'_, N>)],
     p: &[NumDef; 3],
 ) -> Result<[bool; 2], BoolError> {
     let mut on = [false; 2];
@@ -201,12 +200,12 @@ pub(super) fn faces_hold(
 /// cylinder classes whose footprints did not part) over the faces of different solids, and every pair
 /// of `own` over the operands' own edges. A pair recorded before is recorded anew, and its points may
 /// be of other ranks: nothing read of the faces by the names of the record before is kept past this one.
-pub(super) fn record_crossings(
+pub(super) fn record_crossings<N: WorldNum>(
     model: &Model,
-    setup: &PlaneSetup,
-    cyls: &mut [WorkingCyl],
+    setup: &PlaneSetup<N>,
+    cyls: &mut [WorkingCyl<N>],
     pairs: &[(usize, usize)],
-    own: &[Own],
+    own: &[Own<N>],
 ) -> Result<(), BoolError> {
     for (k, x) in crossings(model, setup, cyls, pairs, own)? {
         cyls[k].crossings.retain(|y| y.other != x.other);
@@ -217,28 +216,33 @@ pub(super) fn record_crossings(
 
 /// **The surfaces of an operation, and which of them hold a stated point**: each by its own exact sign,
 /// asked where an `f64` interval does not already part the two.
-pub(super) struct Surfaces {
+pub(super) struct Surfaces<N: Num = nacre_exact::Rat> {
     /// By plane class; `None` where the class has no narrow world statement.
-    planes: Vec<Option<([Rat; 4], [Bounded; 4])>>,
-    cyls: Vec<CylinderNear>,
+    planes: Vec<Option<([N; 4], [Bounded; 4])>>,
+    cyls: Vec<CylinderNear<N>>,
 }
 
 /// A cylinder with an interval about each number the radial sign reads.
-struct CylinderNear {
-    def: CylinderRat,
+struct CylinderNear<N: Num = nacre_exact::Rat> {
+    def: nacre_exact::Cylinder<N>,
     foot: [Bounded; 3],
     axis: [Bounded; 3],
     r2: Bounded,
 }
 
-impl Surfaces {
-    pub(super) fn of(setup: &PlaneSetup, cyls: &[WorkingCyl]) -> Surfaces {
+impl<N: WorldNum> Surfaces<N> {
+    pub(super) fn of(setup: &PlaneSetup<N>, cyls: &[WorkingCyl<N>]) -> Surfaces<N> {
         let jd = Judge::new(&setup.geom, setup.standard, &setup.notes);
-        let plane = |c| jd.world_rat(c).map(|w| (w, w.map(Bounded::of_rat)));
-        let cyl = |c: &WorkingCyl| CylinderNear {
-            foot: c.def.origin().map(Bounded::of_rat),
-            axis: c.def.dir().map(Bounded::of_rat),
-            r2: enclosure(&NumDef::rat(c.def.r2().clone())),
+        let plane = |c| {
+            jd.world_rat(c).map(|w| {
+                let near = w.each_ref().map(N::bounded);
+                (w, near)
+            })
+        };
+        let cyl = |c: &WorkingCyl<N>| CylinderNear {
+            foot: c.def.origin().map(|x| x.bounded()),
+            axis: c.def.dir().map(|x| x.bounded()),
+            r2: c.def.r2().stated().bounded(),
             def: c.def.clone(),
         };
         Surfaces {
@@ -249,7 +253,7 @@ impl Surfaces {
 
     /// Every cylinder class whose surface holds the point, ascending.
     fn cylinders(&self, Place { at, near }: &Place) -> Vec<usize> {
-        let holds = |c: &CylinderNear| {
+        let holds = |c: &CylinderNear<N>| {
             let w: [Bounded; 3] = std::array::from_fn(|k| near[k].sub(c.foot[k]));
             let (along, mm) = (dot(&w, &c.axis), dot(&c.axis, &c.axis));
             let off = dot(&w, &w).sub(c.r2).mul(mm).sub(along.mul(along));
@@ -269,7 +273,7 @@ impl Surfaces {
     /// Every plane class through the point, ascending; one with no narrow world statement is not told
     /// of.
     fn planes(&self, Place { at, near }: &Place) -> Vec<usize> {
-        let holds = |(w, [a, b, c, d]): &([Rat; 4], [Bounded; 4])| {
+        let holds = |(w, [a, b, c, d]): &([N; 4], [Bounded; 4])| {
             dot(&[*a, *b, *c], near).add(*d).sign().is_none()
                 && nacre_exact::plane_side_stated(w, at) == Orient::Zero
         };
@@ -283,17 +287,6 @@ fn dot(a: &[Bounded; 3], b: &[Bounded; 3]) -> Bounded {
     (a[0].mul(b[0]).add(a[1].mul(b[1]))).add(a[2].mul(b[2]))
 }
 
-/// An interval that holds `x`: the whole line where no `f64` is near it, and where `x` is so small
-/// (under 2⁻²⁰⁰) that a product of four such numbers could leave the normal range, which
-/// [`Bounded`]'s arithmetic rests on.
-fn enclosure(x: &NumDef) -> Bounded {
-    let smallest = 2.0_f64.powi(-200);
-    match x.nearest_f64() {
-        Some(v) if v == 0.0 || v.abs() >= smallest => Bounded::new(v, Bounded::round_off(v)),
-        _ => Bounded::new(0.0, f64::INFINITY),
-    }
-}
-
 /// A stated point with an interval about each coordinate, which is read once.
 #[derive(Clone)]
 pub(super) struct Place {
@@ -303,7 +296,7 @@ pub(super) struct Place {
 
 impl Place {
     fn of(at: [NumDef; 3]) -> Place {
-        let near = at.each_ref().map(enclosure);
+        let near = at.each_ref().map(Num::bounded);
         Place { at, near }
     }
 
@@ -328,10 +321,10 @@ pub(super) type Row = (Place, SharedPoint);
 /// that have something there, by either road: a corner is a point of all it lies on, and a point of a
 /// curve is one of the classes that named it ([`NamedPoint::planes`]). Each plane class is given its
 /// rows ([`WorkingPlane::pair_points`]) and each crossing its points' ([`LateralCrossing::points`]).
-pub(super) fn state_pair_points(
-    cyls: &mut [WorkingCyl],
-    planes: &mut [WorkingPlane],
-    surfaces: &Surfaces,
+pub(super) fn state_pair_points<N: WorldNum>(
+    cyls: &mut [WorkingCyl<N>],
+    planes: &mut [WorkingPlane<N>],
+    surfaces: &Surfaces<N>,
     corners: &[Row],
 ) -> Vec<SharedPoint> {
     let mut rows: Vec<Row> = corners.to_vec();
@@ -380,11 +373,11 @@ pub(super) fn state_pair_points(
 /// lateral face is there, in the order of their places: their vertices, and where a plane class cuts a
 /// ruling two classes share with a cylinder ([`WorkingCyl::shared`]). A vertex no stated numbers
 /// place is not told of.
-pub(super) fn operand_points(
+pub(super) fn operand_points<N: WorldNum>(
     model: &Model,
-    setup: &PlaneSetup,
-    cyls: &[WorkingCyl],
-    surfaces: &Surfaces,
+    setup: &PlaneSetup<N>,
+    cyls: &[WorkingCyl<N>],
+    surfaces: &Surfaces<N>,
 ) -> Vec<Row> {
     if cyls.len() < 2 {
         return Vec::new();
@@ -403,16 +396,16 @@ pub(super) fn operand_points(
     vertices.sort_unstable_by_key(|v| v.index());
     vertices.dedup();
     let mut out: Vec<Row> = (vertices.into_iter())
-        .filter_map(|v| row(crate::planes::point_of(model, v).ok()?))
+        .filter_map(|v| row(crate::planes::point_of::<N>(model, v).ok()?))
         .collect();
-    let world = |c: usize| surfaces.planes[c].map(|(w, _)| w);
+    let world = |c: usize| surfaces.planes[c].as_ref().map(|(w, _)| w);
     for (t1, t2) in cyls.iter().flat_map(|c| c.shared.iter().map(|r| r.line)) {
         let (Some(w1), Some(w2)) = (world(t1), world(t2)) else {
             continue;
         };
         for w in (0..surfaces.planes.len()).filter_map(world) {
-            let at = nacre_exact::three_planes_rat([w1, w2, w]);
-            out.extend(at.and_then(|p| row(p.map(NumDef::from))));
+            let at = N::meet([w1.clone(), w2.clone(), w.clone()]);
+            out.extend(at.and_then(|p| row(p.map(|x| x.stated()))));
         }
     }
     out.sort_by(|p, q| p.0.order(&q.0));
@@ -422,7 +415,7 @@ pub(super) fn operand_points(
 
 /// States on each plane class the names its lines with the other classes give the points of the
 /// table ([`WorkingPlane::pair_lines`]).
-pub(super) fn state_pair_lines(cyls: &[WorkingCyl], setup: &mut PlaneSetup) {
+pub(super) fn state_pair_lines<N: WorldNum>(cyls: &[WorkingCyl<N>], setup: &mut PlaneSetup<N>) {
     let mut lines = vec![Vec::new(); setup.geom.len()];
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     for (point, p) in setup.points.iter().enumerate() {
@@ -453,10 +446,10 @@ pub(super) fn state_pair_lines(cyls: &[WorkingCyl], setup: &mut PlaneSetup) {
 /// every plane class but one the gate proved a cylinder beside, and one that draws nothing of either
 /// ([`WorkingCyl::undrawn`]) — its own faces reach neither lateral, so no edge of the class ends at such
 /// a point and none is named there. `None` where one of the others has no world statement to ask by.
-fn planes_near(
-    jd: &Judge<'_, WorkingPlane>,
-    pair: [&WorkingCyl; 2],
-) -> Option<Vec<(usize, [Rat; 4])>> {
+fn planes_near<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    pair: [&WorkingCyl<N>; 2],
+) -> Option<Vec<(usize, [N; 4])>> {
     (0..jd.planes.len())
         .filter(|&c| pair.iter().all(|cyl| cyl.beside(c).is_none()))
         .filter(|&c| !pair.iter().all(|cyl| cyl.undrawn(c)))
@@ -466,8 +459,8 @@ fn planes_near(
 
 /// Piece `local` of a curve whole, read by the class that names it.
 #[cfg(test)]
-pub(crate) fn whole_piece(
-    pair: &nacre_exact::cylinder_pair::Pair,
+pub(crate) fn whole_piece<N: WorldNum>(
+    pair: &nacre_exact::cylinder_pair::Pair<N>,
     curve: &PairCurve,
     local: usize,
 ) -> CrossingPiece {
@@ -495,12 +488,12 @@ pub(crate) fn whole_piece(
 /// then every point a plane class shares with it on an edge of `own` or on both faces of one of
 /// `faces`. A plane class names its point on an operand's own edge whether or not a face of it reaches
 /// there: so no edge of two cylinders runs through a plane of the operation without a name for it.
-fn named_points(
-    faces: &[Both<'_>],
-    own: Option<&Own>,
+fn named_points<N: WorldNum>(
+    faces: &[Both<'_, N>],
+    own: Option<&Own<N>>,
     curve: &PairCurve,
-    planes: &[(usize, [Rat; 4])],
-    [a, b]: [&CylinderRat; 2],
+    planes: &[(usize, [N; 4])],
+    [a, b]: [&nacre_exact::Cylinder<N>; 2],
 ) -> Option<Vec<NamedPoint>> {
     let vertices: &[CurvePoint] = match curve {
         PairCurve::Curve { points, .. } => points,
@@ -556,7 +549,7 @@ struct Stretch {
 
 /// Every stretch of the curve: `low` is the lower class's reading, which names them. `None` for what
 /// cannot be read.
-fn stretches(low: &Reading, named: &[NamedPoint]) -> Option<Vec<Stretch>> {
+fn stretches<N: WorldNum>(low: &Reading<N>, named: &[NamedPoint]) -> Option<Vec<Stretch>> {
     let pieces = match &low.curve {
         PairCurve::Lines(feet) => return Some(parts_of_rulings(low, feet, named)),
         PairCurve::Curve { pieces, .. } => pieces,
@@ -621,7 +614,11 @@ fn stretches(low: &Reading, named: &[NamedPoint]) -> Option<Vec<Stretch>> {
 /// parts of each ruling between two named points next to each other on it. Past the first and the last
 /// no face has a part of it: a face ends on a ruling where a plane of its boundary meets it, at a
 /// named point. (A plane that holds the ruling names none and is refused before: [`named_points`].)
-fn parts_of_rulings(low: &Reading, feet: &[[NumDef; 3]], named: &[NamedPoint]) -> Vec<Stretch> {
+fn parts_of_rulings<N: WorldNum>(
+    low: &Reading<N>,
+    feet: &[[NumDef; 3]],
+    named: &[NamedPoint],
+) -> Vec<Stretch> {
     let frame = low.pair.frame();
     let half = NumDef::from(Rat::new(1, 2).expect("a half"));
     let stands: Vec<_> = named.iter().map(|n| frame.ruling_of(&n.at)).collect();
@@ -653,7 +650,11 @@ fn parts_of_rulings(low: &Reading, feet: &[[NumDef; 3]], named: &[NamedPoint]) -
 /// **The faces of `both` on the stretches `all`** — whether each runs through the two. None of them
 /// where the faces share named points alone. `None` where the two cylinders only touch at a point the
 /// faces share, which no plane names, or what cannot be read.
-fn on_stretches(both: &Both<'_>, low: &Reading, all: &[Stretch]) -> Option<Vec<bool>> {
+fn on_stretches<N: WorldNum>(
+    both: &Both<'_, N>,
+    low: &Reading<N>,
+    all: &[Stretch],
+) -> Option<Vec<bool>> {
     if let PairCurve::Curve { points, .. } = &low.curve
         && points
             .iter()
@@ -666,9 +667,9 @@ fn on_stretches(both: &Both<'_>, low: &Reading, all: &[Stretch]) -> Option<Vec<b
 
 /// `pieces` of the reading `low` as the reading `high` has them. `None` where the two readings are not
 /// of one curve.
-fn mirrored(
-    low: &Reading,
-    high: &Reading,
+fn mirrored<N: WorldNum>(
+    low: &Reading<N>,
+    high: &Reading<N>,
     named: &[NamedPoint],
     pieces: &[CrossingPiece],
 ) -> Option<Vec<CrossingPiece>> {
@@ -717,8 +718,8 @@ fn one_in_f64(model: &Model, on: [Handle<nacre_topo::Surface>; 2]) -> bool {
 ///
 /// An edge runs from one of its vertices to the other, over every stretch between them; a closed
 /// piece's one edge, over all of the piece. `None` where a vertex ends no stretch.
-fn sheets_of_edges(
-    own: &Own,
+fn sheets_of_edges<N: WorldNum>(
+    own: &Own<N>,
     all: &[Stretch],
     named: &[NamedPoint],
 ) -> Option<(Vec<[Sheets; 2]>, OwnRuns)> {
@@ -782,18 +783,18 @@ fn sheets_of_edges(
 
 /// The crossings of `pairs` and of `own`, each by the class it is recorded on: a crossing is read
 /// once, on the class with the lower index, and stated on the other by the same pieces.
-fn crossings(
+fn crossings<N: WorldNum>(
     model: &Model,
-    setup: &PlaneSetup,
-    cyls: &[WorkingCyl],
+    setup: &PlaneSetup<N>,
+    cyls: &[WorkingCyl<N>],
     pairs: &[(usize, usize)],
-    own: &[Own],
-) -> Result<Vec<(usize, LateralCrossing)>, BoolError> {
+    own: &[Own<N>],
+) -> Result<Vec<(usize, LateralCrossing<N>)>, BoolError> {
     let contact = || reject(RejectReason::CylinderPairContact);
     let stages = || reject(RejectReason::CylinderStagesDisagree);
     let mut out = Vec::new();
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
-    let mut faces: HashMap<usize, Vec<(SolidSide, LateralFace<'_>)>> = HashMap::new();
+    let mut faces: HashMap<usize, Vec<(SolidSide, LateralFace<'_, N>)>> = HashMap::new();
     let recorded: BTreeSet<(usize, usize)> = (pairs.iter().copied())
         .chain(own.iter().map(|o| o.pair))
         .collect();
@@ -862,7 +863,7 @@ fn crossings(
             .unzip();
         let back = mirrored(&low, &high, &named, &pieces).ok_or_else(stages)?;
         let runs = Arc::new(runs);
-        let of = |r: Reading, other, pieces, sheets| LateralCrossing {
+        let of = |r: Reading<N>, other, pieces, sheets| LateralCrossing {
             other,
             own: runs.clone(),
             pair: r.pair,
@@ -881,13 +882,13 @@ fn crossings(
 
 /// Every lateral face of cylinder class `k`, with whose it is, its loops read as the tracer reads
 /// them ([`lateral_shape`], [`lateral_loops`]) and refused by the tracer's names.
-pub(super) fn lateral_faces_of<'c>(
+pub(super) fn lateral_faces_of<'c, N: WorldNum>(
     model: &Model,
-    setup: &PlaneSetup,
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &'c [WorkingCyl],
+    setup: &PlaneSetup<N>,
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &'c [WorkingCyl<N>],
     k: usize,
-) -> Result<Vec<(SolidSide, LateralFace<'c>)>, BoolError> {
+) -> Result<Vec<(SolidSide, LateralFace<'c, N>)>, BoolError> {
     let def = &cyls[k].def;
     let mut out = Vec::new();
     for (fp, row) in setup.planes.iter().enumerate() {

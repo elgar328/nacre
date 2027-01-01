@@ -16,8 +16,10 @@
 
 use super::*;
 use crate::combinatorics::{self, NodeId, Said, WitnessTally, name_planes};
+use crate::planes::WorldNum;
 use crate::planes::*;
 use crate::tolerant::Judge;
+use nacre_exact::{Exact as _, Num};
 use nacre_geom::intersect::RingSide;
 
 /// **The circle a ring *is***, when every one of its edges is an arc of one cylinder and they
@@ -43,12 +45,14 @@ use nacre_geom::intersect::RingSide;
 /// A ring with no three-plane corner and no rational one is such a chain, whose own centre answers for
 /// it, or a ring only its pierce corners or its points of two cylinders' curve can ask for (the last
 /// supplies of [`witnesses`]): a wall panel with no circle at all, a lens.
-fn ring_own_circle<'a>(ring: &'a [combinatorics::RingEdge]) -> Option<&'a nacre_topo::CylinderRat> {
+fn ring_own_circle<'a, N: WorldNum>(
+    ring: &'a [combinatorics::RingEdge<N>],
+) -> Option<&'a nacre_exact::Cylinder<N>> {
     let n = ring.len();
     if n < 2 {
         return None;
     }
-    let arc = |e: &'a combinatorics::RingEdge| match &e.carrier {
+    let arc = |e: &'a combinatorics::RingEdge<N>| match &e.carrier {
         combinatorics::Carrier::Arc(ac) => Some(&**ac),
         _ => None,
     };
@@ -75,18 +79,18 @@ fn ring_own_circle<'a>(ring: &'a [combinatorics::RingEdge]) -> Option<&'a nacre_
 /// **Asked from the arrangement's nesting** ([`cell_in_cell`], a pin's trace under a boss's cap)
 /// **and the coplanar merge** (a region whose outer bound is a circle asking which circle holes it
 /// owns).
-pub(crate) fn disk_in_disk(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn disk_in_disk<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
-    a: &nacre_topo::CylinderRat,
-    b: &nacre_topo::CylinderRat,
+    a: &nacre_exact::Cylinder<N>,
+    b: &nacre_exact::Cylinder<N>,
 ) -> Result<bool, BoolError> {
-    let centre = |def: &nacre_topo::CylinderRat| {
+    let centre = |def: &nacre_exact::Cylinder<N>| {
         combinatorics::circle_centre_rat(jd, wc, def).map_err(|f| reject(f.reason()))
     };
     let (pa, pb) = (centre(a)?, centre(b)?);
     // Asked after the two centres, so the class is known to meet both axes.
-    if !nacre_exact::parallel_rat(&a.dir(), &b.dir()) {
+    if !nacre_exact::parallel(&a.dir(), &b.dir()) {
         let at = rim_point(jd, wc, a).ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
         return match combinatorics::stated_point_in_disk(&at, b) {
             RingSide::Inside => Ok(true),
@@ -96,7 +100,7 @@ pub(crate) fn disk_in_disk(
         };
     }
     let (ra2, rb2) = (a.r2(), b.r2());
-    if ra2 >= rb2 {
+    if ra2.order(rb2).is_ge() {
         return Ok(false);
     }
     // `dist < r_b − r_a` with the radii as squares: the difference is never formed — the scalar
@@ -111,15 +115,15 @@ pub(crate) fn disk_in_disk(
 /// A point of the section class `wc` cuts of cylinder `def`: one of the two on the plane through the
 /// axis and the cylinder's angular origin. `None` where its arithmetic leaves `Rat`, or the class has
 /// no world statement.
-fn rim_point(
-    jd: &Judge<'_, WorkingPlane>,
+fn rim_point<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
 ) -> Option<[nacre_exact::NumDef; 3]> {
     use nacre_exact::quad::{CylinderMeet, plane_plane_cylinder};
     let (origin, dir) = (def.origin(), def.dir());
-    let through = nacre_exact::cross3_rat(&dir, &def.ref_dir())?;
-    let through = nacre_exact::plane_from_point_normal(through, origin)?;
+    let through = nacre_exact::cross3(&dir, &def.ref_dir())?;
+    let through = nacre_exact::plane_through(&through, &origin)?;
     match plane_plane_cylinder(&jd.world_rat(wc)?, &through, &origin, &dir, def.r2())? {
         CylinderMeet::Pair { line, s } => Some(line.stated_at(&s[1])),
         _ => None,
@@ -132,9 +136,9 @@ fn rim_point(
 /// into its walk's rings and circles, the coplanar merge by `Bound`), so the engine takes neither:
 /// it takes the shape itself.
 #[derive(Clone, Copy)]
-pub(crate) enum Cell<'a> {
-    Ring(&'a [combinatorics::RingEdge]),
-    Disk(&'a nacre_topo::CylinderRat),
+pub(crate) enum Cell<'a, N: Num = nacre_exact::Rat> {
+    Ring(&'a [combinatorics::RingEdge<N>]),
+    Disk(&'a nacre_exact::Cylinder<N>),
 }
 
 /// **Where a witness is, and in what vocabulary** — the 2D sibling of [`combinatorics::Probe`],
@@ -147,9 +151,9 @@ pub(crate) enum Cell<'a> {
 /// point placed by its cylinder on the face plane's meet with each plane of its pair
 /// ([`combinatorics::every_ray`]).
 #[derive(Clone, Debug)]
-enum Where {
+enum Where<N: Num = nacre_exact::Rat> {
     Named(NodeId),
-    Coord([nacre_exact::Rat; 3]),
+    Coord([N; 3]),
     /// A point of two cylinders' curve, or of a section whose rational points are not at hand.
     Stated(Box<[nacre_exact::NumDef; 3]>),
 }
@@ -163,9 +167,9 @@ enum Where {
 /// not. Carried as a hand-written second clause on one arm («and the ring is not inside the
 /// circle»), that is one copy of the arm away from being left out; as a type, every witness says
 /// which kind it is.
-enum Witness {
-    On(Where),
-    In(Where),
+enum Witness<N: Num = nacre_exact::Rat> {
+    On(Where<N>),
+    In(Where<N>),
     /// A witness this cell *has* but whose value could not be formed exactly — checked-`Rat`
     /// overflow, a class with no rational description — and what that says
     /// ([`combinatorics::CentreFail::said`]: [`Said::Silent`] or [`Said::Unformed`], never an
@@ -180,9 +184,9 @@ enum Witness {
     Fault(RejectReason),
 }
 
-impl Witness {
+impl<N: WorldNum> Witness<N> {
     /// A centre, or the witness its failure is.
-    fn centre(c: Result<[nacre_exact::Rat; 3], combinatorics::CentreFail>) -> Witness {
+    fn centre(c: Result<[N; 3], combinatorics::CentreFail>) -> Witness<N> {
         match c {
             Ok(c) => Witness::In(Where::Coord(c)),
             Err(f) => match f.said() {
@@ -249,11 +253,11 @@ impl Said {
 /// frame that cannot be formed suppresses the **rim only**, because "this class has no rational
 /// description" and "this cylinder's frame has an irrational norm" are different sentences and
 /// only the first is the centre's.
-fn rim_and_centre<'a>(
-    jd: &Judge<'a, WorkingPlane>,
+fn rim_and_centre<'a, N: WorldNum>(
+    jd: &Judge<'a, WorkingPlane<N>>,
     wc: usize,
-    def: &nacre_topo::CylinderRat,
-) -> Vec<Witness> {
+    def: &nacre_exact::Cylinder<N>,
+) -> Vec<Witness<N>> {
     let centre = match combinatorics::circle_centre_rat(jd, wc, def) {
         Ok(c) => c,
         failed => return vec![Witness::centre(failed)],
@@ -263,20 +267,18 @@ fn rim_and_centre<'a>(
     // cylinder obliquely (`CylRecord::Sections`), whose ellipse has none of these four (the centre is
     // the ellipse's either way).
     // The centre formed, so the class has a narrow world statement and `is_some_and` reads it.
-    let carries = jd
-        .world_rat(wc)
-        .is_some_and(|c| class_carries_circle(&[c[0], c[1], c[2]], &def.dir()));
+    let carries = jd.world_rat(wc).is_some_and(|c| {
+        class_carries_circle(&[c[0].clone(), c[1].clone(), c[2].clone()], &def.dir())
+    });
     // Rim witnesses at `centre + r·u` need the radius itself; a cell whose squared radius has no
     // rational root is not offered them, as when a witness's arithmetic leaves `i128` below.
     if carries
         && let Some((u1, u2)) = nacre_exact::cyl_unit_frame(&def.dir(), &def.ref_dir())
-        && let Some(r) = def.radius_rat()
+        && let Some(r) = N::square_root(def.r2())
     {
-        let neg = nacre_exact::vec_neg_rat::<3>;
-        let at = |u: &[nacre_exact::Rat; 3]| {
-            nacre_exact::vec_add_rat(&centre, &nacre_exact::vec_scale_rat(u, r)?)
-        };
-        for d in [Some(u1), neg(&u1), Some(u2), neg(&u2)] {
+        let neg = nacre_exact::vec_neg::<N, 3>;
+        let at = |u: &[N; 3]| nacre_exact::vec_add(&centre, &nacre_exact::vec_scale(u, &r)?);
+        for d in [Some(u1.clone()), neg(&u1), Some(u2.clone()), neg(&u2)] {
             // A point whose arithmetic left `i128` is simply not offered: the cell still has its
             // centre, and calling it `Unformed` would rename the refusal.
             let Some(p) = d.and_then(|d| at(&d)) else {
@@ -292,7 +294,7 @@ fn rim_and_centre<'a>(
             // centre that is not the axis' meet, which no guard above asks about.
             debug_assert!(
                 jd.world_rat(wc).is_none_or(|c| {
-                    nacre_exact::plane_side_rat(&c, &p) == nacre_exact::Orient::Zero
+                    nacre_exact::point_side(&c, &p) == nacre_exact::Orient::Zero
                 }),
                 "a rim witness is on the class it is a witness of"
             );
@@ -314,10 +316,10 @@ fn rim_and_centre<'a>(
 /// rather than here for exactly that reason (*"opening that module's witness atoms … the shape
 /// those atoms were made private to prevent"*), and a test's lock is not worth undoing it.
 #[cfg(test)]
-pub(crate) fn rim_witness_count(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn rim_witness_count<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
 ) -> usize {
     rim_and_centre(jd, wc, def)
         .iter()
@@ -350,15 +352,15 @@ pub(crate) fn rim_witness_count(
 /// **Lazy on purpose.** The corpus asks this question 33,781 times in one census pass, and every
 /// kind after the first is a `pierce_meet` solve. The name that decides is almost always the first
 /// one offered (measured: 23,581 of 24,449 ring questions), so nothing after it should be built.
-fn witnesses<'a>(
-    jd: &'a Judge<'a, WorkingPlane>,
-    cyls: &'a [crate::planes::WorkingCyl],
+fn witnesses<'a, N: WorldNum>(
+    jd: &'a Judge<'a, WorkingPlane<N>>,
+    cyls: &'a [crate::planes::WorkingCyl<N>],
     wc: usize,
-    cell: Cell<'a>,
-) -> Box<dyn Iterator<Item = Witness> + 'a> {
+    cell: Cell<'a, N>,
+) -> Box<dyn Iterator<Item = Witness<N>> + 'a> {
     // The interior witness of a ring that turned out to be a whole circle: its centre. (A
     // `Cell::Disk` goes through `rim_and_centre`.)
-    let centre_of = |def: &nacre_topo::CylinderRat| {
+    let centre_of = |def: &nacre_exact::Cylinder<N>| {
         Witness::centre(combinatorics::circle_centre_rat(jd, wc, def))
     };
     match cell {
@@ -406,12 +408,12 @@ fn witnesses<'a>(
 }
 
 /// **What this witness says about that cell** — the one place a point is ranked against a target.
-fn ask(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn ask<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    w: &Where,
-    target: Cell<'_>,
+    w: &Where<N>,
+    target: Cell<'_, N>,
 ) -> Result<Said, BoolError> {
     let disk = |side: RingSide| match side {
         RingSide::Inside => Said::In,
@@ -475,7 +477,7 @@ fn ask(
             // read by the shared rule.
             let apart = cyls
                 .iter()
-                .find(|cy| cy.def == *def)
+                .find(|cy| cy.def.same_numbers(def))
                 .is_some_and(|cy| t.iter().any(|&k| cy.is_silent(k) && cy.beside(k).is_none()));
             if apart {
                 return Ok(Said::Out);
@@ -493,22 +495,22 @@ fn ask(
     })
 }
 
-pub(crate) fn cell_inside(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn cell_inside<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    a: Cell<'_>,
-    b: Cell<'_>,
+    a: Cell<'_, N>,
+    b: Cell<'_, N>,
 ) -> Result<bool, BoolError> {
     inside(jd, cyls, wc, a, b, true)
 }
 
-fn inside(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn inside<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    a: Cell<'_>,
-    b: Cell<'_>,
+    a: Cell<'_, N>,
+    b: Cell<'_, N>,
     // **The converse is asked one level deep and no further.** An interior witness of `a` that
     // lands in `b` leaves the question open, and `b`'s **boundary** witnesses settle it; if `b`
     // has none, the honest answer is the refusal below — not a second descent, which two cells
@@ -522,7 +524,7 @@ fn inside(
     // is inside `b`, and the premise that lets it go is measured, not assumed: where both roads
     // can answer they agree (`the_two_roads_never_disagree`).
     let mut said = WitnessTally::default();
-    for w in witnesses(jd, cyls, wc, a) {
+    for w in witnesses(jd, cyls, wc, a.clone()) {
         let (p, interior) = match w {
             Witness::Unformed(s) => {
                 said.note(&s);
@@ -537,7 +539,7 @@ fn inside(
                 (p, true)
             }
         };
-        match ask(jd, cyls, wc, &p, b)? {
+        match ask(jd, cyls, wc, &p, b.clone())? {
             // A point of `a` outside `b`: whether it is a boundary point or an interior one, `a`
             // is not inside `b`.
             Said::Out => return Ok(false),
@@ -569,12 +571,12 @@ fn inside(
 /// `crate::arrangement::cells::nest_cells` asks it of (contour, `+1` cell) to find hosts and
 /// `innermost_host` of (host, host) to order them.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn cell_in_cell(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn cell_in_cell<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    rings: &[Vec<combinatorics::RingEdge>],
-    circle_defs: &[&nacre_topo::CylinderRat],
+    rings: &[Vec<combinatorics::RingEdge<N>>],
+    circle_defs: &[&nacre_exact::Cylinder<N>],
     circle_ix: &[Option<usize>],
     a: usize,
     b: usize,
@@ -641,7 +643,7 @@ pub(crate) fn cell_in_cell(
             // Through the engine's own per-witness door, so the comparison is between the two
             // **roads** and not between two hand-written loops: the first name that decides
             // against the first coordinate that decides.
-            let decided = |w: Where| match ask(jd, cyls, wc, &w, Cell::Ring(rb)) {
+            let decided = |w: Where<N>| match ask(jd, cyls, wc, &w, Cell::Ring(rb)) {
                 Ok(Said::In) => Some(true),
                 Ok(Said::Out) => Some(false),
                 Ok(Said::Abstain | Said::Unformed | Said::Silent) | Err(_) => None,

@@ -239,7 +239,7 @@ fn face_placement(
     outward: Orientation,
 ) -> nacre_topo::FramePlacement {
     use nacre_topo::FramePlacement;
-    if crate::planes::world_narrow(model, plane).is_err() {
+    if crate::planes::world_narrow::<nacre_exact::Rat>(model, plane).is_err() {
         return FramePlacement::Canonical;
     }
     let Some(flip) = flip_toward(model, plane, outward) else {

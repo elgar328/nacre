@@ -26,11 +26,10 @@
 
 use crate::memo::{Memo, recall};
 use crate::scalar::{
-    Exact, Num, W, cross3, dot, dot_sign, normal, parallel, plane_coeffs_at, vec_add, vec_scale,
-    vec_sub, whole_cross, whole_dot,
+    Exact, Num, W, Whole, cross3, dot, dot_sign, normal, parallel, plane_coeffs_at, vec_add,
+    vec_scale, vec_sub, whole_cross, whole_dot,
 };
 use crate::{BigRat, HpBounded, Orient, Rat, off_axis, off_axis_scaled};
-use num_bigint::BigInt;
 use std::cell::RefCell;
 
 /// A quadratic algebraic scalar `a + b·√c`, exact.
@@ -191,6 +190,18 @@ impl<N: Num> QuadVal<N> {
         };
         Some(sign.into())
     }
+
+    /// `a + b·√c` in plain `f64` — three roundings compose, so no nearest-`f64` promise;
+    /// consumers that need a certified value go through the sign tower.
+    ///
+    /// **Witnesses, seeds and display only — never a decision.** Deciding on two of these
+    /// hands the answer to `f64` rounding, which is what [`QuadVal::sign`] exists to take back. A
+    /// seed is checked exactly before it is believed (`rational_between` verifies its midpoint
+    /// against both ends); a witness location is drawn for a human and asserted only
+    /// approximately.
+    pub fn to_f64_approx(&self) -> f64 {
+        self.a.to_f64() + self.b.to_f64() * self.c.to_f64().sqrt()
+    }
 }
 
 impl QuadVal {
@@ -216,18 +227,6 @@ impl QuadVal {
         }
         let k = crate::sqrt_rat(self.c)?;
         (self.a).checked_add(Rat::checked_mul(self.b, k)?)
-    }
-
-    /// `a + b·√c` in plain `f64` — three roundings compose, so no nearest-`f64` promise;
-    /// consumers that need a certified value go through the sign tower.
-    ///
-    /// **Witnesses, seeds and display only — never a decision.** Deciding on two of these
-    /// hands the answer to `f64` rounding, which is what [`QuadVal::sign`] exists to take back. A
-    /// seed is checked exactly before it is believed (`rational_between` verifies its midpoint
-    /// against both ends); a witness location is drawn for a human and asserted only
-    /// approximately.
-    pub fn to_f64_approx(&self) -> f64 {
-        self.a.to_f64() + self.b.to_f64() * self.c.to_f64().sqrt()
     }
 }
 
@@ -297,22 +296,16 @@ fn axis_coord<N: Num>(line: &MeetLine<N>, s: &QuadVal<N>, axis: usize) -> AxisCo
 /// answering. A caller that assembled the same expression in `QuadVal` would lose the point
 /// instead.
 ///
-/// **And the division cannot go to `inf/inf`.** That is the worry worth checking: both parts
-/// are `BigInt` and `f64` runs out at `10^308`. It cannot happen *because of the input type* —
-/// every part comes from a `Rat` (i128, under `10^38`), and the products here reach at most five
-/// of them, so nothing exceeds about `10^190`. ⇒ the bound is the argument type's, not this
-/// function's: an input carrying `BigInt` coefficients would break it, and the `expect` below is
-/// where that would be heard rather than silently returning `NaN`.
+/// **And the division cannot go to `inf/inf`** where the numbers are `Rat`: a part is a product of at
+/// most five of their numerators and denominators, each under `10^38`, and `f64` runs out at
+/// `10^308`. A stated number has no such bound, and a sample that is not finite is one its caller
+/// does not use.
 #[doc(hidden)]
-pub fn branch_point_approx(line: &MeetLine, s: &QuadVal) -> [f64; 3] {
+pub fn branch_point_approx<N: Num>(line: &MeetLine<N>, s: &QuadVal<N>) -> [f64; 3] {
     core::array::from_fn(|axis| {
         let k = axis_coord(line, s, axis);
-        let f = |x: &BigInt| -> f64 {
-            use num_traits::ToPrimitive;
-            x.to_f64()
-                .expect("a coordinate built from `Rat` parts stays inside f64's range")
-        };
-        (f(&k.a.0) + f(&k.b.0) * f(&k.c.0).sqrt()) / f(&k.d.0)
+        let f = |x: &W<N>| Whole::to_f64(&x.0);
+        (f(&k.a) + f(&k.b) * f(&k.c).sqrt()) / f(&k.d)
     })
 }
 
@@ -915,7 +908,7 @@ fn meet_of<N: Num>(
             SectionMeet::Apart
         };
     }
-    let (r2n, r2d) = N::square_lift(def.squared_radius());
+    let (r2n, r2d) = N::square_lift(def.r2());
     let reach = whole_dot(nr, nr);
     match (r_o * r_o * r2d).order(&(r2n * reach * o_den * o_den)) {
         core::cmp::Ordering::Less => SectionMeet::Cross,
@@ -1005,7 +998,7 @@ pub fn line_meet_shape<N: Num>(p: &[N; 4], q: &[N; 4], def: &crate::Cylinder<N>)
                 core::array::from_fn(|k| (-&pi[3] * &a[k] - &qi[3] * &b[k]) * &o_den - &o[k] * &ll);
             let wm = whole_cross(&w, &mi);
             let den = &ll * &o_den;
-            let (r2n, r2d) = N::square_lift(def.squared_radius());
+            let (r2n, r2d) = N::square_lift(def.r2());
             let reach = r2n * whole_dot(&mi, &mi) * &den * &den;
             return if (whole_dot(&wm, &wm) * r2d).same(&reach) {
                 LineShape::OnRuling
@@ -1036,7 +1029,7 @@ pub fn line_meet_exact<N: Num>(
     q: &[N; 4],
     def: &crate::Cylinder<N>,
 ) -> Result<CylinderMeet<N>, LineShape> {
-    match plane_plane_cylinder(p, q, &def.origin(), &def.dir(), def.squared_radius()) {
+    match plane_plane_cylinder(p, q, &def.origin(), &def.dir(), def.r2()) {
         Some(meet) => {
             debug_assert_eq!(
                 LineShape::of(&meet),
@@ -1223,7 +1216,7 @@ pub fn radial_side_signed<N: Num>(
     def: &crate::Cylinder<N>,
     (line, s): (&MeetLine<N>, &QuadVal<N>),
 ) -> Option<Orient> {
-    let [a, b, c] = line_cylinder_quadratic(line, &def.origin(), &def.dir(), def.squared_radius())?;
+    let [a, b, c] = line_cylinder_quadratic(line, &def.origin(), &def.dir(), def.r2())?;
     let v = s
         .checked_mul(s)?
         .scaled(&a)?
@@ -1246,12 +1239,12 @@ pub fn radial_side_signed<N: Num>(
 /// so there is no `OnRuling`/`Tangent` answer here: the caller asks [`LineQuadHp::root`], which
 /// declines unless the line provably crosses the surface twice.
 #[doc(hidden)]
-pub fn plane_plane_cylinder_hp(
+pub fn plane_plane_cylinder_hp<N: Num>(
     p1: &[HpBounded; 4],
     p2: &[HpBounded; 4],
-    origin: &V3,
-    dir: &V3,
-    r2: &BigRat,
+    origin: &V3<N>,
+    dir: &V3<N>,
+    r2: &N::Square,
     prec: usize,
 ) -> Option<LineQuadHp> {
     use crate::{cross3_hp, dot3_hp};
@@ -1272,10 +1265,9 @@ pub fn plane_plane_cylinder_hp(
             core::array::from_fn(|j| if j == k { rhs.clone() } else { col(j) });
         *out = dot3_hp(&cols[0], &cross3_hp(&cols[1], &cols[2], prec), prec).div(&det, prec)?;
     }
-    let m = dir.map(rat);
-    let o = origin.map(rat);
-    let r2 = HpBounded::of_bigint(r2.numer(), prec)
-        .div(&HpBounded::of_bigint(r2.denom(), prec), prec)?;
+    let m = dir.each_ref().map(|x| x.near(prec));
+    let o = origin.each_ref().map(|x| x.near(prec));
+    let r2 = N::square_near(r2, prec)?;
     let w0 = [
         base[0].sub(&o[0], prec),
         base[1].sub(&o[1], prec),

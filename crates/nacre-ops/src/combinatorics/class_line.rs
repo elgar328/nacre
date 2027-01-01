@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 
 /// **What carries a ring edge, as reading a planar face's ring against a class line needs it** —
 /// one view of the two ring forms the engine holds: the tracer's [`Wall`]s and a [`RingEdge`]'s
@@ -28,9 +30,9 @@ impl From<Wall> for LineCarrier {
     }
 }
 
-impl From<&Carrier> for LineCarrier {
+impl<N: WorldNum> From<&Carrier<N>> for LineCarrier {
     #[inline]
-    fn from(c: &Carrier) -> Self {
+    fn from(c: &Carrier<N>) -> Self {
         match c {
             Carrier::Plane { wall, .. } => LineCarrier::Plane(*wall),
             Carrier::Arc(a) => LineCarrier::Arc {
@@ -94,9 +96,9 @@ impl CrossingUnread {
 /// comes first.
 ///
 /// An arc's crossings are solved once per edge ([`ArcRootsOnce`]).
-pub(crate) struct ClassLine<'a, C> {
-    jd: &'a Judge<'a, WorkingPlane>,
-    cyls: &'a [crate::planes::WorkingCyl],
+pub(crate) struct ClassLine<'a, C, N: Num = nacre_exact::Rat> {
+    jd: &'a Judge<'a, WorkingPlane<N>>,
+    cyls: &'a [crate::planes::WorkingCyl<N>],
     /// The face's own plane class.
     face: usize,
     /// The class that cuts it along the line. Named apart from `face` because the primitives
@@ -138,12 +140,12 @@ impl ArcRootsOnce {
     }
 }
 
-impl<'a, C: Fn(usize) -> LineCarrier> ClassLine<'a, C> {
+impl<'a, C: Fn(usize) -> LineCarrier, N: WorldNum> ClassLine<'a, C, N> {
     /// The ring `nodes` (edge `i` from node `i` to node `i + 1`, carried by `carrier(i)`) on plane
     /// `face`, against the line `face ∩ cut`, with the cylinder table `cyls`.
     pub(crate) fn new(
-        jd: &'a Judge<'a, WorkingPlane>,
-        cyls: &'a [crate::planes::WorkingCyl],
+        jd: &'a Judge<'a, WorkingPlane<N>>,
+        cyls: &'a [crate::planes::WorkingCyl<N>],
         face: usize,
         cut: usize,
         nodes: &'a [NodeId],

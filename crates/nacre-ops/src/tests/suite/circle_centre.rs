@@ -17,7 +17,7 @@ fn a_cylinder_along_a_wall() -> (Vec<WorkingPlane>, [usize; 3], nacre_topo::Cyli
     let zero = q(0);
     let mut m = Model::new();
     let s = crate::fixtures::cuboid(&mut m, [-10.0, -10.0, 0.0], [10.0, 10.0, 5.0]);
-    let faces_tab = collect_planes(&m, s).unwrap();
+    let faces_tab = collect_planes::<nacre_exact::Rat>(&m, s).unwrap();
     let canon = plane_classes(&crate::planes::test_judge(&faces_tab));
     let (planes, _plane_ix, _cyls) = dense_planes(&faces_tab, &canon);
     let classes = {
@@ -64,7 +64,7 @@ fn a_turned_wall() -> (Vec<WorkingPlane>, usize) {
         }),
     )
     .expect("the box turns");
-    let rows = collect_planes(&m, b).unwrap();
+    let rows = collect_planes::<nacre_exact::Rat>(&m, b).unwrap();
     let canon = plane_classes(&crate::planes::test_judge(&rows));
     let (planes, _, _) = dense_planes(&rows, &canon);
     let turned = {

@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// A θ comparison could not be formed exactly (checked-`Rat` overflow, a missing description) —
 /// the one way [`theta_groups`] fails.
 pub(crate) struct ThetaUndecided;
@@ -28,12 +29,12 @@ impl From<ThetaUndecided> for CircleOrderFail {
 }
 
 /// A pierce node's exact point on cylinder `k` — `WitnessNotRational` where it has none.
-pub(crate) fn exact_point(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn exact_point<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     k: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     n: NodeId,
-) -> Result<ExactPoint, RejectReason> {
+) -> Result<ExactPoint<N>, RejectReason> {
     pierce_meet(jd, k, def, n)
         .and_then(PiercePoint::into_exact)
         .ok_or(RejectReason::WitnessNotRational)
@@ -44,9 +45,9 @@ pub(crate) fn exact_point(
 /// comparator's own reading), named as that pierce: `Lo` and `Hi` where they cross, `Double` where
 /// they touch, none where they are apart. `None` where a plane has no narrow world statement, or the
 /// two are one plane or one runs along the axis — no two lines of a chart.
-pub(crate) fn section_meets(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+pub(crate) fn section_meets<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     k: usize,
     a: usize,
     b: usize,
@@ -63,7 +64,10 @@ pub(crate) fn section_meets(
 }
 
 /// A point of a meet line: the line and the parameter along it.
-pub(crate) type ExactPoint = (nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal);
+pub(crate) type ExactPoint<N = nacre_exact::Rat> = (
+    nacre_exact::quad::MeetLine<N>,
+    nacre_exact::quad::QuadVal<N>,
+);
 
 /// **Which of two lines of a cylinder's chart is higher** — the sections of plane classes `p` and
 /// `q`, compared on the generator through point `at` ([`Toward::At`](nacre_exact::quad::Toward)),
@@ -72,12 +76,12 @@ pub(crate) type ExactPoint = (nacre_exact::quad::MeetLine, nacre_exact::quad::Qu
 /// `WitnessNotRational` where a plane has no narrow world statement, and as
 /// `CylinderStagesDisagree` where the question has no answer the chart should have asked: a plane
 /// along the axis is no line, and two lines that cross were asked at no generator.
-pub(crate) fn line_order(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+pub(crate) fn line_order<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     p: usize,
     q: usize,
-    at: Option<&ExactPoint>,
+    at: Option<&ExactPoint<N>>,
     toward: nacre_exact::quad::Toward,
 ) -> Result<core::cmp::Ordering, RejectReason> {
     use nacre_exact::quad::SectionOrder;
@@ -100,10 +104,10 @@ pub(crate) fn line_order(
 /// very first fixture puts a crossing there — a boss on a plate's edge cuts its own rim exactly on
 /// the seam generator, so this is the common case, not an exotic one.) Points on the seam are one
 /// θ and share the first group.
-pub(crate) fn theta_groups(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn theta_groups<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     nodes: &[NodeId],
 ) -> Result<Vec<Vec<usize>>, ThetaUndecided> {
     use nacre_exact::quad::{SeamOrder, circular_order_about_seam};
@@ -175,10 +179,10 @@ fn grouped(
 /// ([`theta_groups`]) inside the alias rounds and record a tie as one point.
 ///
 /// Returns the permutation of `nodes` in θ order. `nodes` must already be deduped by name.
-pub(crate) fn circular_order(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn circular_order<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     nodes: &[NodeId],
 ) -> Result<Vec<usize>, CircleOrderFail> {
     let groups = theta_groups(jd, cyl, def, nodes)?;
@@ -198,10 +202,10 @@ pub(crate) fn circular_order(
 ///
 /// **`lo == hi` is the closed arc**: one node cuts the circle and the arc runs its whole turn
 /// from that node back to it, so every other point of the circle is inside.
-pub(crate) fn theta_place(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn theta_place<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     k: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     lo: NodeId,
     hi: NodeId,
     node: NodeId,
@@ -292,10 +296,10 @@ pub(crate) enum ThetaPlace {
 /// read as a yes or no. For two ends that differ, `None` when the order cannot be formed or two of
 /// the three are one point wearing two names — the caller's population, not a tie to shrug at. On
 /// the closed arc (`lo == hi`) the node itself, under its own name or another, is not inside.
-pub(crate) fn theta_between(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn theta_between<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     k: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     lo: NodeId,
     hi: NodeId,
     node: NodeId,
@@ -337,9 +341,9 @@ pub(crate) fn theta_between(
 /// (`crossing_on_ruling(fc, wc, …)` — [`NodeId::pierce`] folds the pair and root together), so
 /// the arrangement's `merge_coincident` reads one point, not two.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn arc_crossings(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+pub(crate) fn arc_crossings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     wc: usize,
     fc: usize,
     cyl: usize,
@@ -390,10 +394,10 @@ pub(crate) fn arc_crossings(
 /// it — counter-clockwise when `ccw`. Counter-clockwise travel meets first the point
 /// counter-clockwise between `a` and the other, clockwise travel the one counter-clockwise between
 /// the other and `a` ([`theta_between`]). `None` where that order cannot be formed.
-pub(crate) fn met_first(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn met_first<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     ccw: bool,
     a: NodeId,
     r: NodeId,
@@ -413,9 +417,9 @@ pub(crate) fn met_first(
 /// the circle, `None` for any other meet — a touch (`planes::boundary_stand` refuses it at the
 /// gate), or one that cannot be stated. The two readers take a miss differently: a chord is then
 /// absent, while the section's tracer asks only of a rim it has read as crossed.
-pub(crate) fn rim_crossings(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+pub(crate) fn rim_crossings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     wc: usize,
     plane: usize,
     cyl: usize,
@@ -440,9 +444,9 @@ pub(crate) fn rim_crossings(
 /// The record answers where the intervals cannot: a nameless plane's line grazing an arc is a
 /// double root, which the interval road never counts.
 #[allow(clippy::too_many_arguments)]
-pub(crate) fn arc_crossings_of(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn arc_crossings_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     fc: usize,
     cyl: usize,
@@ -469,9 +473,9 @@ pub(crate) fn arc_crossings_of(
 /// a miss or two crossings and never a tangency, so a line that may touch the arc there is `None`:
 /// the answer is what is proved, and silence about the cylinder is not «no touch». `None` where
 /// the meet or the angular order cannot be read.
-pub(crate) fn arc_touch(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn arc_touch<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     fc: usize,
     cyl: usize,
@@ -531,9 +535,9 @@ pub(crate) fn arc_touch(
 /// ruling — a wall parallel to the axis, no pair of roots (or no double root for a tangent wall), or both roots on one side (the
 /// two rulings of a wall within the radius — through the axis or offset from it — are symmetric
 /// about the plane through the axis with normal `m × n̂`, so `ruling_side` tells them apart).
-pub(crate) fn crossing_on_ruling(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+pub(crate) fn crossing_on_ruling<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     wc: usize,
     fc: usize,
     cyl: usize,
@@ -546,7 +550,9 @@ pub(crate) fn crossing_on_ruling(
     let Some(w) = jd.world_rat(wc) else {
         return Err(jd.planes[wc].world_absent_cause().into());
     };
-    if nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &def.dir()) == nacre_exact::Orient::Zero {
+    if nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], &def.dir())
+        == nacre_exact::Orient::Zero
+    {
         return Err(NoCrossing);
     }
     let meet = jd.line_meet(wc, fc, def, false);
@@ -625,9 +631,9 @@ impl From<nacre_topo::WorldFail> for RulingNameFail {
 ///
 /// The `0` is asked of the point, not read off the name's root (`Double`): see
 /// [`ruling_side_signed`] for why the two do not agree.
-pub(crate) fn node_ruling_side(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+pub(crate) fn node_ruling_side<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     wall: usize,
     n: NodeId,
 ) -> Option<i8> {
@@ -644,15 +650,18 @@ pub(crate) fn node_ruling_side(
 /// ([`crate::planes::WorkingCyl::sections_along`]), the one proof of its direction there is. A
 /// `Wide` name says neither. The statement [`Judge::line_meet`] takes as `along_axis` — the interval
 /// road cannot see that parallelism from the planes.
-pub(crate) fn line_along_axis(
-    jd: &Judge<'_, WorkingPlane>,
-    cy: &crate::planes::WorkingCyl,
+pub(crate) fn line_along_axis<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cy: &crate::planes::WorkingCyl<N>,
     p: usize,
     q: usize,
 ) -> bool {
     let m = cy.def.dir();
     let square = |c: usize| match jd.world_rat(c) {
-        Some(w) => nacre_exact::dot_sign_rat(&[w[0], w[1], w[2]], &m) == nacre_exact::Orient::Zero,
+        Some(w) => {
+            nacre_exact::dot_sign(&[w[0].clone(), w[1].clone(), w[2].clone()], &m)
+                == nacre_exact::Orient::Zero
+        }
         None => cy.sections_along(c),
     };
     square(p) && square(q)
@@ -663,12 +672,12 @@ pub(crate) fn line_along_axis(
 /// ([`crate::planes::WorkingCyl::beside`]): a line in that plane meets none of them, whatever it does
 /// to the infinite surface, so this is no [`nacre_judge::cylinder::LineMeet::Miss`]. Otherwise the
 /// meet ([`Judge::line_meet`]), told whether the line runs along the axis ([`line_along_axis`]).
-pub(crate) fn lateral_line_meet(
-    jd: &Judge<'_, WorkingPlane>,
-    cy: &crate::planes::WorkingCyl,
+pub(crate) fn lateral_line_meet<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cy: &crate::planes::WorkingCyl<N>,
     p: usize,
     q: usize,
-) -> Option<nacre_judge::cylinder::LineMeet> {
+) -> Option<nacre_judge::cylinder::LineMeet<N>> {
     if cy.beside(p).is_some() || cy.beside(q).is_some() {
         return None;
     }

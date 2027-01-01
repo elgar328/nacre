@@ -777,7 +777,7 @@ fn a_tangent_walls_record_says_which_side_of_the_line_its_faces_lie_on() {
             lift,
             height,
         );
-        let setup = plane_index_setup(&m, a, b).expect("the gate passes it");
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("the gate passes it");
         // The line through `(1, 0)` — the walls `y = ±1` of the prism across it are tangent to the
         // notch's end rulings too, with no face there.
         let at = [Rat::from_int(1), Rat::from_int(0), Rat::from_int(0)];

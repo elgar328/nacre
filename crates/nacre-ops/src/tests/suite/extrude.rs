@@ -127,7 +127,7 @@ fn outward_normals_agree_with_their_orientation() {
         ("three-quarter disk", &mq, sq),
         ("three-quarter disk, tilted", &mt, st),
     ] {
-        for row in &collect_planes(m, s).unwrap() {
+        for row in &collect_planes::<nacre_exact::Rat>(m, s).unwrap() {
             // A lateral has no one normal to agree with.
             let crate::planes::FaceRow::Plane(pi) = row else {
                 continue;
@@ -324,7 +324,7 @@ fn plane_classes_merge_a_shared_handle_before_judging() {
     // Each witness is three NON-collinear points of its own plane, so the judge can tell the two
     // rows apart and the merge below rests on the handle alone.
     let mk = |plane, tri: [Point3; 3]| {
-        crate::planes::FaceRow::Plane(FaceInfo {
+        crate::planes::FaceRow::Plane(FaceInfo::<nacre_exact::Rat> {
             // Unmoved and hand-built: nothing to record, and the base frame is unused anyway.
             base_rat: None,
             world: Err(nacre_topo::WorldFail::Unstated),

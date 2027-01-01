@@ -1,7 +1,7 @@
 //! The chart of a cylinder another solid's cylinder crosses, held against the solids themselves.
 
 use super::*;
-use crate::arrangement::cyl_chart::{Chart, Line, branches, chart_of, regions};
+use crate::arrangement::cyl_chart::{Chart, Line, chart_of, regions};
 use crate::combinatorics::Said;
 use crate::fixtures::{cuboid, cylinder_with_seam};
 use crate::planes::LateralCrossing;
@@ -181,7 +181,8 @@ fn a_chart_with_one_ruling_is_cut_at_its_slit() {
     for (kind, want, across) in [(BoolKind::Cut, "o", 0), (BoolKind::Common, "+-", 2)] {
         let mut m = Model::new();
         let solids = [block, rod].map(|p| p.build(&mut m));
-        let mut setup = plane_index_setup(&m, solids[0], solids[1]).expect("the gate");
+        let mut setup =
+            plane_index_setup::<nacre_exact::Rat>(&m, solids[0], solids[1]).expect("the gate");
         // What the cut parts at the line is said before the arrangement (`WorkingCyl::parting`).
         let stretches = crate::assembly::tangent_stretches(&setup.tangencies).expect("one line");
         if kind == BoolKind::Cut {
@@ -223,7 +224,8 @@ fn crossed_by(x: &LateralCrossing) -> impl Iterator<Item = SolidSide> {
 pub(super) fn check(name: &str, kind: BoolKind, a: &Body, b: &Body) -> Vec<Shape> {
     let mut m = Model::new();
     let (sa, sb) = (a.build(&mut m), b.build(&mut m));
-    let setup = plane_index_setup(&m, sa, sb).unwrap_or_else(|e| panic!("{name}: {e:?}"));
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, sa, sb)
+        .unwrap_or_else(|e| panic!("{name}: {e:?}"));
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let cyls = &setup.cyls;
     let (_, curved) = traced(&m, kind, [sa, sb], &setup, &jd)
@@ -295,11 +297,7 @@ fn against_the_solids(
     let r = def.radius_f64().expect("a radius");
     let t = cross(dir, s);
     let frame = Frame::new(def);
-    let at: Vec<_> = chart
-        .events
-        .iter()
-        .map(|e| branches::ruling_at(&frame, &e.at))
-        .collect();
+    let at: Vec<_> = chart.events.iter().map(|e| e.at.1.clone()).collect();
     let rr = Rat::from_decimal(r).expect("a decimal radius");
     let big = |x: Rat| NumDef::rat(BigRat::from(x));
     let (oq, dq, sq) = (
@@ -1075,7 +1073,8 @@ fn a_touch_of_a_side_face_or_a_ray_in_a_faces_plane_is_no_answer() {
     let mut m = Model::new();
     let post = Prim::Rod([0.0; 3], Z, X, 1.0, 4.0).build(&mut m);
     let rod = Prim::Rod([-2.0, 0.0, 2.0], X, Z, 0.6, 4.0).build(&mut m);
-    let setup = plane_index_setup(&m, post, rod).expect("the crossing is recorded");
+    let setup =
+        plane_index_setup::<nacre_exact::Rat>(&m, post, rod).expect("the crossing is recorded");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let faces: Vec<CompFace> = result_faces(&m, BoolKind::Cut, [post, rod], &setup, &jd)
         .iter()
@@ -1150,7 +1149,8 @@ fn a_point_a_side_face_names_is_on_the_boundary() {
             let (x, y) = if swap { (b, a) } else { (a, b) };
             let mut m = Model::new();
             let (sa, sb) = (x.build(&mut m), y.build(&mut m));
-            let setup = plane_index_setup(&m, sa, sb).expect("the crossing is recorded");
+            let setup = plane_index_setup::<nacre_exact::Rat>(&m, sa, sb)
+                .expect("the crossing is recorded");
             let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
             let holds = |p: V| match kind {
                 BoolKind::Fuse => x.holds(p) || y.holds(p),
@@ -1215,7 +1215,8 @@ fn a_slanted_rim_is_read_on_the_ruling() {
     let post = boolean(&mut m, BoolKind::Cut, post, steep).expect("the slanted end")[0];
     let pin = Prim::Rod([0.0, -2.0, 0.0], Y, X, 1.25, 4.0).build(&mut m);
     let solids = [post, pin];
-    let setup = plane_index_setup(&m, solids[0], solids[1]).expect("the crossing is recorded");
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, solids[0], solids[1])
+        .expect("the crossing is recorded");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let offered: Vec<_> = result_faces(&m, BoolKind::Cut, solids, &setup, &jd)
         .iter()
@@ -1257,7 +1258,7 @@ fn a_point_of_a_side_face_says_what_a_caps_centre_does() {
     for (name, host, void, want) in rows {
         let mut m = Model::new();
         let (sa, sb) = (host.build(&mut m), void.build(&mut m));
-        let setup = plane_index_setup(&m, sa, sb).expect("an enclosed void");
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, sa, sb).expect("an enclosed void");
         let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let cyls = &setup.cyls;
         let faces = result_faces(&m, BoolKind::Cut, [sa, sb], &setup, &jd);
@@ -1343,7 +1344,8 @@ pub(super) fn answers(
         let at = format!("{name}, {kind:?}, swapped {swap}");
         let mut m = Model::new();
         let (sa, sb) = (x.build(&mut m), y.build(&mut m));
-        let setup = plane_index_setup(&m, sa, sb).unwrap_or_else(|e| panic!("{at}: {e:?}"));
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, sa, sb)
+            .unwrap_or_else(|e| panic!("{at}: {e:?}"));
         let whole = setup.geom.iter().all(|p| p.pair_points.is_empty());
         let pieces: usize = setup
             .cyls
@@ -2019,7 +2021,8 @@ fn of_a_broken_cross<T>(
     let mut m = Model::new();
     let post = Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0).build(&mut m);
     let bar = Prim::Rod([-3.0, 0.0, 0.0], X, Z, 1.0, 6.0).build(&mut m);
-    let setup = plane_index_setup(&m, post, bar).expect("the crossing is recorded");
+    let setup =
+        plane_index_setup::<nacre_exact::Rat>(&m, post, bar).expect("the crossing is recorded");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (faces, curved) = traced(&m, kind, [post, bar], &setup, &jd).expect("traces");
     let (planes, ix) = (&setup.planes, &setup.plane_ix);
@@ -2111,7 +2114,8 @@ fn pieces_that_do_not_chain_are_refused() {
             let mut m = Model::new();
             let post = Prim::Rod([0.0, 0.0, -3.0], Z, X, 1.0, 6.0).build(&mut m);
             let bar = Prim::Rod([-3.0, 0.0, 0.0], X, Z, 1.0, 6.0).build(&mut m);
-            let mut setup = plane_index_setup(&m, post, bar).expect("the crossing is recorded");
+            let mut setup = plane_index_setup::<nacre_exact::Rat>(&m, post, bar)
+                .expect("the crossing is recorded");
             let ends = &mut setup.cyls[k].crossings[0].pieces[0].ends;
             ends.as_mut().expect("a piece between two points").reverse();
             let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
@@ -2172,7 +2176,8 @@ fn an_edge_a_piece_crosses_inside_is_cut_there() {
     let mut m = Model::new();
     let post = Prim::Rod([0.0; 3], Z, X, 1.0, 4.0).build(&mut m);
     let pin = Prim::Rod([0.0, 0.0, 2.0], X, Z, 0.5, 3.0).build(&mut m);
-    let crossed = plane_index_setup(&m, post, pin).expect("the crossing is recorded");
+    let crossed =
+        plane_index_setup::<nacre_exact::Rat>(&m, post, pin).expect("the crossing is recorded");
     let upright = |c: &&WorkingCyl| c.def.dir()[0] == Rat::from_int(0);
     let post = crossed.cyls.iter().find(upright).expect("the post's side");
     let [crossing] = &post.crossings[..] else {
@@ -2196,7 +2201,7 @@ fn an_edge_a_piece_crosses_inside_is_cut_there() {
     );
     let steps = steps.build(&mut m);
     let low = Prim::Box([-1.0; 3], [1.0; 3]).build(&mut m);
-    let setup = plane_index_setup(&m, steps, low).expect("flat solids");
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, steps, low).expect("flat solids");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     // The class of the plane whose normal is along axis `k`, at `tenths` on it.
     let plane = |k: usize, tenths: i128| {
@@ -2260,7 +2265,8 @@ fn both_readings_of_a_crossing_name_its_pieces_alike() {
         for (a, b) in [(a, b), (b, a)] {
             let mut m = Model::new();
             let (sa, sb) = (a.build(&mut m), b.build(&mut m));
-            let setup = plane_index_setup(&m, sa, sb).expect("the crossing is recorded");
+            let setup = plane_index_setup::<nacre_exact::Rat>(&m, sa, sb)
+                .expect("the crossing is recorded");
             for (j, high) in setup.cyls.iter().enumerate() {
                 for y in high.crossings.iter().filter(|y| y.other < j) {
                     let low = &setup.cyls[y.other];
@@ -2427,7 +2433,7 @@ fn a_plane_with_no_world_statement_across_the_curve_is_refused_before_the_arrang
     let (a, b) = beside_a_turned_block(&mut m, 0.6, -2.0);
     for (a, b) in [(a, b), (b, a)] {
         assert_eq!(
-            plane_index_setup(&m, a, b).err(),
+            plane_index_setup::<nacre_exact::Rat>(&m, a, b).err(),
             Some(reject(RejectReason::CylinderPairContact))
         );
     }
@@ -2440,7 +2446,8 @@ fn a_plane_with_no_world_statement_beside_one_cylinder_leaves_the_crossing() {
     let mut m = Model::new();
     let (a, b) = beside_a_turned_block(&mut m, 1.75, -12.0);
     for (a, b) in [(a, b), (b, a)] {
-        let setup = plane_index_setup(&m, a, b).expect("the crossing is recorded");
+        let setup =
+            plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("the crossing is recorded");
         let unstated = |c: &usize| setup.geom[*c].world.is_err();
         let beside: Vec<[bool; 2]> = (0..setup.geom.len())
             .filter(unstated)
@@ -2481,7 +2488,7 @@ fn the_ruling_a_curve_crosses_itself_on_reads_as_the_ones_beside() {
             let apart = Prim::Box([50.0; 3], [51.0; 3]);
             let setups = [post, bar].map(|p| {
                 let (a, b) = (p.build(&mut m), apart.build(&mut m));
-                plane_index_setup(&m, a, b).expect("apart")
+                plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("apart")
             });
             let [def, other] = [0, 1].map(|i| &setups[i].cyls[0].def);
             let jd = Judge::new(&setups[0].geom, setups[0].standard, &setups[0].notes);
@@ -2645,7 +2652,8 @@ fn every_name_of_a_point_of_the_curve_is_folded() {
         )
         .build(&mut m);
         let block = Body(Prim::Box([3.0, low, 1.5], [8.0, 9.0, 6.0]), Vec::new()).build(&mut m);
-        let setup = plane_index_setup(&m, shaft, block).expect("the crossing is recorded");
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, shaft, block)
+            .expect("the crossing is recorded");
         let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
         let zero = |v: NumDef| v.sign() == nacre_exact::Orient::Zero;
         let place = [3, 4].map(|v| NumDef::from(Rat::from_int(v)));

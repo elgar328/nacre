@@ -1,26 +1,31 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 /// **Do these two exact 4-vectors describe one plane, and does `b`'s normal point the same way?**
 ///
 /// `Some(+1)` same plane same sense, `Some(-1)` same plane opposite sense, `None` different planes
 /// (or overflow). The comparison is cross-multiplication against a nonzero component — the idiom
 /// [`nacre_exact::quad::plane_plane_cylinder`]'s parallel arm already uses ("coincident iff the
 /// full 4-vectors are proportional"), spelled once here for this crate.
-pub(super) fn plane_sense(a: &[nacre_exact::Rat; 4], b: &[nacre_exact::Rat; 4]) -> Option<i8> {
-    let zero = nacre_exact::Rat::from_int(0);
-    let i = (0..3).find(|&k| a[k] != zero)?;
-    if b[i] == zero {
+pub(super) fn plane_sense<N: WorldNum>(a: &[N; 4], b: &[N; 4]) -> Option<i8> {
+    let i = (0..3).find(|&k| !a[k].is_nought())?;
+    if b[i].is_nought() {
         return None;
     }
     for j in 0..4 {
-        if b[j].checked_mul(a[i])? != a[j].checked_mul(b[i])? {
+        if !b[j].checked_mul(&a[i])?.same(&a[j].checked_mul(&b[i])?) {
             return None;
         }
     }
-    Some(if (a[i] > zero) == (b[i] > zero) {
-        1
-    } else {
-        -1
-    })
+    Some(
+        if (a[i].orient() == nacre_exact::Orient::Positive)
+            == (b[i].orient() == nacre_exact::Orient::Positive)
+        {
+            1
+        } else {
+            -1
+        },
+    )
 }
 
 /// **An operand vertex's own pierce name, restated in this arrangement's class space.**
@@ -40,12 +45,12 @@ pub(super) fn plane_sense(a: &[nacre_exact::Rat; 4], b: &[nacre_exact::Rat; 4]) 
 ///
 /// `None` where a handle answers to no candidate (or to both), where the vertex's cylinder is not
 /// this class's surface, or where the class meet has no crossing at the rank.
-pub(crate) fn pierce_name_from_def(
+pub(crate) fn pierce_name_from_def<N: WorldNum>(
     model: &Model,
-    jd: &Judge<'_, WorkingPlane>,
+    jd: &Judge<'_, WorkingPlane<N>>,
     v: Handle<Vertex>,
     cyl: usize,
-    class: &crate::planes::WorkingCyl,
+    class: &crate::planes::WorkingCyl<N>,
     candidates: &[usize],
 ) -> Option<NodeId> {
     let nacre_topo::Vertex::Pierce {
@@ -95,11 +100,11 @@ pub(crate) fn pierce_name_from_def(
     let root = match &meet {
         nacre_exact::quad::CylinderMeet::Tangent { .. } => QuadRoot::Double,
         nacre_exact::quad::CylinderMeet::Pair { s, .. } => {
-            let lo = s[0];
+            let lo = &s[0];
             let (_, at) = nacre_exact::quad::seam_ranked(meet.clone(), &o, &m, &def.ref_dir())?
                 .into_iter()
                 .nth(usize::from(rank))?;
-            if at.checked_sub(&lo)?.sign() == nacre_exact::Orient::Zero {
+            if at.checked_sub(lo)?.sign() == nacre_exact::Orient::Zero {
                 QuadRoot::Lo
             } else {
                 QuadRoot::Hi
@@ -138,11 +143,11 @@ pub(crate) fn pierce_name_from_def(
 /// along the axis or on width, so the class's relation to the axis — asked as the other readers of
 /// a section on a class ask it (`planes::class_carries_circle`, `nacre_exact::axis_relation`) — is
 /// needed only to tell those two apart, and the common road skips the relation's integer lift.
-pub(crate) fn circle_centre_rat(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn circle_centre_rat<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
-    def: &nacre_topo::CylinderRat,
-) -> Result<[nacre_exact::Rat; 3], CentreFail> {
+    def: &nacre_exact::Cylinder<N>,
+) -> Result<[N; 3], CentreFail> {
     let plane = jd
         .world_rat(wc)
         .ok_or_else(|| CentreFail::from(jd.planes[wc].world_absent_cause()))?;
@@ -150,8 +155,10 @@ pub(crate) fn circle_centre_rat(
     if let Some(p) = nacre_exact::axis_plane_meet(&plane, &def.origin(), &dir) {
         return Ok(p);
     }
-    if nacre_exact::axis_relation(&[plane[0], plane[1], plane[2]], &dir)
-        == nacre_exact::AxisRelation::Along
+    if nacre_exact::axis_relation(
+        &[plane[0].clone(), plane[1].clone(), plane[2].clone()],
+        &dir,
+    ) == nacre_exact::AxisRelation::Along
     {
         Err(CentreFail::Along)
     } else {
@@ -212,12 +219,12 @@ impl CentreFail {
 ///
 /// The self-touch verdict asks it of a face's circle — a hole or a cap disk's outer bound — along an
 /// edge's line ([`segment_meets_face`]).
-pub(crate) fn class_line_meets_cylinder(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn class_line_meets_cylinder<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     a: usize,
     b: usize,
-    def: &nacre_topo::CylinderRat,
-) -> Option<nacre_exact::quad::CylinderMeet> {
+    def: &nacre_exact::Cylinder<N>,
+) -> Option<nacre_exact::quad::CylinderMeet<N>> {
     let (ca, cb) = (jd.world_rat(a)?, jd.world_rat(b)?);
     nacre_exact::quad::plane_plane_cylinder(&ca, &cb, &def.origin(), &def.dir(), def.r2())
 }
@@ -239,13 +246,13 @@ pub(crate) fn class_line_meets_cylinder(
 /// wider rational would lift this", is **false** for a pierce point).
 /// `arrangement::split_circles` asks it of both ends of every segment and uses the answer only as
 /// a filter; the order along the segment is asked without it.
-pub(crate) fn node_coords_rat(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn node_coords_rat<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     n: NodeId,
-) -> Option<[nacre_exact::Rat; 3]> {
+) -> Option<[N; 3]> {
     match n.kind() {
         NodeKind::Pierce { .. } | NodeKind::PairPoint(_) => None,
-        NodeKind::ThreePlane(t) => nacre_exact::three_planes_rat([
+        NodeKind::ThreePlane(t) => N::meet([
             jd.world_rat(t[0])?,
             jd.world_rat(t[1])?,
             jd.world_rat(t[2])?,
@@ -255,8 +262,8 @@ pub(crate) fn node_coords_rat(
 
 /// Where a point of two cylinders' curve is, by the operation's table of them
 /// ([`Judge::pair_point`]) — `None` for a name of another kind.
-pub(crate) fn pair_point_at<'a>(
-    jd: &Judge<'a, WorkingPlane>,
+pub(crate) fn pair_point_at<'a, N: WorldNum>(
+    jd: &Judge<'a, WorkingPlane<N>>,
     n: NodeId,
 ) -> Option<&'a [nacre_exact::NumDef; 3]> {
     let NodeKind::PairPoint(p) = n.kind() else {
@@ -276,10 +283,10 @@ pub(crate) fn is_pair_point(n: NodeId) -> bool {
 }
 
 /// The ruling of the cylinder `def`, class `cyl`, that `n` is on ([`stated_coords`]).
-pub(crate) fn node_ruling(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn node_ruling<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     n: NodeId,
 ) -> Option<nacre_exact::cylinder_pair::Ruling> {
     let at = stated_coords(jd, cyl, def, n)?;
@@ -289,10 +296,10 @@ pub(crate) fn node_ruling(
 /// [`arc_span`] of the arc `lo → hi` of cylinder `cyl` at the stated point `at`, for an arc with an
 /// end on two cylinders' curve: every point by its ruling. `None` as there, or where an end is not
 /// stated.
-pub(crate) fn arc_span_stated(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn arc_span_stated<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     [lo, hi]: [NodeId; 2],
     at: &[nacre_exact::NumDef; 3],
 ) -> Option<ArcSpan> {
@@ -311,10 +318,10 @@ pub(crate) fn arc_span_stated(
 
 /// **The point a name states, whatever kind it is** — a pierce point's cylinder is `cyl`, stated as
 /// `def`. `None` where a plane of the name has no narrow world statement or the arithmetic overflows.
-pub(crate) fn stated_coords(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn stated_coords<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     n: NodeId,
 ) -> Option<[nacre_exact::NumDef; 3]> {
     match n.kind() {
@@ -327,18 +334,21 @@ pub(crate) fn stated_coords(
 }
 
 /// [`stated_coords`] of a name no single cylinder's root is in; `None` for a pierce point.
-fn stated_off_pierce(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> Option<[nacre_exact::NumDef; 3]> {
+fn stated_off_pierce<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    n: NodeId,
+) -> Option<[nacre_exact::NumDef; 3]> {
     match n.kind() {
-        NodeKind::ThreePlane(_) => Some(node_coords_rat(jd, n)?.map(nacre_exact::NumDef::from)),
+        NodeKind::ThreePlane(_) => Some(node_coords_rat(jd, n)?.map(|x| x.stated())),
         NodeKind::PairPoint(_) => pair_point_at(jd, n).cloned(),
         NodeKind::Pierce { .. } => None,
     }
 }
 
 /// [`stated_coords`], a pierce point's cylinder looked up by its name.
-pub(crate) fn stated_node(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn stated_node<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
 ) -> Option<[nacre_exact::NumDef; 3]> {
     match pierce_name(n) {
@@ -350,7 +360,10 @@ pub(crate) fn stated_node(
 /// Whether a ring's corners name a class the gate proved silent about some cylinder — the rings
 /// whose corners have no rational coordinates for the gate's own reason
 /// ([`crate::planes::WorkingCyl::is_silent`]).
-pub(crate) fn names_a_silent_class(cyls: &[crate::planes::WorkingCyl], rb: &[RingEdge]) -> bool {
+pub(crate) fn names_a_silent_class<N: WorldNum>(
+    cyls: &[crate::planes::WorkingCyl<N>],
+    rb: &[RingEdge<N>],
+) -> bool {
     rb.iter()
         .any(|e| three_plane_name(e.node).is_some_and(|t| crate::planes::silent_among(cyls, &t)))
 }
@@ -362,11 +375,11 @@ pub(crate) fn names_a_silent_class(cyls: &[crate::planes::WorkingCyl], rb: &[Rin
 /// an oblique section, whose points rise and fall along the axis as they go round.
 /// [`crate::planes::Theta::Whole`] is the whole section, whose box is `r·|e_k⊥|` about its centre on
 /// axis `k` widened by the band. `None` for a class or circle with no exact description.
-pub(crate) fn arc_box(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn arc_box<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
-    def: &nacre_topo::CylinderRat,
-    theta: crate::planes::Theta,
+    def: &nacre_exact::Cylinder<N>,
+    theta: crate::planes::Theta<N>,
 ) -> Option<crate::planes::LateralBox> {
     let band = crate::planes::trace_band(&jd.world_rat(wc)?, def)?;
     crate::planes::lateral_box(
@@ -391,19 +404,19 @@ pub(crate) fn arc_box(
 /// no rational coordinate (a `Wide` meet, a pierce whose root is irrational) gives
 /// [`crate::planes::Theta::Whole`] rather than a guess, and so do two ends that are one node — a
 /// closed edge runs the whole turn.
-pub(crate) fn rim_arc_of(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    centre: &[nacre_exact::Rat; 3],
-    axis: &[nacre_exact::Rat; 3],
+pub(crate) fn rim_arc_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    centre: &[N; 3],
+    axis: &[N; 3],
     ends: [NodeId; 2],
-) -> crate::planes::Theta {
+) -> crate::planes::Theta<N> {
     if ends[0] == ends[1] {
         return crate::planes::Theta::Whole;
     }
-    let radial = |node: NodeId| -> Option<[nacre_exact::Rat; 3]> {
+    let radial = |node: NodeId| -> Option<[N; 3]> {
         let p = node_coords_rat(jd, node).or_else(|| pierce_coords_rat(jd, cyls, node))?;
-        let v = nacre_exact::vec_sub_rat(&p, centre)?;
+        let v = nacre_exact::vec_sub(&p, centre)?;
         nacre_exact::off_axis(&v, axis)
     };
     (|| {
@@ -419,11 +432,11 @@ pub(crate) fn rim_arc_of(
 /// own ([`arc_box`] over its angle, [`rim_arc_of`] about the circle's centre on `wc`), or its
 /// whole circle's where the arc's own cannot be formed, which holds it too. `None` where neither
 /// has an exact description.
-pub(crate) fn arc_edge_box(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn arc_edge_box<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     ends: [NodeId; 2],
 ) -> Option<crate::planes::LateralBox> {
     let theta = circle_centre_rat(jd, wc, def)
@@ -446,11 +459,11 @@ pub(crate) fn arc_edge_box(
 /// Read backwards on a plate whose arc bulges past its corners' hull, the box proves a ray clear
 /// of a face it passes through;
 /// `a_pin_under_a_bulging_arc_is_inside_its_box_and_the_walk_places_it` locks the reading.
-pub(crate) fn ring_box_points_hp(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn ring_box_points_hp<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
-    rb: &[RingEdge],
+    rb: &[RingEdge<N>],
 ) -> Option<Vec<[nacre_exact::HpBounded; 3]>> {
     let prec = jd.standard.prec;
     let mut out = Vec::with_capacity(rb.len());
@@ -478,12 +491,12 @@ pub(crate) fn ring_box_points_hp(
 /// judge's interval arithmetic, and `p` is an interval too (a coordinate witness exactly, a corner
 /// on a class with no world statement as its witness triangles' meet). A comparison whose interval
 /// straddles zero proves nothing, and the answer is then `false`.
-fn outside_ring_box(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn outside_ring_box<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     p: &[nacre_exact::HpBounded; 3],
-    rb: &[RingEdge],
+    rb: &[RingEdge<N>],
 ) -> bool {
     let Some(points) = ring_box_points_hp(jd, cyls, wc, rb) else {
         return false;
@@ -505,12 +518,12 @@ fn outside_ring_box(
 /// ([`silent_name_by_box`]): its point is an interval, and an interval origin has no rational ray
 /// plane to solve an arc step against. A coordinate reads it first, as the filter before the walk
 /// ([`rational_ring_side`]).
-pub(crate) fn ring_box_says(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn ring_box_says<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     p: &[nacre_exact::HpBounded; 3],
-    rb: &[RingEdge],
+    rb: &[RingEdge<N>],
 ) -> Said {
     if outside_ring_box(jd, cyls, wc, p, rb) {
         Said::Out
@@ -522,12 +535,12 @@ pub(crate) fn ring_box_says(
 /// [`ring_box_says`] for a **name** holding a class the gate passed silent: such a name has no
 /// rational coordinates, so no coordinate witness stands behind it, and it is asked as its
 /// interval ([`node_point_hp`]).
-pub(crate) fn silent_name_by_box(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn silent_name_by_box<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     n: NodeId,
-    rb: &[RingEdge],
+    rb: &[RingEdge<N>],
 ) -> Said {
     match node_point_hp(jd, cyls, n) {
         Some(x) => ring_box_says(jd, cyls, wc, &x, rb),
@@ -541,9 +554,9 @@ pub(crate) fn silent_name_by_box(
 /// not separate, a pierce point no box states (a tangency on the interval road, a named meet that
 /// fails its exact solve), or a cylinder missing from the table. A point of two cylinders' curve is the
 /// interval of its stated coordinates.
-pub(crate) fn node_point_hp(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn node_point_hp<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
 ) -> Option<[nacre_exact::HpBounded; 3]> {
     match n.kind() {
@@ -559,8 +572,8 @@ pub(crate) fn node_point_hp(
 
 /// **What a question that could not be stated exactly is refused as**, given the classes it read —
 /// [`Said::undecided`]'s answer, named by the one rule ([`Said::reason`]).
-pub(crate) fn undecided_reason(
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn undecided_reason<N: WorldNum>(
+    cyls: &[crate::planes::WorkingCyl<N>],
     classes: &[usize],
 ) -> RejectReason {
     Said::undecided(cyls, classes).reason()
@@ -568,15 +581,14 @@ pub(crate) fn undecided_reason(
 
 /// **The sign of a rational plane `a·x + b·y + c·z + d` at an interval point** — `Some(true)` when
 /// positive, `None` when the interval straddles zero.
-pub(crate) fn plane_sign_hp(
-    plane: &[nacre_exact::Rat; 4],
+pub(crate) fn plane_sign_hp<N: WorldNum>(
+    plane: &[N; 4],
     x: &[nacre_exact::HpBounded; 3],
     prec: usize,
 ) -> Option<bool> {
-    use nacre_exact::HpBounded;
-    let normal = [0, 1, 2].map(|k| HpBounded::of_rat(plane[k], prec));
+    let normal = [0, 1, 2].map(|k| plane[k].near(prec));
     nacre_exact::dot3_hp(&normal, x, prec)
-        .add(&HpBounded::of_rat(plane[3], prec), prec)
+        .add(&plane[3].near(prec), prec)
         .sign()
 }
 
@@ -591,9 +603,9 @@ pub(crate) fn plane_sign_hp(
 /// `cfg(test)` only while the audit is its one consumer. The seam table's `Vertex` minting
 /// asks for the same pair of roads and will want it in production.
 #[cfg(test)]
-pub(crate) fn node_point_approx(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn node_point_approx<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
 ) -> Option<[f64; 3]> {
     match n.kind() {
@@ -628,10 +640,10 @@ pub(crate) fn node_point_approx(
 /// than promised — a mismatched pair would otherwise realize a real point of the *wrong* cylinder.
 /// `None` is a three-plane node, a class with no rational description, a root the meet does not
 /// have, or checked-`Rat` overflow.
-pub(crate) fn pierce_point(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn pierce_point<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     n: NodeId,
 ) -> Option<[f64; 3]> {
     let (line, s) = pierce_meet(jd, cyl, def, n)?.into_exact()?;
@@ -657,14 +669,14 @@ pub(crate) fn pierce_point(
 /// [`edge_interior_points`] abstains per edge, and the named reading of a vertex
 /// ([`named_point_in_face`]) reads that point where it has one and another road where it has not. A
 /// half-cylinder prism's cap has two corners, both pierce, both rational, and no other point.
-pub(crate) fn pierce_coords_rat(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn pierce_coords_rat<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     n: NodeId,
-) -> Option<[nacre_exact::Rat; 3]> {
+) -> Option<[N; 3]> {
     let (_, cyl, _) = pierce_name(n)?;
     let (line, s) = pierce_meet(jd, cyl, &cyls.get(cyl)?.def, n)?.into_exact()?;
-    line.point_at(s.as_rat()?)
+    line.point_at(N::quad_num(&s)?)
 }
 /// **Every rational point that names the interior of this *straight* ring edge** — the one rule,
 /// with one arm per way the two ends can be described.
@@ -702,11 +714,11 @@ pub(crate) fn pierce_coords_rat(
 /// **Every arm lands *on* the edge**, which is what lets the component road wrap these in
 /// [`Probe::Coord`]: that type's invariant is a point **on** the boundary, and an interior witness
 /// "could be separated from the boundary by another component's wall".
-pub(crate) fn edge_interior_points(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    e: &RingEdge,
-) -> impl Iterator<Item = [nacre_exact::Rat; 3]> {
+pub(crate) fn edge_interior_points<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    e: &RingEdge<N>,
+) -> impl Iterator<Item = [N; 3]> {
     [
         conjugate_midpoint(jd, cyls, e),
         pierce_ends_between(jd, cyls, e),
@@ -726,11 +738,11 @@ pub(crate) fn edge_interior_points(
 /// of the edge's interior exactly: chosen by the realized midpoint, then **verified** against each
 /// end in its own radical ([`rational_between`]). `None` for any other edge shape, or when the
 /// two solves do not parametrize one line.
-pub(crate) fn pierce_ends_between(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    e: &RingEdge,
-) -> Option<[nacre_exact::Rat; 3]> {
+pub(crate) fn pierce_ends_between<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    e: &RingEdge<N>,
+) -> Option<[N; 3]> {
     if !matches!(e.carrier, Carrier::Plane { .. }) {
         return None;
     }
@@ -741,7 +753,9 @@ pub(crate) fn pierce_ends_between(
     }
     let (la, sa) = pierce_meet(jd, ca, &cyls.get(ca)?.def, e.node)?.into_exact()?;
     let (lb, sb) = pierce_meet(jd, cb, &cyls.get(cb)?.def, e.to)?.into_exact()?;
-    if la.base() != lb.base() || la.dir() != lb.dir() {
+    if !nacre_exact::same_all(&la.base(), &lb.base())
+        || !nacre_exact::same_all(&la.dir(), &lb.dir())
+    {
         return None;
     }
     la.point_at(rational_between(&sa, &sb)?)
@@ -752,17 +766,17 @@ pub(crate) fn pierce_ends_between(
 /// each end in that end's own radical — a comparison with a rational is always formable. If the
 /// midpoint lands outside (ends closer than the realization resolves), a few bisections toward
 /// the realized interval's middle are tried; `None` when none is inside.
-fn rational_between(
-    a: &nacre_exact::quad::QuadVal,
-    b: &nacre_exact::quad::QuadVal,
-) -> Option<nacre_exact::Rat> {
+fn rational_between<N: WorldNum>(
+    a: &nacre_exact::quad::QuadVal<N>,
+    b: &nacre_exact::quad::QuadVal<N>,
+) -> Option<N> {
     use nacre_exact::{Orient, Rat, quad::QuadVal};
     let (mut lo, mut hi) = (a.to_f64_approx(), b.to_f64_approx());
     if lo > hi {
         std::mem::swap(&mut lo, &mut hi);
     }
-    let inside = |t: Rat| -> Option<bool> {
-        let q = QuadVal::from_rat(t);
+    let inside = |t: N| -> Option<bool> {
+        let q = QuadVal::plain(t);
         let da = q.checked_sub(a)?.sign();
         let db = q.checked_sub(b)?.sign();
         // strictly between: on opposite sides of the two ends
@@ -773,8 +787,8 @@ fn rational_between(
     };
     let mut mid = (lo + hi) / 2.0;
     for _ in 0..8 {
-        let t = Rat::try_from_f64(mid)?;
-        if inside(t)? {
+        let t = N::of_rat(Rat::try_from_f64(mid)?);
+        if inside(t.clone())? {
             return Some(t);
         }
         // the realization put it outside: pull toward the interval's middle
@@ -794,11 +808,11 @@ fn rational_between(
 /// **The component road one dimension up does not call this**: it already offers every corner as
 /// a [`Probe::Named`], which is exact without coordinates at all, so it takes
 /// [`edge_interior_points`] alone rather than minting a second description of a point it has.
-pub(crate) fn edge_witness_points(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    e: &RingEdge,
-) -> impl Iterator<Item = [nacre_exact::Rat; 3]> {
+pub(crate) fn edge_witness_points<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    e: &RingEdge<N>,
+) -> impl Iterator<Item = [N; 3]> {
     node_coords_rat(jd, e.node)
         .or_else(|| pierce_coords_rat(jd, cyls, e.node))
         .into_iter()
@@ -818,11 +832,11 @@ pub(crate) fn edge_witness_points(
 /// out — an edge cut short by another feature has a different node at one end, and
 /// `split_at_crossings` states that "whether a crossing is on this segment is the caller's
 /// question", which this answers by refusing to guess.
-pub(crate) fn conjugate_midpoint(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    e: &RingEdge,
-) -> Option<[nacre_exact::Rat; 3]> {
+pub(crate) fn conjugate_midpoint<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    e: &RingEdge<N>,
+) -> Option<[N; 3]> {
     use QuadRoot::{Hi, Lo};
     let (pa, ca, ra) = pierce_name(e.node)?;
     let (pb, cb, rb) = pierce_name(e.to)?;
@@ -854,7 +868,7 @@ pub(crate) fn conjugate_midpoint(
     debug_assert!(
         [pa[0], pa[1]].iter().all(|&k| {
             jd.world_rat(k)
-                .is_none_or(|c| nacre_exact::plane_side_rat(&c, &p) == nacre_exact::Orient::Zero)
+                .is_none_or(|c| nacre_exact::point_side(&c, &p) == nacre_exact::Orient::Zero)
         }),
         "a chord midpoint is on both of its planes"
     );
@@ -873,16 +887,16 @@ pub(crate) fn conjugate_midpoint(
 /// joined by a straight step. Its midpoint is the average of two rationals, exact, and strictly
 /// between the ends, so it is a point of the edge's interior — on the ring, which is what a
 /// witness for the ring has to be.
-fn rational_ends_midpoint(
-    jd: &Judge<'_, WorkingPlane>,
-    e: &RingEdge,
-) -> Option<[nacre_exact::Rat; 3]> {
+fn rational_ends_midpoint<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    e: &RingEdge<N>,
+) -> Option<[N; 3]> {
     if !matches!(e.carrier, Carrier::Plane { .. }) {
         return None;
     }
     let (a, b) = (node_coords_rat(jd, e.node)?, node_coords_rat(jd, e.to)?);
     let half = nacre_exact::Rat::new(1, 2)?;
-    let p = nacre_exact::vec_scale_rat(&nacre_exact::vec_add_rat(&a, &b)?, half)?;
+    let p = nacre_exact::vec_scale(&nacre_exact::vec_add(&a, &b)?, &N::of_rat(half))?;
     // Asserted where the fact is made: the two ends share the two planes this edge rides, so the
     // midpoint is on both of them. The same postcondition `conjugate_midpoint` states below, in the
     // vocabulary this arm's ends come in.
@@ -894,7 +908,7 @@ fn rational_ends_midpoint(
             shared.is_none_or(|ks| {
                 ks.iter().all(|&k| {
                     jd.world_rat(k).is_none_or(|c| {
-                        nacre_exact::plane_side_rat(&c, &p) == nacre_exact::Orient::Zero
+                        nacre_exact::point_side(&c, &p) == nacre_exact::Orient::Zero
                     })
                 })
             })
@@ -920,12 +934,12 @@ fn rational_ends_midpoint(
 ///
 /// A point of two cylinders' curve ([`NodeKind::PairPoint`]) is no pierce point and `None` as well:
 /// where it is, is [`pair_point_at`]'s, which a caller that can hold one asks first.
-pub(crate) fn pierce_meet(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn pierce_meet<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     n: NodeId,
-) -> Option<PiercePoint> {
+) -> Option<PiercePoint<N>> {
     let (planes, root) = match n.kind() {
         NodeKind::Pierce {
             planes,
@@ -955,27 +969,27 @@ pub(crate) fn pierce_meet(
 /// vessel holds it; a pair point's is a root of a higher degree, stated as an expression. That is why
 /// this is an enum and not a `[Rat; 3]` with a decline: the later arms are not a precision failure to be
 /// lifted, they are different numbers.
-pub(crate) enum NodePoint {
+pub(crate) enum NodePoint<N: Num = nacre_exact::Rat> {
     /// The three classes, handed to `Judge::cmp_coord` — which keeps its toleranced ladder and its
     /// escalation.
     Three([usize; 3]),
     /// The point a plane pair cuts out of a cylinder: `base + s·dir` with `s = a + b√c`.
     /// Boxed: this arm is an order of magnitude wider than a name, and a ring of names is the
     /// common case.
-    Pierce(Box<PiercePoint>),
+    Pierce(Box<PiercePoint<N>>),
     /// A point of two cylinders' curve, by its coordinates.
     Stated(Box<[nacre_exact::NumDef; 3]>),
 }
 
-impl NodePoint {
+impl<N: WorldNum> NodePoint<N> {
     /// Node `n` as a point of a question about cylinder `cyl` — `None` for a point of
     /// other cylinders or one no meet states ([`pierce_meet`]).
     pub(crate) fn on(
-        jd: &Judge<'_, WorkingPlane>,
+        jd: &Judge<'_, WorkingPlane<N>>,
         cyl: usize,
-        def: &nacre_topo::CylinderRat,
+        def: &nacre_exact::Cylinder<N>,
         n: NodeId,
-    ) -> Option<NodePoint> {
+    ) -> Option<NodePoint<N>> {
         match n.kind() {
             NodeKind::ThreePlane(t) => Some(NodePoint::Three(t)),
             NodeKind::Pierce { cyl: c, .. } if c == cyl => {
@@ -989,7 +1003,7 @@ impl NodePoint {
     }
 
     /// The point the judge reads.
-    pub(crate) fn point(&self) -> nacre_judge::cylinder::CylPoint<'_> {
+    pub(crate) fn point(&self) -> nacre_judge::cylinder::CylPoint<'_, N> {
         use nacre_judge::cylinder::CylPoint;
         match self {
             NodePoint::Three(t) => CylPoint::Three(*t),
@@ -1008,11 +1022,11 @@ impl NodePoint {
 /// The name need not carry the wall whose ruling the point is on (a station the sweep minted
 /// does). A corner the operand named (`Pierce{[cap, t], Double}`, a fillet's tangent corner) lies
 /// on that ruling too when the wall contains it, and is placed the same way: by its cap.
-pub(crate) fn section_of(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+pub(crate) fn section_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     n: NodeId,
-) -> Option<[nacre_exact::Rat; 4]> {
+) -> Option<[N; 4]> {
     let (planes, _, _) = pierce_name(n)?;
     crate::planes::section_plane(planes.iter().filter_map(|&c| jd.world_rat(c)), def)
 }
@@ -1022,10 +1036,10 @@ pub(crate) fn section_of(
 /// ([`ChartPoint::order`] — with no generator where the two sections are apart or one plane, and on
 /// the generator through `a`, [`exact_point`], where they cross or touch). `None` where a point has
 /// no section, or the order needs `a`'s generator and `a` has no exact point.
-pub(crate) fn height_order_on_generator(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn height_order_on_generator<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     k: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     a: NodeId,
     b: NodeId,
 ) -> Option<core::cmp::Ordering> {
@@ -1034,7 +1048,7 @@ pub(crate) fn height_order_on_generator(
         .any(|n| matches!(n.kind(), NodeKind::PairPoint(_)))
     {
         // The points stand on one generator, so along the axis is along it.
-        let m = def.dir().map(nacre_exact::NumDef::from);
+        let m = def.dir().map(|x| x.stated());
         let height = |n: NodeId| -> Option<nacre_exact::NumDef> {
             let p = stated_coords(jd, k, def, n)?;
             Some(p[0].mul(&m[0]).add(&p[1].mul(&m[1])).add(&p[2].mul(&m[2])))
@@ -1047,7 +1061,10 @@ pub(crate) fn height_order_on_generator(
 
 /// Whether a node is a pierce point one of whose planes has no world statement — the population
 /// the interval readings below are for, and the only one.
-pub(crate) fn names_a_nameless_plane(jd: &Judge<'_, WorkingPlane>, n: NodeId) -> bool {
+pub(crate) fn names_a_nameless_plane<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    n: NodeId,
+) -> bool {
     pierce_name(n).is_some_and(|(planes, _, _)| planes.iter().any(|&c| jd.planes[c].world.is_err()))
 }
 
@@ -1061,10 +1078,10 @@ pub(crate) fn names_a_nameless_plane(jd: &Judge<'_, WorkingPlane>, n: NodeId) ->
 /// **`lo == hi` is the closed arc** — the circle a single node cuts, its whole turn from that
 /// node back to it — and every other point of the circle is inside it: `n` is inside exactly when
 /// it is not the node, which the boxes say by being apart (`None` when they cannot prove it).
-pub(crate) fn between_on_circle_hp(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn between_on_circle_hp<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     cyl: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     lo: NodeId,
     hi: NodeId,
     n: NodeId,
@@ -1098,38 +1115,10 @@ pub(crate) fn between_on_circle_hp(
 /// the widest component fell from a median of 51 bits to **1**.
 ///
 /// **Total.** Class coefficients arrive as a canonical *integer* 4-vector ([`Judge::world_rat`] is
-/// `PlaneName::narrow()`), so the gcd is an integer one and the
-/// division is exact. A component that is somehow not an integer is returned untouched rather than
-/// guessed at — the structural argument can rot without this quietly changing an answer.
-fn primitive_normal(n: &[nacre_exact::Rat; 3]) -> [nacre_exact::Rat; 3] {
-    // `unsigned_abs` rather than `abs`: the latter panics on `i128::MIN`, and a panic is a worse
-    // answer than the wide arithmetic this exists to avoid.
-    fn gcd(a: u128, b: u128) -> u128 {
-        let (mut a, mut b) = (a, b);
-        while b != 0 {
-            let t = a % b;
-            a = b;
-            b = t;
-        }
-        a
-    }
-    let mut g = 0u128;
-    for c in n.iter() {
-        if c.denom() != 1 {
-            return *n;
-        }
-        g = gcd(g, c.numer().unsigned_abs());
-    }
-    // `g == 0` is the zero normal (no plane, and `of_normal` says so); `g == 1` is already
-    // primitive. Both leave the statement alone, and so does the one `u128` that has no `i128`
-    // (a lone `i128::MIN` component) — declining to divide is never wrong here.
-    let Ok(g) = i128::try_from(g).map(|g| g.max(1)) else {
-        return *n;
-    };
-    if g == 1 {
-        return *n;
-    }
-    core::array::from_fn(|k| nacre_exact::Rat::from_int(n[k].numer() / g))
+/// `PlaneName::narrow()`), so the gcd is an integer one and the division is exact. A number that
+/// has no smallest scale keeps the normal as it is, which changes only its width.
+fn primitive_normal<N: WorldNum>(n: &[N; 3]) -> [N; 3] {
+    N::primitive(n.clone()).unwrap_or_else(|| n.clone())
 }
 
 /// **A rational 2D chart of a plane**, for the walk over a ring with an arc or a corner that is not
@@ -1164,12 +1153,12 @@ fn primitive_normal(n: &[nacre_exact::Rat; 3]) -> [nacre_exact::Rat; 3] {
 ///
 /// ⇒ the only change that provably moves nothing is a **positive rescale** of `n`, which is what
 /// [`primitive_normal`] does.
-pub(crate) struct Chart2dRat {
-    e1: [nacre_exact::Rat; 3],
-    e2: [nacre_exact::Rat; 3],
+pub(crate) struct Chart2dRat<N: Num = nacre_exact::Rat> {
+    e1: [N; 3],
+    e2: [N; 3],
 }
 
-impl Chart2dRat {
+impl<N: WorldNum> Chart2dRat<N> {
     /// The chart of the plane with normal `n`. `None` on a zero normal, or when `e₂ = n × e₁`
     /// leaves `i128` — which after [`primitive_normal`] means the **primitive** normal is itself
     /// past ~2⁶³, not that a spurious factor rode in on it.
@@ -1179,43 +1168,39 @@ impl Chart2dRat {
     /// way, and both axes come out along the same directions — only narrower. What the corpus meets
     /// without it is width, never geometry: an axis-aligned class at an offset with a long decimal
     /// carries that offset's denominator in its normal, and `e₂` squares it.
-    pub(crate) fn of_normal(n: &[nacre_exact::Rat; 3]) -> Option<Self> {
-        let zero = nacre_exact::Rat::from_int(0);
-        let basis = |k: usize| -> [nacre_exact::Rat; 3] {
-            let mut e = [zero; 3];
-            e[k] = nacre_exact::Rat::from_int(1);
+    pub(crate) fn of_normal(n: &[N; 3]) -> Option<Self> {
+        let basis = |k: usize| -> [N; 3] {
+            let mut e = N::noughts();
+            e[k] = N::int(1);
             e
         };
         let n = &primitive_normal(n);
         let e1 = (0..3)
-            .filter_map(|k| nacre_exact::cross3_rat(&basis(k), n))
-            .find(|e| e.iter().any(|c| *c != zero))?;
-        let e2 = nacre_exact::cross3_rat(n, &e1)?;
+            .filter_map(|k| nacre_exact::cross3(&basis(k), n))
+            .find(|e| e.iter().any(|c| !c.is_nought()))?;
+        let e2 = nacre_exact::cross3(n, &e1)?;
         Some(Chart2dRat { e1, e2 })
     }
 
     /// The chart of the plane with normal `n` and `p`'s coordinates in it — `None` where either
     /// leaves `Rat` (or `n` is zero).
-    pub(crate) fn with_point(
-        n: &[nacre_exact::Rat; 3],
-        p: &[nacre_exact::Rat; 3],
-    ) -> Option<(Self, [nacre_exact::Rat; 2])> {
+    pub(crate) fn with_point(n: &[N; 3], p: &[N; 3]) -> Option<(Self, [N; 2])> {
         let chart = Self::of_normal(n)?;
         let q = chart.project(p)?;
         Some((chart, q))
     }
 
     /// A point's chart coordinates.
-    pub(crate) fn project(&self, p: &[nacre_exact::Rat; 3]) -> Option<[nacre_exact::Rat; 2]> {
+    pub(crate) fn project(&self, p: &[N; 3]) -> Option<[N; 2]> {
         Some([
-            nacre_exact::dot_rat(p, &self.e1)?,
-            nacre_exact::dot_rat(p, &self.e2)?,
+            nacre_exact::dot(p, &self.e1)?,
+            nacre_exact::dot(p, &self.e2)?,
         ])
     }
 
     /// The chart's two in-plane axes — the mixed-ring parity walks its ray along `e1` (one
     /// decision rule with this chart, not a second spelling of a basis).
-    pub(crate) fn axes(&self) -> (&[nacre_exact::Rat; 3], &[nacre_exact::Rat; 3]) {
+    pub(crate) fn axes(&self) -> (&[N; 3], &[N; 3]) {
         (&self.e1, &self.e2)
     }
 }
@@ -1235,23 +1220,22 @@ impl Chart2dRat {
 /// **`p` and the corners lie on the plane.** Off it the two projections differ (the chart's is
 /// orthogonal, this one runs along `ê_k`); every caller asks of a point on the class it reads, and
 /// a debug build checks each one.
-pub(crate) fn plane_polygon_side(
-    plane: &[nacre_exact::Rat; 4],
-    p: &[nacre_exact::Rat; 3],
-    corners: &[[nacre_exact::Rat; 3]],
+pub(crate) fn plane_polygon_side<N: WorldNum>(
+    plane: &[N; 4],
+    p: &[N; 3],
+    corners: &[[N; 3]],
 ) -> Option<nacre_geom::intersect::RingSide> {
-    let zero = nacre_exact::Rat::from_int(0);
-    let n = [plane[0], plane[1], plane[2]];
-    let k = (0..3).find(|&k| n[k] != zero)?;
+    let n = [plane[0].clone(), plane[1].clone(), plane[2].clone()];
+    let k = (0..3).find(|&k| !n[k].is_nought())?;
     debug_assert!(
         core::iter::once(p)
             .chain(corners)
-            .all(|x| nacre_exact::plane_side_rat(plane, x) == nacre_exact::Orient::Zero),
+            .all(|x| nacre_exact::point_side(plane, x) == nacre_exact::Orient::Zero),
         "a polygon is read of points on its plane"
     );
     #[cfg(test)]
     super::polygon_probe::note(&n, p, corners);
-    let drop = |x: &[nacre_exact::Rat; 3]| [x[(k + 1) % 3], x[(k + 2) % 3]];
+    let drop = |x: &[N; 3]| [x[(k + 1) % 3].clone(), x[(k + 2) % 3].clone()];
     let ring: Vec<_> = corners.iter().map(drop).collect();
-    Some(nacre_geom::intersect::point_in_ring_2d_rat(drop(p), &ring))
+    Some(nacre_geom::intersect::point_in_ring_2d(&drop(p), &ring))
 }

@@ -89,12 +89,12 @@
 use crate::arrangement::{ArcLabel, Curved, DiskLabel, Label, SegKind};
 use crate::assembly::Pinch;
 use crate::draft::LocalFace;
-use crate::planes::{LateralCrossing, PieceName, SolidSide, WorkingCyl, WorkingPlane};
+use crate::planes::{LateralCrossing, PieceName, SolidSide, WorkingCyl, WorkingPlane, WorldNum};
 use crate::tolerant::Judge;
 use crate::{BoolError, BoolKind, OrReject, RejectReason, combinatorics, reject};
 use core::cmp::Ordering;
 use nacre_exact::quad::Toward;
-use nacre_exact::{NumDef, Orient, cylinder_radial_side_stated, dot_sign_rat};
+use nacre_exact::{Num, Orient, cylinder_radial_side_stated, dot_sign};
 
 mod ask_cell;
 pub(crate) mod branches;
@@ -309,9 +309,9 @@ pub(crate) struct Chart {
 
 /// Where an event is.
 #[derive(Clone, Debug)]
-pub(crate) enum EventAt {
+pub(crate) enum EventAt<N: Num = nacre_exact::Rat> {
     /// Through a node of a section or a ruling.
-    Node(Box<combinatorics::ExactPoint>),
+    Node(Box<combinatorics::ExactPoint<N>>),
     /// A turn of a crossing, on no section and no ruling. An event and never a vertex: the curve is
     /// smooth there, and only this cylinder's θ turns back.
     Turn(nacre_exact::cylinder_pair::Ruling),
@@ -321,9 +321,13 @@ pub(crate) enum EventAt {
 /// ([`Chart::events`]).
 #[derive(Clone, Debug)]
 pub(crate) struct Event {
-    /// Which generator — what the tests re-ask a slab's order between.
+    /// A node on the generator, `None` at a turn, and which generator — what the tests re-ask a
+    /// slab's order between.
     #[cfg(test)]
-    pub(crate) at: EventAt,
+    pub(crate) at: (
+        Option<combinatorics::NodeId>,
+        nacre_exact::cylinder_pair::Ruling,
+    ),
     /// The rulings standing on it — indices into [`Chart::theta`], one name among them
     /// ([`Chart::ruling_name`]), between several pairs of lines.
     pub(crate) rulings: Vec<usize>,
@@ -351,10 +355,10 @@ type RulingName = (usize, i8);
 /// the corner boss: two different rulings of one wall carried one name and
 /// the panel join claimed the wrong sectors. The side is a fact about the *point*, so every piece
 /// of one ruling answers alike, whatever its end nodes pair it with.
-fn ruling_side_of(
-    jd: &Judge<'_, WorkingPlane>,
+fn ruling_side_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     k: usize,
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     wall: usize,
     n: combinatorics::NodeId,
 ) -> Result<i8, RejectReason> {
@@ -505,11 +509,11 @@ impl Chart {
     /// A wall's ruling's **name** — `(wall class, side)`, the key the panel join on the other side of
     /// the census builds the same way ([`ruling_side_of`]). Derived from the segment rather than
     /// stored beside it.
-    pub(crate) fn ruling_name(
+    pub(crate) fn ruling_name<N: WorldNum>(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
+        jd: &Judge<'_, WorkingPlane<N>>,
         k: usize,
-        def: &nacre_topo::CylinderRat,
+        def: &nacre_exact::Cylinder<N>,
         i: usize,
     ) -> Result<RulingName, RejectReason> {
         let t = &self.theta[i];
@@ -533,11 +537,11 @@ impl Chart {
 /// of one operand or of both: the plane classes the chart is made *of* see both operands, and so
 /// does every cell's reading ([`Chart::read_cell`] — the chamber in the arrangement's `(A, B)`
 /// order, existence per solid).
-pub(crate) fn chart_of(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[WorkingCyl],
+pub(crate) fn chart_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[WorkingCyl<N>],
     k: usize,
-    curved: &Curved,
+    curved: &Curved<N>,
 ) -> Result<Chart, BoolError> {
     let def = &cyls[k].def;
     // **The sections are the ones the arrangement traced on this cylinder** — every class with a
@@ -565,7 +569,7 @@ pub(crate) fn chart_of(
         let Some(w) = jd.world_rat(c) else {
             return Err(reject(RejectReason::WitnessNotRational));
         };
-        if nacre_exact::axis_relation(&[w[0], w[1], w[2]], &def.dir())
+        if nacre_exact::axis_relation(&[w[0].clone(), w[1].clone(), w[2].clone()], &def.dir())
             == nacre_exact::AxisRelation::Along
         {
             debug_assert!(
@@ -592,7 +596,7 @@ pub(crate) fn chart_of(
         lines: &lines,
         frame: nacre_exact::cylinder_pair::Frame::new(def),
     };
-    let height = |a: usize, b: usize, at: &branches::Generator| {
+    let height = |a: usize, b: usize, at: &branches::Generator<N>| {
         heights.order(a, b, at, Toward::At).or_reject()
     };
     let line_of = |n: combinatorics::NodeId| line_at(jd, (cyls, k), &lines, n);
@@ -654,12 +658,12 @@ pub(crate) fn chart_of(
 }
 
 /// The generator a ruling between two nodes stands on.
-fn generator(
-    jd: &Judge<'_, WorkingPlane>,
-    cyl: &WorkingCyl,
+fn generator<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyl: &WorkingCyl<N>,
     k: usize,
     ends: [combinatorics::NodeId; 2],
-) -> Result<branches::Generator, BoolError> {
+) -> Result<branches::Generator<N>, BoolError> {
     let at = match ends
         .iter()
         .find(|&&n| combinatorics::pierce_name(n).is_some())
@@ -687,9 +691,9 @@ fn generator(
 /// A point of two or more cylinders is on the section of a class with something there, or on the leg
 /// of a stretch that ends at it. With neither, two side faces touch in the middle of the ruling, where
 /// no line of the chart is: `CylinderPairContact`.
-fn line_at(
-    jd: &Judge<'_, WorkingPlane>,
-    (cylinders, k): (&[WorkingCyl], usize),
+fn line_at<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    (cylinders, k): (&[WorkingCyl<N>], usize),
     lines: &[Line],
     n: combinatorics::NodeId,
 ) -> Result<usize, BoolError> {
@@ -758,13 +762,13 @@ fn line_at(
 /// (`CoincidentNodes`) where they are not one name twice. A rim's nodes stand at distinct events in the rim's own order — two at
 /// one event are that point again.
 #[allow(clippy::too_many_lines)]
-fn events_of(
-    jd: &Judge<'_, WorkingPlane>,
+fn events_of<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     k: usize,
     theta: Vec<ThetaSeg>,
-    curved: &Curved,
+    curved: &Curved<N>,
     sections: &[usize],
-    heights: &branches::Heights<'_, '_>,
+    heights: &branches::Heights<'_, '_, N>,
 ) -> Result<Chart, BoolError> {
     let stages = || reject(RejectReason::CylinderStagesDisagree);
     let (cyl, lines, frame) = (heights.cyl, heights.lines, &heights.frame);
@@ -808,7 +812,7 @@ fn events_of(
         (0..nodes.len()).partition(|&i| pierced(&&nodes[i]));
     let named: Vec<combinatorics::NodeId> = of_planes.iter().map(|&i| nodes[i]).collect();
     let groups = combinatorics::theta_groups(jd, k, def, &named).map_err(|e| reject(e.reason()))?;
-    let mut at: Vec<(branches::Generator, Vec<usize>)> = groups
+    let mut at: Vec<(branches::Generator<N>, Vec<usize>)> = groups
         .iter()
         .map(|g| {
             let exact = combinatorics::exact_point(jd, k, def, named[g[0]]).or_reject()?;
@@ -935,7 +939,10 @@ fn events_of(
         rulings_at.push(g.ruling(frame).clone());
         events.push(Event {
             #[cfg(test)]
-            at: g.at.clone().expect("an event stands somewhere"),
+            at: (
+                at[e].1.first().map(|&i| nodes[i]),
+                rulings_at[rulings_at.len() - 1].clone(),
+            ),
             rulings,
             height: h,
         });
@@ -993,16 +1000,16 @@ fn events_of(
 ///
 /// The piece kept for the station is the one of the **smallest** class among those folded, so the
 /// station's name ([`Chart::ruling_name`]) does not depend on the order the pieces arrive in.
-fn stations_of_lines(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[WorkingCyl],
+fn stations_of_lines<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[WorkingCyl<N>],
     k: usize,
     theta: Vec<ThetaSeg<WallRuling>>,
-    height: &impl Fn(usize, usize, &branches::Generator) -> Result<Ordering, BoolError>,
+    height: &impl Fn(usize, usize, &branches::Generator<N>) -> Result<Ordering, BoolError>,
 ) -> Result<Vec<ThetaSeg<WallRuling>>, BoolError> {
     let undecided = || reject(RejectReason::WitnessNotRational);
     let cyl = &cyls[k];
-    let records: Vec<&crate::planes::SharedRuling> = cyl
+    let records: Vec<&crate::planes::SharedRuling<N>> = cyl
         .shared
         .iter()
         .filter(|sr| sr.stated_by.len() == 2)
@@ -1053,7 +1060,7 @@ fn stations_of_lines(
         }
         // Every partner of this piece's line, with its own side of it and a record to read the
         // line's direction off.
-        let mut partners: Vec<(usize, i8, &crate::planes::SharedRuling)> = Vec::new();
+        let mut partners: Vec<(usize, i8, &crate::planes::SharedRuling<N>)> = Vec::new();
         for (r, &sr) in records.iter().enumerate() {
             let other = match sr.line {
                 (a, b) if a == wall => b,
@@ -1181,9 +1188,9 @@ fn stations_of_lines(
 }
 
 /// A gate's record of a line with a tangent class, and that record's halves ([`tangent_records`]).
-type TangentRecord<'c> = (
-    &'c crate::planes::SharedRuling,
-    &'c [[Vec<[nacre_exact::QuadVal; 2]>; 2]],
+type TangentRecord<'c, N = nacre_exact::Rat> = (
+    &'c crate::planes::SharedRuling<N>,
+    &'c [[Vec<[nacre_exact::QuadVal<N>; 2]>; 2]],
 );
 
 /// **[`Station::tangent`] of the piece between the nodes `end`** — read off the gate's records of
@@ -1192,11 +1199,11 @@ type TangentRecord<'c> = (
 /// on each side of the line, does **some one solid's** wall have a face over the whole piece and
 /// none on the other side ([`spokes`]). A face side over part of the piece is the stages
 /// disagreeing — the piece ends at every vertex on its line, and a face's end on the line is one.
-fn tangent_ends(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[WorkingCyl],
+fn tangent_ends<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[WorkingCyl<N>],
     k: usize,
-    records: &[TangentRecord<'_>],
+    records: &[TangentRecord<'_, N>],
     end: [combinatorics::NodeId; 2],
 ) -> Result<[bool; 2], BoolError> {
     let cyl = &cyls[k];
@@ -1222,13 +1229,13 @@ fn tangent_ends(
 /// walls take them from here: the wall faces ending on the line ([`tangent_ends`]) and the tangent
 /// rulings folded into the station ([`Station::tangent_rulings`]). Each comes with its
 /// [`crate::planes::SharedRuling::tangent_halves`], which a tangent class's record always has.
-fn tangent_records<'c>(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &'c [WorkingCyl],
+fn tangent_records<'c, N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &'c [WorkingCyl<N>],
     k: usize,
     wall: usize,
     side: i8,
-) -> Result<Vec<TangentRecord<'c>>, BoolError> {
+) -> Result<Vec<TangentRecord<'c, N>>, BoolError> {
     let mut out = Vec::new();
     for sr in &cyls[k].shared {
         let Some(halves) = &sr.tangent_halves else {
@@ -1255,10 +1262,10 @@ fn tangent_records<'c>(
 /// while one solid ending on `+τ` and the other on `−τ` are two spokes — a union of the two would
 /// read them as one face running through. A face side over part of the piece is the stages
 /// disagreeing (`CylinderStagesDisagree`); `WitnessNotRational` where an end could not be compared.
-fn spokes(
-    halves: &[[Vec<[nacre_exact::QuadVal; 2]>; 2]],
-    lo: &crate::planes::AxisParam,
-    hi: &crate::planes::AxisParam,
+fn spokes<N: WorldNum>(
+    halves: &[[Vec<[nacre_exact::QuadVal<N>; 2]>; 2]],
+    lo: &crate::planes::AxisParam<N>,
+    hi: &crate::planes::AxisParam<N>,
 ) -> Result<[bool; 2], BoolError> {
     let undecided = || reject(RejectReason::WitnessNotRational);
     let mut out = [false; 2];
@@ -1266,7 +1273,7 @@ fn spokes(
         let mut covered = [false; 2];
         for (on, pieces) in covered.iter_mut().zip(solid) {
             for p in pieces {
-                let p = p.map(crate::planes::AxisParam::from);
+                let p = p.clone().map(crate::planes::AxisParam::from);
                 let starts_by = p[0].cmp_value(lo).ok_or_else(undecided)? != Ordering::Greater;
                 let ends_after = p[1].cmp_value(hi).ok_or_else(undecided)? != Ordering::Less;
                 let apart = p[1].cmp_value(lo).ok_or_else(undecided)? != Ordering::Greater

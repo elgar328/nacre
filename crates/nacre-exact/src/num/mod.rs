@@ -488,34 +488,41 @@ impl NumDef {
 /// surface, positive outside. It is the sign of `|w|²|m|² − (w·m)² − r²|m|²` for `w = p − origin`
 /// and the axis `m`, exactly.
 #[doc(hidden)]
-pub fn cylinder_radial_side(
+pub fn cylinder_radial_side<N: crate::Num>(
     p: &[NumDef; 3],
-    origin: &[Rat; 3],
-    dir: &[Rat; 3],
-    r2: &BigRat,
+    origin: &[N; 3],
+    dir: &[N; 3],
+    r2: &N::Square,
 ) -> Orient {
     crate::quad::cylinder_radial_side(
         p,
-        &origin.map(NumDef::from),
-        &dir.map(NumDef::from),
-        &NumDef::rat(r2.clone()),
+        &origin.each_ref().map(N::stated),
+        &dir.each_ref().map(N::stated),
+        &crate::scalar::Field::stated(r2),
     )
 }
 
 /// **Which side of a plane a stated point is on**: the sign of `n·p + d` for `plane = [n, d]`,
 /// exactly — [`crate::quad::plane_side`] for a point whose coordinates are [`NumDef`]s.
 #[doc(hidden)]
-pub fn plane_side(plane: &[Rat; 4], p: &[NumDef; 3]) -> Orient {
-    crate::scalar::point_side(&plane.map(NumDef::from), p)
+pub fn plane_side<N: crate::Num>(plane: &[N; 4], p: &[NumDef; 3]) -> Orient {
+    crate::scalar::point_side(&plane.each_ref().map(N::stated), p)
 }
 
 /// **Which of `wall`'s rulings of a cylinder a stated point is on**: the sign of
 /// `(m × n)·(p − o)` — [`crate::quad::ruling_side_signed`] for a point whose coordinates are
 /// [`NumDef`]s.
 #[doc(hidden)]
-pub fn ruling_side(wall: &[Rat; 4], c: &crate::CylinderRat, p: &[NumDef; 3]) -> Orient {
-    let [n0, n1, n2, _] = wall.map(NumDef::from);
-    let (m, o) = (c.dir().map(NumDef::from), c.origin().map(NumDef::from));
+pub fn ruling_side<N: crate::Num>(
+    wall: &[N; 4],
+    c: &crate::Cylinder<N>,
+    p: &[NumDef; 3],
+) -> Orient {
+    let [n0, n1, n2, _] = wall.each_ref().map(N::stated);
+    let (m, o) = (
+        c.dir().each_ref().map(N::stated),
+        c.origin().each_ref().map(N::stated),
+    );
     let w = core::array::from_fn(|k| p[k].sub(&o[k]));
     crate::scalar::turn_sign(&m, &[n0, n1, n2], &w)
 }

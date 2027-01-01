@@ -210,7 +210,7 @@ fn gate(
         let mut m = Model::new();
         let (a, b) = build(&mut m);
         let (x, y) = if swap { (b, a) } else { (a, b) };
-        let got = plane_index_setup(&m, x, y)
+        let got = plane_index_setup::<nacre_exact::Rat>(&m, x, y)
             .map(|setup| {
                 setup
                     .cyls

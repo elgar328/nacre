@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// Dense plane ids for a face table: `(geom, plane_ix)` where `plane_ix[face]` indexes `geom`.
 ///
 /// **The numbering is monotone in `canon`.** Roots are ranked in increasing order, so
@@ -7,10 +8,10 @@ use super::*;
 /// depend on that (the two candidates — `loop_winding`'s lex-min node and `crossings`' pre-dedup
 /// sort — are by coordinate and by set, respectively), but the audit cannot be proved exhaustive
 /// over ~175 sites, so the numbering removes the question instead of answering it.
-pub(crate) fn dense_planes(
-    planes: &[FaceRow],
+pub(crate) fn dense_planes<N: WorldNum>(
+    planes: &[FaceRow<N>],
     canon: &[usize],
-) -> (Vec<WorkingPlane>, Vec<ClassIx>, Vec<Handle<Surface>>) {
+) -> (Vec<WorkingPlane<N>>, Vec<ClassIx>, Vec<Handle<Surface>>) {
     // Both kinds densify from the union-find roots: plane classes in root order, cylinder
     // classes by first-seen root — the order their handles were first seen in, since a class's
     // root is its lowest row.
@@ -84,7 +85,7 @@ pub(crate) fn dense_planes(
 /// **Every lateral row read in its class's statement** — a row whose class root is another row
 /// (another handle stating the same surface) is restated in the root's statement
 /// ([`CylFaceInfo::restated_in`]); a class on one handle is left as it was collected.
-pub(crate) fn restate_in_classes(planes: &mut [FaceRow], canon: &[usize]) {
+pub(crate) fn restate_in_classes<N: WorldNum>(planes: &mut [FaceRow<N>], canon: &[usize]) {
     for i in 0..planes.len() {
         let root = canon[i];
         if root == i {
@@ -117,7 +118,6 @@ pub(crate) fn restate_in_classes(planes: &mut [FaceRow], canon: &[usize]) {
 /// zero-area (collinear) test on the vertices' rotation definitions.
 #[cfg(test)]
 pub(crate) fn pt3_base_collinear(a: &WitnessPoint, b: &WitnessPoint, c: &WitnessPoint) -> bool {
-    use nacre_exact::Rat;
     let (a, b, c) = (&a.base, &b.base, &c.base);
     let proj_zero = |i: usize, j: usize| -> Option<bool> {
         let det = b[i]
@@ -127,7 +127,7 @@ pub(crate) fn pt3_base_collinear(a: &WitnessPoint, b: &WitnessPoint, c: &Witness
                 b[j].checked_sub(a[j])?
                     .checked_mul(c[i].checked_sub(a[i])?)?,
             )?;
-        Some(det == Rat::from_int(0))
+        Some(det.is_nought())
     };
     matches!(
         (proj_zero(1, 2), proj_zero(2, 0), proj_zero(0, 1)),
@@ -224,7 +224,7 @@ pub(crate) fn uf_find(parent: &mut [usize], x: usize) -> usize {
 /// ([`nacre_exact::CylinderRat::same_surface`] on the rows' own world statements) — the origin's
 /// place on the axis, the axis's sign and length and the seam are the statement's, not the
 /// surface's. A row with no world statement classes with its own handle alone.
-pub(crate) fn plane_classes(jd: &Judge<'_, FaceRow>) -> Vec<usize> {
+pub(crate) fn plane_classes<N: WorldNum>(jd: &Judge<'_, FaceRow<N>>) -> Vec<usize> {
     let planes = jd.planes;
     let n = planes.len();
     let mut parent: Vec<usize> = (0..n).collect();
@@ -265,7 +265,7 @@ pub(crate) fn plane_classes(jd: &Judge<'_, FaceRow>) -> Vec<usize> {
 
     // Cylinders: the same two steps. A plane and a cylinder never share a handle, so one map
     // serves both kinds; the pairs asked are cylinder against cylinder.
-    let mut cyl_reps: Vec<(usize, &nacre_topo::CylinderRat)> = Vec::new();
+    let mut cyl_reps: Vec<(usize, &nacre_exact::Cylinder<N>)> = Vec::new();
     for (i, row) in planes.iter().enumerate() {
         let FaceRow::Cylinder(cf) = row else { continue };
         match rep.get(&cf.surf) {

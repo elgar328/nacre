@@ -2,8 +2,8 @@
 //! their construction. Everything the boolean engine and its combinatorial queries build on.
 
 use crate::{BoolError, OrReject, RejectReason, reject};
-use nacre_exact::Mag;
 use nacre_exact::cylinder_pair::PairCurve;
+use nacre_exact::{Mag, Num};
 use nacre_geom::Plane;
 use nacre_judge::predicate::Judge;
 use nacre_judge::{ProofStandard, WitnessPoint};
@@ -20,6 +20,7 @@ mod incidence;
 mod pair_reading;
 mod standard;
 mod table;
+mod world;
 
 pub(crate) use corners::*;
 pub(crate) use cyl_gate::*;
@@ -29,6 +30,7 @@ pub(crate) use incidence::*;
 pub(crate) use pair_reading::*;
 pub(crate) use standard::*;
 pub(crate) use table::*;
+pub(crate) use world::*;
 
 /// **The operands' vertex caches as a paid realization holds them** — for one operation, the
 /// `Ceiling` vertices (the cheap road stopped: a history past its cost cap, or two rungs that did
@@ -87,18 +89,18 @@ impl PaidVertices {
 /// would put an allocation and a pointer chase on the common row to shrink the rare one.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone)]
-pub(crate) enum FaceRow {
-    Plane(FaceInfo),
-    Cylinder(CylFaceInfo),
+pub(crate) enum FaceRow<N: Num = nacre_exact::Rat> {
+    Plane(FaceInfo<N>),
+    Cylinder(CylFaceInfo<N>),
 }
 
-impl FaceRow {
+impl<N: Num> FaceRow<N> {
     /// The plane data of this row. **Panics on a cylinder row** — every caller sits behind the
     /// population gate or a kind filter (`loop_triples`/`trace_one` skip cylinder rows), so a
     /// cylinder here is an upstream filter bug, and a loud panic beats a silently wrong plane.
     #[inline]
     #[track_caller]
-    pub(crate) fn plane(&self) -> &FaceInfo {
+    pub(crate) fn plane(&self) -> &FaceInfo<N> {
         match self {
             FaceRow::Plane(p) => p,
             FaceRow::Cylinder(c) => panic!(
@@ -133,7 +135,7 @@ impl FaceRow {
 /// are constant-normal vocabulary — a dummy would be the type lying). The class index lives in
 /// the class numbering (`ClassIx::Cyl`); the row carries its class's statement beside its own.
 #[derive(Clone, Debug)]
-pub(crate) struct CylFaceInfo {
+pub(crate) struct CylFaceInfo<N: Num = nacre_exact::Rat> {
     pub(crate) surf: Handle<Surface>,
     /// See [`FaceInfo::face`].
     pub(crate) face: Option<Handle<nacre_topo::Face>>,
@@ -149,7 +151,7 @@ pub(crate) struct CylFaceInfo {
     /// what it read about the class's axis ([`RimArc::about`]). `None` when the truth is written
     /// in a frame its chain's fold does not carry out exactly (a turn off the quarters, a circle
     /// off a frame's origin along an irrational axis length, or overflow).
-    pub(crate) stated: Option<nacre_topo::CylinderRat>,
+    pub(crate) stated: Option<nacre_exact::Cylinder<N>>,
     /// **The class's statement of this row's surface, in the world** — the class representative's,
     /// which is `stated` unless another handle states the same surface on a lower row
     /// ([`CylFaceInfo::restated_in`]). Every reading below it is in this statement, and so is every
@@ -157,7 +159,7 @@ pub(crate) struct CylFaceInfo {
     /// never the `Model`) asks ⊥-ness and axis parameters of it. `None` where `stated` is;
     /// consumers decline by their own names, and the population gate refuses such a boolean before
     /// the arrangement runs.
-    pub(crate) def: Option<nacre_topo::CylinderRat>,
+    pub(crate) def: Option<nacre_exact::Cylinder<N>>,
     /// This lateral **face**'s range in the axis parameter `t` (of the raw `def.dir()`) **where every
     /// boundary section is a circle** — the least and greatest height of its rims, `t = −(n·o + d)/(n·m)`
     /// per cap plane (`cyl_geom::lateral_t_range`). `None` when a cap has no narrow rational name, the
@@ -174,15 +176,15 @@ pub(crate) struct CylFaceInfo {
     ///
     /// It is read from the ⊥ carriers' stations, not from "the face's two whole rims": a panel
     /// or a chain rim has no such pair.
-    pub(crate) stretch: Option<[nacre_exact::Rat; 2]>,
+    pub(crate) stretch: Option<[N; 2]>,
     /// The face's [`Footprint`] on its own chart: how far it reaches along the axis — the hull of the
     /// bands its boundary sections sweep (`cyl_geom::lateral_axial_reach`), [`CylFaceInfo::stretch`]
     /// where every section is a circle — and its angular extent. The population gate's rectangle
     /// reads it (`lateral_spans`): a wider rectangle only refuses more.
-    pub(crate) footprint: Footprint,
+    pub(crate) footprint: Footprint<N>,
 }
 
-impl CylFaceInfo {
+impl<N: WorldNum> CylFaceInfo<N> {
     /// **This row's readings moved into `class`'s statement of its surface** — the same surface
     /// (`stated.same_surface(class)`), so the two axes are one line: `m_own = λ·m_class` and
     /// `o_own − o_class = μ·m_class`, and a point at the own parameter `t` stands at the class
@@ -191,29 +193,29 @@ impl CylFaceInfo {
     /// class's axis ([`RimArc::about`]), and `def` becomes `class`. Arithmetic that runs out
     /// leaves a reading unstated (`None`, the whole circle is never narrower), as a face whose
     /// reading could not be made has it.
-    pub(crate) fn restated_in(&mut self, class: &nacre_topo::CylinderRat) {
-        use nacre_exact::dot_rat;
+    pub(crate) fn restated_in(&mut self, class: &nacre_exact::Cylinder<N>) {
+        use nacre_exact::dot;
         let Some(own) = self.stated.clone() else {
             return;
         };
         let (m, mc) = (own.dir(), class.dir());
         let map = (|| {
-            let mm = dot_rat(&mc, &mc)?;
-            let inv = nacre_exact::Rat::new(mm.denom(), mm.numer())?;
-            let lambda = dot_rat(&m, &mc)?.checked_mul(inv)?;
+            let mm = dot(&mc, &mc)?;
+            let inv = mm.recip()?;
+            let lambda = dot(&m, &mc)?.checked_mul(&inv)?;
             let (o, oc) = (own.origin(), class.origin());
-            let w = nacre_exact::vec_sub_rat(&o, &oc)?;
-            Some((lambda, dot_rat(&w, &mc)?.checked_mul(inv)?))
+            let w = nacre_exact::vec_sub(&o, &oc)?;
+            Some((lambda, dot(&w, &mc)?.checked_mul(&inv)?))
         })();
-        let moved = |range: Option<[nacre_exact::Rat; 2]>| {
-            let ([lo, hi], (lambda, mu)) = (range?, map?);
-            let at = |t: nacre_exact::Rat| lambda.checked_mul(t)?.checked_add(mu);
+        let moved = |range: Option<[N; 2]>| {
+            let ([lo, hi], (lambda, mu)) = (range?, map.as_ref()?);
+            let at = |t: N| lambda.checked_mul(&t)?.checked_add(mu);
             let (a, b) = (at(lo)?, at(hi)?);
-            Some(if a <= b { [a, b] } else { [b, a] })
+            Some(if a.order(&b).is_le() { [a, b] } else { [b, a] })
         };
-        self.stretch = moved(self.stretch);
-        self.footprint.span = moved(self.footprint.span);
-        if let Theta::Arc(arc) = self.footprint.theta {
+        self.stretch = moved(self.stretch.clone());
+        self.footprint.span = moved(self.footprint.span.clone());
+        if let Theta::Arc(arc) = self.footprint.theta.clone() {
             self.footprint.theta = Theta::Arc(arc.about(&m, &mc));
         }
         self.def = Some(class.clone());
@@ -230,39 +232,35 @@ impl CylFaceInfo {
 /// wider and so still sound. Where a tangency row can read the face's own stretches of the line
 /// (`cyl_geom::lateral_sides_on_ruling`), it prefers them to the angle.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct Footprint {
+pub(crate) struct Footprint<N: Num = nacre_exact::Rat> {
     /// The axis-parameter extent — [`CylFaceInfo::footprint`]'s doc says how it is read.
-    pub(crate) span: Option<[nacre_exact::Rat; 2]>,
+    pub(crate) span: Option<[N; 2]>,
     /// The angular extent ([`Theta`]).
-    pub(crate) theta: Theta,
+    pub(crate) theta: Theta<N>,
 }
 
 /// **A piece's angular extent about its cylinder's axis.** Every variant is a set of radial
 /// directions — the whole turn, an arc, one direction — so a reach or a clearance asked of a piece
 /// reads one value whatever the piece is.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) enum Theta {
+pub(crate) enum Theta<N: Num = nacre_exact::Rat> {
     /// The whole circle, or an extent this road could not state (an irrational corner, rims that
     /// do not chain into one arc) — read as the whole circle, which is conservative.
     Whole,
     /// The arc the face's rims trace ([`lateral_theta_extent`]), or one arc of a loop.
-    Arc(RimArc),
+    Arc(RimArc<N>),
     /// **One direction**: the radial vector, of the cylinder's radius, of a line along the axis
     /// that lies on the cylinder — a ruling. An arc with one end.
-    At([nacre_exact::Rat; 3]),
+    At([N; 3]),
 }
 
-impl Theta {
+impl<N: WorldNum> Theta<N> {
     /// **The angle of the line along the axis through `p`**, a point on the cylinder `(o, m)` —
     /// `p − o` off the axis ([`nacre_exact::off_axis`]). A «not apart» answer leans on its
     /// length being the radius, so `p` is on the cylinder; an «apart» proof holds for any `p`, the
     /// line's own reach along it being exact. `None` is `Rat` overflow.
-    pub(crate) fn at_line(
-        p: &[nacre_exact::Rat; 3],
-        o: &[nacre_exact::Rat; 3],
-        m: &[nacre_exact::Rat; 3],
-    ) -> Option<Self> {
-        let w = nacre_exact::vec_sub_rat(p, o)?;
+    pub(crate) fn at_line(p: &[N; 3], o: &[N; 3], m: &[N; 3]) -> Option<Self> {
+        let w = nacre_exact::vec_sub(p, o)?;
         Some(Self::At(nacre_exact::off_axis(&w, m)?))
     }
 }
@@ -275,22 +273,22 @@ impl Theta {
 /// direction's norm is (`inv_sqrt_rat`), a pierce corner when its root is
 /// ([`nacre_exact::quad::QuadVal::as_rat`]).
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct RimArc {
-    pub(crate) from: [nacre_exact::Rat; 3],
-    pub(crate) to: [nacre_exact::Rat; 3],
+pub(crate) struct RimArc<N: Num = nacre_exact::Rat> {
+    pub(crate) from: [N; 3],
+    pub(crate) to: [N; 3],
 }
 
-impl RimArc {
+impl<N: WorldNum> RimArc<N> {
+    fn same(&self, o: &Self) -> bool {
+        nacre_exact::same_all(&self.from, &o.from) && nacre_exact::same_all(&self.to, &o.to)
+    }
+
     /// **This arc — counter-clockwise about `own` — as the arc counter-clockwise about `other`**, a
     /// direction parallel to `own`: the same set of radial directions, its ends exchanged where the
     /// two point opposite ways. An arc is stated about the axis of the cylinder whose rim it is, and
     /// two statements of parallel axes may write them opposite ways; a reader that lays an arc in
     /// another statement's frame reads it through this.
-    pub(crate) fn about(
-        self,
-        own: &[nacre_exact::Rat; 3],
-        other: &[nacre_exact::Rat; 3],
-    ) -> RimArc {
+    pub(crate) fn about(self, own: &[N; 3], other: &[N; 3]) -> RimArc<N> {
         if axes_oppose(own, other) {
             RimArc {
                 from: self.to,
@@ -304,21 +302,21 @@ impl RimArc {
 
 /// **Are two parallel axis directions written opposite ways?** — then «counter-clockwise about the
 /// axis» in the one is clockwise in the other.
-pub(crate) fn axes_oppose(a: &[nacre_exact::Rat; 3], b: &[nacre_exact::Rat; 3]) -> bool {
-    nacre_exact::dot_sign_rat(a, b) == nacre_exact::Orient::Negative
+pub(crate) fn axes_oppose<N: WorldNum>(a: &[N; 3], b: &[N; 3]) -> bool {
+    nacre_exact::dot_sign(a, b) == nacre_exact::Orient::Negative
 }
 
 /// The sign of `(u × x)·m` ([`nacre_exact::turn_sign_rat`]) with the second direction `x` carrying one radical: `(u × x)·m = x·(m × u)` is
 /// linear in `x`, so it is one [`nacre_exact::quad::QuadVal`] and its sign is exact.
-fn turn_sign(
-    u: &[nacre_exact::Rat; 3],
-    x: &[nacre_exact::quad::QuadVal; 3],
-    m: &[nacre_exact::Rat; 3],
+fn turn_sign<N: WorldNum>(
+    u: &[N; 3],
+    x: &[nacre_exact::quad::QuadVal<N>; 3],
+    m: &[N; 3],
 ) -> Option<nacre_exact::Orient> {
-    let mu = nacre_exact::cross3_rat(m, u)?;
-    let mut acc = nacre_exact::quad::QuadVal::from_rat(nacre_exact::Rat::from_int(0));
+    let mu = nacre_exact::cross3(m, u)?;
+    let mut acc = nacre_exact::quad::QuadVal::plain(N::int(0));
     for k in 0..3 {
-        acc = acc.checked_add(&x[k].checked_mul_rat(mu[k])?)?;
+        acc = acc.checked_add(&x[k].scaled(&mu[k])?)?;
     }
     Some(acc.sign())
 }
@@ -328,13 +326,13 @@ fn turn_sign(
 /// than a half turn; an arc of more than a half turn is the complement of the shorter way round —
 /// the same three-way reading `nacre_geom::mixed`'s arc containment makes in 2D. `x` may carry one
 /// radical (a root of the arc's circle on a line): every question here is linear in it.
-fn arc_contains(
-    arc: &RimArc,
-    x: &[nacre_exact::quad::QuadVal; 3],
-    m: &[nacre_exact::Rat; 3],
+fn arc_contains<N: WorldNum>(
+    arc: &RimArc<N>,
+    x: &[nacre_exact::quad::QuadVal<N>; 3],
+    m: &[N; 3],
 ) -> Option<bool> {
     use nacre_exact::Orient;
-    let ft = nacre_exact::turn_sign_rat(&arc.from, &arc.to, m);
+    let ft = nacre_exact::turn_sign(&arc.from, &arc.to, m);
     // `(from × x)·m` and `(x × to)·m = −(to × x)·m`.
     let fx = turn_sign(&arc.from, x, m)?;
     let tx = turn_sign(&arc.to, x, m)?;
@@ -342,7 +340,7 @@ fn arc_contains(
         fx != Orient::Negative && tx != Orient::Positive
     } else if ft == Orient::Negative {
         !(tx == Orient::Positive && fx == Orient::Negative)
-    } else if nacre_exact::dot_sign_rat(&arc.from, &arc.to) == Orient::Positive {
+    } else if nacre_exact::dot_sign(&arc.from, &arc.to) == Orient::Positive {
         true // `from` and `to` point the same way: the whole circle
     } else {
         fx != Orient::Negative // exactly a half turn
@@ -350,8 +348,8 @@ fn arc_contains(
 }
 
 /// A rational direction as [`arc_contains`] reads it.
-fn rat_dir(x: &[nacre_exact::Rat; 3]) -> [nacre_exact::quad::QuadVal; 3] {
-    x.map(nacre_exact::quad::QuadVal::from_rat)
+fn rat_dir<N: WorldNum>(x: &[N; 3]) -> [nacre_exact::quad::QuadVal<N>; 3] {
+    x.clone().map(nacre_exact::quad::QuadVal::plain)
 }
 
 /// **A plane's statement in the world: its canonical name there, and which way that name faces.**
@@ -361,13 +359,13 @@ fn rat_dir(x: &[nacre_exact::Rat; 3]) -> [nacre_exact::quad::QuadVal; 3] {
 /// ([`nacre_topo::Model::world_plane_name_sense`]). One value, so a row cannot hold a world name
 /// without its sense — a reader that needs a direction asks this, never the plane cache.
 #[derive(Clone, Debug)]
-pub(crate) struct WorldName {
-    pub(crate) name: nacre_exact::PlaneName,
+pub(crate) struct WorldName<N: Num = nacre_exact::Rat> {
+    pub(crate) name: N::Name,
     /// `Forward` when `name`'s normal points the way the plane faces (its truth's `sense`).
     pub(crate) sense: nacre_topo::Orientation,
 }
 
-impl WorldName {
+impl<N: WorldNum> WorldName<N> {
     /// The surface's world statement, or why it has none (the door's own cause,
     /// [`nacre_topo::Model::world_plane_name`]).
     ///
@@ -378,12 +376,8 @@ impl WorldName {
     pub(crate) fn of(
         model: &Model,
         surf: Handle<Surface>,
-    ) -> Result<WorldName, nacre_topo::WorldFail> {
-        let name = model.world_plane_name(surf)?;
-        let sense = model
-            .world_plane_name_sense(surf)
-            .expect("a plane with a world name faces some way in the world");
-        Ok(WorldName { name, sense })
+    ) -> Result<WorldName<N>, nacre_topo::WorldFail> {
+        N::world_plane(model, surf)
     }
 }
 
@@ -396,7 +390,7 @@ impl WorldName {
 /// (`collect_planes`), and `validate`'s `FaceMisoriented` holds the loop's winding to the same
 /// statement at every op.
 #[derive(Clone)]
-pub(crate) struct FaceInfo {
+pub(crate) struct FaceInfo<N: Num = nacre_exact::Rat> {
     pub(crate) surf: Handle<Surface>,
     /// The face this plane came from. Distinguishes two coplanar faces that share one `Surface` (a
     /// Cut splits one face into disjoint pieces reusing its surface), which `surf` alone collapses.
@@ -438,7 +432,7 @@ pub(crate) struct FaceInfo {
     /// it), so a reader that refuses for its absence refuses by its cause. The class table reads its narrow projection ([`Judge::world_rat`](crate::tolerant::Judge::world_rat)); `base_rat` above
     /// answers the *other* question (the description in the frame the provenance names, which is
     /// what the shared-motion shortcuts cancel).
-    pub(crate) world: Result<WorldName, nacre_topo::WorldFail>,
+    pub(crate) world: Result<WorldName<N>, nacre_topo::WorldFail>,
     /// The surface's full canonical name (`Model::surface_name`), **any width** — what
     /// [`WorkingPlane::name_ints`] is folded from, which the judge's name-integer road reads for
     /// the world and for the pre-motion frame alike. `base_rat` above is its narrow projection, kept beside
@@ -661,14 +655,14 @@ impl ClassIx {
 /// A cylinder class of one boolean: the exact statement the population gate reasons
 /// about, beside its f64 cache. One entry per distinct lateral surface, in [`ClassIx::Cyl`]
 /// numbering order.
-pub(crate) struct WorkingCyl {
+pub(crate) struct WorkingCyl<N: Num = nacre_exact::Rat> {
     /// The class's representative handle — its lowest face row's. The class may hold faces on
     /// other handles stating the same surface (`plane_classes`); the result's faces and vertices
     /// name this one.
     pub(crate) surf: Handle<Surface>,
     /// The representative's world statement, which every row of the class is read in
     /// ([`CylFaceInfo::def`]).
-    pub(crate) def: nacre_topo::CylinderRat,
+    pub(crate) def: nacre_exact::Cylinder<N>,
     /// The f64 twin of `def` — its realization, what a construction figure reads (the rim table
     /// solves a seam vertex's figure on it), while every decision reads `def`. Not a cache of the
     /// model: it lives for one operation, like `WitnessPoint::coord_iv`.
@@ -681,10 +675,10 @@ pub(crate) struct WorkingCyl {
     /// **The lines of two plane classes that lie on this cylinder's lateral face** — the gate's
     /// record ([`SharedRuling`]), carried with the class like `solids` so every road that holds
     /// the table reads it rather than deciding it again.
-    pub(crate) shared: Vec<SharedRuling>,
+    pub(crate) shared: Vec<SharedRuling<N>>,
     /// **The lines a sectioned class shares with a class grazing this cylinder** — the gate's
     /// record ([`GrazeLine`]), proved before the two classes' common turn.
-    pub(crate) grazed: Vec<GrazeLine>,
+    pub(crate) grazed: Vec<GrazeLine<N>>,
     /// **What the gate hands the arrangement about plane classes and this cylinder** — one entry
     /// per class with something to say ([`CylRecord`]), read through the methods below. Every
     /// nameless class of the boolean is here, or the gate refused.
@@ -705,23 +699,23 @@ pub(crate) struct WorkingCyl {
     /// (wall class, lateral face) for every wall class tangent here whose pair writes a row
     /// ([`LateralThrough`]). The knife a parting wall draws on a face is these stretches, read
     /// rather than decided again on the arrangement's rings.
-    pub(crate) through: Vec<LateralThrough>,
+    pub(crate) through: Vec<LateralThrough<N>>,
     /// **Where other solids' lateral faces cross this class's** — `arrangement::pair_contact`'s
     /// record.
-    pub(crate) crossings: Vec<LateralCrossing>,
+    pub(crate) crossings: Vec<LateralCrossing<N>>,
 }
 
 /// **What this class and another share** — one record for the two, read with this cylinder first: the
 /// stretches of the curve the two cylinders share where a lateral face lies on one or the other
 /// about it, and which lie there.
 #[derive(Clone, Debug)]
-pub(crate) struct LateralCrossing {
+pub(crate) struct LateralCrossing<N: Num = nacre_exact::Rat> {
     /// The other cylinder's class.
     pub(crate) other: usize,
     /// What the operands' own edges and vertices on the two are named.
     pub(crate) own: std::sync::Arc<OwnRuns>,
     /// The two cylinders, this one first.
-    pub(crate) pair: nacre_exact::cylinder_pair::Pair,
+    pub(crate) pair: nacre_exact::cylinder_pair::Pair<N>,
     pub(crate) curve: PairCurve,
     /// The stretches of the curve lateral faces of the two classes share.
     pub(crate) pieces: Vec<CrossingPiece>,
@@ -753,13 +747,19 @@ pub(crate) struct OwnRun {
 }
 
 /// The name of an operand's edge of two cylinders; `None` for another edge.
-pub(crate) fn own_run(cyls: &[WorkingCyl], e: Handle<nacre_topo::Edge>) -> Option<&OwnRun> {
+pub(crate) fn own_run<N: WorldNum>(
+    cyls: &[WorkingCyl<N>],
+    e: Handle<nacre_topo::Edge>,
+) -> Option<&OwnRun> {
     (cyls.iter().flat_map(|c| &c.crossings)).find_map(|x| x.own.edges.get(&e))
 }
 
 /// The row of an operand's vertex of two cylinders among the operation's shared points; `None` for
 /// another vertex.
-pub(crate) fn own_point(cyls: &[WorkingCyl], v: Handle<nacre_topo::Vertex>) -> Option<usize> {
+pub(crate) fn own_point<N: WorldNum>(
+    cyls: &[WorkingCyl<N>],
+    v: Handle<nacre_topo::Vertex>,
+) -> Option<usize> {
     cyls.iter().find_map(|c| {
         c.crossings
             .iter()
@@ -809,12 +809,12 @@ impl Sheets {
 
 /// **A place along an axis** — one radical, or the stated number of a point of two cylinders' curve.
 #[derive(Clone, Debug)]
-pub(crate) enum AxisParam {
-    Quad(nacre_exact::quad::QuadVal),
+pub(crate) enum AxisParam<N: Num = nacre_exact::Rat> {
+    Quad(nacre_exact::quad::QuadVal<N>),
     Stated(Box<nacre_exact::NumDef>),
 }
 
-impl AxisParam {
+impl<N: WorldNum> AxisParam<N> {
     fn stated(&self) -> nacre_exact::NumDef {
         match self {
             AxisParam::Quad(v) => v.into(),
@@ -823,7 +823,7 @@ impl AxisParam {
     }
 
     /// `None` where two radicals run out of width.
-    pub(crate) fn cmp_value(&self, o: &AxisParam) -> Option<core::cmp::Ordering> {
+    pub(crate) fn cmp_value(&self, o: &AxisParam<N>) -> Option<core::cmp::Ordering> {
         match (self, o) {
             (AxisParam::Quad(a), AxisParam::Quad(b)) => a.cmp_value(b),
             _ => Some(self.stated().cmp_value(&o.stated())),
@@ -831,8 +831,8 @@ impl AxisParam {
     }
 }
 
-impl From<nacre_exact::quad::QuadVal> for AxisParam {
-    fn from(v: nacre_exact::quad::QuadVal) -> Self {
+impl<N: WorldNum> From<nacre_exact::quad::QuadVal<N>> for AxisParam<N> {
+    fn from(v: nacre_exact::quad::QuadVal<N>) -> Self {
         AxisParam::Quad(v)
     }
 }
@@ -975,11 +975,14 @@ impl PieceName {
     }
 }
 
-impl WorkingCyl {
+impl<N: WorldNum> WorkingCyl<N> {
     /// The piece `name` as this class — one of its two — reads it, with the crossing it is of.
-    pub(crate) fn piece_named(&self, name: PieceName) -> Option<(&LateralCrossing, CrossingPiece)> {
-        let on = |x: &&LateralCrossing| name.cyls().contains(&x.other);
-        let stretches: Vec<(&LateralCrossing, &CrossingPiece)> = self
+    pub(crate) fn piece_named(
+        &self,
+        name: PieceName,
+    ) -> Option<(&LateralCrossing<N>, CrossingPiece)> {
+        let on = |x: &&LateralCrossing<N>| name.cyls().contains(&x.other);
+        let stretches: Vec<(&LateralCrossing<N>, &CrossingPiece)> = self
             .crossings
             .iter()
             .filter(on)
@@ -1029,7 +1032,7 @@ impl WorkingCyl {
     }
 }
 
-impl LateralCrossing {
+impl<N: WorldNum> LateralCrossing<N> {
     /// Piece `i` of the curve: asked of a stretch with no end, which no ruling is.
     pub(crate) fn piece(&self, i: usize) -> &nacre_exact::cylinder_pair::Piece {
         let PairCurve::Curve { pieces, .. } = &self.curve else {
@@ -1061,12 +1064,12 @@ impl LateralCrossing {
 /// refuses an edge whose two surfaces are one), so where the solid's side runs through the line, one
 /// face of it does.
 #[derive(Clone, Debug)]
-pub(crate) struct LateralThrough {
+pub(crate) struct LateralThrough<N: Num = nacre_exact::Rat> {
     /// The tangent wall's plane class.
     pub(crate) wall: usize,
     /// The lateral face's row in the face table.
     pub(crate) face: usize,
-    pub(crate) read: Result<Pieces, RejectReason>,
+    pub(crate) read: Result<Pieces<N>, RejectReason>,
 }
 
 /// **What the gate tells the arrangement about one plane class and a cylinder** — an entry of
@@ -1151,10 +1154,10 @@ pub(crate) enum Silence {
     Grazes,
 }
 
-impl WorkingCyl {
+impl<N: WorldNum> WorkingCyl<N> {
     /// The gate's record of the line plane classes `a` and `b` share on this cylinder's lateral
     /// face ([`SharedRuling`]), in either order; `None` where the gate recorded none.
-    pub(crate) fn shared_of(&self, a: usize, b: usize) -> Option<&SharedRuling> {
+    pub(crate) fn shared_of(&self, a: usize, b: usize) -> Option<&SharedRuling<N>> {
         let line = (a.min(b), a.max(b));
         self.shared.iter().find(|sr| sr.line == line)
     }
@@ -1254,7 +1257,7 @@ impl WorkingCyl {
 /// **Whether the gate passed any of `classes` as silent about the cylinders** ([`WorkingCyl::is_silent`]).
 /// Not «has no world statement»: a boolean with no cylinder has no gate record, so a nameless class
 /// there is not silent.
-pub(crate) fn silent_among(cyls: &[WorkingCyl], classes: &[usize]) -> bool {
+pub(crate) fn silent_among<N: WorldNum>(cyls: &[WorkingCyl<N>], classes: &[usize]) -> bool {
     classes
         .iter()
         .any(|&k| cyls.iter().any(|cy| cy.is_silent(k)))
@@ -1283,11 +1286,11 @@ pub(crate) fn silent_among(cyls: &[WorkingCyl], classes: &[usize]) -> bool {
 /// before — and at an **end** of the arc otherwise, where it is `d·v` for the end's radial vector,
 /// a rational folded into the base with a zero radical. One root at most on each end, and no new
 /// arithmetic.
-struct Reach {
-    lo: nacre_exact::Rat,
-    hi: nacre_exact::Rat,
-    rho2_lo: nacre_exact::Rat,
-    rho2_hi: nacre_exact::Rat,
+struct Reach<N: Num = nacre_exact::Rat> {
+    lo: N,
+    hi: N,
+    rho2_lo: N,
+    rho2_hi: N,
 }
 
 #[cfg(test)]

@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// **A split point on one wall's line, in sixteen bytes.**
 ///
 /// The line is `wc ∩ w`, so a plane split point is named by the third plane alone and its full
@@ -123,8 +124,8 @@ impl Split {
 /// It takes the walls the segments ride rather than the segments: the family is a fact about
 /// `s.wall` alone, and the two callers hold different segment types (`MergedSeg` here, `Seg` in
 /// the audit that checks this partition against the predicate pair by pair).
-pub(super) fn direction_partition(
-    jd: &Judge<'_, WorkingPlane>,
+pub(super) fn direction_partition<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
     seg_walls: impl IntoIterator<Item = usize>,
 ) -> Vec<Wall> {
@@ -180,9 +181,9 @@ pub(super) fn direction_partition(
 /// plane classes coincident on a wall's line is a four-plane concurrency `{wc, W, a, b}` the
 /// 3-plane DCEL cannot name, `FourPlane`), when a piece's end has no pin on the line
 /// (`RingNaming`), and on a segment of no length (`CoincidentNodes`).
-pub(super) fn split_at_crossings(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(super) fn split_at_crossings<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     wc: usize,
     segs: &[MergedSeg],
     aliases: &mut Aliases,
@@ -211,7 +212,7 @@ pub(super) fn split_at_crossings(
     // answer without one refuses by the gate's name — the cause is the gate's; anything else is
     // the arithmetic's.
     let cause = |classes: &[usize]| reject(combinatorics::undecided_reason(cyls, classes));
-    let end_l: Vec<[combinatorics::OnLine; 2]> = segs
+    let end_l: Vec<[combinatorics::OnLine<N>; 2]> = segs
         .iter()
         .map(|s| {
             let mut it = (0..2).map(|k| {
@@ -235,7 +236,7 @@ pub(super) fn split_at_crossings(
     // The alias table's representative comes with each question, not with the closure: the loops
     // below add to the table between questions, and a containment reads what is known by then.
     let closed_contains = |si: usize,
-                           at: &combinatorics::Located<'_>,
+                           at: &combinatorics::Located<'_, N>,
                            q: usize,
                            canon: &dyn Fn(NodeId) -> NodeId|
      -> Option<bool> {

@@ -1,13 +1,18 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::{Exact as _, Num};
 /// **A face corner, in whichever spelling it has** — the footprint test's currency.
 ///
 /// Three plane-carried corners have rational coordinates; a corner a cylinder made does not, and
 /// is `line.base() + s·line.dir()` with `s` quadratic-irrational; a corner no exact spelling
 /// reaches is the box its realization proves ([`Corner::Bounded`]). Every spelling answers the
 /// same three questions, so they are asked through one type rather than branched at each call.
-pub(super) enum Corner {
-    Rational(nacre_exact::MeetPoint),
-    Pierce(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal),
+pub(super) enum Corner<N: Num = nacre_exact::Rat> {
+    Rational(N::Point),
+    Pierce(
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
     /// **A piece of a circle in the face's own plane** — the whole disk a single-circle loop *is*
     /// (`theta: Whole`), or one **arc** of a loop that mixes lines and arcs (`theta: Arc`).
     ///
@@ -20,11 +25,11 @@ pub(super) enum Corner {
     /// the other way; using it would name the **complementary** arc, which is not a bound on this
     /// piece but a different set.
     Round {
-        centre: [nacre_exact::Rat; 3],
+        centre: [N; 3],
         /// The carrier's squared radius.
-        rho2: nacre_exact::BigRat,
-        axis: [nacre_exact::Rat; 3],
-        theta: Theta,
+        rho2: N::Square,
+        axis: [N; 3],
+        theta: Theta<N>,
     },
     /// **A corner known only as the box its realization proves** ([`vertex_reach_rat`]) — what a
     /// vertex is when no exact spelling reaches it: a three-plane corner whose planes share no frame
@@ -46,25 +51,28 @@ pub(super) enum Corner {
     /// `cause` is why no exact spelling reached the corner — the name a reader that needs the
     /// corner's value, or a side the box cannot prove, refuses under ([`Corner::refusal`]).
     Bounded {
-        centre: [nacre_exact::Rat; 3],
-        rho: nacre_exact::Rat,
-        carriers: [Option<[nacre_exact::Rat; 4]>; 3],
+        centre: [N; 3],
+        rho: N,
+        carriers: [Option<[N; 4]>; 3],
         cause: CornerFail,
     },
 }
 
-impl Corner {
+impl<N: WorldNum> Corner<N> {
     /// Does this corner lie on the plane the class names? — [`nacre_exact::cylinder_strip_side`]'s precondition.
-    pub(super) fn on_plane(&self, coeffs: &[nacre_exact::Rat; 4]) -> bool {
+    pub(super) fn on_plane(&self, coeffs: &[N; 4]) -> bool {
         match self {
             Self::Rational(p) => nacre_exact::point_on_plane_exact(coeffs, p),
             Self::Pierce(line, s) => {
                 nacre_exact::quad::plane_side(coeffs, line, s) == nacre_exact::Orient::Zero
             }
             Self::Round { centre, .. } => {
-                nacre_exact::point_on_plane_exact(coeffs, &nacre_exact::MeetPoint::Narrow(*centre))
+                nacre_exact::point_on_plane_exact(coeffs, &N::point_at(centre.clone()))
             }
-            Self::Bounded { carriers, .. } => carriers.iter().flatten().any(|c| c == coeffs),
+            Self::Bounded { carriers, .. } => carriers
+                .iter()
+                .flatten()
+                .any(|c| nacre_exact::same_all(c, coeffs)),
         }
     }
 
@@ -76,10 +84,10 @@ impl Corner {
     /// unproven side is not.
     pub(super) fn strip_side(
         &self,
-        coeffs: &[nacre_exact::Rat; 4],
-        o: &[nacre_exact::Rat; 3],
-        m: &[nacre_exact::Rat; 3],
-        r2: &nacre_exact::BigRat,
+        coeffs: &[N; 4],
+        o: &[N; 3],
+        m: &[N; 3],
+        r2: &N::Square,
     ) -> Option<nacre_exact::StripSide> {
         use nacre_exact::StripSide;
         match self {
@@ -97,12 +105,12 @@ impl Corner {
             // side. Reaching the strip and spanning a ruling are both things the true point may or
             // may not do, so neither is claimed.
             Self::Bounded { centre, rho, .. } => {
-                let n = [coeffs[0], coeffs[1], coeffs[2]];
+                let n = [coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()];
                 let p = nacre_exact::axis_plane_meet(coeffs, centre, &n)?;
                 match nacre_exact::cylinder_strip_side_margin(
                     coeffs,
-                    &nacre_exact::MeetPoint::Narrow(p),
-                    &nacre_exact::BigRat::square_of(*rho),
+                    &N::point_at(p),
+                    &rho.squared(),
                     o,
                     m,
                     r2,
@@ -140,13 +148,7 @@ impl Corner {
     /// cap plane must not be dropped), which is why the disk's comparison is spelled here rather
     /// than borrowed from `cyl_gate::reach_clears` — that one is closed against closed, and folding
     /// the two together would move one convention silently.
-    fn reaches(
-        &self,
-        o: &[nacre_exact::Rat; 3],
-        m: &[nacre_exact::Rat; 3],
-        t: nacre_exact::Rat,
-        want: nacre_exact::Orient,
-    ) -> bool {
+    fn reaches(&self, o: &[N; 3], m: &[N; 3], t: N, want: nacre_exact::Orient) -> bool {
         match self {
             Self::Rational(p) => nacre_exact::point_axis_side(p, o, m, t) == want,
             Self::Pierce(line, s) => nacre_exact::point_axis_side_branch(line, s, o, m, t) == want,
@@ -154,12 +156,11 @@ impl Corner {
             // `q` on the wanted side or `ρ²(m·m) > q²` — squared once, exact in `BigRat`.
             // Overflow answers **`true`**, as for a round piece below.
             Self::Bounded { centre, rho, .. } => {
-                let zero = nacre_exact::Rat::from_int(0);
                 let q = (|| {
-                    let rel = nacre_exact::vec_sub_rat(centre, o)?;
-                    let mm = nacre_exact::dot_rat(m, m)?;
+                    let rel = nacre_exact::vec_sub(centre, o)?;
+                    let mm = nacre_exact::dot(m, m)?;
                     Some((
-                        nacre_exact::dot_rat(&rel, m)?.checked_sub(t.checked_mul(mm)?)?,
+                        nacre_exact::dot(&rel, m)?.checked_sub(&t.checked_mul(&mm)?)?,
                         mm,
                     ))
                 })();
@@ -168,13 +169,11 @@ impl Corner {
                     (None, _) => true,
                     (Some((q, mm)), w) => {
                         let toward = if w == nacre_exact::Orient::Positive {
-                            q > zero
+                            q.orient() == nacre_exact::Orient::Positive
                         } else {
-                            q < zero
+                            q.orient() == nacre_exact::Orient::Negative
                         };
-                        toward
-                            || nacre_exact::BigRat::square_of(*rho).mul_rat(mm)
-                                > nacre_exact::BigRat::square_of(q)
+                        toward || rho.squared().times(&mm.wide()).order(&q.squared()).is_gt()
                     }
                 }
             }
@@ -191,24 +190,25 @@ impl Corner {
                 axis,
                 theta,
             } => {
-                let zero = nacre_exact::Rat::from_int(0);
                 let end = (|| {
-                    let rel = nacre_exact::vec_sub_rat(centre, o)?;
-                    let mm = nacre_exact::dot_rat(m, m)?;
-                    let q = nacre_exact::dot_rat(&rel, m)?.checked_sub(t.checked_mul(mm)?)?;
+                    let rel = nacre_exact::vec_sub(centre, o)?;
+                    let mm = nacre_exact::dot(m, m)?;
+                    let q = nacre_exact::dot(&rel, m)?.checked_sub(&t.checked_mul(&mm)?)?;
                     let (lo_off, rho2_lo, hi_off, rho2_hi) = arc_extent(theta, rho2, axis, m)?;
                     Some(match want {
-                        nacre_exact::Orient::Positive => (q.checked_add(hi_off)?, rho2_hi),
-                        _ => (q.checked_add(lo_off)?, rho2_lo),
+                        nacre_exact::Orient::Positive => (q.checked_add(&hi_off)?, rho2_hi),
+                        _ => (q.checked_add(&lo_off)?, rho2_lo),
                     })
                 })();
                 match (end, want) {
                     (_, nacre_exact::Orient::Zero) => false,
                     (Some((e, rho2)), nacre_exact::Orient::Positive) => {
-                        e > zero || e.checked_mul(e).is_none_or(|sq| rho2 > sq)
+                        e.orient() == nacre_exact::Orient::Positive
+                            || e.checked_mul(&e).is_none_or(|sq| rho2.order(&sq).is_gt())
                     }
                     (Some((e, rho2)), nacre_exact::Orient::Negative) => {
-                        e < zero || e.checked_mul(e).is_none_or(|sq| rho2 > sq)
+                        e.orient() == nacre_exact::Orient::Negative
+                            || e.checked_mul(&e).is_none_or(|sq| rho2.order(&sq).is_gt())
                     }
                     (None, _) => true,
                 }
@@ -228,23 +228,29 @@ impl Corner {
 /// description, or a meet with no crossing at the name's rank — the name was minted from this
 /// same meet, so the stored definition and the re-solved meet disagreeing is a naming defect
 /// ([`CornerFail::Inconsistent`]).
-fn pierce_corner(
+fn pierce_corner<N: WorldNum>(
     model: &Model,
     planes: [Handle<Surface>; 2],
     cylinder: Handle<Surface>,
     rank: u8,
-) -> Result<Corner, CornerFail> {
+) -> Result<Corner<N>, CornerFail> {
     let (line, s) = pierce_on(model, planes, &world_cylinder(model, cylinder)?, rank)?;
     Ok(Corner::Pierce(line, s))
 }
 
 /// [`pierce_corner`] on its cylinder's world statement `def`, for a reader that holds it already.
-pub(super) fn pierce_on(
+pub(super) fn pierce_on<N: WorldNum>(
     model: &Model,
     planes: [Handle<Surface>; 2],
-    def: &nacre_topo::CylinderRat,
+    def: &nacre_exact::Cylinder<N>,
     rank: u8,
-) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), CornerFail> {
+) -> Result<
+    (
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
+    CornerFail,
+> {
     let [p, q] = [
         world_narrow(model, planes[0])?,
         world_narrow(model, planes[1])?,
@@ -268,7 +274,7 @@ fn world_point(
 
 /// **A vertex's point as stated numbers, in the world** — by the surfaces that name it, which need
 /// not be the ones of the face that asks. `Shape` for a vertex that pins no point.
-pub(crate) fn point_of(
+pub(crate) fn point_of<N: WorldNum>(
     model: &Model,
     vh: Handle<Vertex>,
 ) -> Result<[nacre_exact::NumDef; 3], CornerFail> {
@@ -281,10 +287,11 @@ pub(crate) fn point_of(
             cylinder,
             rank,
         } => {
-            let (line, s) = pierce_on(model, planes, &world_cylinder(model, cylinder)?, rank)?;
+            let def = world_cylinder::<N>(model, cylinder)?;
+            let (line, s) = pierce_on(model, planes, &def, rank)?;
             Ok(line.stated_at(&s))
         }
-        Vertex::ThreePlane(_) => Ok(vertex_point(model, vh)?.map(nacre_exact::NumDef::from)),
+        Vertex::ThreePlane(_) => Ok(vertex_point::<N>(model, vh)?.map(|x| x.stated())),
         _ => Err(CornerFail::Shape),
     }
 }
@@ -293,28 +300,39 @@ pub(crate) fn point_of(
 /// plane through the rulings the two share, and the first cylinder. That plane is `n·x = k`, `n` the
 /// second axis from the first, `k` where the two circles' powers are equal; the rank reads the first
 /// cylinder's seam, as a pierce corner's does. `Shape` for axes that are not parallel.
-pub(super) fn pair_on(
+pub(super) fn pair_on<N: WorldNum>(
     model: &Model,
     plane: Handle<Surface>,
     cylinders: [Handle<Surface>; 2],
     rank: u8,
-) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), CornerFail> {
-    use nacre_exact::{Rat, dot_rat};
+) -> Result<
+    (
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
+    CornerFail,
+> {
+    use nacre_exact::{Rat, dot};
     let c = world_cylinder(model, cylinders[0])?;
     let d = world_cylinder(model, cylinders[1])?;
     let (o, m) = (c.origin(), c.dir());
-    if !nacre_exact::parallel_rat(&m, &d.dir()) {
+    if !nacre_exact::parallel(&m, &d.dir()) {
         return on_touch_line(model, plane, cylinders, rank, [&c, &d]);
     }
     let of_powers = || {
-        let n = nacre_exact::off_axis(&nacre_exact::vec_sub_rat(&d.origin(), &o)?, &m)?;
-        let powers = dot_rat(&n, &n)?
-            .checked_add(c.r2().narrow()?)?
-            .checked_sub(d.r2().narrow()?)?;
+        let n = nacre_exact::off_axis(&nacre_exact::vec_sub(&d.origin(), &o)?, &m)?;
+        let powers = dot(&n, &n)?
+            .checked_add(&N::square_num(c.r2())?)?
+            .checked_sub(&N::square_num(d.r2())?)?;
         let k = powers
-            .checked_mul(Rat::new(1, 2)?)?
-            .checked_add(dot_rat(&n, &o)?)?;
-        Some([n[0], n[1], n[2], Rat::from_int(0).checked_sub(k)?])
+            .checked_mul(&N::of_rat(Rat::new(1, 2)?))?
+            .checked_add(&dot(&n, &o)?)?;
+        Some([
+            n[0].clone(),
+            n[1].clone(),
+            n[2].clone(),
+            N::int(0).checked_sub(&k)?,
+        ])
     };
     let through = of_powers().ok_or(CornerFail::Width)?;
     crossing_of([&world_narrow(model, plane)?, &through], &c, rank)
@@ -323,17 +341,23 @@ pub(super) fn pair_on(
 /// **A corner of a plane touching one of the two cylinders**, on axes that are not parallel: it is on
 /// the ruling the plane touches along, a rational line, so it is a root of that line on the other
 /// cylinder. `Shape` where the plane touches neither.
-fn on_touch_line(
+fn on_touch_line<N: WorldNum>(
     model: &Model,
     plane: Handle<Surface>,
     cylinders: [Handle<Surface>; 2],
     rank: u8,
-    [c, d]: [&nacre_topo::CylinderRat; 2],
-) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), CornerFail> {
+    [c, d]: [&nacre_exact::Cylinder<N>; 2],
+) -> Result<
+    (
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
+    CornerFail,
+> {
     use nacre_exact::quad::{CylinderMeet, QuadVal, line_cylinder};
-    let w = world_narrow(model, plane)?;
-    let n = [w[0], w[1], w[2]];
-    let touched = |c: &nacre_topo::CylinderRat| {
+    let w: [N; 4] = world_narrow(model, plane)?;
+    let n = [w[0].clone(), w[1].clone(), w[2].clone()];
+    let touched = |c: &nacre_exact::Cylinder<N>| {
         nacre_exact::axis_relation(&n, &c.dir()) == nacre_exact::AxisRelation::Along
             && nacre_exact::point_plane_clearance(&w, &c.origin(), c.r2())
                 == nacre_exact::Orient::Zero
@@ -349,13 +373,11 @@ fn on_touch_line(
         .ok_or(CornerFail::Width)?;
     let (line, roots) = match meet {
         CylinderMeet::Pair { line, s } => (line, s),
-        CylinderMeet::Tangent { line, s } => (line, [QuadVal::from_rat(s); 2]),
+        CylinderMeet::Tangent { line, s } => (line, [QuadVal::plain(s.clone()), QuadVal::plain(s)]),
         _ => return Err(CornerFail::Inconsistent),
     };
     let p = world_point(model.cylinder_pair_point(plane, cylinders, rank))?;
-    let k = (0..3)
-        .find(|&k| m[k] != nacre_exact::Rat::from_int(0))
-        .expect("an axis");
+    let k = (0..3).find(|&k| !m[k].is_nought()).expect("an axis");
     let s = roots
         .into_iter()
         .find(|s| line.stated_at(s)[k].cmp_value(&p[k]).is_eq())
@@ -364,11 +386,17 @@ fn on_touch_line(
 }
 
 /// The crossing of the line of two planes with the cylinder `def` at `rank`.
-fn crossing_of(
-    [p, q]: [&[nacre_exact::Rat; 4]; 2],
-    def: &nacre_topo::CylinderRat,
+fn crossing_of<N: WorldNum>(
+    [p, q]: [&[N; 4]; 2],
+    def: &nacre_exact::Cylinder<N>,
     rank: u8,
-) -> Result<(nacre_exact::quad::MeetLine, nacre_exact::quad::QuadVal), CornerFail> {
+) -> Result<
+    (
+        nacre_exact::quad::MeetLine<N>,
+        nacre_exact::quad::QuadVal<N>,
+    ),
+    CornerFail,
+> {
     let (o, m) = (def.origin(), def.dir());
     let meet =
         nacre_exact::quad::plane_plane_cylinder(p, q, &o, &m, def.r2()).ok_or(CornerFail::Width)?;
@@ -434,23 +462,20 @@ impl CornerFail {
 /// truth puts the plane off the rationals in the world, width (`Width`) when the world name is
 /// rational and `Rat` cannot hold it — an unmoved `Wide` name here, which the door hands back
 /// verbatim.
-pub(crate) fn world_narrow(
+pub(crate) fn world_narrow<N: WorldNum>(
     model: &Model,
     plane: Handle<Surface>,
-) -> Result<[nacre_exact::Rat; 4], CornerFail> {
-    model
-        .world_plane_name(plane)?
-        .narrow()
-        .copied()
-        .ok_or(CornerFail::Width)
+) -> Result<[N; 4], CornerFail> {
+    let world = N::world_plane(model, plane)?;
+    N::name_row(&world.name).cloned().ok_or(CornerFail::Width)
 }
 
 /// A cylinder's world statement, or why it has none — the door's own cause.
-pub(super) fn world_cylinder(
+pub(super) fn world_cylinder<N: WorldNum>(
     model: &Model,
     cylinder: Handle<Surface>,
-) -> Result<nacre_topo::CylinderRat, CornerFail> {
-    Ok(model.world_cylinder_rat(cylinder)?)
+) -> Result<nacre_exact::Cylinder<N>, CornerFail> {
+    Ok(N::world_cylinder(model, cylinder)?)
 }
 
 /// Per axis, the low and high ends of where a vertex's truth can be.
@@ -608,13 +633,13 @@ pub(super) fn vertex_reach_rat(
 /// point and would pass a disk that crosses the strip, but the piece answers for its own extent
 /// instead of for one point of it. `lp` is the loop `he` belongs to, because «a single circle» is
 /// a fact about that loop and not about the face.
-pub(super) fn corner_of(
+pub(super) fn corner_of<N: WorldNum>(
     paid: &PaidVertices,
     model: &Model,
     face: &Face,
     lp: &nacre_topo::Loop,
     he: &nacre_topo::HalfEdge,
-) -> Result<Corner, CornerFail> {
+) -> Result<Corner<N>, CornerFail> {
     match &model.edge_curve(he.edge) {
         nacre_geom::Curve::Line(_) => {}
         // A single circular edge is the whole loop, so the loop is a disk — anything else
@@ -644,11 +669,11 @@ pub(super) fn corner_of(
 /// ([`Corner::Bounded`]); only a vertex whose paid cache proves nothing finite in `Rat`
 /// ([`vertex_reach_rat`]) leaves the cause standing. [`CornerFail::Inconsistent`] is not a missing spelling but a stored pierce name its
 /// own meet does not offer — a defect — so it refuses as it is.
-pub(super) fn start_corner(
+pub(super) fn start_corner<N: WorldNum>(
     paid: &PaidVertices,
     model: &Model,
     he: &nacre_topo::HalfEdge,
-) -> Result<Corner, CornerFail> {
+) -> Result<Corner<N>, CornerFail> {
     let vh = model.he_start(*he);
     match exact_start(model, vh) {
         Err(cause) if cause != CornerFail::Inconsistent => {
@@ -660,18 +685,17 @@ pub(super) fn start_corner(
 
 /// **A vertex's exact spelling** — rational coordinates carried to the world, or a pierce
 /// corner's line and crossing — or why it has none.
-fn exact_start(model: &Model, vh: Handle<Vertex>) -> Result<Corner, CornerFail> {
+fn exact_start<N: WorldNum>(model: &Model, vh: Handle<Vertex>) -> Result<Corner<N>, CornerFail> {
     match model.vertex_meet(vh) {
         // The point is stated in `frame`; the cylinder and the coefficients are world. A
         // chain that folds carries it out exactly — the same move the class descriptions and
         // the cylinder statements make, so this test sees a moved body the way every other
         // reader does. A `Wide` meet has no narrow vessel to move and declines, as does a chain
         // that does not fold: honest, never a comparison across two frames.
-        Some((p, None)) => Ok(Corner::Rational(p)),
+        Some((p, None)) => Ok(Corner::Rational(N::point_of(p))),
         Some((p, Some(leaf))) => {
-            let q = p.narrow().ok_or(CornerFail::Width)?;
-            let w = model.chain_point_rat(leaf, *q)?;
-            Ok(Corner::Rational(nacre_exact::MeetPoint::Narrow(w)))
+            let q = N::point_nums(&N::point_of(p)).ok_or(CornerFail::Width)?;
+            Ok(Corner::Rational(N::point_at(N::carried(model, leaf, q)?)))
         }
         // **A corner a cylinder made has no rational meet — and does not need one.**
         // `vertex_meet` declines a `Pierce` because its coordinates are quadratic-irrational,
@@ -702,17 +726,17 @@ fn exact_start(model: &Model, vh: Handle<Vertex>) -> Result<Corner, CornerFail> 
 
 /// **A corner as the box its realization proves** ([`Corner::Bounded`]), with `cause` the reason no
 /// exact spelling reached it; `None` where no box `Rat` can state is proven ([`vertex_reach_rat`]).
-fn bounded_corner(
+fn bounded_corner<N: WorldNum>(
     paid: &PaidVertices,
     model: &Model,
     vh: Handle<Vertex>,
     cause: CornerFail,
-) -> Option<Corner> {
+) -> Option<Corner<N>> {
     use nacre_exact::Rat;
     let (lo, hi) = vertex_reach_rat(paid, model, vh)?;
     let half = Rat::new(1, 2)?;
-    let centre = nacre_exact::vec_scale_rat(&nacre_exact::vec_add_rat(&lo, &hi)?, half)?;
-    let span = nacre_exact::vec_sub_rat(&hi, &lo)?;
+    let centre = nacre_exact::vec_scale(&nacre_exact::vec_add(&lo, &hi)?, &half)?;
+    let span = nacre_exact::vec_sub(&hi, &lo)?;
     let mut rho = Rat::from_int(0);
     for s in span {
         rho = rho.checked_add(s.checked_mul(half)?)?;
@@ -730,8 +754,8 @@ fn bounded_corner(
         Vertex::PairCurve { .. } => [None, None, None],
     };
     Some(Corner::Bounded {
-        centre,
-        rho,
+        centre: centre.map(N::of_rat),
+        rho: N::of_rat(rho),
         carriers,
         cause,
     })
@@ -744,7 +768,11 @@ fn bounded_corner(
 /// [`arc_extent`] speak. The ends come from the **edge's stored order**, because that is what
 /// `derive_edge_curve` orders counter-clockwise about the axis; the half-edge's traversal
 /// direction says nothing about which arc this is, and two faces sharing the edge see the same one.
-fn arc_of(model: &Model, face: &Face, he: &nacre_topo::HalfEdge) -> Result<Corner, CornerFail> {
+fn arc_of<N: WorldNum>(
+    model: &Model,
+    face: &Face,
+    he: &nacre_topo::HalfEdge,
+) -> Result<Corner<N>, CornerFail> {
     let Corner::Round {
         centre, rho2, axis, ..
     } = disk_of(model, face, he)?
@@ -752,18 +780,16 @@ fn arc_of(model: &Model, face: &Face, he: &nacre_topo::HalfEdge) -> Result<Corne
         unreachable!("disk_of builds a round piece")
     };
     let [a, b] = model.edge(he.edge).vertices;
-    let radial = |vh: Handle<Vertex>| -> Result<[nacre_exact::Rat; 3], CornerFail> {
+    let radial = |vh: Handle<Vertex>| -> Result<[N; 3], CornerFail> {
         let p = vertex_point(model, vh)?;
-        nacre_exact::vec_sub_rat(&p, &centre).ok_or(CornerFail::Width)
+        nacre_exact::vec_sub(&p, &centre).ok_or(CornerFail::Width)
     };
+    let (from, to) = (radial(a)?, radial(b)?);
     Ok(Corner::Round {
         centre,
         rho2,
         axis,
-        theta: Theta::Arc(RimArc {
-            from: radial(a)?,
-            to: radial(b)?,
-        }),
+        theta: Theta::Arc(RimArc { from, to }),
     })
 }
 
@@ -774,18 +800,18 @@ fn arc_of(model: &Model, face: &Face, he: &nacre_topo::HalfEdge) -> Result<Corne
 /// corner answers through its own line-and-crossing spelling. An arc's radial vector is arithmetic
 /// on coordinates, so it needs them — a `Wide` meet declines for its width, and a pierce whose
 /// crossing is irrational for its shape: no rational vector reaches it.
-fn vertex_point(model: &Model, vh: Handle<Vertex>) -> Result<[nacre_exact::Rat; 3], CornerFail> {
+fn vertex_point<N: WorldNum>(model: &Model, vh: Handle<Vertex>) -> Result<[N; 3], CornerFail> {
     match model.vertex_meet(vh) {
-        Some((p, None)) => p.narrow().copied().ok_or(CornerFail::Width),
+        Some((p, None)) => N::point_nums(&N::point_of(p)).ok_or(CornerFail::Width),
         Some((p, Some(leaf))) => {
-            let q = p.narrow().ok_or(CornerFail::Width)?;
-            Ok(model.chain_point_rat(leaf, *q)?)
+            let q = N::point_nums(&N::point_of(p)).ok_or(CornerFail::Width)?;
+            Ok(N::carried(model, leaf, q)?)
         }
         None => {
             let Corner::Pierce(line, s) = exact_start(model, vh)? else {
                 return Err(CornerFail::Shape);
             };
-            let sr = s.as_rat().ok_or(CornerFail::Shape)?;
+            let sr = N::quad_num(&s).ok_or(CornerFail::Shape)?;
             line.point_at(sr).ok_or(CornerFail::Width)
         }
     }
@@ -799,14 +825,13 @@ fn vertex_point(model: &Model, vh: Handle<Vertex>) -> Result<[nacre_exact::Rat; 
 /// has margin exactly `ρ`, the number the door already takes, and a side that stops at an arc end
 /// has margin `0` and a **rational offset** along `e`. An offset is exact as a *point*: shifting
 /// the centre by `off/(e·e) · e` stays on the plane and moves `U` by `off`.
-fn round_strip_side(
-    piece: &Corner,
-    coeffs: &[nacre_exact::Rat; 4],
-    o: &[nacre_exact::Rat; 3],
-    m: &[nacre_exact::Rat; 3],
-    r2: &nacre_exact::BigRat,
+fn round_strip_side<N: WorldNum>(
+    piece: &Corner<N>,
+    coeffs: &[N; 4],
+    o: &[N; 3],
+    m: &[N; 3],
+    r2: &N::Square,
 ) -> Option<nacre_exact::StripSide> {
-    use nacre_exact::MeetPoint;
     let Corner::Round {
         centre,
         rho2,
@@ -816,25 +841,25 @@ fn round_strip_side(
     else {
         return None;
     };
-    if *theta == Theta::Whole {
+    if matches!(theta, Theta::Whole) {
         // A whole circle reaches alike both ways: the symmetric door, complete answer and all.
         return Some(nacre_exact::cylinder_strip_side_margin(
             coeffs,
-            &MeetPoint::Narrow(*centre),
+            &N::point_at(centre.clone()),
             rho2,
             o,
             m,
             r2,
         ));
     }
-    let n = [coeffs[0], coeffs[1], coeffs[2]];
-    let e = nacre_exact::cross3_rat(&n, m)?;
+    let n = [coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()];
+    let e = nacre_exact::cross3(&n, m)?;
     let (lo, hi) = arc_ends_along(centre, rho2, axis, theta, &e)?;
     Some(nacre_exact::cylinder_strip_side_extent(
         coeffs,
         &nacre_exact::StripReach {
-            lo: (&MeetPoint::Narrow(lo.0), &lo.1),
-            hi: Some((&MeetPoint::Narrow(hi.0), &hi.1)),
+            lo: (&N::point_at(lo.0), &lo.1),
+            hi: Some((&N::point_at(hi.0), &hi.1)),
         },
         o,
         m,
@@ -844,7 +869,7 @@ fn round_strip_side(
 
 /// One end of a round piece's reach along a direction: a point on the piece's plane and the
 /// **squared** margin the doors add to it — `(p, ρ²)`, the pair every scalar door here takes.
-pub(crate) type ArcEnd = ([nacre_exact::Rat; 3], nacre_exact::BigRat);
+pub(crate) type ArcEnd<N> = ([N; 3], <N as Num>::Square);
 
 /// **The two ends of a round piece's reach along `d`, each as a point and a margin** — the form
 /// both scalar doors take.
@@ -859,27 +884,25 @@ pub(crate) type ArcEnd = ([nacre_exact::Rat; 3], nacre_exact::BigRat);
 ///
 /// [`Theta::Whole`] is the whole circle: both ends are the centre with margin `ρ`, which is what
 /// the symmetric doors have always been handed.
-pub(crate) fn arc_ends_along(
-    centre: &[nacre_exact::Rat; 3],
-    rho2: &nacre_exact::BigRat,
-    axis: &[nacre_exact::Rat; 3],
-    theta: &Theta,
-    d: &[nacre_exact::Rat; 3],
-) -> Option<(ArcEnd, ArcEnd)> {
-    use nacre_exact::Rat;
-    let zero = Rat::from_int(0);
-    let dd = nacre_exact::dot_rat(d, d)?;
+pub(crate) fn arc_ends_along<N: WorldNum>(
+    centre: &[N; 3],
+    rho2: &N::Square,
+    axis: &[N; 3],
+    theta: &Theta<N>,
+    d: &[N; 3],
+) -> Option<(ArcEnd<N>, ArcEnd<N>)> {
+    let dd = nacre_exact::dot(d, d)?;
     let (lo_off, rho2_lo, hi_off, rho2_hi) = arc_extent(theta, rho2, axis, d)?;
-    let shifted = |off: Rat| -> Option<[Rat; 3]> {
-        if off == zero {
-            return Some(*centre);
+    let shifted = |off: N| -> Option<[N; 3]> {
+        if off.is_nought() {
+            return Some(centre.clone());
         }
-        let k = off.checked_mul(Rat::new(dd.denom(), dd.numer())?)?;
-        nacre_exact::vec_add_rat(centre, &nacre_exact::vec_scale_rat(d, k)?)
+        let k = off.checked_mul(&dd.recip()?)?;
+        nacre_exact::vec_add(centre, &nacre_exact::vec_scale(d, &k)?)
     };
-    let margin = |reach2: Rat| {
-        if reach2 == zero {
-            nacre_exact::BigRat::zero()
+    let margin = |reach2: N| {
+        if reach2.is_nought() {
+            N::int(0).wide()
         } else {
             rho2.clone()
         }
@@ -903,11 +926,11 @@ pub(crate) fn arc_ends_along(
 /// carries, or an axis not perpendicular to the plane — that last one traces an **ellipse**, and
 /// this piece would be claiming to know a shape it does not. The plane's and the cylinder's world
 /// statements, and the arithmetic of the centre, fail by their own causes.
-pub(super) fn disk_of(
+pub(super) fn disk_of<N: WorldNum>(
     model: &Model,
     face: &Face,
     he: &nacre_topo::HalfEdge,
-) -> Result<Corner, CornerFail> {
+) -> Result<Corner<N>, CornerFail> {
     // Asked of the **truth**, like the `world_plane_name` on the very next line: a face's
     // kind is a fact about what it *is*, and the cache is a rounded copy of that.
     if !matches!(
@@ -916,8 +939,8 @@ pub(super) fn disk_of(
     ) {
         return Err(CornerFail::Shape);
     }
-    let plane = world_narrow(model, face.surface)?;
-    let n = [plane[0], plane[1], plane[2]];
+    let plane: [N; 4] = world_narrow(model, face.surface)?;
+    let n = [plane[0].clone(), plane[1].clone(), plane[2].clone()];
     let cylinder = *model
         .edge(he.edge)
         .surfaces
@@ -1032,15 +1055,15 @@ pub(super) fn unreadable_reason(model: &Model, face: &Face) -> RejectReason {
 /// is one the arc stays clear of, and one it reaches is «not shown to clear». A curved piece with no
 /// disk — an arc of an ellipse — refuses the face by its cause.
 #[allow(clippy::too_many_arguments)]
-pub(super) fn face_clears_footprint(
+pub(super) fn face_clears_footprint<N: WorldNum>(
     paid: &PaidVertices,
     model: &Model,
     face: &Face,
-    coeffs: &[nacre_exact::Rat; 4],
-    o: &[nacre_exact::Rat; 3],
-    m: &[nacre_exact::Rat; 3],
-    r2: &nacre_exact::BigRat,
-    spans: &[[nacre_exact::Rat; 2]],
+    coeffs: &[N; 4],
+    o: &[N; 3],
+    m: &[N; 3],
+    r2: &N::Square,
+    spans: &[[N; 2]],
 ) -> Result<bool, BoolError> {
     use nacre_exact::{Orient, StripSide};
     // A piece this road cannot read refuses under its cause's name
@@ -1095,10 +1118,10 @@ pub(super) fn face_clears_footprint(
         }
         // The axis along it — one rectangle per lateral face, and the span is open at both ends.
         for (i, span) in spans.iter().enumerate() {
-            if corner.reaches(o, m, span[0], Orient::Positive) {
+            if corner.reaches(o, m, span[0].clone(), Orient::Positive) {
                 along[i].0 = false;
             }
-            if corner.reaches(o, m, span[1], Orient::Negative) {
+            if corner.reaches(o, m, span[1].clone(), Orient::Negative) {
                 along[i].1 = false;
             }
         }

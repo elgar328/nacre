@@ -42,7 +42,7 @@ pub(crate) fn trace_every_class(
         standard,
         notes,
         ..
-    } = plane_index_setup(model, a, b)?;
+    } = plane_index_setup::<nacre_exact::Rat>(model, a, b)?;
     let jd = Judge::new(&geom, standard, &notes);
     let trace_in = combinatorics::trace_input(
         model,
@@ -84,7 +84,7 @@ pub(crate) fn concurrency_audit(
         standard,
         notes,
         ..
-    } = plane_index_setup(model, a, b)?;
+    } = plane_index_setup::<nacre_exact::Rat>(model, a, b)?;
     let jd = Judge::new(&geom, standard, &notes);
     let trace_in = combinatorics::trace_input(
         model,
@@ -272,7 +272,7 @@ pub(crate) fn trace_declines(
         standard,
         notes,
         ..
-    } = plane_index_setup(model, a, b)?;
+    } = plane_index_setup::<nacre_exact::Rat>(model, a, b)?;
     let jd = Judge::new(&geom, standard, &notes);
     let trace_in = combinatorics::trace_input(
         model,
@@ -314,7 +314,7 @@ pub(crate) fn pierce_corner_audit(
         standard,
         notes,
         ..
-    } = plane_index_setup(model, a, b)?;
+    } = plane_index_setup::<nacre_exact::Rat>(model, a, b)?;
     let jd = Judge::new(&geom, standard, &notes);
     let trace_in = combinatorics::trace_input(
         model,
@@ -435,7 +435,7 @@ pub(crate) fn operand_vertex_audit(
         standard,
         notes,
         ..
-    } = plane_index_setup(model, a, b)?;
+    } = plane_index_setup::<nacre_exact::Rat>(model, a, b)?;
     let jd = Judge::new(&geom, standard, &notes);
     let trace_in = combinatorics::trace_input(
         model,
@@ -752,7 +752,7 @@ pub(crate) fn frame_audit(
         standard,
         notes,
         ..
-    } = plane_index_setup(model, a, b)?;
+    } = plane_index_setup::<nacre_exact::Rat>(model, a, b)?;
     let jd = Judge::new(&geom, standard, &notes);
     let trace_in = combinatorics::trace_input(
         model,

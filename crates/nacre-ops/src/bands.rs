@@ -46,9 +46,9 @@
 use crate::BoolKind;
 #[cfg(test)]
 use crate::draft::{Bound, LocalFace};
-use crate::planes::{ClassIx, FaceRow};
+use crate::planes::{ClassIx, FaceRow, WorldNum};
 use crate::{BoolError, RejectReason, reject};
-use nacre_exact::Rat;
+use nacre_exact::Num;
 
 /// **One lateral face**, as the band pass reads it.
 ///
@@ -64,13 +64,13 @@ use nacre_exact::Rat;
 ///
 /// **Merging the spans into one `min..max` is not the fix either**: it would invent a band across
 /// the gap where the solid has no face at all.
-pub(crate) struct CylRow {
+pub(crate) struct CylRow<N: Num = nacre_exact::Rat> {
     /// The [`ClassIx::Cyl`] payload — which lateral surface this face lies on. Several rows may
     /// share it.
     pub(crate) class: usize,
     /// How far this face reaches along the axis (its footprint's span) — the rows' order. `None` where
     /// it could not be stated: the chart reads the face off its boundary and not off its reach.
-    pub(crate) reach: Option<[Rat; 2]>,
+    pub(crate) reach: Option<[N; 2]>,
 }
 
 /// One row per lateral **face**, ordered by `(class, lowest reach)`.
@@ -86,8 +86,11 @@ pub(crate) struct CylRow {
 /// face order — still deterministic.
 ///
 /// A face whose reach cannot be stated declines by name (`DeclineKind::CylSpan`).
-pub(crate) fn cyl_rows(faces: &[FaceRow], plane_ix: &[ClassIx]) -> Result<Vec<CylRow>, BoolError> {
-    let mut out: Vec<CylRow> = Vec::new();
+pub(crate) fn cyl_rows<N: WorldNum>(
+    faces: &[FaceRow<N>],
+    plane_ix: &[ClassIx],
+) -> Result<Vec<CylRow<N>>, BoolError> {
+    let mut out: Vec<CylRow<N>> = Vec::new();
     let mut n_class = 0usize;
     for (i, row) in faces.iter().enumerate() {
         let (ClassIx::Cyl(k), FaceRow::Cylinder(cf)) = (plane_ix[i], row) else {
@@ -104,10 +107,18 @@ pub(crate) fn cyl_rows(faces: &[FaceRow], plane_ix: &[ClassIx]) -> Result<Vec<Cy
         }
         out.push(CylRow {
             class: k,
-            reach: cf.footprint.span,
+            reach: cf.footprint.span.clone(),
         });
     }
-    out.sort_by_key(|row| (row.class, row.reach.map(|[lo, _]| lo)));
+    // A class's rows by their low end, one with no stated reach first.
+    out.sort_by(|a, b| {
+        a.class
+            .cmp(&b.class)
+            .then_with(|| match (&a.reach, &b.reach) {
+                (Some([p, _]), Some([q, _])) => p.order(q),
+                (p, q) => p.is_some().cmp(&q.is_some()),
+            })
+    });
     // A class exists because a face made it, so a class with no row is the class table and the
     // face rows disagreeing rather than an input. It has never fired; an unfired guard stays,
     // under the name its whole class of guards shares (`CylinderStagesDisagree`).

@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// The parity every clear ray reports. The ring is simple, so they must all agree; a golden
 /// says so, which is a second machine for free.
 ///
@@ -10,12 +11,12 @@ use super::*;
 /// hold one line (a pencil) the cylinder does. Which pair names the point is the alias table's
 /// choice, so a rule that cast only along the pair's own line would read the point or not by the
 /// operands' order.
-pub(crate) fn every_ray(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn every_ray<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
     v: NodeId,
-    ring: &[RingEdge],
+    ring: &[RingEdge<N>],
 ) -> Result<Vec<bool>, BoolError> {
     let rays: Vec<usize> = name_planes(jd, v).into_iter().filter(|&x| x != p).collect();
     if ring_below_floor(ring) {
@@ -257,14 +258,14 @@ pub(crate) fn ray_refusal(e: BoolError) -> Result<RayRefusal, BoolError> {
 /// by whichever pair of them the faces' order gave it, and both planes of that pair hold the line:
 /// its cylinder pins it there, and the end is placed by solving its own pair, which reads the
 /// point's coordinates along the line rather than the root's label.
-pub(crate) fn segment_meets_face(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn segment_meets_face<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
     w: usize,
     u: NodeId,
     v: NodeId,
-    face: &CompFace,
+    face: &CompFace<N>,
 ) -> Result<bool, BoolError> {
     let (Some(hu), Some(hv)) = (end_on_line(jd, p, w, u), end_on_line(jd, p, w, v)) else {
         return Err(reject(RejectReason::RingNaming));
@@ -279,7 +280,7 @@ pub(crate) fn segment_meets_face(
     // Every place the line touches a curved bound without crossing it — a point of the face's
     // closed region that no vertex names.
     let mut touches: Vec<PointOn> = Vec::new();
-    let mut circles: Vec<&nacre_topo::CylinderRat> = Vec::new();
+    let mut circles: Vec<&nacre_exact::Cylinder<N>> = Vec::new();
     for bound in core::iter::once(&face.outer).chain(&face.inner) {
         let ring = match bound {
             BoundEdges::Ring(ring) => ring,
@@ -376,7 +377,7 @@ pub(crate) fn segment_meets_face(
     for def in circles {
         let cyl = cyls
             .iter()
-            .position(|c| c.def == *def)
+            .position(|c| c.def.same_numbers(def))
             .ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
         // A class the gate passed silent about this cylinder. Beside: the whole cylinder lies on
         // one side of `w`'s plane, and the line, in it, misses the circle. The other silences:

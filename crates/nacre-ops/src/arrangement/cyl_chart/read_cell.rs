@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Exact as _;
 /// **What one line says to one cell** — the line's answer, as the cell reads it.
 ///
 /// The plane arrangement wrote a label on every section a cylinder leaves on a class it traced,
@@ -100,9 +102,9 @@ impl Chart {
     /// ([`crate::planes::Sheets`]), and across it lies the region beyond the other. So each cell
     /// states the two regions both sides share, and two that differ are labels disagreeing
     /// (`LabelConflict`).
-    pub(super) fn touch_pinch(
+    pub(super) fn touch_pinch<N: WorldNum>(
         &self,
-        cyls: &[WorkingCyl],
+        cyls: &[WorkingCyl<N>],
         k: usize,
         (crossing, piece): (usize, usize),
         kind: BoolKind,
@@ -113,14 +115,14 @@ impl Chart {
             return Ok(None);
         }
         let (me, other) = (&cyls[k].def, &cyls[x.other].def);
-        let wider = me.r2() > other.r2();
+        let wider = me.r2().order(other.r2()).is_gt();
         let (big, small) = if wider { (me, other) } else { (other, me) };
         // From inside, the narrower one's axis is in the wider one; from outside it is not.
-        let axis = small.origin().map(NumDef::from);
+        let axis = small.origin().map(|x| x.stated());
         let nested = cylinder_radial_side_stated(&axis, &big.origin(), &big.dir(), big.r2())
             == Orient::Negative;
         // Whether `+θ` about the one axis is `+θ` about the other at the line.
-        let codirected = dot_sign_rat(&me.dir(), &other.dir()) == Orient::Positive;
+        let codirected = dot_sign(&me.dir(), &other.dir()) == Orient::Positive;
         let same = codirected == nested;
         // `(beyond this surface, the wedge, beyond the other)`, each solid by solid.
         type Regions = [(bool, bool); 3];
@@ -245,10 +247,10 @@ impl Chart {
     /// ruling piece, a tangent one's two cells too, and every secant piece is a station, so their
     /// absence is the stages disagreeing. Every ruling is read, whether or not the walk uses its
     /// answer.
-    pub(crate) fn slit_at(
+    pub(crate) fn slit_at<N: WorldNum>(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        def: &nacre_topo::CylinderRat,
+        jd: &Judge<'_, WorkingPlane<N>>,
+        def: &nacre_exact::Cylinder<N>,
         i: usize,
         kind: BoolKind,
     ) -> Result<bool, RejectReason> {
@@ -373,14 +375,14 @@ impl Chart {
     /// **A ruling's label is read over no branch**: where a ruling meets a branch is a named point of
     /// the curve on the ruling's wall, an event of the chart, and the wall's pieces of the ruling end
     /// there (`split_rulings`).
-    pub(crate) fn read_cell<'a>(
+    pub(crate) fn read_cell<'a, N: WorldNum>(
         &self,
-        jd: &Judge<'_, WorkingPlane>,
-        cyls: &[WorkingCyl],
+        jd: &Judge<'_, WorkingPlane<N>>,
+        cyls: &[WorkingCyl<N>],
         k: usize,
         kind: BoolKind,
         cell: &Cell,
-        curved: &'a Curved,
+        curved: &'a Curved<N>,
     ) -> Result<CellRead<'a>, BoolError> {
         let WorkingCyl { def, crossings, .. } = &cyls[k];
         let mut ends: Vec<End<'a>> = Vec::with_capacity(2);
@@ -786,9 +788,9 @@ fn chord_side(near: bool, outward: bool, ccw: bool) -> bool {
 /// **A tangent ruling's wall beside the line** — the wall's two cells there (`WallRuling::beside`)
 /// and whether the cylinder's axis lies above the wall's plane, the side the cells' near bits are
 /// read on. `CylinderStagesDisagree` where either is missing.
-fn wall_beside(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+fn wall_beside<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     wall: usize,
     beside: Option<[Label; 2]>,
 ) -> Result<([Label; 2], bool), RejectReason> {

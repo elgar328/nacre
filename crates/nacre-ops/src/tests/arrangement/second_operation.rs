@@ -319,7 +319,7 @@ fn a_point_of_two_cylinders_is_placed_on_the_circle() {
     let mut m = Model::new();
     let a = with(post(), &[(BoolKind::Fuse, beside())]).build(&mut m);
     let b = along(Z, [0.0, 1.2, 0.0], 1.0, 4.0).build(&mut m);
-    let setup = plane_index_setup(&m, a, b).expect("the classes");
+    let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("the classes");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let cyl = (setup.cyls.iter())
         .position(|c| c.def.origin()[..2] == [Rat::from_int(0); 2])

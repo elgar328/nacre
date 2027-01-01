@@ -1,8 +1,9 @@
 use super::*;
-impl EdgeDir {
+use crate::planes::WorldNum;
+impl<N: WorldNum> EdgeDir<N> {
     /// A straight direction stated directly. Production makes them through [`dir_at`]; this exists
     /// for fixtures that state a `(carrier, sense)` pair by hand.
-    pub(crate) fn new(carrier: usize, sense: i8) -> EdgeDir {
+    pub(crate) fn new(carrier: usize, sense: i8) -> EdgeDir<N> {
         EdgeDir::Line { carrier, sense }
     }
 
@@ -41,14 +42,14 @@ impl EdgeDir {
 /// carries its own name in its payload, so for it one argument would do — but
 /// [`EndPin::Cylinder`] has no payload by design ("the name is read from beside it"), and beside it
 /// is here. [`order_pinned`] then picks the road.
-pub(crate) fn edge_dir(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn edge_dir<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
     wall: usize,
     from: (NodeId, EndPin),
     to: (NodeId, EndPin),
-) -> Result<EdgeDir, BoolError> {
+) -> Result<EdgeDir<N>, BoolError> {
     // **`None` is `WitnessNotRational`, not `RingNaming`.** A cylinder-pinned end is answered,
     // so what reaches here is `order_pinned`'s own `None` — its doc names the causes. The names
     // chain perfectly; the *value* could not be formed.
@@ -79,13 +80,13 @@ pub(crate) fn edge_dir(
 /// on those values; building them inside the comparison instead would re-run `order_along` per
 /// comparison (measured on `split_at_crossings`, which asks the same kind of question: 1.5M
 /// `dir_sign` calls where 113k are distinct).
-pub(crate) fn dir_at(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn dir_at<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
-    e: &RingEdge,
+    e: &RingEdge<N>,
     node: NodeId,
-) -> Result<EdgeDir, BoolError> {
+) -> Result<EdgeDir<N>, BoolError> {
     debug_assert!(
         node == e.node || node == e.to,
         "a direction was asked at a node this edge does not touch — the ring is not a chain, \
@@ -130,31 +131,31 @@ pub(crate) fn dir_at(
 /// to `m`. The section's counter-clockwise tangent is `sign(n·m)·(n × g)`, a ruling's `±m`. A travel
 /// at velocity `t` along the section keeps `|m|²|w|² − (w·m)²` fixed, so the part of its acceleration
 /// across `t` in the class, `κ·(n × t)`, has `κ·(|m|²g · (n × t)) = −(|m|²|t|² − (t·m)²)`.
-fn germ_at(
-    jd: &Judge<'_, WorkingPlane>,
+fn germ_at<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    carrier: &Carrier,
+    carrier: &Carrier<N>,
     node: NodeId,
-) -> Result<EdgeDir, BoolError> {
+) -> Result<EdgeDir<N>, BoolError> {
     use nacre_exact::NumDef;
     let stages = || reject(RejectReason::CylinderStagesDisagree);
     let x = pair_point_at(jd, node).ok_or_else(stages)?;
     let world = jd
         .stored_world_rat(p)
         .ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
-    let n: [NumDef; 3] = core::array::from_fn(|i| NumDef::from(world[i]));
+    let n: [NumDef; 3] = core::array::from_fn(|i| world[i].stated());
     let way = |v: [NumDef; 3], forward: bool| if forward { v } else { v.map(|c| c.neg()) };
-    let zero = || NumDef::from(nacre_exact::Rat::from_int(0));
+    let zero = || N::int(0).stated();
     Ok(EdgeDir::Germ(Box::new(match carrier {
         Carrier::Ruling(r) => GermDir {
             trace: GermTrace::Ruling(r.cyl, r.side),
             forward: r.up,
-            tangent: way(r.def.dir().map(NumDef::from), r.up),
+            tangent: way(r.def.dir().map(|x| x.stated()), r.up),
             bend: zero(),
         },
         Carrier::Arc(a) => {
-            let (o, m) = (a.def.origin(), a.def.dir().map(NumDef::from));
-            let w: [NumDef; 3] = core::array::from_fn(|i| x[i].sub(&NumDef::from(o[i])));
+            let (o, m) = (a.def.origin(), a.def.dir().map(|x| x.stated()));
+            let w: [NumDef; 3] = core::array::from_fn(|i| x[i].sub(&o[i].stated()));
             let (mm, wm) = (NumDef::dot(&m, &m), NumDef::dot(&w, &m));
             // `|m|²g`.
             let g: [NumDef; 3] = core::array::from_fn(|i| mm.mul(&w[i]).sub(&wm.mul(&m[i])));
@@ -183,11 +184,11 @@ fn germ_at(
 /// **Which way a straight edge of two planes runs on `p`** — its wall, and the sense along
 /// `n_p × n_wall`. One answer for the whole edge, so no node is asked; [`dir_at`] is the direction at
 /// an end. An edge on a cylinder's trace is no such edge (`CylinderStagesDisagree`).
-pub(crate) fn line_travel(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn line_travel<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
-    e: &RingEdge,
+    e: &RingEdge<N>,
 ) -> Result<(usize, i8), BoolError> {
     let stages = || reject(RejectReason::CylinderStagesDisagree);
     let Carrier::Plane { wall, sense } = &e.carrier else {
@@ -204,22 +205,22 @@ pub(crate) fn line_travel(
 
 /// A plane edge's direction in the vocabulary of [`germ_at`]: the tangent `sense · (n_p × n_wall)`,
 /// and no bend.
-fn line_germ(
-    jd: &Judge<'_, WorkingPlane>,
+fn line_germ<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     wall: usize,
     sense: i8,
-) -> Result<EdgeDir, BoolError> {
+) -> Result<EdgeDir<N>, BoolError> {
     let d = stored_line_dir(jd, p, wall).ok_or_else(|| reject(RejectReason::WitnessNotRational))?;
     let forward = sense > 0;
     Ok(EdgeDir::Germ(Box::new(GermDir {
         trace: GermTrace::Line(wall),
         forward,
         tangent: d.map(|c| {
-            let c = nacre_exact::NumDef::from(c);
+            let c = c.stated();
             if forward { c } else { c.neg() }
         }),
-        bend: nacre_exact::NumDef::from(nacre_exact::Rat::from_int(0)),
+        bend: N::int(0).stated(),
     })))
 }
 
@@ -234,9 +235,14 @@ fn cross_stated(
 }
 
 /// The turn from one germ to another about the class's stored normal, by their tangents alone.
-fn germ_turn(jd: &Judge<'_, WorkingPlane>, p: usize, a: &GermDir, b: &GermDir) -> Option<i8> {
+fn germ_turn<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    p: usize,
+    a: &GermDir,
+    b: &GermDir,
+) -> Option<i8> {
     let world = jd.stored_world_rat(p)?;
-    let n: [nacre_exact::NumDef; 3] = core::array::from_fn(|i| world[i].into());
+    let n: [nacre_exact::NumDef; 3] = core::array::from_fn(|i| world[i].stated());
     Some(
         nacre_exact::NumDef::dot(&n, &cross_stated(&a.tangent, &b.tangent))
             .sign()
@@ -264,12 +270,12 @@ fn germ_bend_turn(a: &GermDir, b: &GermDir) -> Option<i8> {
 /// this plane's parameter. The direction itself is never materialized — [`turn`] reads it through
 /// one `a + b√c` sign, and the arc's travel in the walk's frame ([`ArcDir::ccw_in_frame`]) is
 /// what orients that sign.
-fn arc_at(
-    jd: &Judge<'_, WorkingPlane>,
+fn arc_at<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    a: &ArcCarrier,
+    a: &ArcCarrier<N>,
     node: NodeId,
-) -> Result<EdgeDir, BoolError> {
+) -> Result<EdgeDir<N>, BoolError> {
     let undecided = || reject(RejectReason::WitnessNotRational);
     // **Two causes, two names.** `pierce_meet` folds four causes into one `None` (its doc), and
     // one of them is a *naming* fact: a three-plane node on an arc means the split shipped the
@@ -318,13 +324,16 @@ fn arc_at(
 /// that picks "the first nonzero component" as its axis then compares points that all share that
 /// coordinate — two distinct points read as one. `None` when a class has no world description or
 /// the product overflows.
-pub(crate) fn stored_line_dir(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn stored_line_dir<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     q: usize,
-) -> Option<[nacre_exact::Rat; 3]> {
+) -> Option<[N; 3]> {
     let (np, nq) = (jd.stored_world_rat(p)?, jd.stored_world_rat(q)?);
-    nacre_exact::cross3_rat(&[np[0], np[1], np[2]], &[nq[0], nq[1], nq[2]])
+    nacre_exact::cross3(
+        &[np[0].clone(), np[1].clone(), np[2].clone()],
+        &[nq[0].clone(), nq[1].clone(), nq[2].clone()],
+    )
 }
 
 /// The turn at ring node `i`, about the face's **outward** normal: `+1` left, `-1` right.
@@ -347,11 +356,11 @@ pub(crate) fn stored_line_dir(
 // No product caller: `loop_winding` orders the extreme node's departures instead. Its tests ask
 // this at a hull vertex, where the turn and the winding agree.
 #[cfg(test)]
-pub(crate) fn turn_at(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn turn_at<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
-    ring: &[RingEdge],
+    ring: &[RingEdge<N>],
     i: usize,
 ) -> Result<i8, BoolError> {
     let n = ring.len();
@@ -376,8 +385,8 @@ pub(crate) fn turn_at(
 /// `plane_pair_dir_sign(p, wall, c) != 0` also spells "does this third plane *cut* the line" — a
 /// fact about whether a **point** can be named on it, not about an edge's direction. Same
 /// arithmetic, different sentence; folding them would put one name on two propositions.
-pub(crate) fn parallel_carriers(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn parallel_carriers<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     a: usize,
     b: usize,
@@ -395,7 +404,7 @@ pub(crate) fn parallel_carriers(
 /// node it needs no guard to be true when it says yes — one carrier through a shared point is one
 /// line or one circle — which is how [`loop_winding`] reads it, through [`one_carrier_pole`]: an
 /// outgoing departure that is the reverse of an arrival on one carrier is an antenna.
-pub(crate) fn antiparallel(a: &EdgeDir, b: &EdgeDir) -> bool {
+pub(crate) fn antiparallel<N: WorldNum>(a: &EdgeDir<N>, b: &EdgeDir<N>) -> bool {
     match (a, b) {
         (
             EdgeDir::Line {
@@ -487,11 +496,11 @@ pub(crate) fn antiparallel(a: &EdgeDir, b: &EdgeDir) -> bool {
 /// ends differ. That is [`dir_at`]'s `node`, not a wider argument list here — the direction arrives
 /// already bound to the end it was read at, so the sites above compare two directions and nothing
 /// else.
-pub(crate) fn turn(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn turn<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    a: &EdgeDir,
-    b: &EdgeDir,
+    a: &EdgeDir<N>,
+    b: &EdgeDir<N>,
 ) -> Result<i8, BoolError> {
     let frame = jd.planes[p].frame_sign;
     Ok(match (a, b) {
@@ -574,16 +583,17 @@ pub(crate) fn turn(
 /// oracles red (all five production fixtures). The BAC-CAB derivation alone would not lock it —
 /// the walk's both-handedness try
 /// absorbs a global flip; the panel population reads it for real.
-fn ruling_line_turn(
-    jd: &Judge<'_, WorkingPlane>,
+fn ruling_line_turn<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     carrier: usize,
-    r: &RulingDir,
+    r: &RulingDir<N>,
 ) -> Result<i8, BoolError> {
     debug_assert!(
         jd.world_rat(p)
             .map(|n| {
-                nacre_exact::dot_sign_rat(&[n[0], n[1], n[2]], &r.axis) == nacre_exact::Orient::Zero
+                nacre_exact::dot_sign(&[n[0].clone(), n[1].clone(), n[2].clone()], &r.axis)
+                    == nacre_exact::Orient::Zero
             })
             .unwrap_or(true),
         "a ruling direction on a class its axis does not lie in"
@@ -595,7 +605,7 @@ fn ruling_line_turn(
     let Some(n) = jd.stored_world_rat(carrier) else {
         return Err(reject(RejectReason::WitnessNotRational));
     };
-    let dot = nacre_exact::dot_sign_rat(&[n[0], n[1], n[2]], &r.axis);
+    let dot = nacre_exact::dot_sign(&[n[0].clone(), n[1].clone(), n[2].clone()], &r.axis);
     let up = if r.up { 1 } else { -1 };
     // `m · n_carrier = 0` means the segment's line is parallel to the ruling — no crossing could
     // have put them at one node, so a `0` here is the degenerate concurrency the walk's
@@ -658,19 +668,19 @@ fn ruling_line_turn(
 /// root is `Double`; the angular order reads the pair as a tie (`UnorderedEdges`) and the winding
 /// walk as doubling back (`StraightAngle`) because [`antiparallel`] has no line–arc arm — the
 /// structure cannot tell, only the geometry can, and this is where it is asked once.
-pub(crate) fn tangent_travel_agrees(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn tangent_travel_agrees<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     carrier: usize,
     sense: i8,
-    arc: &ArcDir,
+    arc: &ArcDir<N>,
 ) -> Option<bool> {
     let d = stored_line_dir(jd, p, carrier)?;
     let n = jd.stored_world_rat(p)?;
     let (line, s) = &arc.at;
     let way = if arc.ccw { 1i8 } else { -1 };
     match nacre_exact::quad::ccw_tangent_side(
-        &[n[0], n[1], n[2]],
+        &[n[0].clone(), n[1].clone(), n[2].clone()],
         &d,
         &arc.centre,
         &arc.axis,
@@ -685,11 +695,11 @@ pub(crate) fn tangent_travel_agrees(
 /// Whether two **departures** from one node are a half turn apart by tangency — a line and an
 /// arc tangent at the node, the arc leaving opposite to the line. The structural
 /// [`antiparallel`] cannot see it; [`tangent_travel_agrees`] can. `Ok(false)` for any other pair.
-pub(crate) fn tangent_pole(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn tangent_pole<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    a: &EdgeDir,
-    b: &EdgeDir,
+    a: &EdgeDir<N>,
+    b: &EdgeDir<N>,
 ) -> Result<bool, BoolError> {
     let (line, arc) = match (a, b) {
         (EdgeDir::Line { carrier, sense }, EdgeDir::Arc(arc))
@@ -708,11 +718,11 @@ pub(crate) fn tangent_pole(
 /// an antenna, whose contributions cancel. At a point of two cylinders' curve the traces are germs,
 /// and two straight ones square to nothing run along one line: a ruling and a plane's line, or two
 /// planes' lines of one pencil.
-pub(crate) fn one_carrier_pole(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn one_carrier_pole<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    a: &EdgeDir,
-    b: &EdgeDir,
+    a: &EdgeDir<N>,
+    b: &EdgeDir<N>,
 ) -> Result<bool, BoolError> {
     if let (EdgeDir::Germ(x), EdgeDir::Germ(y)) = (a, b) {
         let straight = |g: &GermDir| !matches!(g.trace, GermTrace::Section(_));
@@ -727,11 +737,11 @@ pub(crate) fn one_carrier_pole(
 /// [`angular_order`]'s buckets, asked where [`departure_turn`] already came back `0`. (The two
 /// non-structural arms read disjoint pairs — line–ruling, line–arc — so their order is no
 /// answer's.)
-pub(crate) fn departure_pole(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn departure_pole<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    a: &EdgeDir,
-    b: &EdgeDir,
+    a: &EdgeDir<N>,
+    b: &EdgeDir<N>,
 ) -> Result<bool, BoolError> {
     if let (EdgeDir::Germ(x), EdgeDir::Germ(y)) = (a, b) {
         return Ok(turn(jd, p, a, b)? == 0 && !germs_agree(x, y));
@@ -743,11 +753,11 @@ pub(crate) fn departure_pole(
 /// [`turn`], and where that is `0` because a line and an arc leave tangent and the same way, the
 /// turn their bending makes ([`tangent_codirected_turn`]) — the arc bends off the line towards its
 /// centre. The one comparator [`angular_order`] sorts a node's departures by.
-pub(crate) fn departure_turn(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn departure_turn<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    a: &EdgeDir,
-    b: &EdgeDir,
+    a: &EdgeDir<N>,
+    b: &EdgeDir<N>,
 ) -> Result<i8, BoolError> {
     let t = turn(jd, p, a, b)?;
     if t != 0 {
@@ -772,11 +782,11 @@ pub(crate) fn departure_turn(
 /// A keyhole's cap: the box's wall tangent to the bore's rim at the corner where the box's
 /// other wall stands on the rim. `Ok(None)` for any other pair — a turn that is not `0`, or two
 /// departures a half turn apart ([`tangent_pole`]).
-pub(crate) fn tangent_codirected_turn(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn tangent_codirected_turn<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    a: &EdgeDir,
-    b: &EdgeDir,
+    a: &EdgeDir<N>,
+    b: &EdgeDir<N>,
 ) -> Result<Option<i8>, BoolError> {
     let (line, arc, arc_second) = match (a, b) {
         (EdgeDir::Line { carrier, sense }, EdgeDir::Arc(arc)) => ((*carrier, *sense), arc, true),
@@ -802,22 +812,22 @@ pub(crate) fn tangent_codirected_turn(
 /// see it (one carrier is a plane class, the other a cylinder); the directions can — the line's
 /// is `sense · (n_P × n_carrier)` in the stored frame ([`stored_line_dir`], the frame `sense` is
 /// made in), the ruling's `±m`. `Ok(false)` for any other pair.
-pub(crate) fn ruling_pole(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn ruling_pole<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    a: &EdgeDir,
-    b: &EdgeDir,
+    a: &EdgeDir<N>,
+    b: &EdgeDir<N>,
 ) -> Result<bool, BoolError> {
     Ok(line_along_ruling(jd, p, a, b)? == Some(false))
 }
 
 /// For a line and a ruling at one node that lie on **one** line (their turn is `0`): whether they
 /// travel the same way. `None` for any other pair.
-fn line_along_ruling(
-    jd: &Judge<'_, WorkingPlane>,
+fn line_along_ruling<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    a: &EdgeDir,
-    b: &EdgeDir,
+    a: &EdgeDir<N>,
+    b: &EdgeDir<N>,
 ) -> Result<Option<bool>, BoolError> {
     let ((carrier, sense), r) = match (a, b) {
         (EdgeDir::Line { carrier, sense }, EdgeDir::Ruling(r))
@@ -828,7 +838,7 @@ fn line_along_ruling(
         return Ok(None);
     }
     let way = match stored_line_dir(jd, p, carrier) {
-        Some(d) => match nacre_exact::dot_sign_rat(&d, &r.axis).signum() {
+        Some(d) => match nacre_exact::dot_sign(&d, &r.axis).signum() {
             // A zero turn puts the line along the axis, so `d · m` cannot vanish; if it does, the
             // pair is not the shape this answers.
             0 => return Ok(None),
@@ -845,11 +855,11 @@ fn line_along_ruling(
     Ok(Some((way * sense > 0) == r.up))
 }
 
-fn arc_side(
-    jd: &Judge<'_, WorkingPlane>,
+fn arc_side<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     carrier: usize,
-    arc: &ArcDir,
+    arc: &ArcDir<N>,
 ) -> Result<i8, BoolError> {
     let wide = || reject(RejectReason::WitnessNotRational);
     let ArcDir {
@@ -879,11 +889,11 @@ fn arc_side(
 /// wherever the loop passes a node more than once (`assembly::face_bounds_meet`). Ordered by
 /// [`angular_order`] — ties by curvature, and two departures on one ray are `UnorderedEdges`.
 /// Returns an index into `ways`.
-pub(crate) fn way_out(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn way_out<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
-    back: &EdgeDir,
-    ways: &[EdgeDir],
+    back: &EdgeDir<N>,
+    ways: &[EdgeDir<N>],
 ) -> Result<usize, BoolError> {
     let mut dirs = Vec::with_capacity(ways.len() + 1);
     dirs.push(back.clone());
@@ -980,10 +990,10 @@ pub(crate) fn chart_way_out<K: Copy>(
 /// reject rather than an order picked arbitrarily. Measured: it fires nowhere in the suite, and
 /// disabling `Aliases::canon_wall` makes the four-plane concurrency model reject, which is what
 /// says the reliance is real and the check reaches it.
-pub(crate) fn angular_order(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn angular_order<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     w: usize,
-    edges: &[EdgeDir],
+    edges: &[EdgeDir<N>],
 ) -> Result<Vec<usize>, BoolError> {
     // The comparator the winding reads too ([`departure_turn`]), which is what keeps the two
     // from drifting; the `0` it returns is *this* function's to interpret — here it is the `0`/π

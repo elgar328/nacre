@@ -188,7 +188,7 @@ impl<N: Num> Frame<N> {
         Frame {
             ee1: dot(&e1, &e1),
             ee2: dot(&e2, &e2),
-            r2: Q(c.squared_radius().clone()),
+            r2: Q(c.r2().clone()),
             o,
             m,
             e1,

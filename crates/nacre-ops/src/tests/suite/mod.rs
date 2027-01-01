@@ -176,7 +176,7 @@ fn holed_face_rings_of(
     stub: Handle<Solid>,
 ) -> (Vec<WorkingPlane>, usize, Ring, Ring) {
     let r = boolean_one(&mut m, BoolKind::Cut, l, stub).expect("the cut");
-    let faces_tab = collect_planes(&m, r).unwrap();
+    let faces_tab = collect_planes::<nacre_exact::Rat>(&m, r).unwrap();
     let mut surf_ix: HashMap<Handle<Face>, usize> = HashMap::new();
     for (i, pi) in faces_tab.iter().enumerate() {
         surf_ix.insert(pi.face().expect("a real face table"), i);
@@ -573,7 +573,7 @@ fn pinned_ends_ordered(at: [f64; 3], dir: [f64; 3], kind: BoolKind) -> usize {
     .solid;
     let out = boolean(&mut m, kind, plate, boss).expect("the boss builds");
     let r = out[0];
-    let faces_tab = collect_planes(&m, r).expect("the result's face table");
+    let faces_tab = collect_planes::<nacre_exact::Rat>(&m, r).expect("the result's face table");
     let mut surf_ix: HashMap<Handle<Face>, usize> = HashMap::new();
     for (i, pi) in faces_tab.iter().enumerate() {
         if let Some(fh) = pi.face() {

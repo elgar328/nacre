@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// **What a lateral face leaves on a recorded wall class** — the ∥ sibling of
 /// [`circle_on_class`], and like it, an answer **per extent** rather than one for the whole
 /// ruling.
@@ -21,15 +22,15 @@ use super::*;
 /// nothing where the face is not there or ends on another plane's line (a panel, a chain rim, a
 /// band with holes, all by the one rule).
 #[allow(clippy::too_many_arguments)]
-pub(super) fn rulings_on_class(
-    jd: &Judge<'_, WorkingPlane>,
-    cf: &crate::planes::CylFaceInfo,
+pub(super) fn rulings_on_class<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cf: &crate::planes::CylFaceInfo<N>,
     fp: usize,
     fl: &combinatorics::FaceLoops,
     wc: usize,
     k: usize,
     which: SolidSide,
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     aliases: &Aliases,
     found: &mut Aliases,
 ) -> Result<OnWall, DeclineKind> {
@@ -192,15 +193,15 @@ pub(super) fn rulings_on_class(
 ///
 /// Two names at one height are one point, recorded for the next round.
 #[allow(clippy::too_many_arguments)]
-fn rulings_by_points(
-    jd: &Judge<'_, WorkingPlane>,
-    cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderRat,
+fn rulings_by_points<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cf: &crate::planes::CylFaceInfo<N>,
+    def: &nacre_exact::Cylinder<N>,
     shape: &LateralShape,
     wc: usize,
     k: usize,
     which: SolidSide,
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     found: &mut Aliases,
 ) -> Result<OnWall, DeclineKind> {
     use combinatorics::Wall;
@@ -342,9 +343,9 @@ fn rulings_by_points(
 /// section's crossing with the ruling ([`combinatorics::crossing_on_ruling`]): a whole rim goes all
 /// the way round, so it meets every ruling. A secant class's sweep toggles the face there; on a
 /// tangent class (`side = 0`) they are vertices of its one ruling.
-fn rim_points(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+fn rim_points<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     rims: &[(usize, bool)],
     wc: usize,
     k: usize,
@@ -364,13 +365,13 @@ fn rim_points(
 /// one height read as one point (an exact proof, recorded for the next round and read under the
 /// first name, as the plane road's sweep does), then [`sweep_line`] with `mat` where the face is.
 #[allow(clippy::too_many_arguments)]
-fn sweep_ruling(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
+fn sweep_ruling<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
     k: usize,
     stations: &mut [(LineEvent, NodeId)],
     mat: SegKind,
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     found: &mut Aliases,
 ) -> Result<Vec<([NodeId; 2], SegKind)>, DeclineKind> {
     let order = |a: NodeId, b: NodeId| {
@@ -415,17 +416,17 @@ fn sweep_ruling(
 /// cylinder whose pair writes a row is read, and `parting` comes from the stretches of those rows.
 /// No face declines so in the suite, the ignored sweep, the census or the kit.
 #[allow(clippy::too_many_arguments)]
-fn tangent_knife(
-    jd: &Judge<'_, WorkingPlane>,
-    cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderRat,
+fn tangent_knife<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cf: &crate::planes::CylFaceInfo<N>,
+    def: &nacre_exact::Cylinder<N>,
     fp: usize,
     wc: usize,
     k: usize,
     which: SolidSide,
     above: bool,
     touches: &[NodeId],
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     found: &mut Aliases,
 ) -> Result<Vec<RulingTrace>, DeclineKind> {
     #[cfg(not(test))]
@@ -438,7 +439,7 @@ fn tangent_knife(
         .read
         .as_ref()
         .map_err(|_| DeclineKind::Ruling)?;
-    let points: Vec<(NodeId, crate::planes::AxisParam)> = if pieces.is_empty() {
+    let points: Vec<(NodeId, crate::planes::AxisParam<N>)> = if pieces.is_empty() {
         Vec::new()
     } else {
         touches
@@ -447,7 +448,7 @@ fn tangent_knife(
             .collect::<Option<_>>()
             .ok_or(DeclineKind::Ruling)?
     };
-    let mut name = |at: nacre_exact::QuadVal| -> Result<NodeId, DeclineKind> {
+    let mut name = |at: nacre_exact::QuadVal<N>| -> Result<NodeId, DeclineKind> {
         let at = crate::planes::AxisParam::from(at);
         let mut first = None;
         for (n, h) in &points {
@@ -463,8 +464,8 @@ fn tangent_knife(
         first.ok_or(DeclineKind::Ruling)
     };
     let mut out = Vec::with_capacity(2 * pieces.len());
-    for &[lo, hi] in pieces {
-        let end = [name(lo)?, name(hi)?];
+    for [lo, hi] in pieces {
+        let end = [name(lo.clone())?, name(hi.clone())?];
         for _ in 0..2 {
             out.push(RulingTrace {
                 cyl: k,
@@ -559,17 +560,17 @@ struct ArcMeet {
 /// cycle the walk cannot read or that lies wholly in the class (`Ruling`); a run whose nodes stand
 /// on two rulings or of no length (`CylHoleFeature`).
 #[allow(clippy::too_many_arguments)]
-fn cycle_on_wall(
-    jd: &Judge<'_, WorkingPlane>,
-    cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderRat,
+fn cycle_on_wall<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cf: &crate::planes::CylFaceInfo<N>,
+    def: &nacre_exact::Cylinder<N>,
     wc: usize,
     k: usize,
     tangent: bool,
     inner: bool,
     nr: &combinatorics::NamedRing,
     aliases: &Aliases,
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
     found: &mut Aliases,
 ) -> Result<WallCycle, DeclineKind> {
     use crate::combinatorics::{EdgeMeet, Feature, PastRun, RingWalk, ThetaPlace, Wall};
@@ -666,7 +667,7 @@ fn cycle_on_wall(
                 let w = jd.world_rat(wc)?;
                 Some(EdgeMeet::Departs {
                     side: jd.outward_fix(wc)?
-                        * nacre_exact::plane_side_rat(&w, &def.origin()).signum() as i8,
+                        * nacre_exact::point_side(&w, &def.origin()).signum() as i8,
                     tangent: ring[i] == ring[(i + 1) % n],
                 })
             })(),
@@ -856,10 +857,10 @@ fn cycle_on_wall(
 /// from `start` to `end`, with the ring's travel along the axis `τ` — see [`plus_theta_is_above`],
 /// the one spelling of the product.
 #[allow(clippy::too_many_arguments)]
-fn body_side(
-    jd: &Judge<'_, WorkingPlane>,
-    cf: &crate::planes::CylFaceInfo,
-    def: &nacre_topo::CylinderRat,
+fn body_side<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cf: &crate::planes::CylFaceInfo<N>,
+    def: &nacre_exact::Cylinder<N>,
     wc: usize,
     k: usize,
     side: i8,
@@ -905,8 +906,8 @@ fn body_side(
 ///
 /// The two orders are the ladder CGAL's conic arrangement climbs to order two curves that touch:
 /// by the first derivative, then the second.
-fn lateral_half_of_plane_pair_lines(
-    jd: &Judge<'_, WorkingPlane>,
+fn lateral_half_of_plane_pair_lines<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     wc: usize,
     nr: &combinatorics::NamedRing,
     edges: &[usize],

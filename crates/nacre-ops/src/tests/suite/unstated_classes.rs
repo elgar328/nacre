@@ -780,7 +780,7 @@ fn the_hinge_is_read_whichever_class_is_numbered_first() {
     for f in hinge_on_a_fillet_ruling(false) {
         let mut m = Model::new();
         let (a, b) = (f.build)(&mut m);
-        let setup = plane_index_setup(&m, a, b).expect("the gate passes");
+        let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("the gate passes");
         let nameless = |c: usize| setup.geom[c].world.is_err();
         let rows: Vec<bool> = setup
             .cyls
@@ -807,7 +807,7 @@ fn score(fams: &[Family], swapped: bool) {
         {
             let mut m = Model::new();
             let (a, b) = built(f, &mut m);
-            let gate = plane_index_setup(&m, a, b)
+            let gate = plane_index_setup::<nacre_exact::Rat>(&m, a, b)
                 .map(|setup| {
                     let mut by_arm = (0, 0, 0, 0);
                     for cy in &setup.cyls {
@@ -1119,7 +1119,7 @@ fn an_apart_class_passes_beside_a_recorded_cylinder() {
             let mut m = Model::new();
             let (a, b) = (f.build)(&mut m);
             let (a, b) = if swapped { (b, a) } else { (a, b) };
-            let setup = plane_index_setup(&m, a, b).expect("the gate passes");
+            let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("the gate passes");
             for (ci, cy) in setup.cyls.iter().enumerate() {
                 let silent_apart = |r| {
                     use crate::planes::{CylRecord::Silent, Silence};
@@ -1883,7 +1883,7 @@ fn a_wall_turned_about_the_axis_grazing_the_cylinder_is_read_before_its_turn() {
             let mut m = Model::new();
             let (a, b) = (f.build)(&mut m);
             let (a, b) = if swapped { (b, a) } else { (a, b) };
-            let setup = plane_index_setup(&m, a, b).expect("the gate passes");
+            let setup = plane_index_setup::<nacre_exact::Rat>(&m, a, b).expect("the gate passes");
             let recorded: usize = setup.cyls.iter().map(|cy| cy.grazed.len()).sum();
             assert_eq!(
                 recorded, *lines,
@@ -1990,7 +1990,8 @@ fn a_point_of_a_cylinder_is_sided_by_its_own_place() {
 
     let mut m = Model::new();
     let (a, b) = rod_in_a_wall_and_a_turned_box(&mut m);
-    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
+    let setup = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, a, b)
+        .expect("the gate passes");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let (stated, turned): (Vec<usize>, Vec<usize>) =
         (0..setup.geom.len()).partition(|&c| jd.world_rat(c).is_some());
@@ -2009,7 +2010,8 @@ fn a_point_of_a_cylinder_is_sided_by_its_own_place() {
 
     let mut m = Model::new();
     let (a, b) = two_rods_in_walls_and_a_turned_box(&mut m);
-    let setup = crate::arrangement::plane_index_setup(&m, a, b).expect("the gate passes");
+    let setup = crate::arrangement::plane_index_setup::<nacre_exact::Rat>(&m, a, b)
+        .expect("the gate passes");
     let jd = Judge::new(&setup.geom, setup.standard, &setup.notes).stating(&setup.points);
     let turned: Vec<usize> = (0..setup.geom.len())
         .filter(|&c| jd.world_rat(c).is_none())

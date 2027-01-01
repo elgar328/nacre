@@ -175,7 +175,8 @@ fn stated(
     edge: usize,
 ) -> Result<([Rat; 4], Orientation), OpError> {
     let unstated = || refused(FilletRefusal::PlaneUnstated { edge });
-    let w = crate::planes::WorldName::of(model, plane).map_err(|_| unstated())?;
+    let w =
+        crate::planes::WorldName::<nacre_exact::Rat>::of(model, plane).map_err(|_| unstated())?;
     Ok((*w.name.narrow().ok_or_else(unstated)?, w.sense))
 }
 
@@ -376,7 +377,7 @@ fn face_on(model: &Model, solids: &[Handle<Solid>], planes: &[&[Rat; 4]]) -> Opt
             if !matches!(model.surface(surface), Surface::Plane { .. }) {
                 continue;
             }
-            let Ok(c) = crate::planes::world_narrow(model, surface) else {
+            let Ok(c) = crate::planes::world_narrow::<nacre_exact::Rat>(model, surface) else {
                 continue;
             };
             if let Some(i) = planes.iter().position(|p| **p == c) {

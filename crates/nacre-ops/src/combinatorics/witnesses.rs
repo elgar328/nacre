@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Exact as _;
 /// **The circle a planar face's boundary rides**, when its ring has one.
 ///
 /// **The question `ring_own_circle` asks, minus the part that made it too narrow.** That one
@@ -25,11 +27,11 @@ use super::*;
 /// cylinder's section on its own arrangement — whole, or in arcs whose rings this sees. On such a
 /// ring the test turns the ellipse away, and the face's other witnesses answer.
 /// [`crate::planes::class_carries_circle`] carries the argument.
-fn face_circle<'a>(
-    jd: &Judge<'_, WorkingPlane>,
+fn face_circle<'a, N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     plane: usize,
-    ring: &'a [RingEdge],
-) -> Option<&'a nacre_topo::CylinderRat> {
+    ring: &'a [RingEdge<N>],
+) -> Option<&'a nacre_exact::Cylinder<N>> {
     let mut arcs = ring.iter().filter_map(|e| match &e.carrier {
         Carrier::Arc(a) => Some(&**a),
         _ => None,
@@ -40,7 +42,7 @@ fn face_circle<'a>(
     }
     // The face's plane must be perpendicular to the axis: its normal is parallel to `m`.
     let coeffs = jd.world_rat(plane)?;
-    let n = [coeffs[0], coeffs[1], coeffs[2]];
+    let n = [coeffs[0].clone(), coeffs[1].clone(), coeffs[2].clone()];
     if !crate::planes::class_carries_circle(&n, &first.def.dir()) {
         return None;
     }
@@ -70,19 +72,18 @@ fn face_circle<'a>(
 /// again, the ring's question. Not complete: a face whose second chord runs along that normal
 /// line (a quarter of a segment) has the far point *on* that chord — named `RingHasNoWitness`
 /// when it comes, in a multi-body result.
-fn ring_interior_candidates(
-    jd: &Judge<'_, WorkingPlane>,
+fn ring_interior_candidates<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     plane: usize,
-    def: &nacre_topo::CylinderRat,
-    centre: &[nacre_exact::Rat; 3],
-    ring: &[RingEdge],
-) -> Option<Vec<[nacre_exact::Rat; 3]>> {
-    use nacre_exact::Rat;
+    def: &nacre_exact::Cylinder<N>,
+    centre: &[N; 3],
+    ring: &[RingEdge<N>],
+) -> Option<Vec<[N; 3]>> {
     let coeffs = jd.world_rat(plane)?;
-    let n = [coeffs[0], coeffs[1], coeffs[2]];
+    let n = [0, 1, 2].map(|k| coeffs[k].clone());
     let chart = Chart2dRat::of_normal(&n)?;
     let (e1, e2) = chart.axes();
-    let mut out = vec![*centre];
+    let mut out = vec![centre.clone()];
     let r2 = def.r2();
     // **The chart's own two axes, not a search.** A chord can lie *along* one of them (that
     // step then stays on the boundary), and the other's ray meets the circle where the ring
@@ -92,35 +93,28 @@ fn ring_interior_candidates(
     // diagonal steps `e1 ± e2` were needed to step off both; ordered, no face of the suite or the
     // census needs one (measured: no diagonal candidate was ever the first inside).
     for e in [e1, e2] {
-        let len2 = nacre_exact::dot_rat(e, e)?;
+        let len2 = nacre_exact::dot(e, e)?;
         // A step strictly inside the circle along `e`. With a rational radius it is `r/(|e|²+1)`
         // — the spelling the corpus was measured with, kept verbatim so a stated radius walks the
         // same points it always did. Without one it is `min(r², 1)/(2(|e|²+1))`, inside because
         // `λ|e| ≤ 1/4 < 1 ≤ r` when `r ≥ 1` and `λ|e| ≤ r²/4 < r` when `r < 1`; the assertion
         // below is the judge either way.
-        let lam = match nacre_exact::sqrt_rat_big(r2) {
-            Some(r) => Rat::new(
-                r.numer().checked_mul(len2.denom())?,
-                r.denom()
-                    .checked_mul(len2.numer().checked_add(len2.denom())?)?,
-            )?,
+        let one = N::int(1);
+        let past = len2.checked_add(&one)?;
+        let lam = match N::square_root(r2) {
+            Some(r) => r.checked_div(&past)?,
             None => {
-                let one = Rat::from_int(1);
-                let top = if *r2 < nacre_exact::BigRat::from(one) {
-                    r2.narrow()?
+                let top = if r2.order(&one.wide()).is_lt() {
+                    N::square_num(r2)?
                 } else {
                     one
                 };
-                let bottom = Rat::from_int(2).checked_mul(len2.checked_add(one)?)?;
-                top.checked_mul(Rat::new(bottom.denom(), bottom.numer())?)?
+                top.checked_div(&N::int(2).checked_mul(&past)?)?
             }
         };
-        for sign in [
-            Rat::from_int(1),
-            Rat::from_int(0).checked_sub(Rat::from_int(1))?,
-        ] {
-            let k = lam.checked_mul(sign)?;
-            let p = nacre_exact::vec_add_rat(centre, &nacre_exact::vec_scale_rat(e, k)?)?;
+        for sign in [N::int(1), N::int(0).checked_sub(&N::int(1))?] {
+            let k = lam.checked_mul(&sign)?;
+            let p = nacre_exact::vec_add(centre, &nacre_exact::vec_scale(e, &k)?)?;
             debug_assert_eq!(
                 nacre_exact::quad::cylinder_radial_side(&p, &def.origin(), &def.dir(), r2),
                 nacre_exact::Orient::Negative,
@@ -138,43 +132,42 @@ fn ring_interior_candidates(
             walls.push(wall);
         }
     }
-    let zero = Rat::from_int(0);
-    let recip = |v: Rat| Rat::new(v.denom(), v.numer());
+    let recip = |v: N| v.recip();
     for wall in walls {
         let Some(w) = jd.world_rat(wall) else {
             continue;
         };
-        let wn = [w[0], w[1], w[2]];
+        let wn = [0, 1, 2].map(|k| w[k].clone());
         let Some((across, steps, crosses)) = (|| {
-            let leaves = nacre_exact::dot_rat(&wn, &n)?;
-            let across = if leaves == zero {
-                wn
+            let leaves = nacre_exact::dot(&wn, &n)?;
+            let across = if leaves.is_nought() {
+                wn.clone()
             } else {
-                nacre_exact::vec_sub_rat(
-                    &nacre_exact::vec_scale_rat(&wn, nacre_exact::dot_rat(&n, &n)?)?,
-                    &nacre_exact::vec_scale_rat(&n, leaves)?,
+                nacre_exact::vec_sub(
+                    &nacre_exact::vec_scale(&wn, &nacre_exact::dot(&n, &n)?)?,
+                    &nacre_exact::vec_scale(&n, &leaves)?,
                 )?
             };
-            let nn = nacre_exact::dot_rat(&across, &across)?;
-            let q = nacre_exact::dot_rat(&wn, centre)?
-                .checked_add(w[3])?
-                .checked_mul(recip(nacre_exact::dot_rat(&wn, &across)?)?)?;
-            if q == zero {
+            let nn = nacre_exact::dot(&across, &across)?;
+            let q = nacre_exact::dot(&wn, centre)?
+                .checked_add(&w[3])?
+                .checked_mul(&recip(nacre_exact::dot(&wn, &across)?)?)?;
+            if q.is_nought() {
                 return None; // through the centre: the axis steps' case
             }
-            let t_cap = r2.narrow()?.checked_mul(recip(nn)?)?;
-            let q2 = q.checked_mul(q)?;
-            let t_far = Rat::from_int(2)
-                .checked_mul(q)?
-                .checked_mul(t_cap)?
-                .checked_mul(recip(q2.checked_add(t_cap)?)?)?;
-            let t_near = q.checked_mul(Rat::new(1, 2)?)?;
-            Some((across, [t_far, t_near], q2 < t_cap))
+            let t_cap = N::square_num(r2)?.checked_mul(&recip(nn)?)?;
+            let q2 = q.checked_mul(&q)?;
+            let t_far = N::int(2)
+                .checked_mul(&q)?
+                .checked_mul(&t_cap)?
+                .checked_mul(&recip(q2.checked_add(&t_cap)?)?)?;
+            let t_near = q.checked_div(&N::int(2))?;
+            Some((across, [t_far, t_near], q2.order(&t_cap).is_lt()))
         })() else {
             continue;
         };
         for t in steps {
-            let p = nacre_exact::vec_sub_rat(centre, &nacre_exact::vec_scale_rat(&across, t)?)?;
+            let p = nacre_exact::vec_sub(centre, &nacre_exact::vec_scale(&across, &t)?)?;
             debug_assert!(
                 !crosses
                     || nacre_exact::quad::cylinder_radial_side(&p, &def.origin(), &def.dir(), r2)
@@ -214,11 +207,11 @@ fn ring_interior_candidates(
 ///
 /// Several directions per point, because one ray can graze and the remedy is another direction;
 /// the order is not load-bearing.
-pub(crate) fn coord_probes(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    faces: &[CompFace],
-) -> Result<Vec<Probe>, BoolError> {
+pub(crate) fn coord_probes<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    faces: &[CompFace<N>],
+) -> Result<Vec<Probe<N>>, BoolError> {
     let mut out = Vec::new();
     for f in faces {
         let CompSurf::Plane(q) = &f.surf else {
@@ -280,7 +273,7 @@ pub(crate) fn coord_probes(
         for c in cand {
             if jd
                 .world_rat(*q)
-                .is_none_or(|w| nacre_exact::plane_side_rat(&w, &c) != nacre_exact::Orient::Zero)
+                .is_none_or(|w| nacre_exact::point_side(&w, &c) != nacre_exact::Orient::Zero)
             {
                 return Err(reject(RejectReason::CylinderStagesDisagree));
             }
@@ -295,7 +288,7 @@ pub(crate) fn coord_probes(
         out.extend(
             probe_dirs(&def.dir())
                 .into_iter()
-                .map(|dir| Probe::Coord { p, dir }),
+                .map(|dir| Probe::Coord { p: p.clone(), dir }),
         );
     }
     Ok(out)
@@ -306,19 +299,17 @@ pub(crate) fn coord_probes(
 /// load-bearing. One spelling for [`coord_probes`], [`corner_probes`], and the component
 /// road's edge supply, which hands in a **plane's normal** where the other two hand in a cylinder's
 /// axis: the argument is only "a nonzero direction to build a frame from".
-pub(crate) fn probe_dirs(m: &[nacre_exact::Rat; 3]) -> Vec<[nacre_exact::Rat; 3]> {
-    use nacre_exact::Rat;
-    let zero = Rat::from_int(0);
-    let nonzero = |v: &[Rat; 3]| v.iter().any(|c| *c != zero);
-    let mut dirs = vec![*m];
-    dirs.extend(nacre_exact::vec_neg_rat(m));
+pub(crate) fn probe_dirs<N: WorldNum>(m: &[N; 3]) -> Vec<[N; 3]> {
+    let nonzero = |v: &[N; 3]| v.iter().any(|c| !c.is_nought());
+    let mut dirs = vec![m.clone()];
+    dirs.extend(nacre_exact::vec_neg(m));
     for k in 0..3 {
-        let mut e = [zero; 3];
-        e[k] = Rat::from_int(1);
-        match nacre_exact::cross3_rat(&e, m) {
+        let mut e = N::noughts();
+        e[k] = N::int(1);
+        match nacre_exact::cross3(&e, m) {
             Some(w) if nonzero(&w) => {
-                dirs.push(w);
-                dirs.extend(nacre_exact::vec_neg_rat(&w));
+                dirs.push(w.clone());
+                dirs.extend(nacre_exact::vec_neg(&w));
                 break;
             }
             _ => {}
@@ -332,11 +323,11 @@ pub(crate) fn probe_dirs(m: &[nacre_exact::Rat; 3]) -> Vec<[nacre_exact::Rat; 3]
 /// no three-plane name anywhere, and [`coord_probes`]' cap witness is not always on the face).
 /// A corner whose root is rational ([`pierce_coords_rat`]) is a point of the boundary as exact as
 /// a named vertex, cast along its own cylinder's directions. Each corner once.
-pub(crate) fn corner_probes(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn corner_probes<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     nodes: impl Iterator<Item = NodeId>,
-) -> Vec<Probe> {
+) -> Vec<Probe<N>> {
     let mut seen = std::collections::HashSet::new();
     let mut out = Vec::new();
     for n in nodes {
@@ -355,7 +346,7 @@ pub(crate) fn corner_probes(
         out.extend(
             probe_dirs(&c.def.dir())
                 .into_iter()
-                .map(|dir| Probe::Coord { p, dir }),
+                .map(|dir| Probe::Coord { p: p.clone(), dir }),
         );
     }
     out
@@ -379,38 +370,43 @@ pub(crate) fn corner_probes(
 /// perpendicular to the axis, or a norm that is not rational) or no rational radius — the caller
 /// passes the face over. A candidate whose arithmetic overflows ends the list there: those before
 /// it are still asked.
-fn holed_cap_candidates(
-    plane: &[nacre_exact::Rat; 4],
-    def: &nacre_topo::CylinderRat,
-    centre: &[nacre_exact::Rat; 3],
-    f: &CompFace,
-) -> Option<Vec<[nacre_exact::Rat; 3]>> {
-    use nacre_exact::Rat;
+fn holed_cap_candidates<N: WorldNum>(
+    plane: &[N; 4],
+    def: &nacre_exact::Cylinder<N>,
+    centre: &[N; 3],
+    f: &CompFace<N>,
+) -> Option<Vec<[N; 3]>> {
     let (u1, u2) = nacre_exact::cyl_unit_frame(&def.dir(), &def.ref_dir())?;
-    let neg = nacre_exact::vec_neg_rat::<3>;
-    let dirs = [u1, neg(&u1)?, u2, neg(&u2)?];
+    let neg = nacre_exact::vec_neg::<N, 3>;
+    let dirs = [u1.clone(), neg(&u1)?, u2.clone(), neg(&u2)?];
     // Probe circles midway between the outer rim and each hole's, at rational radii — which
     // needs the radii themselves. A face whose squared radii have no rational root is not probed
     // this way; `None` is the answer this function already gives when it has no rational frame.
-    let big_r = def.radius_rat()?;
-    let half = Rat::new(1, 2)?;
-    let mut radii = vec![big_r.checked_mul(half)?];
+    let big_r = N::square_root(def.r2())?;
+    let half = N::of_rat(nacre_exact::Rat::new(1, 2)?);
+    let mut radii = vec![big_r.checked_mul(&half)?];
     for hole in &f.inner {
         if let BoundEdges::Circle(h) = hole {
-            radii.push(big_r.checked_add(h.radius_rat()?)?.checked_mul(half)?);
+            radii.push(
+                big_r
+                    .checked_add(&N::square_root(h.r2())?)?
+                    .checked_mul(&half)?,
+            );
         }
     }
-    let (n, m) = ([plane[0], plane[1], plane[2]], def.dir());
-    let along = nacre_exact::dot_rat(&n, &m)?;
+    let (n, m) = (
+        [plane[0].clone(), plane[1].clone(), plane[2].clone()],
+        def.dir(),
+    );
+    let along = nacre_exact::dot(&n, &m)?;
     let mut out = Vec::new();
     for rho in &radii {
         for u in &dirs {
-            let at = || -> Option<[Rat; 3]> {
-                let step = nacre_exact::vec_scale_rat(u, *rho)?;
-                let rise = nacre_exact::dot_rat(&n, &step)?
-                    .checked_mul(Rat::new(along.denom(), along.numer())?)?;
-                let step = nacre_exact::vec_sub_rat(&step, &nacre_exact::vec_scale_rat(&m, rise)?)?;
-                nacre_exact::vec_add_rat(centre, &step)
+            let at = || -> Option<[N; 3]> {
+                let step = nacre_exact::vec_scale(u, rho)?;
+                let rise = nacre_exact::dot(&n, &step)?.checked_mul(&along.recip()?)?;
+                let step = nacre_exact::vec_sub(&step, &nacre_exact::vec_scale(&m, &rise)?)?;
+                nacre_exact::vec_add(centre, &step)
             };
             let Some(p) = at() else {
                 return Some(out);
@@ -436,7 +432,10 @@ fn holed_cap_candidates(
 /// rulings an arc and two heights a gap**: a ray lies in the plane along the axis its ruling names
 /// and in the one across the axis its height names, and one edge of another component in either is
 /// in the way of every ray of that ruling, or of that height.
-pub(crate) fn lateral_probes(jd: &Judge<'_, WorkingPlane>, faces: &[CompFace]) -> Vec<Probe> {
+pub(crate) fn lateral_probes<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    faces: &[CompFace<N>],
+) -> Vec<Probe<N>> {
     use nacre_exact::NumDef;
     use nacre_exact::cylinder_pair::{Frame, Ruling};
     let mut out = Vec::new();
@@ -491,9 +490,9 @@ pub(crate) fn lateral_probes(jd: &Judge<'_, WorkingPlane>, faces: &[CompFace]) -
                 let Some(high) = NumDef::rational_between(lo, hi) else {
                     continue;
                 };
-                let low = NumDef::rational_between(lo, &high.into());
+                let low = NumDef::rational_between(lo, &NumDef::from(high));
                 for z in [Some(high), low].into_iter().flatten() {
-                    let rays = roots_on(jd, def, loops, wall, z);
+                    let rays = roots_on(jd, def, loops, wall.clone(), N::of_rat(z));
                     out.extend(rays.into_iter().map(|ray| Probe::Root(Box::new(ray))));
                 }
             }
@@ -534,13 +533,13 @@ pub(crate) fn lateral_probes(jd: &Judge<'_, WorkingPlane>, faces: &[CompFace]) -
 
 /// The rays from the points at the axis parameter `z` that `wall`, a plane along the axis, holds
 /// inside the face `loops` bounds: a wall crosses the cylinder in two rulings, and either will do.
-fn roots_on(
-    jd: &Judge<'_, WorkingPlane>,
-    def: &nacre_topo::CylinderRat,
-    loops: &[LateralLoop],
-    wall: [nacre_exact::Rat; 4],
-    z: nacre_exact::Rat,
-) -> Vec<RootRay> {
+fn roots_on<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    def: &nacre_exact::Cylinder<N>,
+    loops: &[LateralLoop<N>],
+    wall: [N; 4],
+    z: N,
+) -> Vec<RootRay<N>> {
     use nacre_exact::quad::{CylinderMeet, line_meet_exact};
     let Some(across) = super::in_faces::rim_plane(def, z) else {
         return Vec::new();
@@ -549,12 +548,12 @@ fn roots_on(
         return Vec::new();
     };
     s.into_iter()
-        .filter(|&s| {
-            let x = ChartPoint::realized(across, line.clone(), s);
+        .filter(|s| {
+            let x = ChartPoint::realized(across.clone(), line.clone(), s.clone());
             loop_parity(jd, def, loops, &x) == Ok(nacre_geom::intersect::RingSide::Inside)
         })
         .map(|from| RootRay {
-            walls: [wall, across],
+            walls: [wall.clone(), across.clone()],
             line: line.clone(),
             from,
         })
@@ -566,22 +565,17 @@ fn roots_on(
 /// The normals are **basis crosses** (`ê_k × dir`), whose components are a shuffle of `dir`'s —
 /// no products, nothing to overflow. That is the same rule `SketchPlane::normal_def` states, and
 /// for the same reason: the "obvious" second direction `n × u` squares the inputs' widths.
-pub(super) fn planes_through_line(
-    p: &[nacre_exact::Rat; 3],
-    dir: &[nacre_exact::Rat; 3],
-) -> Option<[[nacre_exact::Rat; 4]; 2]> {
-    use nacre_exact::Rat;
-    let zero = Rat::from_int(0);
-    let basis = |k: usize| -> [Rat; 3] {
-        let mut e = [zero; 3];
-        e[k] = Rat::from_int(1);
+pub(super) fn planes_through_line<N: WorldNum>(p: &[N; 3], dir: &[N; 3]) -> Option<[[N; 4]; 2]> {
+    let basis = |k: usize| -> [N; 3] {
+        let mut e = N::noughts();
+        e[k] = N::int(1);
         e
     };
-    let mut ns: Vec<[Rat; 3]> = Vec::new();
+    let mut ns: Vec<[N; 3]> = Vec::new();
     for k in 0..3 {
-        if let Some(n) = nacre_exact::cross3_rat(&basis(k), dir)
-            && n.iter().any(|c| *c != zero)
-            && (ns.is_empty() || !nacre_exact::parallel_rat(&ns[0], &n))
+        if let Some(n) = nacre_exact::cross3(&basis(k), dir)
+            && n.iter().any(|c| !c.is_nought())
+            && (ns.is_empty() || !nacre_exact::parallel(&ns[0], &n))
         {
             ns.push(n);
         }
@@ -589,7 +583,7 @@ pub(super) fn planes_through_line(
             break;
         }
     }
-    let [n0, n1] = <[[Rat; 3]; 2]>::try_from(ns).ok()?;
-    let plane = |n: [Rat; 3]| nacre_exact::plane_coeffs_at_rat(&n, p);
+    let [n0, n1] = <[[N; 3]; 2]>::try_from(ns).ok()?;
+    let plane = |n: [N; 3]| nacre_exact::plane_coeffs_at(&n, p);
     Some([plane(n0)?, plane(n1)?])
 }

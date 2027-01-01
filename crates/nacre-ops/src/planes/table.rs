@@ -1,10 +1,11 @@
 use super::*;
+use crate::planes::WorldNum;
 /// One row per face of a solid's outer shell: a plane's or a cylinder's. `DegenerateFace` where an
 /// outer loop's points never turn and no curved edge on a stated plane gives it area.
-pub(crate) fn collect_planes(
+pub(crate) fn collect_planes<N: WorldNum>(
     model: &Model,
     solid: Handle<Solid>,
-) -> Result<Vec<FaceRow>, BoolError> {
+) -> Result<Vec<FaceRow<N>>, BoolError> {
     let mut out = Vec::new();
     for sh in solid_shell_handles(model, solid) {
         for &fh in &model.shell(sh).faces {
@@ -28,7 +29,7 @@ pub(crate) fn collect_planes(
                     // it against *world* planes. A row whose statement cannot be carried out to
                     // the world keeps none: the gate then refuses by its own name rather than
                     // measuring across two frames.
-                    let def = model.world_cylinder_rat(face.surface).ok();
+                    let def = N::world_cylinder(model, face.surface).ok();
                     out.push(FaceRow::Cylinder(CylFaceInfo {
                         surf: face.surface,
                         face: Some(fh),

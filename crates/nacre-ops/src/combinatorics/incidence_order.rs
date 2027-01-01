@@ -1,4 +1,6 @@
 use super::*;
+use crate::planes::WorldNum;
+use nacre_exact::Num;
 /// A solid's edges, each with its endpoints and **the indices of its two faces**.
 ///
 /// Named for what it holds: the pair is `planes`-table slots, i.e. *faces*, not plane classes —
@@ -81,8 +83,8 @@ pub(crate) fn edge_faces(
 /// The pair `(P, Q)` is a parameter, not the seam pair: sub-unit 3d orders two seam
 /// crossings along an *edge* of `f` by calling this with `(P, R)`, the edge's own
 /// two planes. No new predicate is needed for that.
-pub(crate) fn order_along(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn order_along<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     q: usize,
     i: usize,
@@ -115,9 +117,9 @@ pub(crate) fn order_along(
 /// one coordinate axis. `None` is a missing description (a pin with no exact description, a
 /// cylinder with no world statement), never a shape this cannot order.
 #[inline]
-pub(crate) fn order_pinned(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn order_pinned<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
     q: usize,
     a: (NodeId, EndPin),
@@ -136,9 +138,9 @@ pub(crate) fn order_pinned(
 /// asked their plane pairs that way — the ray even locating `v` once per ray — ran 2–4% slower on
 /// the axis-aligned 80-fin fold, with and without one codegen unit.
 #[inline]
-pub(crate) fn order_on(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn order_on<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
     q: usize,
     a: PointOn,
@@ -153,8 +155,8 @@ pub(crate) fn order_on(
 
 /// **A named point on the line `a ∩ b`, as the place a comparison along it takes** — pinned by
 /// [`pin_for`]; `None` where nothing of the name pins it there.
-pub(crate) fn end_on_line(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn end_on_line<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     a: usize,
     b: usize,
     name: NodeId,
@@ -180,10 +182,10 @@ pub(crate) fn end_on_line(
 /// one) is a sign or nothing, never a zero. So where one side is unproved and the other is no
 /// proved nonzero the point is not known to be on the line (`None`), and the caller leaves the edge
 /// uncut; so does a point that cannot be solved.
-pub(crate) fn pierce_on_line(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
-    points: &mut HashMap<NodeId, Option<Box<PiercePoint>>>,
+pub(crate) fn pierce_on_line<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
+    points: &mut HashMap<NodeId, Option<Box<PiercePoint<N>>>>,
     n: NodeId,
     a: usize,
     b: usize,
@@ -230,9 +232,9 @@ pub(crate) fn pierce_on_line(
 /// a shared line). The caller leaves such an edge **unsplit**: the far-plane road starves there
 /// and the walls-fallback net answers, so the conservative arm degrades to the unsplit state,
 /// never to something new.
-pub(crate) fn between_on_line(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn between_on_line<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
     q: usize,
     a: NodeId,
@@ -248,7 +250,7 @@ pub(crate) fn between_on_line(
     if dir == 0 {
         return None;
     }
-    let mut mid: Vec<(NodeId, Located<'_>, OnLine)> = Vec::new();
+    let mut mid: Vec<(NodeId, Located<'_, N>, OnLine<N>)> = Vec::new();
     for &c in candidates {
         if c == a || c == b {
             continue;
@@ -333,7 +335,7 @@ impl PointOn {
 /// cannot disagree with the `(p, q)` it was built for. And the symmetry pays again: a segment
 /// endpoint's `Located` is built once per segment, so a pierce end's [`pierce_meet`] is never
 /// re-solved per (split point × segment).
-pub(crate) enum OnLine {
+pub(crate) enum OnLine<N: Num = nacre_exact::Rat> {
     /// A point three planes name. `ds` is `dir_sign(p, q, pin)`.
     ///
     /// `ds` is read when this point is the **second** argument — the formula is
@@ -352,7 +354,10 @@ pub(crate) enum OnLine {
     /// path is a plane pin. Unboxed it moved `split_at_crossings` from 23.2% of a rotated fold to
     /// 28.2%, and 12.1% of an axis-aligned one to 19.0% — with the *same trip counts*, so the cost
     /// was the width and nothing else. One allocation on the cold road buys that back.
-    Pierce { name: NodeId, at: Box<PiercePoint> },
+    Pierce {
+        name: NodeId,
+        at: Box<PiercePoint<N>>,
+    },
 }
 
 /// A point in the form a comparison's **first** argument needs: an [`OnLine`] plus the Cramer
@@ -366,18 +371,18 @@ pub(crate) enum OnLine {
 /// wall; second arguments are stored per segment and asked millions of times. What the symmetry
 /// would protect holds anyway: `ds` is built beside the `pin` it belongs to, by one constructor, so
 /// it cannot disagree with the `(p, q)` it was made for.
-pub(crate) enum Located<'a> {
+pub(crate) enum Located<'a, N: Num = nacre_exact::Rat> {
     /// **No `ds` here, and that is the point.** The plane road is
     /// `at_a.orient3d(b.pin) × ds_b` — a *first* argument's `dir_sign` is never read. Computing it
     /// anyway cost a `plane_pair_dir_sign` per wall pair and per sub-interval: measured, the cover
     /// loop went 48.6→90.8ms on an axis-aligned fold with the trip counts unchanged.
     Class {
         pin: usize,
-        at: crate::tolerant::ImplicitPoint<'a, WorkingPlane>,
+        at: crate::tolerant::ImplicitPoint<'a, WorkingPlane<N>>,
     },
     Pierce {
         name: NodeId,
-        at: Box<PiercePoint>,
+        at: Box<PiercePoint<N>>,
     },
 }
 
@@ -410,9 +415,9 @@ pub(crate) fn same_name(canon: &impl Fn(NodeId) -> NodeId, a: NodeId, b: NodeId)
 /// This is identity for **containment**. The split pass orders a line's points by their raw names
 /// first (`split_at_crossings`), which is a different question.
 #[inline]
-pub(crate) fn same_point(
-    a: &Located<'_>,
-    b: &OnLine,
+pub(crate) fn same_point<N: WorldNum>(
+    a: &Located<'_, N>,
+    b: &OnLine<N>,
     p: usize,
     q: usize,
     canon: &impl Fn(NodeId) -> NodeId,
@@ -462,12 +467,12 @@ pub(crate) fn same_point(
 /// `None` is a description that could not be formed exactly, never a shape this cannot answer;
 /// the callers turn it into [`crate::RejectReason::WitnessNotRational`].
 #[inline]
-pub(crate) fn closed_contains(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn closed_contains<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     q: usize,
-    at: &Located<'_>,
-    ends: &[OnLine; 2],
+    at: &Located<'_, N>,
+    ends: &[OnLine<N>; 2],
     canon: &impl Fn(NodeId) -> NodeId,
 ) -> Option<bool> {
     let [l0, l1] = ends;
@@ -484,13 +489,13 @@ pub(crate) fn closed_contains(
 /// **Infallible for a plane pin** — `Judge::point` and [`dir_sign`] are total — so a plane pin
 /// never makes a comparison fail.
 #[inline]
-pub(crate) fn on_line(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn on_line<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
     q: usize,
     pt: PointOn,
-) -> Option<OnLine> {
+) -> Option<OnLine<N>> {
     match pt {
         PointOn::Class(pin) => Some(OnLine::Class {
             pin,
@@ -515,19 +520,24 @@ pub(crate) fn on_line(
 /// sign, and the comparison reads coordinates, not the root's label. A pair that disagreed would
 /// compare a point against a line it does not lie on. `false` for a three-plane name, which no
 /// pierce arm hands in.
-fn names_the_line(jd: &Judge<'_, WorkingPlane>, name: NodeId, p: usize, q: usize) -> bool {
+fn names_the_line<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    name: NodeId,
+    p: usize,
+    q: usize,
+) -> bool {
     pierce_name(name).is_some_and(|(planes, ..)| pin_on_line(jd, p, q, &planes).is_none())
 }
 
 /// The point a cylinder pins on the line `p ∩ q`, solved — from its own pierce name, or for a point of
 /// two cylinders' curve from the one the line gives it ([`pair_point_on_line`]).
-fn pierce_on(
-    jd: &Judge<'_, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+fn pierce_on<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     name: NodeId,
     p: usize,
     q: usize,
-) -> Option<Box<PiercePoint>> {
+) -> Option<Box<PiercePoint<N>>> {
     // A `match` and not a fallback: a further variant must light this up rather than
     // fall in with the three-plane one (`winding`'s `coord_key` states the rule).
     let stated = match name.kind() {
@@ -547,13 +557,13 @@ fn pierce_on(
 ///
 /// **Infallible for a plane pin**, like [`on_line`].
 #[inline]
-pub(crate) fn locate<'j>(
-    jd: &'j Judge<'j, WorkingPlane>,
-    cyls: &[crate::planes::WorkingCyl],
+pub(crate) fn locate<'j, N: WorldNum>(
+    jd: &'j Judge<'j, WorkingPlane<N>>,
+    cyls: &[crate::planes::WorkingCyl<N>],
     p: usize,
     q: usize,
     pt: PointOn,
-) -> Option<Located<'j>> {
+) -> Option<Located<'j, N>> {
     match pt {
         PointOn::Class(pin) => Some(Located::Class {
             pin,
@@ -578,12 +588,12 @@ pub(crate) fn locate<'j>(
 /// rotated, cover 49→100ms axis-aligned, with the trip counts unchanged. The same shape
 /// `Judge::orient3d` uses for its own cheap route.
 #[inline(always)]
-pub(crate) fn order_located(
-    jd: &Judge<'_, WorkingPlane>,
+pub(crate) fn order_located<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     q: usize,
-    a: &Located<'_>,
-    b: &OnLine,
+    a: &Located<'_, N>,
+    b: &OnLine<N>,
 ) -> Option<i8> {
     // `order_along(jd, p, q, i, j)` exactly: `ImplicitPoint::orient3d(j)` is
     // `Judge::orient3d(p, q, pin, j)` on the same four planes with the Cramer parts cached, and
@@ -605,12 +615,12 @@ pub(crate) fn order_located(
 /// `None` where `side_X` has no description to read. Only two pierce points compare on a
 /// coordinate axis through the `a + b√c` tower, below.
 #[inline(never)]
-fn order_located_quad(
-    jd: &Judge<'_, WorkingPlane>,
+fn order_located_quad<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
     p: usize,
     q: usize,
-    a: &Located<'_>,
-    b: &OnLine,
+    a: &Located<'_, N>,
+    b: &OnLine<N>,
 ) -> Option<i8> {
     use nacre_exact::quad::cmp_coord_branch;
     let (m1, m2, meets) = match (a, b) {
@@ -638,7 +648,7 @@ fn order_located_quad(
     // so an axis picked off the rounded plane caches there reads two distinct points as one.
     let d = stored_line_dir(jd, p, q)?;
     let (k, dsign) = (0..3).find_map(|k| {
-        let s = d[k].sign().signum();
+        let s = d[k].orient().signum();
         (s != 0).then_some((k, s))
     })?;
     let order = cmp_coord_branch(m1, m2, k).signum() * dsign;

@@ -1,4 +1,5 @@
 use super::*;
+use crate::planes::WorldNum;
 /// A recorded chord [`chord_stations`] cannot state: no cylinder statement, or a meet that is not
 /// a pair of roots (a class with no narrow world name and no interval pair).
 pub(super) struct ChordUnstatable;
@@ -25,14 +26,14 @@ pub(super) struct ChordUnstatable;
 /// ([`WorkingCyl::draws_rulings`](crate::planes::WorkingCyl::draws_rulings)), so a caller that
 /// traces with no cylinder table draws no chord; the cylinder's statement comes from any face row
 /// on its class — the same table `merge_circles` indexes.
-pub(super) fn chord_stations(
-    jd: &Judge<'_, WorkingPlane>,
-    faces: &[FaceRow],
+pub(super) fn chord_stations<N: WorldNum>(
+    jd: &Judge<'_, WorkingPlane<N>>,
+    faces: &[FaceRow<N>],
     plane_ix: &[ClassIx],
     wc: usize,
     fc: usize,
     cyl: usize,
-    cyls: &[crate::planes::WorkingCyl],
+    cyls: &[crate::planes::WorkingCyl<N>],
 ) -> Result<Option<[ClassLineStation; 2]>, ChordUnstatable> {
     let def_of = || {
         faces
@@ -55,7 +56,10 @@ pub(super) fn chord_stations(
     // two points, asked by the one meet of two sections first so a touch or the class's own plane
     // is answered rather than refused.
     let across = match (jd.world_rat(wc), def_of()) {
-        (Some(w), Some(d)) => crate::planes::class_carries_circle(&[w[0], w[1], w[2]], &d.dir()),
+        (Some(w), Some(d)) => crate::planes::class_carries_circle(
+            &[w[0].clone(), w[1].clone(), w[2].clone()],
+            &d.dir(),
+        ),
         _ => false,
     };
     if across {
