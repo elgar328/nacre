@@ -527,6 +527,10 @@ fn a_place_two_curves_share_is_one_point() {
         }
     }
     let surfaces = Surfaces::of(&setup, &cyls);
+    // A class the point is known to be on is not asked, and every other one is.
+    let off = Place::of([-3.0, 4.0, 1.5].map(|x| NumDef::from(Rat::try_from_f64(x).unwrap())));
+    assert_eq!(surfaces.cylinders(&off, &[]), [0, 1]);
+    assert_eq!(surfaces.cylinders(&off, &[2]), [0, 1, 2]);
     let points = state_pair_points(&mut cyls, &mut setup.geom, &surfaces, &[]);
     let said: Vec<_> = (points.iter())
         .map(|p| (approx(&p.at), p.on.clone(), p.planes.clone()))

@@ -153,8 +153,8 @@ impl<N: WorldNum> Reading<N> {
             );
         };
         let places = [
-            self.curve.place(&self.pair, i, from)?,
-            self.curve.place(&self.pair, i, to)?,
+            self.curve.place_on_curve(&self.pair, i, from)?,
+            self.curve.place_on_curve(&self.pair, i, to)?,
         ];
         let through = self.curve.stretch(&places[0], &places[1])?.branches;
         let last = through.len() - 1;

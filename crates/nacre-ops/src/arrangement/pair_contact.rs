@@ -251,8 +251,9 @@ impl<N: WorldNum> Surfaces<N> {
         }
     }
 
-    /// Every cylinder class whose surface holds the point, ascending.
-    fn cylinders(&self, Place { at, near }: &Place) -> Vec<usize> {
+    /// Every cylinder class whose surface holds the point, ascending. `known` are classes that
+    /// hold it by what the point is, and they are not asked.
+    pub(super) fn cylinders(&self, Place { at, near }: &Place, known: &[usize]) -> Vec<usize> {
         let holds = |c: &CylinderNear<N>| {
             let w: [Bounded; 3] = std::array::from_fn(|k| near[k].sub(c.foot[k]));
             let (along, mm) = (dot(&w, &c.axis), dot(&c.axis, &c.axis));
@@ -266,7 +267,7 @@ impl<N: WorldNum> Surfaces<N> {
                 ) == Orient::Zero
         };
         (0..self.cyls.len())
-            .filter(|&k| holds(&self.cyls[k]))
+            .filter(|&k| known.contains(&k) || holds(&self.cyls[k]))
             .collect()
     }
 
@@ -337,7 +338,7 @@ pub(super) fn state_pair_points<N: WorldNum>(
                 let i = find(&rows, place).unwrap_or_else(|i| {
                     let point = SharedPoint {
                         at: n.at.clone(),
-                        on: surfaces.cylinders(place),
+                        on: surfaces.cylinders(place, &[k, x.other]),
                         planes: Vec::new(),
                     };
                     rows.insert(i, (place.clone(), point));
@@ -384,7 +385,7 @@ pub(super) fn operand_points<N: WorldNum>(
     }
     let row = |at: [NumDef; 3]| {
         let place = Place::of(at);
-        let on = surfaces.cylinders(&place);
+        let on = surfaces.cylinders(&place, &[]);
         (on.len() > 1).then(|| {
             let (at, planes) = (place.at.clone(), surfaces.planes(&place));
             (place, SharedPoint { at, on, planes })
@@ -565,7 +566,7 @@ fn stretches<N: WorldNum>(low: &Reading<N>, named: &[NamedPoint]) -> Option<Vec<
                 PieceEnds::Closed { .. } => false,
             };
             if (ends || !n.planes.is_empty())
-                && let Some(place) = low.curve.place(&low.pair, i, &n.at)
+                && let Some(place) = low.curve.place_on_curve(&low.pair, i, &n.at)
             {
                 cuts.push((place, r));
             }

@@ -387,6 +387,15 @@ fn a_place_is_where_the_trace_has_it() {
             assert!(!expected.is_empty());
             for (index, places) in on.iter_mut().enumerate() {
                 let got = curve.place(&pair, index, p);
+                if let Some(got) = &got {
+                    // Known to be on the curve, and so not asked: one place.
+                    let known = curve.place_on_curve(&pair, index, p).expect("the same");
+                    assert_eq!(
+                        known.order(got),
+                        Some(Ordering::Equal),
+                        "pair {n}: point {i}"
+                    );
+                }
                 let Some((_, gone, kind)) = expected.iter().find(|e| e.0 == index) else {
                     assert!(got.is_none(), "pair {n}: point {i} is not on piece {index}");
                     continue;

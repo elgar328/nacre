@@ -94,7 +94,14 @@ fn read<N: Num>(
                 say!(to.word: Pair::runs(&pair, &curve, k));
                 let places: Vec<_> = points
                     .iter()
-                    .map(|p| ask!(PairCurve::place(&curve, &pair, k, &p.at)))
+                    .map(|p| {
+                        let place = ask!(PairCurve::place(&curve, &pair, k, &p.at));
+                        let known = ask!(PairCurve::place_on_curve(&curve, &pair, k, &p.at));
+                        let said = [&place, &known]
+                            .map(|x| x.as_ref().map(|x| (x.piece, x.branch, x.kind)));
+                        assert_eq!(said[0], said[1], "one answer, asked or known");
+                        place
+                    })
                     .collect();
                 for x in &places {
                     let place = x.as_ref().map(|x| (x.piece, x.branch, x.kind));

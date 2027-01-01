@@ -129,6 +129,35 @@ impl PairCurve {
         piece: usize,
         p: &[NumDef; 3],
     ) -> Option<PiecePlace> {
+        let (ruling, z) = pair.frame.ruling_of(p);
+        // What is read of a place asks the ruling's place about the axis, which only a ruling of
+        // the cylinder has.
+        if !pair.shares(&ruling, &z) {
+            return None;
+        }
+        self.place_at(pair, piece, ruling, z)
+    }
+
+    /// [`PairCurve::place`] of a point the caller has by its construction on both cylinders — a
+    /// point that names where a plane cuts the curve, or an end of a stretch of it. It is not
+    /// asked again: for turned cylinders that is a proof of zero, and the dearest question there is.
+    pub fn place_on_curve<N: Num>(
+        &self,
+        pair: &Pair<N>,
+        piece: usize,
+        p: &[NumDef; 3],
+    ) -> Option<PiecePlace> {
+        let (ruling, z) = pair.frame.ruling_of(p);
+        self.place_at(pair, piece, ruling, z)
+    }
+
+    fn place_at<N: Num>(
+        &self,
+        pair: &Pair<N>,
+        piece: usize,
+        ruling: Ruling,
+        z: NumDef,
+    ) -> Option<PiecePlace> {
         let PairCurve::Curve {
             points,
             arcs,
@@ -138,12 +167,6 @@ impl PairCurve {
             return None;
         };
         let run = pieces.get(piece)?;
-        let (ruling, z) = pair.frame.ruling_of(p);
-        // What follows asks the ruling's place about the axis, which only a ruling of the
-        // cylinder has.
-        if !pair.shares(&ruling, &z) {
-            return None;
-        }
         // The branches of one piece are over one arc.
         let arc = &arcs[run.branches.first()?.0.arc];
         let ends = arc.ends(points);
