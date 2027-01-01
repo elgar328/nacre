@@ -300,16 +300,6 @@ pub(crate) fn motion_chain(model: &Model, leaf: Handle<MotionNode>) -> Option<Ve
     Some(chain)
 }
 
-/// **A chain's handedness, unfolded** — `−1` per reflection, the ones under a `Frame` node
-/// included (a `Canonical` or `Named` frame expands into its plane's own chain, so walking
-/// `parent` alone would miss them). `Some(1)` for the world.
-pub(crate) fn motion_parity(model: &Model, motion: Option<Handle<MotionNode>>) -> Option<i8> {
-    match motion {
-        None => Some(1),
-        Some(leaf) => Some(nacre_judge::chain_parity(&motion_chain(model, leaf)?)),
-    }
-}
-
 /// **A plane's sense from a direction its producer knows exactly** — `toward` stated in the same
 /// frame as `points`, the plane's normal meant to point along it in the world.
 ///
@@ -329,7 +319,7 @@ pub(crate) fn sense_toward(
         nacre_exact::Orient::Negative => false,
         nacre_exact::Orient::Zero => return None,
     };
-    let forward = along == (motion_parity(model, motion)? == 1);
+    let forward = along == (model.chain_parity(motion) == 1);
     Some(if forward {
         nacre_topo::Orientation::Forward
     } else {
@@ -429,7 +419,7 @@ pub(crate) fn frame_chain(
 /// narrow road and [`nacre_judge::WideFrame`] alike put `ŵ` along the name's normal), which
 /// [`Model::plane_name_sense`] relates to the facing; a nameless one frames from its judged points in
 /// their order ([`nacre_judge::FrameThrough`]), which `sense` relates to the facing. The world
-/// direction multiplies in the motion's handedness ([`motion_parity`]) — a reflection reverses the
+/// direction multiplies in the motion's handedness ([`Model::chain_parity`]) — a reflection reverses the
 /// facing it carries but not `L(ŵ)`; a witness replayed through the same chain turns with the
 /// facing, so a caller comparing the two needs no parity. `None` for a cylinder, or a named plane
 /// whose statement cannot be placed in one frame.

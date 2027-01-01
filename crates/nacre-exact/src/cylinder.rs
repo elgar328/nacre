@@ -758,6 +758,31 @@ impl<N: Num> Cylinder<N> {
     }
 }
 
+impl Cylinder<NumDef> {
+    /// The cylinder a modeling door stated, with its rational axis in the numbers of the rest.
+    #[doc(hidden)]
+    pub fn of_def(c: &CylinderDef) -> Cylinder<NumDef> {
+        Cylinder {
+            origin: c.origin.clone(),
+            dir: c.dir.map(NumDef::from),
+            ref_dir: c.ref_dir.clone(),
+            r2: c.r2.clone(),
+        }
+    }
+
+    /// The image of this cylinder under a rigid map: its point carried, its two directions turned,
+    /// its squared radius kept — still a cylinder, so nothing is asked of it again.
+    #[doc(hidden)]
+    pub fn carried(&self, map: &Rigid) -> Cylinder<NumDef> {
+        Cylinder {
+            origin: map.point(&self.origin),
+            dir: map.dir(&self.dir),
+            ref_dir: map.dir(&self.ref_dir),
+            r2: self.r2.clone(),
+        }
+    }
+}
+
 /// [`Cylinder::same_surface`] of two axes (a point and a direction) with their squared radii.
 fn one_surface<N: Num>(
     (o_a, m_a, r2_a): (&[N; 3], &[N; 3], &N::Square),

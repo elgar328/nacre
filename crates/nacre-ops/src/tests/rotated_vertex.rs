@@ -560,6 +560,27 @@ fn every_road_frames_a_flipped_plane_alike() {
     );
 }
 
+/// The map `leaf`'s chain is stated as ([`Model::chain_map`]) puts every probe where the replay of
+/// the chain at 256 bits puts it.
+fn map_goes_where_the_replay_goes(m: &Model, leaf: Handle<nacre_topo::MotionNode>, what: &str) {
+    let prec = 256;
+    let chain = motion_chain(m, leaf).expect("the chain");
+    let map = m
+        .chain_map(leaf)
+        .unwrap_or_else(|| panic!("{what}: no map"));
+    for p in [[0, 0, 0], [1, 0, 0], [0, 3, -2], [5, -7, 11]].map(|p| p.map(R::from_int)) {
+        let want = replay(WitnessPoint::at(p), &chain)
+            .expect("the chain replays")
+            .coord_hp(prec);
+        let got = map.point(&p.map(nacre_exact::NumDef::from));
+        for k in 0..3 {
+            let got = got[k].hp(prec).expect("a small number");
+            let apart = got.sub(&want[k], prec).sign();
+            assert!(apart.is_none(), "{what}: coordinate {k} of {p:?}");
+        }
+    }
+}
+
 /// Every probe `m` carries along `leaf` to a rational lies inside the replay of `leaf`'s chain at
 /// 256 bits — points, vectors, and planes `p·x = 1` (two of their points replayed onto them).
 /// Returns how many carries answered.
@@ -571,6 +592,7 @@ fn fold_inside_replay(m: &Model, leaf: Handle<nacre_topo::MotionNode>, what: &st
             .sign()
             .is_none()
     };
+    map_goes_where_the_replay_goes(m, leaf, what);
     let chain = motion_chain(m, leaf).expect("the chain");
     let at = |p: [R; 3]| {
         replay(WitnessPoint::at(p), &chain)
@@ -631,6 +653,70 @@ fn fold_inside_replay(m: &Model, leaf: Handle<nacre_topo::MotionNode>, what: &st
         }
     }
     carried
+}
+
+/// **A chain with no fold goes where it is replayed**: turns about different lines with a slide, a
+/// reflection and a frame between them, in two orders, then a frame on a plane that stands behind
+/// that chain, and turns after it.
+#[test]
+fn a_turned_chain_is_stated_where_it_is_replayed() {
+    use nacre_topo::{FramePlacement, Motion};
+    let r = |n: i128, d: i128| R::new(n, d).expect("a rational");
+    let turn = |axis, pivot: [i128; 3], deg| Motion::Rotate {
+        axis,
+        pivot: pivot.map(R::from_int),
+        angle: Angle::from_deg(deg).expect("an angle"),
+    };
+    let slide = Motion::Translate {
+        offset: [r(3, 2), r(-1, 3), r(2, 1)],
+    };
+    let mirror = Motion::Mirror {
+        axis: Axis::Y,
+        offset: r(5, 2),
+    };
+    let steps = [
+        turn(Axis::X, [1, 2, 3], r(123, 10)),
+        slide,
+        mirror,
+        turn(Axis::Z, [-1, 4, 0], r(30, 1)),
+        turn(Axis::Z, [-1, 4, 7], r(70, 1)),
+        turn(Axis::Y, [0, 0, 2], r(90, 1)),
+    ];
+    let mut reversed = steps;
+    reversed.reverse();
+    for (k, steps) in [steps, reversed].into_iter().enumerate() {
+        let mut m = Model::new();
+        let push = |m: &mut Model, from, steps: &[Motion]| {
+            steps.iter().fold(from, |at, &s| Some(m.push_motion(s, at)))
+        };
+        for n in 1..=steps.len() {
+            let leaf = push(&mut m, None, &steps[..n]).expect("a nonempty chain");
+            map_goes_where_the_replay_goes(&m, leaf, &format!("order {k}, {n} steps"));
+        }
+        let leaf = push(&mut m, None, &steps).expect("a nonempty chain");
+        let pts = [[1, 0, 2], [3, 0, 4], [1, 5, 2]].map(|p| p.map(R::from_int));
+        let map = m.chain_map(leaf).expect("a stated chain").clone();
+        let [a, b, c] = pts.map(|p| {
+            let world = map.point(&p.map(nacre_exact::NumDef::from));
+            Point3::from_array(world.map(|x| x.nearest_f64().expect("a small number")))
+        });
+        let figure = nacre_geom::Plane::through_points(a, b, c).expect("a plane");
+        let facing = nacre_topo::Orientation::Forward;
+        let (base, _) = m.push_plane(figure, pts, Some(leaf), facing);
+        for flip in [false, true] {
+            let framed = m.push_motion(
+                Motion::Frame {
+                    plane: base,
+                    placement: FramePlacement::Canonical,
+                    flip,
+                },
+                None,
+            );
+            map_goes_where_the_replay_goes(&m, framed, &format!("order {k}, framed, {flip}"));
+            let after = push(&mut m, Some(framed), &steps[..3]).expect("a nonempty chain");
+            map_goes_where_the_replay_goes(&m, after, &format!("order {k}, after, {flip}"));
+        }
+    }
 }
 
 /// **A frame on a wall that stands behind a frame folds through the wall's chain.** A block on

@@ -135,6 +135,16 @@ impl AxisAffine {
         self.t.map(|t| t.map(|r| BigRat::from_rat(r).0))
     }
 
+    /// Whether the offset is known: composing may have left `i128`, and a point has no image then.
+    pub fn keeps_offset(&self) -> bool {
+        self.t.is_some()
+    }
+
+    /// `M`, by rows.
+    pub(crate) fn signs(&self) -> [[i8; 3]; 3] {
+        self.m
+    }
+
     /// The map applied to a point: `M·p + t`.
     pub fn point_rat(&self, p: [Rat; 3]) -> Option<[Rat; 3]> {
         let q = self.dir_rat(p)?;

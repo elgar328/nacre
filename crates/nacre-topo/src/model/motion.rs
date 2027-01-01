@@ -443,20 +443,6 @@ impl Model {
         }
     }
 
-    /// `leaf`'s whole chain, folded — read through the store first, so a handle from another model
-    /// dies here as it does at [`Model::motion`]. `Unstated` where the chain has no fold (a turn off
-    /// the quarters, a frame with no fold of its own ([`Model::frame_fold`]), a frame the fold
-    /// cannot compose with what carries it).
-    pub(super) fn chain_fold(
-        &self,
-        leaf: Handle<MotionNode>,
-    ) -> Result<&nacre_exact::ChainFold, WorldFail> {
-        let _ = self.motion(leaf);
-        self.chain_affines[leaf.index() as usize]
-            .as_ref()
-            .ok_or(WorldFail::Unstated)
-    }
-
     /// **What a frame node stating `placement` on `plane` (turned by `flip`) folds to**, without
     /// pushing one — the frame it states ([`Model::placed_frame`], the one the judge replays),
     /// carried on by [`Model::frame_tail`]: coordinates read in that frame, carried to the world.
@@ -534,7 +520,7 @@ impl Model {
         }
     }
 
-    /// **The plane `c`, stated before `leaf`'s chain, restated in the world** — canonicalized, so
+    /// **A plane stated before a chain of motions, restated in the world** — canonicalized, so
     /// a plane reached by two routes lands on one array. [`WorldFail::Unstated`] where the chain
     /// has no fold or carries the plane off the rationals, `Width` where `i128` overflows.
     pub fn chain_plane_coeffs(
@@ -545,7 +531,7 @@ impl Model {
         Ok(self.chain_fold(leaf)?.plane_coeffs(c)?)
     }
 
-    /// **The point `p`, stated before `leaf`'s chain, carried to the world** — exactly, or why not,
+    /// **A point stated before a chain of motions, carried to the world** — exactly, or why not,
     /// as [`Model::chain_plane_coeffs`].
     pub fn chain_point_rat(
         &self,
@@ -555,7 +541,7 @@ impl Model {
         Ok(self.chain_fold(leaf)?.point_rat(p)?)
     }
 
-    /// **The vector `d`, stated before `leaf`'s chain, carried to the world** — its length kept,
+    /// **A vector stated before a chain of motions, carried to the world** — its length kept,
     /// for a caller that measures along it; the linear part only, so a chain whose offset
     /// overflowed still answers.
     pub fn chain_dir_rat(

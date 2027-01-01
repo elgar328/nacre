@@ -55,6 +55,7 @@ mod orient;
 mod plane_name;
 mod rat;
 mod realize;
+mod rigid;
 mod scalar;
 mod sqrt;
 #[doc(hidden)]
@@ -78,6 +79,7 @@ pub use orient::*;
 pub use plane_name::*;
 pub use rat::*;
 pub use realize::*;
+pub use rigid::*;
 pub use scalar::Num;
 pub use sqrt::*;
 pub use winding::*;

@@ -245,10 +245,7 @@ pub(crate) fn collect_planes(
             // The same rule as the table's own witnesses, with the chain's handedness: `c` maps
             // the plane onto itself row for row, so it carries the plane's direction to itself,
             // and a reflection in it reverses the turn of the points it carries.
-            let Some(parity) = crate::rotated_vertex::motion_parity(model, Some(c)) else {
-                continue;
-            };
-            let turn = parity * sense.sign() * f.orient_sign;
+            let turn = model.chain_parity(Some(c)) * sense.sign() * f.orient_sign;
             if turn < 0 {
                 w.swap(1, 2);
             }
@@ -282,7 +279,7 @@ pub(crate) fn collect_planes(
             continue;
         };
         let restated = f.motion.filter(|_| model.surface_motion(f.surf).is_none());
-        let parity = crate::rotated_vertex::motion_parity(model, restated).unwrap_or(1);
+        let parity = model.chain_parity(restated);
         debug_assert_eq!(
             model.plane_name_sense(f.surf).map(|s| s.sign() * parity),
             Some(sigma),

@@ -161,8 +161,7 @@ fn base_cap_orientation(
     };
     let relation = crate::rotated_vertex::frame_normal_sense(model, h)
         .ok_or(OpError::PlaneWithoutExactForm)?;
-    let parity = crate::rotated_vertex::motion_parity(model, *motion)
-        .ok_or(OpError::PlaneWithoutExactForm)?;
+    let parity = model.chain_parity(*motion);
     let flip = if frame.flip() { -1 } else { 1 };
     let sweep = if along { 1 } else { -1 };
     Ok(if -relation * parity * flip * sweep > 0 {

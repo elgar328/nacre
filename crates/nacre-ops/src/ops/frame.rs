@@ -39,7 +39,7 @@ pub(super) fn frame_toward(
 /// the same question of two roundings.
 fn flip_toward(model: &Model, plane: Handle<Surface>, toward: Orientation) -> Option<bool> {
     let sense = crate::rotated_vertex::frame_normal_sense(model, plane)?;
-    let parity = crate::rotated_vertex::motion_parity(model, model.surface_motion(plane))?;
+    let parity = model.chain_parity(model.surface_motion(plane));
     Some(sense * parity * toward.sign() < 0)
 }
 

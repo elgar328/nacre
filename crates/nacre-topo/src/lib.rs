@@ -710,21 +710,17 @@ pub struct Model {
     /// Interning table for [`Model::push_motion`]: the handle already issued for a given
     /// `(motion, parent)`. Not iterated (a `HashMap`'s order must never reach a result).
     motion_ids: HashMap<MotionNode, Handle<MotionNode>>,
-    /// **Each motion node's whole chain, folded** — index-parallel to `motions`, filled by
-    /// [`Model::push_motion`] as the node is born (its parent's fold, then its own), so asking a
-    /// chain what it amounts to costs one read at any depth. The fold is `None` where the chain
-    /// holds a turn off the quarters, a frame with no fold of its own ([`Model::frame_fold`]), or a
-    /// frame the fold's form cannot compose with what carries it ([`nacre_exact::ChainFold::then`]),
-    /// and for every child after.
+    /// **What each motion node's whole chain amounts to** — index-parallel to `motions`, filled by
+    /// [`Model::push_motion`] as the node is born, so asking a chain of any depth costs one read.
     ///
     /// A cache: derived from the nodes, never an interning key, and no node is made or merged for
-    /// it. Read through `Model::chain_fold`.
+    /// it. Read through `Model::chain_fold` and its kin.
     ///
-    /// **Folded once, not walked per question** (measured): walking the chain at every question
+    /// **Filled once, not walked per question** (measured): walking the chain at every question
     /// made 2,000 recorded quarter turns cost 6.7 s against 0.20 s, and a 4,200-turn irrational
     /// history 2.14 s against 1.44 s — the questions are asked per plane per transform, so a walk
     /// is quadratic in the history.
-    chain_affines: Vec<Option<nacre_exact::ChainFold>>,
+    chains: Vec<model::ChainNode>,
     /// **What pushers realized of an edge's truth, by carrier pair** ([`Edge::carrier_pair`]'s
     /// order) — every piece of [`EdgeGiven`] a pusher answered, kept so the next edge on the same
     /// two carriers reads it instead of realizing it again: the direction two planes meet in, the

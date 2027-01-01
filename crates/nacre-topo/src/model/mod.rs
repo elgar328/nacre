@@ -6,12 +6,14 @@ use super::*;
 
 mod access;
 mod cells;
+mod chain;
 mod motion;
 mod pair_arc;
 mod planes;
 mod surface_cache;
 mod test_util;
 
+pub(crate) use chain::ChainNode;
 use pair_arc::EdgeShape;
 pub(crate) use pair_arc::PairReading;
 
@@ -42,7 +44,7 @@ impl Model {
             vertex_cache: Vec::new(),
             motions: Store::default(),
             motion_ids: HashMap::new(),
-            chain_affines: Vec::new(),
+            chains: Vec::new(),
             given_by_pair: HashMap::new(),
             pair_readings: HashMap::new(),
             interned: HashMap::new(),
@@ -240,33 +242,11 @@ impl Model {
         if let Some(&h) = self.motion_ids.get(&node) {
             return h;
         }
+        let chain = self.chain_of(motion, parent);
         let h = self.motions.push(node);
         self.motion_ids.insert(node, h);
-        // Root first: the parent's chain is applied, then this node.
-        let fold = match (motion.exact_affine(), parent) {
-            (Some(o), None) => Some(nacre_exact::ChainFold::axis(o)),
-            (Some(o), Some(p)) => self.chain_affines[p.index() as usize]
-                .as_ref()
-                .map(|f| f.then_axis(&o)),
-            (None, _) => match motion {
-                Motion::Frame {
-                    plane,
-                    placement,
-                    flip,
-                } => self.frame_fold(plane, placement, flip),
-                _ => None,
-            }
-            .and_then(|own| match parent {
-                None => Some(own),
-                Some(p) => self.chain_affines[p.index() as usize].as_ref()?.then(&own),
-            }),
-        };
-        self.chain_affines.push(fold);
-        debug_assert_eq!(
-            self.chain_affines.len(),
-            self.motions.len(),
-            "one fold per node"
-        );
+        self.chains.push(chain);
+        debug_assert_eq!(self.chains.len(), self.motions.len(), "one record per node");
         h
     }
 }
