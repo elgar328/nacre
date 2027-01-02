@@ -24,9 +24,9 @@
 //! multiplicity (`(x² − 2)²`). Before that a reader of the value narrows by the sign of the
 //! polynomial read as intervals ([`near_root`]), which costs far less and finds nothing at such a root.
 //!
-//! **Where a number has turns in it, the roots are told apart by intervals first**
-//! ([`super::descartes`]), and the polynomial is not written out for it: there the sequence is what a
-//! root costs, and writing the coefficients out comes next. Over whole numbers the sequence
+//! **Where a coefficient is no rational leaf, the roots are told apart by intervals first**
+//! ([`super::descartes`]), and the polynomial is not written out for it: over a tower the sequence is
+//! what a root costs, and writing the coefficients out comes next. Over whole numbers the sequence
 //! is cheap, and it is asked at once. What intervals do not tell apart is a root of higher
 //! multiplicity, or a pair nearer each other than the intervals are narrow, and the sequence says
 //! which.
@@ -867,11 +867,11 @@ impl NumDef {
     /// assert!(NumDef::root_of(&[int(-2), int(0), int(0), int(1)], 1).is_none());
     /// ```
     pub fn root_of(coeffs: &[NumDef], index: usize) -> Option<NumDef> {
+        if let Some(all) = NumDef::near_roots(coeffs) {
+            return all.into_iter().nth(index);
+        }
         if NumDef::any_turned(coeffs) {
-            match NumDef::near_roots(coeffs) {
-                Some(all) => all.into_iter().nth(index),
-                None => Stated::<Int>::root(coeffs, index),
-            }
+            Stated::<Int>::root(coeffs, index)
         } else {
             Stated::<BigInt>::root(coeffs, index)
         }
@@ -905,14 +905,22 @@ impl NumDef {
     }
 
     pub(super) fn real_roots_uncached(coeffs: &[NumDef]) -> Vec<NumDef> {
-        if !NumDef::any_turned(coeffs) {
-            return Stated::<BigInt>::roots(coeffs);
+        if let Some(all) = NumDef::near_roots(coeffs) {
+            return all;
         }
-        NumDef::near_roots(coeffs).unwrap_or_else(|| Stated::<Int>::roots(coeffs))
+        if NumDef::any_turned(coeffs) {
+            Stated::<Int>::roots(coeffs)
+        } else {
+            Stated::<BigInt>::roots(coeffs)
+        }
     }
 
-    /// The same for coefficients with turns in them, where intervals tell the roots apart.
+    /// The same where intervals tell the roots apart. `None` where they do not, and, unasked, where
+    /// every coefficient is a rational leaf: a count over whole numbers is cheaper.
     fn near_roots(coeffs: &[NumDef]) -> Option<Vec<NumDef>> {
+        if coeffs.iter().all(|c| c.as_rat().is_some()) {
+            return None;
+        }
         let Some(degree) = coeffs.iter().rposition(|c| c.sign() != Orient::Zero) else {
             return Some(vec![]);
         };
