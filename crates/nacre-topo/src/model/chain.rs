@@ -127,15 +127,13 @@ impl Model {
         match (motion, last) {
             (
                 Motion::Frame {
-                    plane,
-                    placement,
-                    flip,
+                    plane, placement, ..
                 },
                 _,
             ) => {
                 let tail = self.frame_tail(plane, placement);
                 let tail = tail.map_or(0, |t| self.chains[t.index() as usize].runs);
-                if tail == u32::MAX || self.placed_frame(plane, placement, flip).is_none() {
+                if tail == u32::MAX || self.frame_name(plane, placement).is_none() {
                     return None;
                 }
                 fresh(Run::Frame, tail.saturating_add(1))
@@ -178,7 +176,7 @@ impl Model {
     }
 
     /// **`leaf`'s whole chain as one map in stated numbers** — `None` where it has no statement: an
-    /// angle [`NumDef::cos_sin`] does not take, a frame whose name is not narrow, or a chain
+    /// angle [`NumDef::cos_sin`] does not take, a frame on a plane with no name, or a chain
     /// of too many runs to write down.
     #[doc(hidden)]
     pub fn chain_map(&self, leaf: Handle<MotionNode>) -> Option<&Arc<Rigid>> {
@@ -200,7 +198,7 @@ impl Model {
                     else {
                         unreachable!("a frame's run is the frame's node")
                     };
-                    let own = Rigid::frame(&self.placed_frame(plane, placement, flip)?);
+                    let own = Rigid::frame(&self.wide_frame(plane, placement, flip)?);
                     match self.frame_tail(plane, placement) {
                         None => own,
                         Some(t) => own.then(self.chain_map(t)?),

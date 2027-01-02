@@ -189,3 +189,192 @@ fn reduce_direction(v: [Rat; 3]) -> Option<[Rat; 3]> {
     }
     Some(num.map(Rat::from_int))
 }
+
+/// The exact data of a wide sketch frame — [`PlaneFrame`]'s arbitrary-precision
+/// twin. Built once when a motion chain is flattened; realized on demand.
+///
+/// `origin = origin_num / origin_den` (one exact rational, common denominator `n·n`); the
+/// `*_raw` vectors and squared lengths mirror `PlaneFrame` field for field. All integers, all
+/// exact — the constructor cannot fail, which is the point.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+pub struct WideFrame {
+    pub origin_num: [num_bigint::BigInt; 3],
+    pub origin_den: num_bigint::BigInt,
+    pub u_raw: [num_bigint::BigInt; 3],
+    pub n: [num_bigint::BigInt; 3],
+    pub v_raw: [num_bigint::BigInt; 3],
+    pub uu: num_bigint::BigInt,
+    pub nn: num_bigint::BigInt,
+    pub vv: num_bigint::BigInt,
+}
+
+impl WideFrame {
+    /// The **canonical placement's** frame for the plane `n·x + d = 0`: origin at the world
+    /// origin's projection (`(−d/n·n)·n`, kept as `num/den`), axes by the arbitrary-axis
+    /// convention (`u_raw = ẑ×n`, or `ŷ×n` when the normal is exactly vertical — the same
+    /// exact branch [`plane_frame_default`] takes). The narrow twin of this
+    /// derivation is `plane_frame_default` + `plane_frame_named`; here nothing can overflow,
+    /// so unlike them this cannot decline on width.
+    ///
+    /// The realization is scale-free (each axis is divided by its own length; the origin uses
+    /// this `n` with this `n·n`), so `n` need not be primitive.
+    ///
+    /// `None` only for a zero normal — not a plane.
+    pub fn canonical(n: [num_bigint::BigInt; 3], d: &num_bigint::BigInt) -> Option<WideFrame> {
+        use num_bigint::BigInt;
+        let zero = BigInt::from(0);
+        if n.iter().all(|c| *c == zero) {
+            return None;
+        }
+        let u_raw = if n[0] == zero && n[1] == zero {
+            [n[2].clone(), zero.clone(), zero.clone()] // ŷ × n — the vertical-normal branch
+        } else {
+            [-&n[1], n[0].clone(), zero.clone()] // ẑ × n
+        };
+        let cross = |a: &[BigInt; 3], b: &[BigInt; 3]| -> [BigInt; 3] {
+            [
+                &a[1] * &b[2] - &a[2] * &b[1],
+                &a[2] * &b[0] - &a[0] * &b[2],
+                &a[0] * &b[1] - &a[1] * &b[0],
+            ]
+        };
+        let dot = |a: &[BigInt; 3]| -> BigInt { a.iter().map(|c| c * c).sum() };
+        let v_raw = cross(&n, &u_raw);
+        let (uu, nn) = (dot(&u_raw), dot(&n));
+        // `n ⊥ u_raw` by construction, so `|v_raw|² = |n|²·|u_raw|²` exactly — the same
+        // identity the narrow frame relies on.
+        let vv = &nn * &uu;
+        let neg_d = -d;
+        let origin_num = [&neg_d * &n[0], &neg_d * &n[1], &neg_d * &n[2]];
+        Some(WideFrame {
+            origin_num,
+            origin_den: nn.clone(),
+            u_raw,
+            n,
+            v_raw,
+            uu,
+            nn,
+            vv,
+        })
+    }
+
+    /// A **named placement's** frame in arbitrary precision — the fallback for a caller-stated
+    /// `(origin, ref_dir)` whose narrow `PlaneFrame` overflows `i128` (its squared lengths do;
+    /// the caller's values themselves are `Rat` by construction).
+    ///
+    /// Unlike the arbitrary-axis `u_raw`, a general `ref_dir` may have a normal component, so
+    /// it is projected out exactly: `u_raw = (n·n)·r − (r·n)·n` — after which `n ⊥ u_raw` and
+    /// the `|v|² = |n|²·|u|²` identity holds as in [`WideFrame::canonical`].
+    ///
+    /// `None` for a zero normal or a `ref_dir` parallel to it — the same declines the narrow
+    /// route makes, never a width one.
+    pub fn named(
+        n: [num_bigint::BigInt; 3],
+        d: &num_bigint::BigInt,
+        origin: &[Rat; 3],
+        ref_dir: &[Rat; 3],
+    ) -> Option<WideFrame> {
+        use num_bigint::BigInt;
+        use num_integer::Integer;
+        let zero = BigInt::from(0);
+        if n.iter().all(|c| *c == zero) {
+            return None;
+        }
+        // Clear a rational vector's denominators — scale-free, so only the direction matters.
+        let lift = |v: &[Rat; 3]| -> ([BigInt; 3], BigInt) {
+            let den = [
+                BigInt::from(v[0].denom()),
+                BigInt::from(v[1].denom()),
+                BigInt::from(v[2].denom()),
+            ];
+            let l = den.iter().fold(BigInt::from(1), |acc, x| acc.lcm(x));
+            (
+                core::array::from_fn(|k| BigInt::from(v[k].numer()) * (&l / &den[k])),
+                l,
+            )
+        };
+        let (r, _) = lift(ref_dir);
+        let dot2 = |a: &[BigInt; 3], b: &[BigInt; 3]| -> BigInt {
+            a.iter().zip(b).map(|(x, y)| x * y).sum()
+        };
+        let nn = dot2(&n, &n);
+        let rn = dot2(&r, &n);
+        let u_raw: [BigInt; 3] = core::array::from_fn(|k| &nn * &r[k] - &rn * &n[k]);
+        if u_raw.iter().all(|c| *c == zero) {
+            return None; // ref_dir parallel to the normal
+        }
+        let cross = |a: &[BigInt; 3], b: &[BigInt; 3]| -> [BigInt; 3] {
+            [
+                &a[1] * &b[2] - &a[2] * &b[1],
+                &a[2] * &b[0] - &a[0] * &b[2],
+                &a[0] * &b[1] - &a[1] * &b[0],
+            ]
+        };
+        let v_raw = cross(&n, &u_raw);
+        let uu = dot2(&u_raw, &u_raw);
+        let vv = &nn * &uu;
+        // The caller's origin, over one common denominator. `d` is unused beyond the plane's
+        // identity — the origin is stated, not derived, and its on-plane invariant is checked
+        // where the claim is made: `SketchFrame::named` rejects an off-plane origin by exact
+        // residual (`plane_residual_sign`) before any frame is built, and `PlaneDef` holds it
+        // structurally (`origin = points[0]`).
+        let _ = d;
+        let (origin_num, origin_den) = lift(origin);
+        Some(WideFrame {
+            origin_num,
+            origin_den,
+            u_raw,
+            n,
+            v_raw,
+            uu,
+            nn,
+            vv,
+        })
+    }
+
+    /// The frame of a plane named `name` that a frame node states — [`plane_frame_placed`]'s
+    /// convention at any width.
+    pub fn placed(
+        name: &PlaneName,
+        named: Option<([Rat; 3], [Rat; 3])>,
+        flip: bool,
+    ) -> Option<WideFrame> {
+        match named {
+            None => WideFrame::canonical_of(name, flip),
+            Some((origin, ref_dir)) => WideFrame::named_of(name, &origin, &ref_dir, flip),
+        }
+    }
+
+    /// [`WideFrame::canonical`] from a plane's stored name, with the frame's `flip` spent here
+    /// (negating the coefficients before the placement is derived, so `û` turns with `ŵ` — as on
+    /// the narrow route). `Narrow` names lift; `Wide` ones are already the right width.
+    pub fn canonical_of(name: &PlaneName, flip: bool) -> Option<WideFrame> {
+        let [c0, c1, c2, c3] = name_bigints(name, flip);
+        WideFrame::canonical([c0, c1, c2], &c3)
+    }
+
+    /// [`WideFrame::named`] from a plane's stored name — see [`WideFrame::canonical_of`].
+    pub fn named_of(
+        name: &PlaneName,
+        origin: &[Rat; 3],
+        ref_dir: &[Rat; 3],
+        flip: bool,
+    ) -> Option<WideFrame> {
+        let [c0, c1, c2, c3] = name_bigints(name, flip);
+        WideFrame::named([c0, c1, c2], &c3, origin, ref_dir)
+    }
+}
+
+/// A [`PlaneName`]'s coefficients as `BigInt`s, negated when `flip` — the sign a
+/// frame node carries is spent on the coefficients before anything is derived from them, exactly
+/// as the narrow route spends it.
+fn name_bigints(name: &PlaneName, flip: bool) -> [num_bigint::BigInt; 4] {
+    let mut cs = name.coeff_ints();
+    if flip {
+        for c in &mut cs {
+            *c = -&*c;
+        }
+    }
+    cs
+}

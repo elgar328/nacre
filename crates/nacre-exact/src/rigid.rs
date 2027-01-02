@@ -63,18 +63,26 @@ impl Rigid {
     }
 
     /// The map a frame states: coordinates read in it, carried to where its plane is written.
-    pub fn frame(pf: &PlaneFrame) -> Rigid {
-        let unit = |v: [Rat; 3]| {
-            let v = v.map(NumDef::from);
+    ///
+    /// Each axis is written along its primitive vector, so a frame whose directions `Rat` holds has
+    /// the one statement however it was derived.
+    pub fn frame(f: &WideFrame) -> Rigid {
+        use num_bigint::BigInt;
+        use num_integer::Integer;
+        let whole = |x: BigInt| NumDef::rat(BigRat(Ratio::from_integer(x)));
+        let unit = |v: &[BigInt; 3]| {
+            let content = v.iter().fold(BigInt::from(0), |g, x| g.gcd(x));
+            let v = v.each_ref().map(|x| whole(x / &content));
             let length = NumDef::dot(&v, &v).sqrt().expect("a sum of squares");
             v.map(|x| x.div(&length).expect("a frame's axis is not zero"))
         };
-        let (u, w) = (unit(pf.u_raw), unit(pf.n));
+        let (u, w) = (unit(&f.u_raw), unit(&f.n));
         // The product of the two, not a third root: two lengths are all a frame is written with.
         let v = cross3(&w, &u).expect("a stated number has no width");
+        let at = |x: &BigInt| NumDef::rat(BigRat(Ratio::new(x.clone(), f.origin_den.clone())));
         Rigid {
             m: of_columns(&[u, v, w]),
-            t: pf.origin.map(NumDef::from),
+            t: f.origin_num.each_ref().map(at),
             det: 1,
         }
     }

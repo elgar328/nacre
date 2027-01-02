@@ -44,7 +44,7 @@ pub fn plane_through_points(a: [Rat; 3], b: [Rat; 3], c: [Rat; 3]) -> Option<[Ra
 // That invariant is what makes this the interning key. The frame on a wide name is worked out in
 // arbitrary precision, as is a narrow name's whose derivation overflows `i128`.
 // Arithmetic shortcuts (Shewchuk transports, `base_rat`) read `narrow` and decline on `None`; a
-// frame on a wide name goes through `nacre_judge::WideFrame`.
+// frame on a wide name goes through [`crate::WideFrame`].
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub enum PlaneName {
     Narrow([Rat; 4]),

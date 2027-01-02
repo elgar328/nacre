@@ -585,8 +585,7 @@ pub enum RejectReason {
     /// through points that moved apart), because a plane's coefficients miss its own face, or because along a line where a plane
     /// touches a cylinder it could not read which side of the line a face lies on.
     ///
-    /// **Geometry, not width**: digits are not in doubt here. A plane through three points of many
-    /// decimals has no such statement either — a sketch on one raises walls this cannot place.
+    /// **Geometry, not width**: digits are not in doubt here.
     CylinderGateUndecided,
     // A cell label says where *material* is; whether the cylinder's own face bounds it there is a
     // different proposition, answered by the marks on the rim — an arc's, or a whole circle's

@@ -675,3 +675,120 @@ fn the_box_of_a_solid_on_a_pairs_curve_holds_the_curve() {
     }
     assert!(beyond > 0, "no curve goes past the vertices");
 }
+
+/// **A hole drilled again from a plane a distance behind the first is the hole.** The planes are one
+/// plane restated at two offsets, each by three points of long decimals, so the two axes stand an
+/// `f64`'s rounding apart and the two cylinders all but coincide. A disk fused back into the hole
+/// fills it as far.
+#[test]
+fn a_hole_drilled_again_from_a_restated_plane_is_one_hole() {
+    let again = [
+        [
+            [1.587425197276879, 0.438155641664304, 2.2528668709853292],
+            [1.343683958976773, 1.407995942307627, 2.2528668709853292],
+            [0.9856226147872343, 0.28691001228498475, 3.0370597116198557],
+        ],
+        [
+            [0.8268833769535483, 0.24701550762196695, 1.63234967646325],
+            [0.5831421386534424, 1.2168558082652898, 1.63234967646325],
+            [0.22508079446390372, 0.09576987824264771, 2.4165425170977763],
+        ],
+        [
+            [0.06634155663021768, 0.05587537357962991, 1.0118324819411708],
+            [-0.17739968166988815, 1.025715674222953, 1.0118324819411708],
+            [
+                -0.5354610258594269,
+                -0.09537025579968933,
+                1.7960253225756972,
+            ],
+        ],
+    ];
+    let plug = [
+        [
+            [-0.39812589802568477, -2.5808674585522864, -2.45572191993681],
+            [-0.3530374384205578, -3.579850456811234, -2.45572191993681],
+            [0.5457350297252614, -2.53826689839468, -2.1281372112897463],
+        ],
+        [
+            [-0.07087434359765749, -2.566097168649196, -3.400543733116744],
+            [
+                -0.02578588399253053,
+                -3.5650801669081438,
+                -3.400543733116744,
+            ],
+            [0.8729865841532887, -2.5234966084915897, -3.0729590244696805],
+        ],
+        [
+            [
+                -0.5617516752396984,
+                -2.5882526035038316,
+                -1.9833110133468428,
+            ],
+            [
+                -0.5166632156345714,
+                -3.5872356017627793,
+                -1.9833110133468428,
+            ],
+            [
+                0.38210925251124783,
+                -2.5456520433462253,
+                -1.6557263046997794,
+            ],
+        ],
+    ];
+    let pi = std::f64::consts::PI;
+    for (planes, radius, [deep, over], kind, want) in [
+        (
+            again,
+            1.31,
+            [6.0, 8.0],
+            BoolKind::Cut,
+            3.0 * (64.0 - pi * 1.31 * 1.31),
+        ),
+        (
+            plug,
+            1.42,
+            [6.0, 2.0],
+            BoolKind::Fuse,
+            3.0 * 64.0 - pi * 1.42 * 1.42,
+        ),
+    ] {
+        let mut m = Model::new();
+        let square = [[-4.0, -4.0], [4.0, -4.0], [4.0, 4.0], [-4.0, 4.0]];
+        let square =
+            nacre_ops::Profile2d::polygon(square.map(nacre_math::Point2::from_array).to_vec());
+        let disk = nacre_ops::Ring2d::circle(nacre_math::Point2::origin(), radius);
+        let disk = nacre_ops::from_paths(vec![disk.expect("a ring")]).expect("a disk");
+        let disk = disk.into_iter().next().expect("one");
+        let sketches = [
+            (square.expect("a square"), 3.0),
+            (disk.clone(), deep),
+            (disk, over),
+        ];
+        let mut made = Vec::new();
+        for (points, (profile, dist)) in planes.into_iter().zip(sketches) {
+            let plane = {
+                let [origin, x, y] = points.map(Point3::from_array);
+                nacre_ops::SketchPlane::through_points(origin, x, y).expect("a plane")
+            };
+            let frame = crate::fixtures::datum_frame(&mut m, plane);
+            let op = Operation::Extrude {
+                frame,
+                profile,
+                dist,
+            };
+            match apply(&mut m, &op) {
+                Ok(OpOutput::Extrude { solid, .. }) => made.push(solid),
+                other => panic!("the extrude: {other:?}"),
+            }
+        }
+        let bored = boolean(&mut m, BoolKind::Cut, made[0], made[1]).expect("a bore")[0];
+        let got = boolean(&mut m, kind, bored, made[2]).expect("once more");
+        assert_eq!(validate(&m), vec![], "{kind:?}");
+        let volume: f64 = got
+            .iter()
+            .map(|&s| nacre_props::mass_props(&m, s).expect("mass").volume)
+            .sum();
+        assert!((volume - want).abs() < 1e-9, "{kind:?}: {volume} {want}");
+    }
+}

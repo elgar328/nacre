@@ -346,7 +346,7 @@ pub(crate) fn frame_chain(
     flip: bool,
 ) -> Option<Vec<MoveNode>> {
     use nacre_topo::FramePlacement;
-    let Some((name, against)) = model.frame_name(plane, *placement) else {
+    if model.frame_name(plane, *placement).is_none() {
         // **The judged road**: a plane with no name at all — a
         // mixed-frame `Through` statement, whose three vertices no one frame solves rationally. Its
         // frame is derived from the defining points as intervals ([`nacre_judge::FrameThrough`]),
@@ -394,15 +394,7 @@ pub(crate) fn frame_chain(
     // `i128` (the measured 1.6% `n·n` population). So
     // a plane with a name can always host a sketch.
     let wide_road = || -> Option<MoveNode> {
-        let flip = flip != against;
-        let wf = match *placement {
-            FramePlacement::Canonical | FramePlacement::World => {
-                nacre_judge::WideFrame::canonical_of(&name, flip)?
-            }
-            FramePlacement::Named { origin, ref_dir } => {
-                nacre_judge::WideFrame::named_of(&name, &origin, &ref_dir, flip)?
-            }
-        };
+        let wf = model.wide_frame(plane, *placement, flip)?;
         Some(MoveNode::FrameWide(wf))
     };
     let mut chain = vec![narrow_road().or_else(wide_road)?];
@@ -416,7 +408,7 @@ pub(crate) fn frame_chain(
 /// `+1` when along, before any `flip` and before the plane's own motion.
 ///
 /// It follows from how [`frame_chain`] builds the frame: a named plane frames from its name (the
-/// narrow road and [`nacre_judge::WideFrame`] alike put `ŵ` along the name's normal), which
+/// narrow road and [`nacre_exact::WideFrame`] alike put `ŵ` along the name's normal), which
 /// [`Model::plane_name_sense`] relates to the facing; a nameless one frames from its judged points in
 /// their order ([`nacre_judge::FrameThrough`]), which `sense` relates to the facing. The world
 /// direction multiplies in the motion's handedness ([`Model::chain_parity`]) — a reflection reverses the

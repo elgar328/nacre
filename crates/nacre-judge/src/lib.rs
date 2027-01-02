@@ -23,8 +23,8 @@ pub mod predicate;
 // vertex assembly, `orient3d_filter` for a proof that skips work, `trial_bound`/`precision_for` for
 // the model's precision).
 pub use kernel::frame3::{
-    Decision, FrameThrough, JudgedPoint, MoveNode, ProofStandard, WideFrame, WitnessPoint,
-    chain_parity, coincidence_for, dir_sign_judge, fold_suffix, indirect_cmp_coord_judge,
+    Decision, FrameThrough, JudgedPoint, MoveNode, ProofStandard, WitnessPoint, chain_parity,
+    coincidence_for, dir_sign_judge, fold_suffix, indirect_cmp_coord_judge,
     indirect_orient3d_judge, meet_hp, normals_agree_judge, orient3d_filter, orient3d_judge,
     plane_hp, precision_for, trial_bound,
 };

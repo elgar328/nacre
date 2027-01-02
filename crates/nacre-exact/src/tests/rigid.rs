@@ -32,7 +32,7 @@ fn mirror(axis: Axis, offset: i128) -> Rigid {
 /// The frame of `3x + y + 2z = 1`, whose axes have irrational lengths.
 fn slanted() -> Rigid {
     let plane = [r(3, 1), r(1, 1), r(2, 1), r(-1, 1)];
-    Rigid::frame(&plane_frame(plane).expect("a small plane"))
+    Rigid::frame(&WideFrame::placed(&PlaneName::Narrow(plane), None, false).expect("a plane"))
 }
 
 fn same<const K: usize>(a: &[NumDef; K], b: &[NumDef; K]) -> bool {
@@ -42,6 +42,53 @@ fn same<const K: usize>(a: &[NumDef; K], b: &[NumDef; K]) -> bool {
 }
 
 const POINTS: [[i128; 3]; 4] = [[0, 0, 0], [1, 0, 0], [0, 3, -2], [5, -7, 11]];
+
+/// **A frame is written one way, whatever width it is worked out at.** What `Rat` has room for is the
+/// statement [`PlaneFrame`]'s own numbers write — its origin, `û` and `ŵ` over their two lengths and
+/// `v̂` their product — so no number of a chain that was stated is stated otherwise. A `ref_dir` off
+/// the plane is laid into it on both roads.
+#[test]
+fn a_frame_is_written_one_way_at_either_width() {
+    let z = r(0, 1);
+    let named = [
+        None,
+        Some(([r(2, 1), z, z], [r(2, 1), r(-3, 1), z])),
+        Some(([r(1, 2), r(3, 4), r(5, 2)], [r(20, 1), r(-30, 1), r(7, 3)])),
+    ];
+    let planes = [
+        [r(15, 1), r(10, 1), r(6, 1), r(-30, 1)],
+        [r(14, 1), r(-28, 1), r(7, 1), r(15, 1)],
+        [z, z, r(2, 1), r(-1, 1)],
+        [z, r(4, 1), z, r(-3, 1)],
+    ];
+    for c in planes {
+        for named in named {
+            for flip in [false, true] {
+                let at = format!("{c:?} {named:?} {flip}");
+                let narrow = plane_frame_placed(c, named, flip).expect("a small frame");
+                let wide = WideFrame::placed(&PlaneName::Narrow(c), named, flip).expect("a frame");
+                let unit = |v: [Rat; 3]| {
+                    let v = v.map(NumDef::from);
+                    let length = NumDef::dot(&v, &v).sqrt().expect("a sum of squares");
+                    v.map(|x| x.div(&length).expect("not zero"))
+                };
+                let (u, w) = (unit(narrow.u_raw), unit(narrow.n));
+                let v = crate::scalar::cross3(&w, &u).expect("no width");
+                let map = Rigid::frame(&wide);
+                let same = |a: &[NumDef; 3], b: &[NumDef; 3]| {
+                    a.iter().zip(b).all(|(x, y)| x.same_statement(y))
+                };
+                let m: [[NumDef; 3]; 3] =
+                    core::array::from_fn(|j| core::array::from_fn(|i| map.m[i][j].clone()));
+                assert!(
+                    same(&m[0], &u) && same(&m[1], &v) && same(&m[2], &w),
+                    "{at}"
+                );
+                assert!(same(&map.t, &narrow.origin.map(NumDef::from)), "{at}");
+            }
+        }
+    }
+}
 
 /// A map that turns, slides, reflects and passes through a frame, in an order where no two steps
 /// commute.

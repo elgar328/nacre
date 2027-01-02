@@ -1274,6 +1274,66 @@ fn a_box_moved_twice_onto_a_turned_rod_touches_it() {
     }
 }
 
+/// **A sketch plane stated by three points of long decimals meets a cylinder.** Its name passes `Rat`,
+/// so all that is raised on it stands on a frame of a wide name. A rod on `z` cut by the slab above
+/// the plane keeps the column up to where the plane meets its axis, and a bore square to the plane
+/// takes its area over the cosine of its tilt from a plate of unit thickness.
+#[test]
+fn a_tilted_plane_of_long_decimals_meets_a_cylinder() {
+    let origin = [1.234567890123457, -0.9876543210987654, 0.3141592653589793];
+    let x = [0.8123456789012345, 0.1234567890123457, 0.3712345678901234];
+    let y = [-0.2345678901234567, 0.9512345678901234, 0.1618033988749895];
+    let n = [
+        x[1] * y[2] - x[2] * y[1],
+        x[2] * y[0] - x[0] * y[2],
+        x[0] * y[1] - x[1] * y[0],
+    ];
+    let plane = crate::SketchPlane::from_axes(
+        Point3::from_array(origin),
+        Vector3::from_array(x),
+        Vector3::from_array(y),
+    );
+    let raised = |m: &mut Model, frame, profile, dist| {
+        let op = Operation::Extrude {
+            frame,
+            profile,
+            dist,
+        };
+        match apply(m, &op) {
+            Ok(OpOutput::Extrude { solid, .. }) => solid,
+            other => panic!("the extrude: {other:?}"),
+        }
+    };
+    let pi = std::f64::consts::PI;
+    let mut m = Model::new();
+    let frame = datum_frame(&mut m, plane);
+    let name = m.surface_name(frame.plane()).expect("a name");
+    assert!(name.narrow().is_none(), "premise: a wide name");
+    let square = [[-30.0, -30.0], [30.0, -30.0], [30.0, 30.0], [-30.0, 30.0]];
+    let square = Profile2d::polygon(square.map(nacre_math::Point2::from_array).to_vec());
+    let slab = raised(&mut m, frame, square.expect("a square"), 40.0);
+    let about = [0.7, -0.4];
+    let world = SketchFrame::world(&m, Axis::Z);
+    let rod = raised(&mut m, world, circle_profile(about, 2.0), 10.0);
+    let down = nacre_exact::Isometry::translation([0, 0, -5].map(nacre_exact::Rat::from_int));
+    let rod = transform(&mut m, rod, &down).expect("the rod moves");
+    let meets = origin[2] - (n[0] * (about[0] - origin[0]) + n[1] * (about[1] - origin[1])) / n[2];
+    let [_, (bodies, kept), _] = three_kinds(&mut m, rod, slab, "a rod under a slab");
+    assert_eq!(bodies, 1);
+    let want = 4.0 * pi * (meets + 5.0);
+    assert!((kept - want).abs() < 1e-9 * want, "{kept} {want}");
+
+    let mut m = Model::new();
+    let frame = datum_frame(&mut m, plane);
+    let drill = raised(&mut m, frame, circle_profile([0.3, 0.2], 0.75), 20.0);
+    let plate = crate::fixtures::cuboid(&mut m, [-20.0, -20.0, 5.0], [20.0, 20.0, 6.0]);
+    let [_, _, (bodies, bored)] = three_kinds(&mut m, plate, drill, "a tilted bore");
+    assert_eq!(bodies, 1);
+    let length = n.iter().map(|c| c * c).sum::<f64>().sqrt() / n[2];
+    let want = 0.5625 * pi * length;
+    assert!((bored - want).abs() < 1e-9 * want, "{bored} {want}");
+}
+
 /// **A plane whose integers pass `Rat` is read where it stands.** The quadrilateral's corners are
 /// long decimals of mixed scale, so one wall of the unmoved pad has a wide name. A disk about a
 /// point of that wall has half of itself in the pad, and the boolean counts in stated numbers.

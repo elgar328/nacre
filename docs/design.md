@@ -2153,12 +2153,13 @@ f64 의 프리즘 좌표(`origin + x·u + y·v`, `+ normal·dist`)는 결합법�
   않으므로 두 수가 섞이면 컴파일이 안 된다. 평면만의 불리언은 점으로 판정하므로 `Rat` 한 번이다.
 - **원통이 낀 불리언의 답은 어느 수로 셌는지에 달리지 않는다.** `Rat` 의 셈은 결과 검사까지 통과한 솔리드를 지었을 때만 쓰고, 아니면
   `NumDef` 의 셈이 답이자 거절의 이름이다. `Rat` 의 거절은 이름도 종류도 묻지 않는다 — 넘침은 자리마다 다른 이름으로 나가고, 삼켜져
-  뒤의 판정을 바꿀 수 있다. 어느 면이 유리수로는 안 읽히는데 진술로는 읽히면 `Rat` 은 거치지 않는다.
+  뒤의 판정을 바꿀 수 있다. 진술로만 읽히는 면이 있으면 `Rat` 은 거치지 않는다.
 - **진술된 세계는 사슬을 강체 사상 하나로 읽은 것이다**(`nacre_exact::Rigid`; 노드마다 기억한다, `Model::chain_map`). 사상이 없는
-  사슬은 넷이다: cos 이 정수 환에 안 드는 각(`turn::takes`), 토막이 상한을 넘는 사슬(`RUNS` — 깊은 식은 스택을 넘긴다), 섞인 틀의
-  점을 지나는 datum, 이름이 넓은 평면 위의 프레임. 거기서는 이름 없는 클래스의 길(「인구 게이트」)이 답하거나 거절한다.
+  사슬은 셋이다: cos 이 정수 환에 안 드는 각(`turn::takes`), 토막이 상한을 넘는 사슬(`RUNS`), 섞인 틀의
+  점을 지나는 datum. 거기서는 이름 없는 클래스의 길(「인구 게이트」)이 답하거나 거절한다. 이름이 있는 평면의
+  프레임은 이름의 폭과 상관없이 사상을 갖는다(`Model::wide_frame`).
 - **관계는 유리수 길을 먼저 묻고 진술된 세계를 맨 뒤에 묻는다** — 앞에서 답하던 것이 같은 수로 다시 답해야 재생이 비트까지 같다.
-  **캐시는 유리수 길만 읽는다**: 한 값이 두 길에서 나오면 만들 때와 다시 만들 때가 갈린다.
+  **캐시는 유리수 길만 읽는다**: 두 길에서 나온 값은 다시 만들 때 갈린다.
 - **`NumDef` 는 `Rat` 이 답하는 것에 같은 답을 낸다**(`number_twin.rs` 가 유리수 코퍼스를 두 수로 돌려 맞춘다). 같음은 철자가 아니라 값으로 묻는다 — 한 평면을 두 사슬이 달리 적는다.
 - **짓기로 아는 것은 묻지 않는다** — 구간이 못 가르는 물음은 거의 다 답이 0 이고(정말 같은 자리인가), 0 의 증명은 비싸다(쌍의 곡선
   위의 점은 그 두 원통 위에 있다 — `PairCurve::place_on_curve`).
@@ -2362,7 +2363,7 @@ pad·pocket 은 커널 연산이 아니라 편의 레이어(kit)의 조합이다
 
 ### 모션 사슬 — `MoveNode`
 
-`kernel/frame3/mod.rs`(`MoveNode`), `frames.rs`(`WideFrame`·`FrameThrough`·`JudgedPoint`·`judged_basis`·`anchor_approx`),
+`kernel/frame3/mod.rs`(`MoveNode`), `frames.rs`(`FrameThrough`·`JudgedPoint`·`judged_basis`·`anchor_approx`),
 `indirect.rs`(`plane_hp_through`·`cramer_hp`·`meet_hp`), `det3.rs`(`chain_parity`·`shared_base`), `chain.rs`(`fold_suffix`).
 topo 의 `Motion` 노드를 펼치는 문은 `nacre-ops::rotated_vertex::motion_chain`, 노드를 남길지는 `nacre-ops::transform`
 (`carry_of`·`Carry`·`chain_motion`). 변종마다의 실현과 약속은 그 doc 이다.

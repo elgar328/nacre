@@ -471,8 +471,9 @@ impl Model {
     /// **The frame a frame node stating `placement` on `plane` (turned by `flip`) derives**, in
     /// the coordinates [`Model::frame_tail`] carries on — [`nacre_exact::plane_frame_placed`] of
     /// [`Model::frame_name`]'s name, its sign spent with `flip`, and the placement's stated values.
-    /// Every reader of a frame node derives its narrow frame here. `None` where the name is wide
-    /// or absent, or the narrow derivation overflows.
+    /// Every reader that wants the frame in [`nacre_exact::Rat`] derives it here, and every other by
+    /// [`Model::wide_frame`]. `None` where the name is wide or absent, or the narrow derivation
+    /// overflows.
     #[doc(hidden)]
     pub fn placed_frame(
         &self,
@@ -482,6 +483,19 @@ impl Model {
     ) -> Option<nacre_exact::PlaneFrame> {
         let (name, against) = self.frame_name(plane, placement)?;
         nacre_exact::plane_frame_placed(*name.narrow()?, placement.stated(), flip != against)
+    }
+
+    /// **The frame [`Model::placed_frame`] derives, at any width** — `None` only where the plane has
+    /// no name to derive it from ([`Model::frame_name`]), or `ref_dir` states no direction in it.
+    #[doc(hidden)]
+    pub fn wide_frame(
+        &self,
+        plane: Handle<Surface>,
+        placement: FramePlacement,
+        flip: bool,
+    ) -> Option<nacre_exact::WideFrame> {
+        let (name, against) = self.frame_name(plane, placement)?;
+        nacre_exact::WideFrame::placed(&name, placement.stated(), flip != against)
     }
 
     /// **The name a frame on `plane` derives from**, and whether its normal points against the

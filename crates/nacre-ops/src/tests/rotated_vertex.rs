@@ -493,7 +493,7 @@ fn every_road_frames_a_flipped_plane_alike() {
             let narrow = |placement: &nacre_topo::FramePlacement| {
                 frame_world_basis(&m, h, placement, flip).expect("narrow")
             };
-            let wide = |wf: Option<nacre_judge::WideFrame>| {
+            let wide = |wf: Option<nacre_exact::WideFrame>| {
                 chain_basis(&[MoveNode::FrameWide(wf.expect("the wide road opens"))])
             };
 
@@ -501,7 +501,7 @@ fn every_road_frames_a_flipped_plane_alike() {
             let roads = [
                 (
                     "wide",
-                    wide(nacre_judge::WideFrame::canonical_of(&name, flip)),
+                    wide(nacre_exact::WideFrame::canonical_of(&name, flip)),
                 ),
                 (
                     "judged",
@@ -544,7 +544,7 @@ fn every_road_frames_a_flipped_plane_alike() {
                     ref_dir: rd,
                 };
                 let n = narrow(&placement);
-                let b = wide(nacre_judge::WideFrame::named_of(&name, &pts[0], &rd, flip));
+                let b = wide(nacre_exact::WideFrame::named_of(&name, &pts[0], &rd, flip));
                 if !near(&n, &b) {
                     wrong.push(format!(
                         "{what} Named {side} flip={flip}: narrow {n:?} vs wide {b:?}"
@@ -715,6 +715,96 @@ fn a_turned_chain_is_stated_where_it_is_replayed() {
             map_goes_where_the_replay_goes(&m, framed, &format!("order {k}, framed, {flip}"));
             let after = push(&mut m, Some(framed), &steps[..3]).expect("a nonempty chain");
             map_goes_where_the_replay_goes(&m, after, &format!("order {k}, after, {flip}"));
+        }
+    }
+}
+
+/// **A frame on a plane whose name passes `Rat` is stated, and where it is replayed** — canonical,
+/// named by a direction in the plane and one off it, and in the world where the plane stands still,
+/// either way up, behind a turn too, and with a turn after it. The plane is asked apart from the frame:
+/// the frame's origin is on it and its `ŵ` is square to both of its sides, exactly, and every frame
+/// on it faces one way before its `flip`.
+#[test]
+fn a_frame_on_a_wide_name_is_stated_where_it_is_replayed() {
+    use nacre_exact::{NumDef, Orient};
+    use nacre_topo::{FramePlacement, Motion};
+    let d = |p: [f64; 3]| p.map(|x| R::from_decimal(x).expect("a decimal"));
+    let o = d([0.2547863291057384, -0.5123456789012345, 1.5432109876543211]);
+    let x = d([0.7123456789012345, 0.5876543210987654, 0.4098765432101234]);
+    let y = d([-0.5876543210987654, 0.7123456789012345, 0.1234567890123456]);
+    let add = |a: [R; 3], b: [R; 3]| core::array::from_fn(|i| a[i].checked_add(b[i]).unwrap());
+    let pts = [o, add(o, x), add(o, y)];
+    let turn = |axis, deg| Motion::Rotate {
+        axis,
+        pivot: [1, -2, 3].map(R::from_int),
+        angle: nacre_exact::Angle::from_deg(R::new(deg, 10).unwrap()).expect("an angle"),
+    };
+    let named = |ref_dir| FramePlacement::Named { origin: o, ref_dir };
+    let up = [0, 0, 1].map(R::from_int);
+    for behind in [None, Some(turn(Axis::X, 123))] {
+        let mut m = Model::new();
+        let carried = behind.map(|turn| m.push_motion(turn, None));
+        let world = |p: [R; 3]| {
+            let p = p.map(NumDef::from);
+            carried.map_or(p.clone(), |c| m.chain_map(c).expect("a turn").point(&p))
+        };
+        let [a, b, c] = pts.map(|p| {
+            Point3::from_array(world(p).map(|x| x.nearest_f64().expect("a small number")))
+        });
+        let sides = [world(x), world(y)];
+        let asked = [None, Some(world(x)), Some(world(up)), None];
+        let (at, zero) = (world(o), world([0, 0, 0].map(R::from_int)));
+        let figure = nacre_geom::Plane::through_points(a, b, c).expect("a plane");
+        let (h, _) = m.push_plane(figure, pts, carried, nacre_topo::Orientation::Forward);
+        let name = m.surface_name(h).expect("a name");
+        assert!(name.narrow().is_none(), "premise: a wide name");
+        let world_too = behind.is_none().then_some(FramePlacement::World);
+        let placements = [FramePlacement::Canonical, named(x), named(up)];
+        let mut facing = Vec::new();
+        for (k, placement) in placements.into_iter().chain(world_too).enumerate() {
+            for flip in [false, true] {
+                let what = format!("behind {behind:?}, placement {k}, flip {flip}");
+                let plane = h;
+                let frame = Motion::Frame {
+                    plane,
+                    placement,
+                    flip,
+                };
+                let leaf = m.push_motion(frame, None);
+                map_goes_where_the_replay_goes(&m, leaf, &what);
+                let map = m.chain_map(leaf).expect("a stated frame");
+                let sub = |a: &[NumDef; 3], b: &[NumDef; 3]| {
+                    core::array::from_fn::<_, 3, _>(|i| a[i].sub(&b[i]))
+                };
+                let [origin, tip, right] = [[0, 0, 0], [0, 0, 1], [1, 0, 0]]
+                    .map(|p| map.point(&p.map(|x| R::from_int(x).into())));
+                let (w, off) = (sub(&tip, &origin), sub(&origin, &at));
+                assert_eq!(NumDef::dot(&w, &off).sign(), Orient::Zero, "{what}");
+                for side in &sides {
+                    let side = sub(side, &zero);
+                    assert_eq!(NumDef::dot(&w, &side).sign(), Orient::Zero, "{what}");
+                }
+                // `+u` is where the direction asked for falls in the plane, and not its reverse.
+                if let Some(asked) = &asked[k] {
+                    let (u, asked) = (sub(&right, &origin), sub(asked, &zero));
+                    let aside = nacre_exact::cross3(&u, &asked).expect("numbers multiply");
+                    assert_eq!(NumDef::dot(&aside, &w).sign(), Orient::Zero, "{what}");
+                    assert_eq!(NumDef::dot(&u, &w).sign(), Orient::Zero, "{what}");
+                    assert_eq!(NumDef::dot(&u, &asked).sign(), Orient::Positive, "{what}");
+                }
+                facing.push(if flip { w.map(|x| x.neg()) } else { w });
+                let after = m.push_motion(turn(Axis::Z, 371), Some(leaf));
+                map_goes_where_the_replay_goes(&m, after, &format!("{what}, turned"));
+            }
+        }
+        for w in &facing {
+            let along = NumDef::dot(w, &facing[0]).sign();
+            assert_eq!(
+                along,
+                Orient::Positive,
+                "{behind:?}: {k} frames",
+                k = facing.len()
+            );
         }
     }
 }
