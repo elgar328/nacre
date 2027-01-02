@@ -30,6 +30,8 @@ step-io = "0.2.5"
 nacre-ops = { path = "../nacre-ops", features = ["test-util"] }
 # Enables topo's test-only `reversed_shell` (a cavity's shell, for the void export test).
 nacre-topo = { path = "../nacre-topo", features = ["test-util"] }
+# What stands between two `f64` cylinders, for a stretch made by hand (`PairBetween::said`).
+nacre-geom = { path = "../nacre-geom", features = ["test-util"] }
 # The uncertainty test checks its bound in exact integers, the written `f64`s decoded whole.
 num-bigint = "0.4"
 # NOTE: cargo-husky is intentionally NOT declared here. The repo-global git

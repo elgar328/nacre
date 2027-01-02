@@ -1152,7 +1152,8 @@ pub type EllipseCache = Cache<nacre_geom::Ellipse, EllipseBound>;
 pub type PairArcCache = Cache<nacre_geom::PairArc, PairArcBound>;
 
 /// **How far each number a realized stretch is evaluated from sits from the truth's** — its two
-/// cylinders' and its two ends'.
+/// cylinders' and its two ends'. What stands between the cylinders is read off their statements to
+/// an `f64`'s last place or so, and is not among them.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PairArcBound {
     /// The cylinders' ([`CylinderBound`]), in the order

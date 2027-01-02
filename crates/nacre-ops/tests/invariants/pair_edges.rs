@@ -2,11 +2,11 @@
 //! reads, and every reader that has no answer for such a curve says so by name.
 
 use crate::second_operation::Prim;
-use nacre_exact::{Angle, Axis, Isometry, Rat, Rotation};
+use nacre_exact::{Angle, Axis, Isometry, Mag, Rat, Rotation};
 use nacre_geom::Curve;
 use nacre_math::Point3;
 use nacre_ops::fixtures::{
-    CylinderPairOf, cylinder_common, cylinder_pair_points, halved_bite, halved_plug,
+    CylinderPairOf, cuboid, cylinder_common, cylinder_pair_points, halved_bite, halved_plug,
 };
 use nacre_ops::{BoolKind, OpError, OpOutput, Operation, apply, boolean};
 use nacre_store::Handle;
@@ -287,35 +287,37 @@ fn two_ends_inside_one_run_are_joined_the_way_the_curve_runs() {
     }
 }
 
-/// **A refine keeps the curve its closer numbers cannot build.** The pair is one part in `10¹⁵` of
-/// a radius from a singular one, so whether the cylinders' numbers say so turns on their last
-/// places, and a refine moves those.
+/// **A curve whose closer numbers cannot build it is kept.** Here the numbers put a stretch's two
+/// ends at one point, as they can where the ends are nearer than an `f64` tells apart.
 #[test]
-fn a_refine_keeps_a_curve_the_closer_numbers_cannot_build() {
-    let e = 1_000_000_000_000_000;
+fn a_curve_its_closer_numbers_cannot_build_is_kept() {
     let mut m = Model::new();
-    let mut s = cylinder_common(&mut m, CylinderPairOf::square([5 * e, 2 * e], 3 * e - 1));
-    // Past the depth a push realizes a chain at, so the door has something to pay for.
+    let plug = cylinder_common(&mut m, CylinderPairOf::square([5, 2], 1));
+    let slab = cuboid(&mut m, [-9.0, 0.5, -9.0], [9.0, 1.0, 9.0]);
+    let mut s = boolean(&mut m, BoolKind::Common, plug, slab).expect("a slice")[0];
+    // Past the depth a push realizes a chain at, so a vertex's numbers can still come closer.
     for n in 0..219 {
         let axis = [Axis::X, Axis::Y, Axis::Z][n % 3];
         s = moved(&mut m, s, turned(axis, 148));
     }
     let edges = on_a_pair(&m, s);
-    let curves = |m: &Model| -> Vec<_> { edges.iter().map(|&e| m.edge_curve(e)).collect() };
-    let before = curves(&m);
-    nacre_ops::refine_caches(&mut m);
-    let mut unbuilt = 0;
-    for (&e, (before, after)) in edges.iter().zip(before.iter().zip(curves(&m))) {
-        let edge = m.edge(e);
-        let anew = m.derive_edge_curve(edge.surfaces, edge.vertices, edge.piece, |_| {
+    let between = |m: &Model, e: Handle<Edge>| m.edge(e).vertices;
+    let e = *(edges.iter())
+        .find(|&&e| between(&m, e)[0] != between(&m, e)[1])
+        .expect("a stretch with two ends");
+    let [from, to] = between(&m, e);
+    let before = m.edge_curve(e);
+    let (at, bound) = (m.vertex_point(from), [Mag::ZERO; 3]);
+    m.refine_vertex_cache(to, at, bound);
+    m.rebuild_edge_cache(&[s], |_, _| EdgeGiven::NONE);
+    let edge = m.edge(e);
+    assert_eq!(
+        m.derive_edge_curve(edge.surfaces, edge.vertices, edge.piece, |_| {
             EdgeGiven::NONE
-        });
-        if anew == Err(EdgeDecline::Degenerate) {
-            unbuilt += 1;
-            assert_eq!(*before, after);
-        }
-    }
-    assert!(unbuilt > 0, "the refined numbers build every curve");
+        }),
+        Err(EdgeDecline::Degenerate)
+    );
+    assert_eq!(m.edge_curve(e), before);
 }
 
 /// **A motion keeps what an edge says.** Its piece is counted in the order its carriers are read
@@ -324,17 +326,27 @@ fn a_refine_keeps_a_curve_the_closer_numbers_cannot_build() {
 #[test]
 fn a_moved_edge_is_on_the_same_piece() {
     let slid = [Rat::new(1, 7).unwrap(), Rat::from_int(3), Rat::from_int(-2)];
-    type By = fn([f64; 3]) -> [f64; 3];
-    let motions: [(_, _, By); 3] = [
-        ("quarter", turned(Axis::X, 90), |[x, y, z]| {
+    // An angle no number states ([`nacre_exact::turn::takes`]).
+    let unstated = Isometry::rotation(Rotation {
+        axis: Axis::Y,
+        pivot: [1, 2, 3].map(Rat::from_int),
+        angle: Angle::from_deg(Rat::new(360, 37).expect("a fraction")).expect("an angle"),
+    });
+    let turn = |[x, y, z]: [f64; 3], angle: f64| {
+        let (s, c) = angle.sin_cos();
+        let (x, z) = (x - 1.0, z - 3.0);
+        [1.0 + c * x + s * z, y, 3.0 - s * x + c * z]
+    };
+    type By<'a> = &'a dyn Fn([f64; 3]) -> [f64; 3];
+    let motions: [(_, _, By); 4] = [
+        ("quarter", turned(Axis::X, 90), &|[x, y, z]| {
             [x, 5.0 - z, y + 1.0]
         }),
-        ("37°", turned(Axis::Y, 37), |[x, y, z]| {
-            let (s, c) = 37f64.to_radians().sin_cos();
-            let (x, z) = (x - 1.0, z - 3.0);
-            [1.0 + c * x + s * z, y, 3.0 - s * x + c * z]
+        ("37°", turned(Axis::Y, 37), &|p| {
+            turn(p, 37f64.to_radians())
         }),
-        ("slid", Isometry::translation(slid), |[x, y, z]| {
+        ("unstated", unstated, &|p| turn(p, TAU / 37.0)),
+        ("slid", Isometry::translation(slid), &|[x, y, z]| {
             [x + 1.0 / 7.0, y + 3.0, z - 2.0]
         }),
     ];

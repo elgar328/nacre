@@ -234,8 +234,8 @@ impl Model {
     /// **A curve today's numbers cannot build keeps the cache it has.** A caller moves the numbers
     /// between a push and this ([`Model::refine_vertex_cache`], [`Model::refine_surface_cache`]), and
     /// closer numbers can fail where the others built: a straight edge's two ends can round to one
-    /// point (`EdgeDecline::Coincident`), and two cylinders within rounding of a singular pair can
-    /// come out as one (`EdgeDecline::Degenerate`). What was built before is the same truth, rounded
+    /// point (`EdgeDecline::Coincident`), and so can those of a stretch of two cylinders' curve
+    /// (`EdgeDecline::Degenerate`). What was built before is the same truth, rounded
     /// from the caches that stood then. The other refusals are the truth's, which nothing moves, so
     /// one of those is a defect and panics.
     ///
@@ -353,10 +353,11 @@ impl Model {
     /// * **Cylinder × Cylinder**: axes parallel ([`Model::cylinder_pair_relation`], exact) — a ruling
     ///   both share, a line along the first cylinder cache's axis. Axes not parallel: the stretch
     ///   of the pair's curve the piece and the ends name ([`EdgePiece::Of`]), its branches read
-    ///   exactly and its numbers the two cylinder caches' and the two ends' — evaluated from them,
-    ///   with no fit ([`nacre_geom::PairArc`]). One cylinder twice (no edge separates a surface from
-    ///   itself), or no piece named on such a pair, is [`EdgeDecline::TwoCylinders`]; a piece that
-    ///   does not run between the ends is [`EdgeDecline::NoPiece`]; what is not read in one frame is
+    ///   exactly, and its numbers the two cylinder caches', the two ends' and what the statements say
+    ///   stands between the two ([`nacre_geom::PairBetween`]) — evaluated from them, with no fit
+    ///   ([`nacre_geom::PairArc`]). One cylinder twice (no edge separates a surface from itself), or
+    ///   no piece named on such a pair, is [`EdgeDecline::TwoCylinders`]; a piece that does not run
+    ///   between the ends is [`EdgeDecline::NoPiece`]; what is not read in one frame is
     ///   [`EdgeDecline::Unstated`].
     #[doc(hidden)]
     pub fn derive_edge_curve(

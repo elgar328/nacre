@@ -2,7 +2,7 @@ use super::*;
 use crate::uncertainty::tests::{B3, STAMP, b3, bcross, bdot, big, bsub, turn, within_round};
 use crate::uncertainty::{Uncertainty, uncertainty_with};
 use nacre_exact::Axis;
-use nacre_geom::{Curve, Cylinder, PairEnd, PairReach, PairRun};
+use nacre_geom::{Curve, Cylinder, PairBetween, PairEnd, PairReach, PairRun};
 use nacre_math::{Point3, Vector3};
 use nacre_ops::fixtures::{CylinderPairOf, cylinder_common, halved_plug};
 use nacre_topo::{Model, Solid};
@@ -468,9 +468,14 @@ fn half_turn(radii: [f64; 2], off: f64, ends: [Point3; 2]) -> PairArc {
         second: true,
         forward: true,
     };
-    PairArc::new(
+    let cylinders = [
         cylinder(0.0, [0.0, 0.0, 1.0], [1.0, 0.0, 0.0], radii[0]),
         cylinder(off, [1.0, 0.0, 0.0], [0.0, 1.0, 0.0], radii[1]),
+    ];
+    PairArc::new(
+        cylinders[0],
+        cylinders[1],
+        &PairBetween::said(&cylinders).expect("not parallel"),
         [PairReach::Second; 2],
         &[run],
         ends.map(PairEnd::Joint),

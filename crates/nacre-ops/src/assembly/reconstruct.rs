@@ -662,7 +662,7 @@ fn piece_edge<N: WorldNum>(
         },
     };
     crate::realize::push_edge_realized(model, on, ends, edge, memo).map_err(|d| match d {
-        // The curve crosses, and the two cylinders' `f64` numbers cannot be told from a touch's.
+        // The curve crosses, and nearer a touch than what is read of the pair tells.
         nacre_topo::EdgeDecline::Degenerate => reject(RejectReason::CylinderPairContact),
         d => edge_refused(d),
     })

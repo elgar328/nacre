@@ -2,7 +2,8 @@
 //! ([`EdgePiece`]), and the [`PairArc`] that piece is realized as.
 //!
 //! **What is discrete is read here, exactly**: which runs an edge goes through, in what order and
-//! which way, and whether an end is where a run ends. Its numbers are the two cylinder caches'.
+//! which way, and whether an end is where a run ends. Its numbers are the two cylinder caches' and
+//! what the two statements say stands between them ([`PairBetween`]).
 
 use super::reading::{PairFrame, ReadFrame, ReadPair, Seen};
 use super::*;
@@ -11,7 +12,7 @@ use nacre_exact::cylinder_pair::{
     plane_cylinder_pair,
 };
 use nacre_exact::{Num, NumDef, Orient};
-use nacre_geom::{PairArc, PairEnd, PairReach, PairRun};
+use nacre_geom::{PairArc, PairBetween, PairEnd, PairReach, PairRun};
 use std::sync::Arc;
 
 type P3 = [NumDef; 3];
@@ -25,6 +26,8 @@ pub(crate) struct PairReading {
     /// The first origin and axis direction, then the second's.
     axes: [[P3; 2]; 2],
     frame: ReadFrame,
+    /// `None` where no `f64`s say it.
+    between: Option<PairBetween>,
 }
 
 /// The pair's form in the numbers it is read in.
@@ -68,6 +71,8 @@ pub(crate) struct PairStretch {
     runs: Vec<PairRun>,
     /// Whether each end is where its run ends.
     joint: [bool; 2],
+    /// As [`PairReading`]'s.
+    between: Option<PairBetween>,
 }
 
 impl PairReading {
@@ -79,6 +84,7 @@ impl PairReading {
             pair: form(pair),
             axes: [c0, c1].map(|c| [c.origin(), c.dir()].map(|v| v.map(|x| x.stated()))),
             frame: read.frame,
+            between: PairBetween::of([&**c0, &**c1]),
         }
     }
 
@@ -208,6 +214,7 @@ impl PairReading {
             reach,
             runs: (0..count).map(|i| runs[(start + i) % n]).collect(),
             joint: [joint_from, joint_to],
+            between: self.between,
         })
     }
 }
@@ -376,7 +383,7 @@ impl Model {
     }
 
     /// The stretch realized: the two cylinder caches' numbers and the two ends', each with its own
-    /// bound.
+    /// bound, and what stands between the two cylinders, as they were read.
     pub(crate) fn pair_arc_cache(
         &self,
         stretch: &PairStretch,
@@ -394,9 +401,11 @@ impl Model {
                 _ => PairEnd::Inside(p),
             }
         });
+        let between = stretch.between.ok_or(EdgeDecline::Degenerate)?;
         let arc = PairArc::new(
             *first.value(),
             *second.value(),
+            &between,
             stretch.reach,
             &stretch.runs,
             ends,

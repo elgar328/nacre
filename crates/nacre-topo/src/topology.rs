@@ -103,8 +103,8 @@ pub enum EdgeDecline {
     NoPiece,
     /// The truth states a curve, but the caches' numbers could not build it: a rim with no centre
     /// or no radius, or on an oblique plane whose numbers cannot say its tilt; or a stretch of two
-    /// cylinders' curve whose axes have no `f64` cross product, or whose numbers cannot be told
-    /// from a singular pair's.
+    /// cylinders' curve whose axes no `f64` tells from parallel, or nearer a singular pair than its
+    /// numbers say.
     Degenerate,
 }
 

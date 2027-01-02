@@ -338,6 +338,38 @@ impl NumDef {
         }
     }
 
+    /// The value a finite `f64` is.
+    #[doc(hidden)]
+    pub fn of_f64(x: f64) -> NumDef {
+        NumDef::rat(BigRat(ratio_of_f64(x)))
+    }
+
+    /// **Several values to an `f64`'s precision and no further**: each the `f64` nearest the middle
+    /// of its interval at `prec` bits, and zero where that interval is not narrow enough beside the
+    /// value to give an `f64` its digits, or the value is under the normal numbers. So a zero does
+    /// not say the value is none, and what is not zero has the value's sign. `None` as
+    /// [`NumDef::hp_all`], or where one is past the largest `f64`.
+    #[doc(hidden)]
+    pub fn close_f64s<const K: usize>(xs: &[NumDef; K], prec: usize) -> Option<[f64; K]> {
+        let hp = NumDef::hp_all(xs, prec)?;
+        // The exponents are of mantissas in `[0.5, 1)`, the error's an upper bound.
+        let told = |v: &HpBounded| {
+            let size = v.value.exponent().filter(|_| !v.value.is_zero());
+            size.map(i64::from).is_some_and(|size| {
+                let digits = v.error.exp2().is_none_or(|error| error + 53 < size);
+                digits && size >= i64::from(f64::MIN_EXP)
+            })
+        };
+        let close: Option<Vec<f64>> = hp
+            .iter()
+            .map(|v| match told(v) {
+                true => crate::realize::bigfloat_to_f64(&v.value),
+                false => Some(0.0),
+            })
+            .collect();
+        Some(close?.try_into().expect("one for each"))
+    }
+
     /// **The `f64` nearest the value**, ties to even — `None` where the value is not zero and
     /// that `f64` is not a normal number: no `f64` says it. A value has one answer however it is
     /// stated; a rational's is its own nearest `f64`.

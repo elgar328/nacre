@@ -519,8 +519,7 @@ pub enum RejectReason {
     /// What is refused:
     ///
     /// - side faces that touch at a point where the two cylinders themselves only touch, whether or not
-    ///   the faces share a stretch elsewhere; and a curve so near a touch that the cylinders' `f64`
-    ///   numbers cannot tell the two apart;
+    ///   the faces share a stretch elsewhere; and a curve within some `10⁻⁶⁰` of a touch;
     /// - parallel cylinders that are one in their `f64` numbers, one radius on one axis: what stands
     ///   between them has no width there;
     /// - a round flat face, parallel to the other cylinder's axis, whose circle just reaches that

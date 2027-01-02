@@ -963,26 +963,18 @@ fn a_crossing_is_built() {
     }
 }
 
-/// **A crossing a rounding away from a touch is refused by the touch's name.** The rod's side is
-/// half an ulp of its radius inside the post's, so the curve is there and exact, and the `f64`
-/// cylinders its edge is computed from only touch. A hundred-billionth inside, it builds.
+/// **A crossing a rounding away from a touch is built.** The rod's side is half an ulp of its
+/// radius inside the post's, and the two `f64` cylinders only touch.
 #[test]
-fn a_crossing_too_near_a_touch_for_its_curve_is_refused_as_one() {
+fn a_crossing_a_rounding_from_a_touch_is_built() {
     let post = Body(Prim::Rod([0.0; 3], Z, X, 1.0, 4.0), Vec::new());
-    let rod = |r: f64| Body(Prim::Rod([-3.0, 0.5, 2.0], X, Z, r, 6.0), Vec::new());
-    for (kind, swap, _) in WAYS {
-        let mut m = Model::new();
-        let near = rod(0.499_999_999_999_999_94);
-        let solids = [post.build(&mut m), near.build(&mut m)];
-        let [a, b] = if swap { [solids[1], solids[0]] } else { solids };
-        assert_eq!(
-            boolean(&mut m, kind, a, b),
-            Err(reject(RejectReason::CylinderPairContact)),
-            "{kind:?}, swapped {swap}"
+    for off in [1e-11, 5.551_115_123_125_783e-17] {
+        let rod = Body(
+            Prim::Rod([-3.0, 0.5, 2.0], X, Z, 0.5 - off, 6.0),
+            Vec::new(),
         );
-        assert_eq!(m.live_solids(), solids, "a refusal keeps the operands");
+        built_as_the_solids_say(&format!("{off:e} inside"), &post, &rod);
     }
-    built_as_the_solids_say("a hundred-billionth", &post, &rod(0.5 - 1e-11));
 }
 
 /// **Shells bounded by whole pieces alone are told apart** — a room two bores make inside a host,

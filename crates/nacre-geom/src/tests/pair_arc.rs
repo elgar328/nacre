@@ -12,6 +12,17 @@ fn cyl(origin: [f64; 3], dir: [f64; 3], radius: f64) -> Cylinder {
     Cylinder::from_axis(Point3::from_array(origin), dir, across, radius).unwrap()
 }
 
+/// The arc of two cylinders that are what their `f64`s say.
+fn arc_of(
+    cylinders: [Cylinder; 2],
+    reach: [PairReach; 2],
+    runs: &[PairRun],
+    ends: [PairEnd; 2],
+) -> Option<PairArc> {
+    let [a, b] = cylinders;
+    PairArc::new(a, b, &PairBetween::said(&cylinders)?, reach, runs, ends)
+}
+
 fn run(first: bool, second: bool, forward: bool) -> PairRun {
     PairRun {
         first,
@@ -56,7 +67,7 @@ impl Row {
 
     fn given(&self, runs: &[PairRun], ends: [PairEnd; 2]) -> Option<PairArc> {
         let [a, b] = self.cylinders;
-        PairArc::new(a, b, self.reach, runs, ends)
+        arc_of([a, b], self.reach, runs, ends)
     }
 
     fn build(&self) -> PairArc {
@@ -233,7 +244,8 @@ fn a_stretch_goes_through_its_runs_in_order() {
                     for part in [0.1, 0.5, 0.9] {
                         let t = length * (i as f64 + part) / count as f64;
                         let (p, d) = (arc.point_at(t), arc.derivatives_at(t)[0]);
-                        let sine = [0, 1].map(|j| (p - f.feet[j]).dot(f.across[j]));
+                        let sine =
+                            [0, 1].map(|j| (p - arc.cylinders[j].axis().origin()).dot(f.across[j]));
                         assert_eq!(
                             sine.map(|s| s > 0.0),
                             [run.first, run.second],
@@ -241,7 +253,7 @@ fn a_stretch_goes_through_its_runs_in_order() {
                             row.name
                         );
                         let axis = arc.cylinders()[0].axis().direction();
-                        let turning = axis.cross(p - f.feet[0]).dot(d);
+                        let turning = axis.cross(p - arc.cylinders[0].axis().origin()).dot(d);
                         assert_eq!(turning > 0.0, run.forward, "{} {run:?}", row.name);
                     }
                 }
@@ -696,7 +708,7 @@ fn check_pieces(a: &Stated, b: &Stated, count: &mut usize, reaches: &mut Vec<[Pa
             named.push(at[1]);
             runs.extend(own);
         }
-        let build = |runs: &[PairRun], ends| PairArc::new(a.near, b.near, reach, runs, ends);
+        let build = |runs: &[PairRun], ends| arc_of([a.near, b.near], reach, runs, ends);
         let whole = build(&runs, [PairEnd::Joint(Point3::origin()); 2]).expect("a piece");
         for (i, at) in named.iter().enumerate() {
             let p = whole.point_at(whole.length() * i as f64 / runs.len() as f64);
@@ -764,6 +776,18 @@ fn what_does_not_hold_together_is_refused() {
     assert!(through.given(&[first, first], joints).is_none());
     let wrong_way = run(second.first, second.second, !second.forward);
     assert!(through.given(&[first, wrong_way], joints).is_none());
+    // Axes no `f64` tells from parallel.
+    let [a, b] = through.cylinders;
+    let between = PairBetween::said(&[a, b]).unwrap();
+    let new = |between| PairArc::new(a, b, &between, through.reach, &runs, joints);
+    assert!(new(between).is_some());
+    assert!(
+        new(PairBetween {
+            sin: 0.0,
+            ..between
+        })
+        .is_none()
+    );
     // Round again between joints, and twice round.
     let again = walk(through.reach, first, 3);
     assert!(through.given(&again, joints).is_none());
@@ -795,23 +819,17 @@ fn what_does_not_hold_together_is_refused() {
     let up = [run(true, true, true)];
     for reach in [[First; 2], [First, Second], [Second, First]] {
         let [a, b] = through.cylinders;
-        assert!(
-            PairArc::new(a, b, reach, &up, joints).is_none(),
-            "{reach:?}"
-        );
+        assert!(arc_of([a, b], reach, &up, joints).is_none(), "{reach:?}");
         let [a, b] = eight.cylinders;
-        assert!(
-            PairArc::new(a, b, reach, &up, joints).is_none(),
-            "{reach:?}"
-        );
+        assert!(arc_of([a, b], reach, &up, joints).is_none(), "{reach:?}");
     }
     let [a, b] = eight.cylinders;
-    assert!(PairArc::new(a, b, [Second; 2], &up, joints).is_none());
+    assert!(arc_of([a, b], [Second; 2], &up, joints).is_none());
 
-    // Axes with no cross product.
+    // Nothing stands between parallel axes.
     let a = cyl([0.0; 3], Z, 5.0);
     let beside = cyl([0.0, 1.0, 0.0], Z, 2.0);
-    assert!(PairArc::new(a, beside, [Second; 2], &runs, joints).is_none());
+    assert!(PairBetween::said(&[a, beside]).is_none());
 }
 
 #[test]
@@ -921,7 +939,12 @@ fn casteljau(span: &[Point3], t: f64) -> Point3 {
 /// How far a stretch's steps are off what its ends say — `Σ dq = p₁ − p₀` and
 /// `Σ pᵢ² dqᵢ = (p₁ᵢ³ − p₀ᵢ³)/3` — and off its two cylinders, over the size of its coordinates.
 fn steps_off(arc: &PairArc) -> f64 {
-    let [p0, p1] = arc.ends().map(|p| p.as_array());
+    steps_off_to(arc, arc.ends()[1])
+}
+
+/// The same where the stretch goes to `end`.
+fn steps_off_to(arc: &PairArc, end: Point3) -> f64 {
+    let [p0, p1] = [arc.ends()[0], end].map(|p| p.as_array());
     let (mut sum, mut cube, mut off, mut size) = ([0.0; 3], [0.0; 3], 0.0f64, 1.0f64);
     for (q, dq) in arc.steps() {
         let p = arc.ends()[0] + q;
@@ -1060,6 +1083,7 @@ fn the_steps_of_a_stretch_keep_the_smaller_cylinders_size() {
                         worst = worst.max((sum[i] - q1[i]).abs());
                         worst = worst.max((cube[i] - q1[i].powi(3) / 3.0).abs());
                     }
+
                     seen += 1;
                 }
             }
@@ -1144,8 +1168,7 @@ fn the_steps_between_two_inside_ends_keep_the_smaller_cylinders_size() {
                     let (p0, p1) = (point(-0.25, &start), point(stop, &runs[count - 1]));
                     let given =
                         [p0, p1].map(|p| PairEnd::Inside(Point3::from_array(to(p).as_array())));
-                    let arc =
-                        PairArc::new(cylinders[0], cylinders[1], reach, &runs, given).unwrap();
+                    let arc = arc_of(cylinders, reach, &runs, given).unwrap();
                     // Along `x` the half-in curve is as long as the root of the large radius.
                     let long = if half_in { big.sqrt() } else { 1.0 };
                     let back = [X, [0.0, 1.0, 0.0], Z].map(to);
@@ -1174,5 +1197,256 @@ fn the_steps_between_two_inside_ends_keep_the_smaller_cylinders_size() {
             }
         }
         assert!(worst < 3e-15 && seen == 160, "{half_in} {worst:e} {seen}");
+    }
+}
+
+/// A pair from its statements, and the `f64` cylinders they round to.
+fn rounded(pair: [[[NumDef; 3]; 3]; 2], r2: [NumDef; 2]) -> ([Cylinder; 2], PairBetween) {
+    let v = |v: &[NumDef; 3]| v.each_ref().map(|c| c.nearest_f64().unwrap());
+    let near = [0, 1].map(|i| {
+        let [o, d, x] = pair[i].each_ref().map(v);
+        let [d, x] = [d, x].map(Vector3::from_array);
+        let r = r2[i].sqrt().unwrap().nearest_f64().unwrap();
+        Cylinder::from_axis(Point3::from_array(o), d, x, r).unwrap()
+    });
+    let [a, b] = [0, 1].map(|i| {
+        let [o, d, x] = pair[i].clone();
+        nacre_exact::Cylinder::stated_in(o, d, x, r2[i].clone()).unwrap()
+    });
+    (near, PairBetween::of([&a, &b]).unwrap())
+}
+
+fn num(n: i128, d: i128) -> NumDef {
+    NumDef::from(Rat::new(n, d).unwrap())
+}
+
+/// **Two cylinders nearly one share the curve their statements say**, however little of what stands
+/// between them their `f64`s hold.
+///
+/// The second axis is the first turned by `s` at the height `0.4` and moved `0.7·s` across the turn,
+/// and its squared radius is `0.4·s` more. In the first cylinder's frame, `x` toward the move and
+/// `y` toward the turn, the curve is at the height `0.4 − (0.7·x + 0.2)/y` to the first order.
+#[test]
+fn two_cylinders_nearly_one_share_what_their_statements_say() {
+    let axes = [[2, -2, 1], [2, 1, -2], [1, 2, 2]].map(|v: [i128; 3]| v.map(|c| num(c, 3)));
+    let [x, y, z] = &axes;
+    let on = |a: &[NumDef; 3], t: &NumDef, b: &[NumDef; 3]| -> [NumDef; 3] {
+        core::array::from_fn(|i| a[i].add(&t.mul(&b[i])))
+    };
+    let from = [num(7, 3), num(-11, 7), num(5, 9)];
+    let r2 = num(10, 9);
+    for (k, back, rough) in [3u32, 6, 9, 12, 15, 16, 17, 36]
+        .into_iter()
+        .flat_map(|k| [(k, false, false), (k, true, false), (k, false, true)])
+    {
+        // A root in it, and no number that stands between is read but by its interval.
+        let root = num(2, 1).sqrt().unwrap();
+        let s = num(1, 10i128.pow(k)).mul(&if rough { root } else { num(1, 1) });
+        let pivot = on(&on(&from, &num(2, 5), z), &s.mul(&num(7, 10)), x);
+        let up = on(z, &s, y);
+        let second = if back { up.map(|c| c.neg()) } else { up };
+        let (near, between) = rounded(
+            [
+                [from.clone(), z.clone(), x.clone()],
+                [pivot, second, x.clone()],
+            ],
+            [r2.clone(), r2.add(&s.mul(&num(2, 5)))],
+        );
+        let of =
+            |v: &[NumDef; 3]| Vector3::from_array(v.each_ref().map(|c| c.nearest_f64().unwrap()));
+        let (frame, origin) = (axes.each_ref().map(of), near[0].axis().origin());
+        let own = |p: Point3| frame.map(|a| a.dot(p - origin));
+        let size = 10f64.powi(-(k as i32));
+        let mut seen = 0;
+        for code in 0..16 {
+            let [a, first, second, forward] = [0, 1, 2, 3].map(|bit| code >> bit & 1 == 1);
+            // Where the two run side by side, each sine as the other; about an axis turned back it
+            // is the reverse.
+            if (first == second) == back {
+                continue;
+            }
+            let reach = if a { [First, Second] } else { [Second, First] };
+            let arc = |ends| {
+                let run = [run(first, second, forward)];
+                PairArc::new(near[0], near[1], &between, reach, &run, ends)
+            };
+            let Some(whole) = arc([PairEnd::Joint(Point3::origin()); 2]) else {
+                continue;
+            };
+            let inside: Vec<Point3> = (sweep(&whole, 40).map(|t| whole.point_at(t)))
+                .filter(|&p| own(p)[1].abs() > 0.5)
+                .collect();
+            for &p in &inside {
+                let [x, y, z] = own(p);
+                let off = (z - 0.4 + (0.7 * x + 0.2) / y).abs();
+                assert!(
+                    off < 20.0 * size + 1e-14,
+                    "1e-{k} {back} {rough}: {off:e} at {x} {y}"
+                );
+            }
+            // Put at two of them, it is there and its steps go from the one to the other.
+            let ends = [inside[0], inside[inside.len() - 1]];
+            let cut = arc(ends.map(PairEnd::Inside)).unwrap();
+            for (t, p) in [0.0, cut.length()].into_iter().zip(ends) {
+                let off = (cut.point_at(t) - p).norm();
+                assert!(off < 1e-14, "1e-{k} {back} {rough}: {off:e}");
+            }
+            // Past the next joint, where they come to run on opposite sides.
+            let two = walk(reach, run(first, second, forward), 2);
+            let arc = |ends| PairArc::new(near[0], near[1], &between, reach, &two, ends);
+            let both = arc([PairEnd::Joint(Point3::origin()); 2]).filter(|_| k <= 9);
+            // The end is as the parameter has it: the numbers of a point so far along tell its
+            // place on the curve no better than the curve is steep there.
+            for by in [1e-6, 1e-3] {
+                let Some(both) = both else { break };
+                let past = both.point_at(whole.length() * (1.0 + by));
+                let over = arc([inside[20], past].map(PairEnd::Inside)).unwrap();
+                let off = steps_off_to(&over, over.point_at(over.length()));
+                assert!(off < 1e-11, "1e-{k} {back} {rough}: over a joint {off:e}");
+            }
+            let off = steps_off(&cut);
+            assert!(off < 1e-14, "1e-{k} {back} {rough}: steps {off:e}");
+            seen += 1;
+        }
+        assert_eq!(seen, 4, "1e-{k} {back} {rough}");
+    }
+}
+
+/// **And where their curve crosses itself it goes the way it goes beside it.**
+///
+/// The second cylinder's radius is `0.7·s` more than the first's `1`, and its axis is moved as much
+/// toward `−x` and turned by `s`: they touch on the first's ruling `x = 1`, and the curve is at the
+/// height `−0.7·tan(φ/2)` to the first order, `φ` the angle from there.
+#[test]
+fn a_singular_point_of_two_cylinders_nearly_one_has_its_way() {
+    let axis = |v: [i128; 3]| v.map(|c| num(c, 1));
+    for (k, back) in [3u32, 6, 9, 12, 15, 16, 17, 36]
+        .into_iter()
+        .flat_map(|k| [(k, false), (k, true)])
+    {
+        let s = num(1, 10i128.pow(k));
+        let gap = s.mul(&num(7, 10));
+        let way = num(if back { -1 } else { 1 }, 1);
+        let r = num(1, 1).add(&gap);
+        let (near, between) = rounded(
+            [
+                [axis([0; 3]), axis([0, 0, 1]), axis([1, 0, 0])],
+                [
+                    [gap.neg(), num(0, 1), num(0, 1)],
+                    [num(0, 1), s.mul(&way), way.clone()],
+                    axis([1, 0, 0]),
+                ],
+            ],
+            [num(1, 1), r.mul(&r)],
+        );
+        // Turned back, the common perpendicular is the other way, and the two ends are swapped.
+        let reach = if back { [Both, First] } else { [First, Both] };
+        let size = 10f64.powi(-(k as i32));
+        let mut seen = 0;
+        for code in 0..8 {
+            let [first, second, forward] = [0, 1, 2].map(|bit| code >> bit & 1 == 1);
+            if (first == second) == back {
+                continue;
+            }
+            let joints = [PairEnd::Joint(Point3::origin()); 2];
+            let runs = [run(first, second, forward)];
+            let arc = PairArc::new(near[0], near[1], &between, reach, &runs, joints);
+            let Some(arc) = arc else { continue };
+            let t = [0.0, arc.length()]
+                .into_iter()
+                .max_by(|a, b| {
+                    let x = |t: &f64| arc.point_at(*t).as_array()[0];
+                    x(a).total_cmp(&x(b))
+                })
+                .unwrap();
+            let [d1, d2] = [0, 1].map(|j| arc.derivatives_at(t)[j].as_array());
+            let off = [arc.point_at(t).as_array()[2], d1[2] / d1[1] + 0.35, d2[2]];
+            let near = |x: &f64| x.abs() < 20.0 * size + 1e-14;
+            assert!(off.iter().all(near), "1e-{k} {back}: {off:?}");
+            seen += 1;
+        }
+        assert_eq!(seen, 4, "1e-{k} {back}");
+    }
+}
+
+/// **What stands between is the axes' and not their statements'**: however long a direction is
+/// stated, and however far off the axis a `ref_dir` leans. A number too small for an `f64` is zero
+/// beside the rest, and no reason to have none of them.
+#[test]
+fn what_stands_between_is_read_off_any_statement() {
+    let axis = |v: [i128; 3]| v.map(|c| num(c, 1));
+    let of = |scale: f64, lean: i128, turn: &NumDef| {
+        let by = NumDef::of_f64(scale);
+        let by = by.mul(&by);
+        let long = |v: [NumDef; 3]| v.map(|c| c.mul(&by));
+        let a = nacre_exact::Cylinder::stated_in(
+            axis([0; 3]),
+            long(axis([0, 0, 1])),
+            long([turn.clone(), num(2, 1), num(lean, 1)]),
+            num(4, 1),
+        );
+        let b = nacre_exact::Cylinder::stated_in(
+            [num(3, 1), num(1, 2), num(0, 1)],
+            long(axis([2, 0, 1])),
+            long(axis([1, 1, lean])),
+            num(1, 1),
+        );
+        PairBetween::of([&a.unwrap(), &b.unwrap()]).unwrap()
+    };
+    // `n` is `y`, and the second axis is over the first's at the height `−3/2`.
+    let plain = of(1.0, 0, &num(0, 1));
+    assert_eq!(plain.perpendicular, [1.0, 0.0]);
+    assert!((plain.foot + 1.5 * plain.sin).abs() < 1e-15);
+    assert_eq!(plain.gaps, [-1.5, -0.5]);
+    let tiny = NumDef::of_f64(1e-200);
+    let turned = tiny.mul(&tiny);
+    for scale in [1e-200, 1.0, 1e200] {
+        for lean in [0, 7] {
+            assert_eq!(of(scale, lean, &turned), plain, "{scale} {lean}");
+        }
+    }
+}
+
+/// **A cylinder far larger than the other takes nothing from it**, whichever comes first: the
+/// statements put the large one's side a third inside the axis of the rod, and their numbers are no
+/// whole ones.
+#[test]
+fn a_far_larger_cylinder_takes_nothing_from_the_curve() {
+    let axis = |v: [i128; 3]| v.map(|c| num(c, 1));
+    let big = num(10i128.pow(12), 3);
+    let rod = [axis([0; 3]), axis([1, 0, 0]), axis([0, 0, 1])];
+    let large = [
+        [num(0, 1), num(1, 3).sub(&big), num(0, 1)],
+        axis([0, 0, 1]),
+        axis([1, 0, 0]),
+    ];
+    let r2 = [num(1, 1), big.mul(&big)];
+    for swap in [false, true] {
+        let (mut pair, mut r2) = ([rod.clone(), large.clone()], r2.clone());
+        let mut reach = [Second, First];
+        if swap {
+            pair.swap(0, 1);
+            r2.swap(0, 1);
+            reach = [First, Second];
+        }
+        let (near, between) = rounded(pair, r2);
+        let joints = [PairEnd::Joint(Point3::origin()); 2];
+        let mut seen = 0;
+        for code in 0..8 {
+            let [c, e, f] = [0, 1, 2].map(|bit| code >> bit & 1 == 1);
+            for reach in [reach, [reach[1], reach[0]]] {
+                let Some(arc) =
+                    PairArc::new(near[0], near[1], &between, reach, &[run(c, e, f)], joints)
+                else {
+                    continue;
+                };
+                // A run goes from the rod's far side to where it comes to the large one's.
+                let gone: f64 = arc.steps().iter().map(|(_, dq)| dq.as_array()[1]).sum();
+                let off = (gone.abs() - 4.0 / 3.0).abs();
+                assert!(off < 1e-14, "{swap} {gone}");
+                seen += 1;
+            }
+        }
+        assert!(seen > 0, "{swap}");
     }
 }
