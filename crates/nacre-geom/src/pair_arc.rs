@@ -579,6 +579,27 @@ impl PairArc {
         self.length
     }
 
+    /// **How finely the numbers tell the place of the point at `t`**: half a spacing of the largest
+    /// number it is added up from, and as far as it goes while the parameter moves by half a
+    /// spacing of its own. That is under `16`, where half a spacing is `8` halves of `ε`.
+    #[doc(hidden)]
+    pub fn rounding_at(&self, t: f64) -> f64 {
+        let f = &self.frame;
+        let at = self.chart.angles(self.from + self.way * t, self.way);
+        let p = self.placed(&at);
+        // What the height is the difference of.
+        let terms = if self.nearly_one() {
+            [0.0; 2]
+        } else {
+            self.sines(&at).map(|s| s.0[0] / f.sin)
+        };
+        let most = |most: f64, c: f64| most.max(c.abs());
+        let place = p.iter().map(|c| c.0[0]).chain(terms);
+        let size = place.fold((f.foot / f.sin).abs(), most);
+        let speed = p.iter().map(|c| c.0[1] / self.way).fold(0.0, most);
+        f64::EPSILON / 2.0 * (size + 8.0 * speed)
+    }
+
     /// The point at `t`, for `t` from `0` to [`PairArc::length`].
     pub fn point_at(&self, t: f64) -> Point3 {
         let p = self.at(t);

@@ -23,6 +23,11 @@ const INNER: usize = DEGREE - PAIR_FIT_ORDER;
 /// numbers themselves.
 const ROUNDING: f64 = 16.0;
 
+/// How many times what the curve's own numbers tell a place by ([`PairArc::rounding_at`]) a span may
+/// stand from it. Under eight the two are one: the span's ends and the place are each rounded over
+/// several steps.
+const STRAY: f64 = 16.0;
+
 /// The least part of the stretch a span is, so that every knot is a whole number of it and every
 /// difference of two an `f64`, and no two knots are neighbouring ones, which a reader may take for
 /// one. A stretch's own end is a vertex's numbers, and beside one that stands along the curve from
@@ -62,8 +67,9 @@ impl PairSpline {
     /// Not halving is not enough by itself: until a span is as short as the turn inside it, halving
     /// it may gain nothing.
     ///
-    /// What is asked is how far off the two cylinders it is, as in all a file states. Where the two
-    /// are all but tangent, a point that near to both can stand further off the curve.
+    /// What a file states and [`PairSpline::gap`] proves is how far off the two cylinders it is.
+    /// Where the two are nearly one that says little of where on them it is, so a span is halved as
+    /// well until it is beside the curve ([`Part::strays`]), as near as the curve's own numbers go.
     pub(crate) fn of(arc: &PairArc) -> PairSpline {
         let on = arc.cylinders().map(|c| Round::of(&c));
         let near = match &on {
@@ -102,7 +108,8 @@ impl PairSpline {
             let gains = before.1.max(after.1) < gap / 2.0;
             let [start, end] = [&part.bezier[0], &part.bezier[DEGREE]].map(|p| near.point(p));
             let held = start?.max(end?);
-            (gains || gap > rounding && gap > 2.0 * held).then_some([before, after])
+            let far = gap > rounding && gap > 2.0 * held;
+            (gains || far || part.strays(arc)).then_some([before, after])
         };
         let mut done = Vec::new();
         let gap = whole.points().and_then(|points| near.span(&points));
@@ -220,6 +227,33 @@ impl Part {
     fn of(arc: &PairArc, from: f64, to: f64) -> Part {
         let bezier = arc.fit(from, to).map(|p| p.as_array());
         Part { from, to, bezier }
+    }
+
+    /// Whether the span stands aside of the curve's own points at the same parameters, at places
+    /// inside it: by more than the curve's numbers tell a place by ([`PairArc::rounding_at`]), and
+    /// than twice what the span's own ends do.
+    fn strays(&self, arc: &PairArc) -> bool {
+        const INSIDE: i32 = 7;
+        let place = |t: f64| arc.length() * (self.from + (self.to - self.from) * t);
+        // Not the length, whose square the numbers may not hold.
+        let apart = |on: [f64; 3], at: f64| {
+            let p = arc.point_at(at).as_array();
+            (0..3).fold(0.0, |most: f64, c| most.max((on[c] - p[c]).abs()))
+        };
+        let start = apart(self.bezier[0], place(0.0));
+        let held = start.max(apart(self.bezier[DEGREE], place(1.0)));
+        (1..=INSIDE).any(|i| {
+            let t = f64::from(i) / f64::from(INSIDE + 1);
+            let weight = |k: usize| {
+                binomial(DEGREE, k) * t.powi(k as i32) * (1.0 - t).powi((DEGREE - k) as i32)
+            };
+            let on = core::array::from_fn(|c| {
+                let terms = (0..=DEGREE).map(|k| weight(k) * self.bezier[k][c]);
+                terms.sum()
+            });
+            let off = apart(on, place(t));
+            off > 2.0 * held && off > STRAY * arc.rounding_at(place(t))
+        })
     }
 
     fn points(&self) -> Option<Bezier<V3>> {

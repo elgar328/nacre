@@ -227,6 +227,26 @@ fn the_proven_gap_is_close_over_the_widest_found() {
     }
 }
 
+/// Whether every span stands within `room` of the curve's own points at those eighths of it.
+fn beside<const N: usize>(
+    fit: &PairSpline,
+    arc: &PairArc,
+    eighths: [i64; N],
+    room: impl Fn(f64) -> f64,
+) -> bool {
+    let knots = repeated(fit.knots());
+    fit.knots.windows(2).all(|pair| {
+        eighths.iter().all(|&i| {
+            let (p, scale) = point_of(&fit.control_points, &knots, DEGREE, pair[0], i);
+            let t = arc.length() * (pair[0] + (pair[1] - pair[0]) * (i as f64 / 8.0));
+            let at = arc.point_at(t);
+            let far = bsub(&p, &b3(at.as_array()).map(|x| x * &scale));
+            let room = big(room(t)) * &scale;
+            bdot(&far, &far) <= &room * &room
+        })
+    })
+}
+
 fn shortest(fit: &PairSpline) -> f64 {
     let widths = fit.knots.windows(2).map(|k| k[1] - k[0]);
     widths.fold(1.0, f64::min)
@@ -260,7 +280,7 @@ fn sharp() -> Vec<(String, Model, Handle<Solid>)> {
 
 /// **Every span is cut until it is the numbers' rounding that is left, and no finer than the turn
 /// in it asks**: within sixteen spacings of the largest coordinate written, on a curve that passes
-/// a singular point by the last digit of its numbers too, where the shortest span is some 10⁻⁸ of
+/// a singular point by the last digit of its numbers too, where the shortest span is some 10⁻⁹ of
 /// the curve and the longest over 10⁻³.
 #[test]
 fn every_span_is_cut_to_the_rounding_of_its_numbers() {
@@ -272,20 +292,65 @@ fn every_span_is_cut_to_the_rounding_of_its_numbers() {
             let largest = written.fold(0.0f64, |most, c| c.abs().max(most));
             assert!(gap <= 32.0 * half_ulp(largest), "{name}: {gap:e}");
             let shortest = shortest(&fit);
-            assert!(shortest >= 2f64.powi(-27), "{name}: a span of {shortest:e}");
+            assert!(shortest >= 2f64.powi(-30), "{name}: a span of {shortest:e}");
             assert!(fit.knots.len() <= 4096, "{name}: {} knots", fit.knots.len());
             // Where it is, not only how far off: beside a singular point the other piece is near
             // both cylinders too.
             let arc = on(&m, e);
-            let knots = repeated(fit.knots());
-            for pair in fit.knots.windows(2) {
-                let (p, scale) = point_of(&fit.control_points, &knots, DEGREE, pair[0], 4);
-                let at = arc.point_at(arc.length() * f64::midpoint(pair[0], pair[1]));
-                let far = bsub(&p, &b3(at.as_array()).map(|x| x * &scale));
-                let room = big(1e-8 * largest) * &scale;
-                assert!(bdot(&far, &far) <= &room * &room, "{name}: off the curve");
-            }
+            assert!(
+                beside(&fit, &arc, [4], |_| 1e-8 * largest),
+                "{name}: off the curve"
+            );
         }
+    }
+}
+
+/// **A span is beside its own curve and not only on the two cylinders**: where the two are nearly
+/// one, whatever is on the one is on the other, and a span that runs past the end of its edge or
+/// the wrong way is as near to both as one that does not. One that is held aside by a stated end is
+/// let be: no shorter one is nearer.
+#[test]
+fn a_span_keeps_to_its_curve_where_the_cylinders_are_nearly_one() {
+    // Two equal rods, the second turned by `tilt` about the common perpendicular `y` and moved
+    // along it a thousandth as much: they share the points where `x·z = tilt·(z² + 10⁻⁶)/2 − y/1000`.
+    for tilt in [1e-9, 1e-12] {
+        let rod = |origin: [f64; 3], axis: [f64; 3]| {
+            let [axis, across] = [axis, [0.0, 1.0, 0.0]].map(Vector3::from_array);
+            Cylinder::from_unit_frame(Point3::from_array(origin), axis, across, 5.0).unwrap()
+        };
+        let rods = [
+            rod([0.0; 3], [0.0, 0.0, 1.0]),
+            rod([0.0, tilt / 1000.0, 0.0], [tilt, 0.0, 1.0]),
+        ];
+        let end = |z: f64, aside: f64| {
+            let (mut x, mut y) = (0.0, 5.0);
+            for _ in 0..8 {
+                x = (tilt * (z * z + 1e-6) / 2.0 - y / 1000.0) / z;
+                y = (25.0 - x * x).sqrt();
+            }
+            PairEnd::Inside(Point3::from_array([x, y, z + aside]))
+        };
+        let run = PairRun {
+            first: true,
+            second: true,
+            forward: false,
+        };
+        let between = PairBetween::said(&rods).expect("not parallel");
+        let reach = [PairReach::First, PairReach::Second];
+        let new = |aside: f64| {
+            let ends = [end(1.0, aside), end(9.0, -aside)];
+            PairArc::new(rods[0], rods[1], &between, reach, &[run], ends).expect("a stretch")
+        };
+        let arc = new(0.0);
+        let fit = PairSpline::of(&arc);
+        assert!(fit.gap.expect("a proven gap") < 1e-14);
+        let room = |t: f64| 64.0 * arc.rounding_at(t);
+        let eighths = [1, 2, 3, 4, 5, 6, 7];
+        assert!(beside(&fit, &arc, eighths, room), "{tilt:e}");
+        let aside = new(1e-6);
+        let fit = PairSpline::of(&aside);
+        assert!(beside(&fit, &aside, eighths, |_| 4e-6), "{tilt:e}");
+        assert!(shortest(&fit) >= 1.0 / 1024.0, "{tilt:e}");
     }
 }
 
@@ -521,5 +586,72 @@ fn a_gap_is_proven_up_to_the_range_of_the_numbers() {
             "{gap:e} at {:e}",
             radii[0]
         );
+    }
+}
+
+/// **The search for spans ends**: on a whole loop, whose parameter is the longest, what rounding
+/// leaves of a span too short to turn is under what cuts it. Near one cylinder, beside a far larger
+/// one and far from the origin too.
+#[test]
+fn a_whole_loop_ends_its_search() {
+    use PairReach::{First, Second};
+    for tilt in [1.0, 1e-3, 1e-9] {
+        for (radii, off, at) in [
+            ([1.0, 1.1], 0.05, 0.0),
+            ([1.0, 1.1], 0.3, 0.0),
+            ([1.0, 1.0], 1e-3 * tilt, 0.0),
+            ([5.0, 300.0], 1.0, 0.0),
+            ([1.0, 1.1], 0.3, 1e6),
+        ] {
+            let rod = |origin: [f64; 3], axis: [f64; 3], r: f64| {
+                let [axis, across] = [axis, [0.0, 1.0, 0.0]].map(Vector3::from_array);
+                Cylinder::from_axis(Point3::from_array(origin), axis, across, r).unwrap()
+            };
+            let rods = [
+                rod([at, 0.0, at], [0.0, 0.0, 1.0], radii[0]),
+                rod([at, off, at], [tilt, 0.0, 1.0], radii[1]),
+            ];
+            let between = PairBetween::said(&rods).expect("not parallel");
+            // The sine that is zero first, up the common perpendicular and down it.
+            let reach = [off, -off].map(|off| {
+                if radii[0] < radii[1] + off {
+                    First
+                } else {
+                    Second
+                }
+            });
+            let start = PairRun {
+                first: true,
+                second: true,
+                forward: false,
+            };
+            let mut runs = vec![start];
+            loop {
+                let mut next = runs[runs.len() - 1];
+                match reach[usize::from(next.forward == next.first)] {
+                    First => next.first = !next.first,
+                    _ => {
+                        next.second = !next.second;
+                        next.forward = !next.forward;
+                    }
+                }
+                if next == start {
+                    break;
+                }
+                runs.push(next);
+            }
+            let new = |ends| PairArc::new(rods[0], rods[1], &between, reach, &runs, ends);
+            let bare = new([PairEnd::Joint(Point3::from_array([0.0; 3])); 2]).expect("a loop");
+            let arc = new([PairEnd::Joint(bare.point_at(0.0)); 2]).expect("a loop");
+            let of = format!("{tilt:e}, {radii:?}, {off:e}, {at:e}");
+            let short = 2f64.powi(-40);
+            for i in 0..512 {
+                let from = f64::from(i) / 512.0;
+                let part = Part::of(&arc, from, from + short);
+                assert!(!part.strays(&arc), "{of}: at {from}");
+            }
+            let fit = PairSpline::of(&arc);
+            assert!(fit.knots.len() <= 4096, "{of}: {} knots", fit.knots.len());
+        }
     }
 }
