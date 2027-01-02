@@ -370,25 +370,27 @@ fn a_root_narrowed_by_intervals_is_the_root() {
 
 #[test]
 fn a_root_beside_another_is_narrowed_by_the_counts() {
-    // (x² − c)² − 2⁻⁴⁰⁰: the two upper roots are about 2⁻²⁰⁰ apart, which no interval of 128 bits
-    // tells from one root the polynomial has one sign beside.
+    // (x² − c)² − 2⁻⁴⁰⁰: the two upper roots are about 2⁻²⁰⁰ apart, and they are held apart by
+    // intervals about so narrow, where the polynomial is too flat for one of 256 bits to tell.
+    const PREC: usize = 256;
     for (deg, near_first) in [(36, true), (34, false)] {
         let (c, gap) = (two_cos(deg), pow2(-200));
         let free = c.mul(&c).sub(&gap.mul(&gap));
         let coeffs = [free, int(0), int(-2).mul(&c), int(0), int(1)];
         let x = NumDef::root_of(&coeffs, 3).expect("the uppermost root");
         let (coeffs, index, at) = stated(&x);
-        let near = || assert!(near_root_of(coeffs, index, at, 128).is_none());
+        let near = || assert!(near_root_of(coeffs, index, at, PREC).is_none());
         // Whichever is asked first, the value is there for a reader that is owed it.
         if near_first {
             near();
         }
-        let v = x.hp(128).expect("the exact counts narrow it");
+        let v = x.hp(PREC).expect("the exact counts narrow it");
         near();
-        let square = v.mul(&v, 128).sub(&c.hp(128).expect("realized"), 128);
+        let want = c.add(&gap).hp(PREC).expect("realized");
+        let square = v.mul(&v, PREC).sub(&want, PREC);
         assert_eq!(square.sign(), None);
         assert!(square.error.lt(Mag::pow2(-110)));
-        // A sign over it is asked of the tower, and no interval sends it to the exact counts.
+        // A sign over it is an interval's or the tower's, and neither asks the exact counts.
         ROOTS_NARROWED.with(|n| n.set(0));
         assert_eq!(x.sub(&int(1)).sign(), crate::Orient::Positive);
         assert_eq!(x.mul(&x).cmp_value(&c), Ordering::Greater);
@@ -685,20 +687,43 @@ proptest::proptest! {
     }
 }
 
+/// A node's interval is read once, whatever its sign is asked of.
+#[test]
+fn a_part_of_many_statements_is_read_once() {
+    let part = (2..40).fold(root(&int(3)), |x, k| {
+        x.mul(&frac(k + 1, k)).add(&root(&int(2)))
+    });
+    assert_eq!(part.sub(&int(1)).sign(), crate::Orient::Positive);
+    HELD.with(|n| n.set(0));
+    for k in 21..25 {
+        assert_eq!(part.sub(&frac(k, 1013)).sign(), crate::Orient::Positive);
+    }
+    // The difference and the fraction.
+    assert_eq!(HELD.with(core::cell::Cell::get), 8);
+}
+
 #[test]
 fn values_over_one_root_narrow_it_once() {
-    // ∛2 under three expressions: one walk reads the root once, a walk apiece once each.
-    let a = nth(&[-2, 0, 0, 1], 0);
-    let xs = [a.add(&int(1)), a.mul(&a), int(3).sub(&a)];
-    ROOTS_NARROWED.with(|n| n.set(0));
-    let all = NumDef::hp_all(&xs, 128).expect("realized");
-    assert_eq!(ROOTS_NARROWED.with(core::cell::Cell::get), 1);
-    ROOTS_NARROWED.with(|n| n.set(0));
-    for (x, got) in xs.iter().zip(&all) {
-        let one = x.hp(128).expect("realized");
-        assert_eq!(format!("{one:?}"), format!("{got:?}"));
-    }
-    assert_eq!(ROOTS_NARROWED.with(core::cell::Cell::get), 3);
+    // ∛2 under as many expressions as are asked for, each time on a thread that remembers nothing:
+    // how many values of its polynomial were asked.
+    let asked = |n: usize| {
+        let ask = move || {
+            let a = nth(&[-2, 0, 0, 1], 0);
+            let xs = [a.add(&int(1)), a.mul(&a), int(3).sub(&a)];
+            let all = NumDef::hp_all(&xs[..n], 128).expect("realized");
+            let asked = super::super::ASKED.get();
+            for (x, got) in xs.iter().zip(&all) {
+                let one = x.hp(128).expect("realized");
+                assert_eq!(format!("{one:?}"), format!("{got:?}"));
+            }
+            // And no count narrows a root that intervals do.
+            assert_eq!(ROOTS_NARROWED.with(core::cell::Cell::get), 0);
+            asked
+        };
+        std::thread::spawn(ask).join().expect("no panic")
+    };
+    assert!(asked(1) > 0);
+    assert_eq!(asked(3), asked(1));
     assert!(
         NumDef::hp_all(&[], 128)
             .expect("nothing to miss")

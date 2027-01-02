@@ -3,9 +3,10 @@
 //! answers for any number of generators and any nesting, and nothing overflows.
 //!
 //! **The integers** are whole numbers or numbers with the cosines of angles in them ([`Ring`]).
-//! Over whole numbers nothing is approximated. Over the others an element is large, so its sign is
-//! read from intervals first ([`RUNGS`]): one that leaves zero out tells the sign, and what none
-//! tells, a zero among it, the recursion answers.
+//! Over the latter an element is large, and over either a remainder sequence is long; so where one
+//! of the two is in the way, the sign is read from intervals first ([`RUNGS`]): one that leaves zero
+//! out tells the sign, and what none tells, a zero among it, the recursion answers. An element of
+//! radicals over whole numbers is the recursion's at once.
 //!
 //! **A generator** is one of two kinds, and a storey is described by its kind
 //! ([`Storey`]):
@@ -261,7 +262,8 @@ where
 }
 
 /// The sign of an element of the tower `s` — the recursion of the module's head. Over integers
-/// with turns in them ([`Ring::TURNS`]) the element's intervals are asked first.
+/// with turns in them ([`Ring::TURNS`]), or where a polynomial's root is among the generators, the
+/// element's intervals are asked first.
 pub(super) fn sign_of<S, X>(s: &S, x: &[X]) -> Orient
 where
     S: Storeys,
@@ -272,7 +274,11 @@ where
     if n == 1 {
         return x[0].borrow().orient();
     }
-    if S::N::TURNS {
+    let rooted = || {
+        let (k, _) = s.top(n);
+        (0..=k).any(|k| matches!(s.storey(k), Storey::Root(_)))
+    };
+    if S::N::TURNS || rooted() {
         let at = |rung| {
             let positive = near(s, x, rung)?.sign()?;
             #[cfg(test)]
@@ -280,7 +286,12 @@ where
             Some(positive)
         };
         if let Some(positive) = S::N::told(|| (0..RUNGS.len()).find_map(at)) {
-            return Orient::from_positive(positive);
+            let sign = Orient::from_positive(positive);
+            #[cfg(test)]
+            if !S::N::TURNS {
+                assert_eq!(sign, super::untold(|| sign_of(s, x)), "{} long", x.len());
+            }
+            return sign;
         }
         #[cfg(test)]
         super::answered(1 + RUNGS.len());

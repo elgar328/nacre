@@ -284,15 +284,57 @@ fn every_way_to_a_sign_answers_some() {
         )
     });
     assert!(by[0] == 0 && by[1] > 0, "{by:?}");
-    // A statement with no turn in it is not approximated.
-    let plain = root(&int(8)).sub(&int(2).mul(&root(&int(2))));
+}
+
+/// A number with no turn is asked of its interval first too, and an element of it of its own where a
+/// polynomial's root is under it: as the top generator or below the top.
+#[test]
+fn a_sign_with_no_turn_is_told_by_an_interval_first() {
+    let cube = |c: i128| NumDef::root_of(&[int(-c), int(0), int(0), int(1)], 0).expect("a root");
     let by = answered_by(|| {
-        assert_eq!(plain.sign(), Orient::Zero);
-        assert_eq!(plain.add(&int(1)).sign(), Orient::Positive);
-        let cube = NumDef::root_of(&[int(-2), int(0), int(0), int(1)], 0).expect("a root");
-        assert_eq!(cube.sub(&frac(5, 4)).sign(), Orient::Positive);
+        assert_eq!(cube(2).sub(&frac(5, 4)).sign(), Orient::Positive);
+        assert_eq!(
+            cube(2).add(&cube(3)).sub(&frac(5, 2)).sign(),
+            Orient::Positive
+        );
+        assert_eq!(root(&int(8)).sub(&int(3)).sign(), Orient::Negative);
     });
-    assert_eq!(by, [0; 4]);
+    assert_eq!(by, [3, 0, 0, 0]);
+    // A number less its first eighty decimals, over `∛2` alone and over a radical of it: the element
+    // is asked once and none it is made of, and the radicand once.
+    let under = root(&int(1).add(&cube(2)));
+    for (x, signs_below, digits) in [
+        (
+            cube(2),
+            0,
+            "1.2599210498948731647672106072782283505702514647015079800819751121552996765139594",
+        ),
+        (
+            cube(2).add(&cube(2).mul(&under)),
+            1,
+            "3.1539646217189744370057262682168351734625402541023418684405163646105259706947320",
+        ),
+    ] {
+        let (whole, decimals) = digits.split_once('.').expect("decimals");
+        let cut: BigInt = format!("{whole}{decimals}").parse().expect("an integer");
+        let scale = BigInt::from(10).pow(decimals.len() as u32);
+        let cut = NumDef::rat(BigRat(num_rational::Ratio::new(cut, scale)));
+        let by = answered_by(|| assert_eq!(x.sub(&cut).sign(), Orient::Positive));
+        assert_eq!(by, [0, signs_below, 1, 0]);
+    }
+    // The square of `∛4` is `2∛2`.
+    let two = cube(4).mul(&cube(4)).sub(&int(2).mul(&cube(2)));
+    for zero in [
+        two.clone(),
+        root(&cube(4).mul(&cube(4))).sub(&root(&int(2).mul(&cube(2)))),
+    ] {
+        for gap in [70, 130] {
+            let by = answered_by(|| assert_eq!(zero.add(&tiny(gap)).sign(), Orient::Positive));
+            assert!(by[0] == 0 && by[2] > 0 && by[3] == 0, "{gap}: {by:?}");
+        }
+        let by = answered_by(|| assert_eq!(zero.sign(), Orient::Zero));
+        assert!(by[0] == 0 && by[3] > 0, "{by:?}");
+    }
 }
 
 /// Each way a sign is asked is the first to tell some, and every way that tells one tells the same.

@@ -404,6 +404,94 @@ fn a_cylinder_on_a_tilted_frame_is_built_and_cuts() {
     assert!((both - common).abs() < 1e-5, "{both}, {common}");
 }
 
+/// **Two bars on planes of three written points each, through one disk.** Such a plane has no frame
+/// of rationals, so a bar's wall states two quartic roots for a cap it meets, and the walls of two
+/// bars four of them: what tells those apart is an interval, where the integers that would say the
+/// same run to thousands of digits.
+#[test]
+fn bars_on_planes_of_three_points_cross_a_disk() {
+    let mut m = Model::new();
+    let base = Point3::from_array([0.9, -0.4, -6.4]);
+    let up = Vector3::from_array([0.0, 0.0, 1.0]);
+    let disk = crate::fixtures::cylinder(&mut m, base, up, 10.6, 11.4).solid;
+    let mut bar = |points: [[f64; 3]; 3], center: [f64; 2], radius: f64| {
+        let [o, x, y] = points.map(Point3::from_array);
+        let frame = crate::SketchPlane::through_points(o, x, y).expect("a plane");
+        let op = Operation::Extrude {
+            frame: datum_frame(&mut m, frame),
+            profile: circle_profile(center, radius),
+            dist: 80.0,
+        };
+        let Ok(OpOutput::Extrude { solid, .. }) = apply(&mut m, &op) else {
+            panic!("the bar builds")
+        };
+        solid
+    };
+    let at = [
+        (
+            [
+                [-28.3, -17.9, -26.6],
+                [-28.9, -17.1, -26.6],
+                [-28.8, -18.3, -25.8],
+            ],
+            [0.1, -1.4],
+            1.6,
+        ),
+        (
+            [
+                [32.2, 20.7, -12.3],
+                [32.7, 19.9, -12.3],
+                [32.5, 20.9, -11.3],
+            ],
+            [-0.4, 2.0],
+            2.4,
+        ),
+    ];
+    let [drill, rod] = at.map(|(points, center, r)| bar(points, center, r));
+    let drilled = boolean(&mut m, BoolKind::Cut, disk, drill).expect("the drill cuts")[0];
+    let [(1, _), (1, _), (1, both)] = three_kinds(&mut m, drilled, rod, "the bars") else {
+        panic!("one body each")
+    };
+    // The chords of the rod along its axis in the disk and out of the drill, over rings of its
+    // section. Each bar as a point of its axis and three unit vectors, the last along it.
+    let [drill, rod] = at.map(|(points, [cx, cy], r)| {
+        let [o, x, y] = points.map(Point3::from_array);
+        let u = (x - o).normalize().expect("an axis");
+        let w = u.cross(y - o).normalize().expect("an axis");
+        let v = w.cross(u);
+        (o + u * cx + v * cy, [u, v, w], r)
+    });
+    // Where `p + t·d` is within `r` of the line through `c` along `w`, cut to `0..h` along it.
+    let inside = |p: Point3, d: Vector3, c: Point3, w: Vector3, r: f64, h: f64| {
+        let (q, along) = (p - c, d.dot(w));
+        let (e, f) = (d - w * along, q - w * q.dot(w));
+        let (a, b, k) = (e.dot(e), e.dot(f), f.dot(f) - r * r);
+        let root = (b * b - a * k).max(0.0).sqrt();
+        let caps = [0.0, h].map(|z| (z - q.dot(w)) / along);
+        [
+            ((-b - root) / a).max(caps[0].min(caps[1])),
+            ((-b + root) / a).min(caps[0].max(caps[1])),
+        ]
+    };
+    let (from, [u, v, w], r) = rod;
+    let (rings, steps) = (400, 800);
+    let mut want = 0.0;
+    for i in 0..rings {
+        let rho = r * (i as f64 + 0.5) / rings as f64;
+        for j in 0..steps {
+            let (s, c) = (std::f64::consts::TAU * (j as f64 + 0.5) / steps as f64).sin_cos();
+            let p = from + u * (rho * c) + v * (rho * s);
+            let [lo, hi] = inside(p, w, base, up, 10.6, 11.4);
+            let (lo, hi) = (lo.max(0.0), hi.min(80.0));
+            let [near, far] = inside(p, w, drill.0, drill.1[2], drill.2, 80.0);
+            let bored = (hi.min(far) - lo.max(near)).max(0.0);
+            want += rho * ((hi - lo).max(0.0) - bored);
+        }
+    }
+    want *= r / rings as f64 * std::f64::consts::TAU / steps as f64;
+    assert!((both - want).abs() < 1e-3, "{both}, {want}");
+}
+
 /// **A cylinder's two caps face opposite ways — even when their planes already exist.**
 ///
 /// The bottom cap lies on the very plane the frame names, so it always interns; a plane's

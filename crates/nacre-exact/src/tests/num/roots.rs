@@ -1,7 +1,8 @@
 //! Gates for the roots of a polynomial over a tower: counting and isolating them, narrowing one
-//! by counts, closing its magnitude in to a binade, and the root storey's sign step against the
+//! by intervals and by counts, closing its magnitude in to a binade, and the root storey's sign step against the
 //! radical step it is the general form of.
 
+use super::super::ASKED;
 use super::super::tower::Tower;
 use super::*;
 use crate::{Angle, Rat};
@@ -511,6 +512,89 @@ fn a_root_at_a_halving_point_is_narrowed() {
             )
         };
         assert_eq!((gap(1).sign(), gap(-1).sign()), (Some(false), Some(true)));
+    }
+}
+
+/// The bits a step gives double, so a root of eight times as many bits takes a few steps more, where
+/// halving takes eight times as many; and the interval holds the root, whatever the denominators of
+/// the interval it was sought in and wherever in it the root is.
+#[test]
+fn a_root_is_narrowed_in_a_few_steps() {
+    // `∛c`, and the cube of a point against `c`.
+    for (c, at) in [
+        (2, [q(1, 1), q(2, 1)]),
+        (2, [q(1, 3), q(5, 3)]),
+        (2, [q(-7, 5), q(9, 7)]),
+        (2, [q(1, 1), q(1000, 7)]),
+        (-5, [q(-12, 7), q(-17, 10)]),
+        (-5, [q(-2, 1), q(0, 1)]),
+    ] {
+        let at = at.into();
+        let mut asked = vec![];
+        for prec in [64, 128, 1024] {
+            let coeffs = [-c, 0, 0, 1].map(|v: i64| HpBounded::of_bigint(&v.into(), prec));
+            ASKED.set(0);
+            let x = near_root(&coeffs, &at, prec).expect("a simple root");
+            asked.push(ASKED.get());
+            let end = |up: bool| {
+                let rad = HpBounded::new(x.value.clone(), x.error);
+                let (lo, hi) = crate::realize::interval_ends(&rad.value, rad.error).expect("ends");
+                let (n, d) = crate::realize::big_to_ratio(if up { &hi } else { &lo }).expect("one");
+                Q::new(n, d)
+            };
+            let (lo, hi, c) = (end(false), end(true), q(c, 1));
+            assert!(&lo * &lo * &lo < c && c < &hi * &hi * &hi, "{c} {at:?}");
+            assert!((&hi - &lo) * (BigInt::one() << (prec - 3)) < hi.abs());
+        }
+        assert!(
+            asked[2] <= asked[1] + 12 && asked[1] <= 45,
+            "{at:?}: {asked:?}"
+        );
+    }
+}
+
+/// An interval already as narrow as is asked for is the answer, though its ends are nearer the root
+/// than the coefficients tell.
+#[test]
+fn an_interval_as_narrow_as_is_asked_is_the_root() {
+    let big = BigInt::one() << 2000;
+    // `x³ − 2` beside its root, the coefficients known to 64 bits.
+    let (mut lo, mut hi) = (q(1, 1), q(2, 1));
+    for _ in 0..200 {
+        let mid = (&lo + &hi) / q(2, 1);
+        let below = &mid * &mid * &mid < q(2, 1);
+        *(if below { &mut lo } else { &mut hi }) = mid;
+    }
+    let coeffs = [-2, 0, 0, 1].map(|v: i64| {
+        let v = HpBounded::of_bigint(&(BigInt::from(v) * &big), 128);
+        let error = Mag::above(&v.value).times(Mag::pow2(-64));
+        HpBounded::new(v.value, error)
+    });
+    ASKED.set(0);
+    assert!(near_root(&coeffs, &(lo.clone(), hi.clone()), 128).is_some());
+    assert_eq!(ASKED.get(), 0);
+    assert!(near_root(&coeffs, &(lo, hi), 256).is_none());
+}
+
+/// A root near zero beside the interval it is sought in is come to, however many steps miss it, and
+/// one further down than four times the bits asked for is left to the exact counts.
+#[test]
+fn a_root_far_down_its_interval_is_narrowed() {
+    // `2ⁿx³ − 1`.
+    let sought = |n: usize| {
+        let coeffs = [BigInt::from(-1), 0.into(), 0.into(), BigInt::one() << n]
+            .map(|v| HpBounded::of_bigint(&v, 192));
+        near_root(&coeffs, &(q(-1, 1), q(1, 1)), 128)
+    };
+    assert!(sought(1200).is_none());
+    for n in [30, 129, 900, 1080] {
+        let x = sought(n).expect("a simple root");
+        let want = halved(&BigInt::one(), n / 3, 192).expect("a power");
+        assert_eq!(x.sub(&want, 192).sign(), None, "{n}");
+        assert!(
+            x.error.lt(Mag::above(&x.value).times(Mag::pow2(-125))),
+            "{n}"
+        );
     }
 }
 

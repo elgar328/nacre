@@ -54,7 +54,7 @@ impl Ruling {
 
     /// Read rulings and a height on each in one walk, and give the heights' readings — `None`
     /// where the list cannot be read. The points of one plane are stated over the roots of one
-    /// polynomial, narrowed once here and once a ruling by [`Ruling::near`].
+    /// polynomial, which are narrowed once.
     pub(super) fn read_together(points: &[(Ruling, NumDef)]) -> Option<Vec<HpBounded>> {
         let places: Vec<NumDef> = points
             .iter()

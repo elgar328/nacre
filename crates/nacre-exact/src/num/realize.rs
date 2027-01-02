@@ -3,21 +3,22 @@
 //! `f64` nearest it** ([`NumDef::nearest_f64`]).
 //!
 //! A realization is a cache of the definition: it answers nothing the definition does not, and a
-//! reader that needs a *sign* asks [`NumDef::sign`], not an interval's.
+//! reader that needs a *sign* asks [`NumDef::sign`], which reads an interval first and knows what to
+//! do where it tells none.
 //!
 //! **Raising the precision here is not deciding a zero.** A root or a quotient cannot be formed
 //! while its radicand's or divisor's interval still reaches zero. The constructors have already
 //! proved — exactly — that a stored radicand is positive and a stored divisor is not zero, so a
 //! narrower interval is certain to clear it, and the working precision is doubled until it does.
 //!
-//! **A polynomial's root is narrowed by exact counts** where its coefficients hold no turn. Its stored interval is closed in to one
-//! binade first and then halved to the precision asked, each step a Sturm count — no rounding
-//! decides which half. The realization is the narrowed interval, so its width is relative to
-//! the root as a radical's is. Where a coefficient holds a turn the counts are costly, so
-//! intervals narrow the root ([`near_root`]) and the counts do where intervals do not.
+//! **A polynomial's root is narrowed by intervals** ([`near_root`]), the signs of the polynomial on
+//! either side of it being proved ones, **and by exact counts where they do not narrow it**: beside
+//! another root, or where it is a repeated one. The counts close its stored interval in to one
+//! binade first and then halve it to the precision asked, each step a Sturm count. Either way the
+//! realization is the narrowed interval, so its width is relative to the root as a radical's is.
 //!
-//! **A sign read here is a proof.** [`near_sign`] answers only where the interval leaves zero out;
-//! it is asked of statements with turns, and nothing it cannot tell is worked out exactly for it.
+//! **A sign read here is a proof.** [`near_sign`] answers only where the interval leaves zero out,
+//! and nothing it cannot tell is worked out exactly for it.
 
 use super::ring::Ring;
 use super::roots::{GUARD, Place, Q, Stated, near_root};
@@ -45,8 +46,10 @@ enum Miss {
 
 #[cfg(test)]
 thread_local! {
-    /// How many times a root was narrowed on this thread.
+    /// How many times a root was narrowed by counts on this thread.
     static ROOTS_NARROWED: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
+    /// How many nodes' intervals were read on this thread to be held.
+    static HELD: core::cell::Cell<usize> = const { core::cell::Cell::new(0) };
 }
 
 fn hp_rat(q: &Q, prec: usize) -> Result<HpBounded, Miss> {
@@ -148,10 +151,25 @@ pub(super) fn near_value(e: &NumDef, prec: usize) -> Option<HpBounded> {
 /// The bits a statement's interval is read at before its sign is asked exactly.
 const SIGN_PREC: usize = 192;
 
+/// A statement's interval at [`SIGN_PREC`], which its node holds once it is read: a question is put to
+/// a difference of two numbers, and the next one to one of them and a third.
+fn near(e: &NumDef) -> &Option<HpBounded> {
+    (e.0.near).get_or_init(|| {
+        #[cfg(test)]
+        HELD.with(|n| n.set(n.get() + 1));
+        let part = &mut |p: &NumDef| near(p).clone().ok_or(Miss::Never);
+        formed(e, SIGN_PREC, Roots::Near, part).ok()
+    })
+}
+
 /// **The sign of a statement as its interval tells it**, or `None`. Never zero, and no exact
 /// arithmetic is asked for: a root that intervals do not narrow leaves the sign untold.
 pub(super) fn near_sign(e: &NumDef) -> Option<Orient> {
-    let positive = near_value(e, SIGN_PREC)?.sign()?;
+    #[cfg(test)]
+    if super::UNTOLD.get() {
+        return None;
+    }
+    let positive = near(e).as_ref()?.sign()?;
     #[cfg(test)]
     super::answered(0);
     Some(Orient::from_positive(positive))
@@ -162,8 +180,8 @@ pub(super) fn near_sign(e: &NumDef) -> Option<Orient> {
 enum Roots {
     /// By intervals, or not at all: the reader has another way to its answer.
     Near,
-    /// By the exact counts, after intervals where a coefficient holds a turn: the reader is owed
-    /// the value.
+    /// By intervals, and by the exact counts where they do not narrow it: the reader is owed the
+    /// value.
     Sure,
 }
 
@@ -177,33 +195,36 @@ fn hp_at(
     if let Some(v) = memo.get(&key) {
         return Ok(v.clone());
     }
-    let v = match &e.0.node {
-        Node::Rat(r) => hp_rat(&r.0, prec)?,
-        Node::Cos(angle) => angle.cos_sin_hp(prec).0,
-        Node::Add(a, b) => hp_at(a, prec, roots, memo)?.add(&hp_at(b, prec, roots, memo)?, prec),
-        Node::Sub(a, b) => hp_at(a, prec, roots, memo)?.sub(&hp_at(b, prec, roots, memo)?, prec),
-        Node::Mul(a, b) => hp_at(a, prec, roots, memo)?.mul(&hp_at(b, prec, roots, memo)?, prec),
-        Node::Div(a, b) => hp_at(a, prec, roots, memo)?
-            .div(&hp_at(b, prec, roots, memo)?, prec)
-            .ok_or(Miss::Deeper)?,
-        Node::Sqrt(a) => {
-            let x = hp_at(a, prec, roots, memo)?;
-            x.mul(&x.inv_sqrt(prec).ok_or(Miss::Deeper)?, prec)
-        }
-        Node::Root { coeffs, index, at } => {
-            let near = || near_root_of(coeffs, *index, at, prec);
-            match roots {
-                Roots::Near => near().ok_or(Miss::Never)?,
-                Roots::Sure if NumDef::any_turned(coeffs) => match near() {
-                    Some(v) => v,
-                    None => hp_root::<Int>(coeffs, at, prec)?,
-                },
-                Roots::Sure => hp_root::<BigInt>(coeffs, at, prec)?,
-            }
-        }
-    };
+    let v = formed(e, prec, roots, &mut |p| hp_at(p, prec, roots, memo))?;
     memo.insert(key, v.clone());
     Ok(v)
+}
+
+/// A node's interval, from those `part` gives of the statements it is made of.
+fn formed(
+    e: &NumDef,
+    prec: usize,
+    roots: Roots,
+    part: &mut dyn FnMut(&NumDef) -> Result<HpBounded, Miss>,
+) -> Result<HpBounded, Miss> {
+    Ok(match &e.0.node {
+        Node::Rat(r) => hp_rat(&r.0, prec)?,
+        Node::Cos(angle) => angle.cos_sin_hp(prec).0,
+        Node::Add(a, b) => part(a)?.add(&part(b)?, prec),
+        Node::Sub(a, b) => part(a)?.sub(&part(b)?, prec),
+        Node::Mul(a, b) => part(a)?.mul(&part(b)?, prec),
+        Node::Div(a, b) => part(a)?.div(&part(b)?, prec).ok_or(Miss::Deeper)?,
+        Node::Sqrt(a) => {
+            let x = part(a)?;
+            x.mul(&x.inv_sqrt(prec).ok_or(Miss::Deeper)?, prec)
+        }
+        Node::Root { coeffs, index, at } => match (roots, near_root_of(coeffs, *index, at, prec)) {
+            (_, Some(v)) => v,
+            (Roots::Near, None) => return Err(Miss::Never),
+            (Roots::Sure, None) if NumDef::any_turned(coeffs) => hp_root::<Int>(coeffs, at, prec)?,
+            (Roots::Sure, None) => hp_root::<BigInt>(coeffs, at, prec)?,
+        },
+    })
 }
 
 /// An `f64` at or below `x` (`up` false) or at or above it (`up` true): the nearest `f64`, one
@@ -267,8 +288,8 @@ impl NumDef {
     }
 
     /// **Several values as intervals at `prec` bits or more, read in one walk** — in the order
-    /// given. A node the statements share is realized once: the coordinates of one point over
-    /// one root narrow that root once, where [`NumDef::hp`] on each narrows it once apiece.
+    /// given. A node the statements share is realized once, a root that only the exact counts
+    /// narrow among them.
     /// `None` as [`NumDef::hp`], for any of them.
     #[doc(hidden)]
     pub fn hp_all(xs: &[NumDef], prec: usize) -> Option<Vec<HpBounded>> {

@@ -19,10 +19,10 @@
 //! variation reads. The integer content is divided out at each step, which bounds nothing in
 //! theory and most of the growth in practice.
 //!
-//! **Narrowing reads counts, not the polynomial's sign.** Which half of an interval holds the
-//! root is the Sturm count of each half: a polynomial does not change sign across a root of even
-//! multiplicity (`(x² − 2)²`). A reader with another way to its answer narrows by the sign of the
-//! polynomial read as intervals ([`near_root`]), which finds nothing at such a root.
+//! **Narrowing for good reads counts, not the polynomial's sign.** Which half of an interval holds
+//! the root is the Sturm count of each half: a polynomial does not change sign across a root of even
+//! multiplicity (`(x² − 2)²`). Before that a reader of the value narrows by the sign of the
+//! polynomial read as intervals ([`near_root`]), which costs far less and finds nothing at such a root.
 //!
 //! **Where a number has turns in it, the roots are told apart by intervals first**
 //! ([`super::descartes`]), and the polynomial is not written out for it: there the sequence is what a
@@ -46,6 +46,7 @@ use crate::memo::{Memo, recall};
 use crate::turn::Int;
 use crate::{HpBounded, Mag, Orient};
 use num_bigint::BigInt;
+use num_integer::Integer;
 use num_rational::Ratio;
 use num_traits::{One, Signed, Zero};
 use std::cell::RefCell;
@@ -684,9 +685,14 @@ fn common(a: Vec<NumDef>, b: Vec<NumDef>) -> Vec<NumDef> {
 pub(super) const GUARD: usize = 64;
 
 /// **The one root in `at` of a polynomial read as intervals**, as an interval `2^-prec` of its own
-/// size wide — or `None`: an interval polynomial has no sign to halve by beside a root of even
-/// multiplicity, or where it is flatter than its coefficients are narrow. No exact arithmetic is
-/// asked for.
+/// size wide — or `None`: an interval polynomial has no sign to narrow by beside a root of even
+/// multiplicity, or where it is flatter than its coefficients are narrow. That `at` holds one root is
+/// the caller's to know: one that is that narrow already is the answer, and the polynomial is not
+/// asked. No exact arithmetic is asked for.
+///
+/// The narrowing is quadratic (Abbott's interval refinement): each step that finds the root where
+/// the chord points looks for twice as many bits, and the signs on either side of it, not the chord,
+/// are what says it is there.
 pub(super) fn near_root(coeffs: &[HpBounded], at: &(Q, Q), prec: usize) -> Option<HpBounded> {
     let (near, narrow) = nearest_to_root(coeffs, at, prec)?;
     narrow.then_some(near)
@@ -701,37 +707,123 @@ pub(super) fn nearest_to_root(
     prec: usize,
 ) -> Option<(HpBounded, bool)> {
     let within = prec + GUARD;
-    let read = |x: &Q| descartes::read(x, within);
-    let hold = |lo: &Q, width: &Q| {
-        let (v, w) = (read(lo)?, read(width)?);
+    // A point is an integer over `den·2ᵉ`. The polynomial is asked at `den` times it, with
+    // `denⁿ⁻ⁱ` in its coefficients: the signs and the ratios are the same and no point is rounded.
+    let den = at.0.denom().lcm(at.1.denom());
+    let stand = HpBounded::of_bigint(&den, within);
+    let mut power = HpBounded::of_bigint(&BigInt::one(), within);
+    let mut scaled = vec![];
+    for c in coeffs.iter().rev() {
+        scaled.push(c.mul(&power, within));
+        power = power.mul(&stand, within);
+    }
+    let (lead, rest) = scaled.split_first()?;
+    let value = |x: &BigInt, e: usize| {
+        #[cfg(test)]
+        super::ASKED.set(super::ASKED.get() + 1);
+        let x = halved(x, e, within)?;
+        let sum = |acc: HpBounded, c: &HpBounded| acc.mul(&x, within).add(c, within);
+        Some(rest.iter().fold(lead.clone(), sum))
+    };
+    let over = |x: &Q| x.numer() * (&den / x.denom());
+    let (mut e, mut lo, mut hi) = (0, over(&at.0), over(&at.1));
+    let hold = |lo: &BigInt, hi: &BigInt, e: usize| {
+        let read = |x: &BigInt| halved(x, e, within)?.div_exact(&stand, within);
+        let (v, w) = (read(lo)?, read(&(hi - lo))?);
         let error = v.error.plus(Mag::above(&w.value)).plus(w.error);
         Some(HpBounded::new(v.value, error))
     };
-    let sign = |x: &Q| descartes::sign_at(coeffs, x, within);
-    let (mut lo, mut hi) = at.clone();
-    let below = sign(&lo)?;
-    if sign(&hi)? == below {
+    // How many bits an interval is wider than is asked for, where it leaves zero out.
+    let excess = |lo: &BigInt, hi: &BigInt| {
+        let near = (lo.is_positive() || hi.is_negative()).then(|| lo.abs().min(hi.abs()))?;
+        let width = hi - lo;
+        let bits = (width.bits() + prec as u64 + 1).saturating_sub(near.bits());
+        Some(if width << prec <= near {
+            0
+        } else {
+            bits.max(1) as usize
+        })
+    };
+    // The interval holds the root and no other, so one as narrow as is asked for is the answer: no
+    // sign is asked at ends the coefficients may not tell from the root.
+    if excess(&lo, &hi) == Some(0) {
+        return Some((hold(&lo, &hi, e)?, true));
+    }
+    let (mut at_lo, mut at_hi) = (value(&lo, e)?, value(&hi, e)?);
+    let below = at_lo.sign()?;
+    if at_hi.sign()? == below {
         return None;
     }
-    // A root this many halvings do not reach is left to the exact counts.
-    for _ in 0..4 * prec {
+    let wide = (&hi - &lo).bits() as usize;
+    let mut k = 2;
+    let narrow = loop {
         let width = &hi - &lo;
-        if lo.is_positive() || hi.is_negative() {
-            let near = lo.abs().min(hi.abs());
-            if &width * (BigInt::one() << prec) <= near {
-                return Some((hold(&lo, &width)?, true));
-            }
+        let left = excess(&lo, &hi);
+        // A root this many bits narrower does not reach is left to the exact counts.
+        if left == Some(0) || wide + e >= width.bits() as usize + 4 * prec {
+            break left == Some(0);
         }
-        let Some(c) = descartes::beside(&lo, &hi, |x| sign(x).is_some()) else {
-            break;
+        // The interval is cut in `2ᵏ`, and the signs are asked at the cut the chord points to and at
+        // the one beyond it. Where the root is between the two, the next step looks for twice as many
+        // bits, and where it is not for half as many, down to the middle of four.
+        k = k.min(left.unwrap_or(prec)).max(2);
+        let cuts = BigInt::one() << k;
+        let m = match k {
+            2 => BigInt::from(2),
+            _ => chord(&at_lo, &at_hi, k, within).clamp(BigInt::one(), &cuts - 1),
         };
-        if sign(&c)? == below {
-            lo = c;
-        } else {
-            hi = c;
+        e += k;
+        (lo, hi) = (lo << k, hi << k);
+        let from = lo.clone();
+        let mut ask = |m: BigInt| {
+            let x = &from + &width * m;
+            let at_x = value(&x, e)?;
+            let side = at_x.sign();
+            if side == Some(below) && x > lo {
+                (lo, at_lo) = (x, at_x);
+            } else if side == Some(!below) && x < hi {
+                (hi, at_hi) = (x, at_x);
+            }
+            Some(side)
+        };
+        let side = ask(m.clone())?;
+        if side != Some(below) {
+            ask(&m - 1)?;
         }
+        if side != Some(!below) {
+            ask(m + 1)?;
+        }
+        k = match &hi - &lo <= width * 2 {
+            true => k * 2,
+            false if k > 2 => k / 2,
+            // Flatter here than its coefficients are narrow.
+            false => break false,
+        };
+    };
+    Some((hold(&lo, &hi, e)?, narrow))
+}
+
+/// `x/2ᵉ`, which is not rounded.
+fn halved(x: &BigInt, e: usize, prec: usize) -> Option<HpBounded> {
+    let mut x = HpBounded::of_bigint(x, prec);
+    if !x.value.is_zero() {
+        let at = x.value.exponent()?;
+        x.value
+            .set_exponent(at.checked_sub(i32::try_from(e).ok()?)?);
     }
-    Some((hold(&lo, &(&hi - &lo))?, false))
+    Some(x)
+}
+
+/// Where the chord between two values of opposite signs crosses zero, in `2⁻ᵏ` of the way. It is a
+/// guess that nothing rests on: zero where it is less than one of them or cannot be told.
+fn chord(a: &HpBounded, b: &HpBounded, k: usize, prec: usize) -> BigInt {
+    let rm = astro_float::RoundingMode::ToEven;
+    let way = a.value.div(&a.value.sub(&b.value, prec, rm), prec, rm);
+    if way.exponent().is_none_or(|e| i64::from(e) + (k as i64) < 0) {
+        return BigInt::zero();
+    }
+    crate::realize::big_to_ratio(&way)
+        .map_or_else(BigInt::zero, |(n, d)| ((n << (k + 1)) + &d) / (d * 2))
 }
 
 impl NumDef {
@@ -754,11 +846,12 @@ impl NumDef {
     /// root is stated by its factor: both roots of `(x² − 2)²` are radicals. Any other root stays a
     /// root.
     ///
-    /// **Cost.** The sign of an expression over one root is cheap. One that mixes two
+    /// **Cost.** The sign of an expression over one root is cheap, and so is one that mixes several,
+    /// where its value is not within about `1e-140` of zero. One that is, or is zero, and mixes two
     /// independent roots is slow, and steeply slower as their degrees grow. So the coordinates of
     /// one point are stated over one root, each an expression in it, and not as a root apiece.
-    /// Where a coefficient holds a cosine too, a value that mixes two quartic roots and is not
-    /// zero but nearer it than `1e-140` can take minutes.
+    /// Where a coefficient holds a cosine too, such a value of two quartic roots that is not zero can
+    /// take minutes.
     /// Finding a root is quick, whatever angles the coefficients hold, except for a pair of
     /// different roots nearer each other than about `1e-27`: that is slow where the coefficients hold
     /// angles that have little to do with each other, however few hold them. At degree four and

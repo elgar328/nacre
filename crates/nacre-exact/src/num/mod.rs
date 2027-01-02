@@ -34,14 +34,15 @@
 //! distinct radicals under it an element is `2ᵏ` integers, and a polynomial root of degree `d`
 //! multiplies that by `d`. The number of generators is set by how deep the modelling operations
 //! nest them, not by how much arithmetic is piled on them. A radical's sign step is a few
-//! products; a root's is a remainder sequence, and a sign that mixes two independent roots of
-//! high degree is slow — the answer stays exact. A statement that holds the cosine of an angle
-//! ([`NumDef::cos_sin`]) is asked over larger integers ([`ring`]), so it is asked in several ways,
-//! the cheap ones first ([`compile::WAYS`]): an interval tells most of what is not zero, and most
-//! of what is zero is proved without writing the statement out ([`modular`]) and without a
-//! sequence ([`conjugates`]). A thread remembers the signs and the roots it
-//! worked out last by the statement they were asked of (`memo.rs`), so the price is paid for a
-//! statement and not for each time it is asked.
+//! products; a root's is a remainder sequence, and one that mixes two independent roots of high
+//! degree is slow. So an interval is asked first ([`realize::near_sign`]): it tells most of what is
+//! not zero, each part of a statement holds its own once it is read, and what it does not tell is
+//! the tower's to answer. A statement that holds the cosine of an angle ([`NumDef::cos_sin`]) is
+//! asked over larger integers ([`ring`]), so after the interval it is asked in several ways, the
+//! cheap ones first ([`compile::WAYS`]): most of what is zero is proved without writing the
+//! statement out ([`modular`]) and without a sequence ([`conjugates`]). A thread remembers the signs
+//! and the roots it worked out last by the statement they were asked of (`memo.rs`), so the price is
+//! paid for a statement and not for each time it is asked.
 
 mod compile;
 mod conjugates;
@@ -89,6 +90,9 @@ struct Held {
     /// Does the statement hold the cosine of an angle? It chooses the integers its sign is asked
     /// over, which is a matter of cost and not of the answer.
     turned: bool,
+    /// Its interval as its sign is first asked of one (`realize::near`), read when it is first asked
+    /// for: many questions are put to statements made of the same parts.
+    near: std::sync::OnceLock<Option<crate::HpBounded>>,
     node: Node,
 }
 
@@ -106,6 +110,7 @@ impl Held {
         Held {
             digest: digest_of(&n),
             turned,
+            near: std::sync::OnceLock::new(),
             node: n,
         }
     }
@@ -184,13 +189,40 @@ thread_local! {
 
 #[cfg(test)]
 thread_local! {
-    /// How many signs each way answered on this thread, over integers with turns: the statement's
-    /// interval, an element's interval at each of [`tower::RUNGS`], and the tower's recursion.
+    /// How many signs each way answered on this thread: the statement's interval, an element's
+    /// interval at each of [`tower::RUNGS`], and the tower's recursion on an element whose intervals
+    /// were asked.
     static ANSWERED: std::cell::Cell<[usize; 4]> = const { std::cell::Cell::new([0; 4]) };
 }
 
 #[cfg(test)]
+thread_local! {
+    /// How many values this thread has asked of polynomials read as intervals to narrow roots by.
+    static ASKED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    /// Do intervals tell this thread no sign ([`untold`])?
+    static UNTOLD: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// What `ask` answers where no interval tells a sign. A build of this crate's own tests asks every
+/// sign an interval told of a number with no turn so too, and the two are one answer: what the tests
+/// know of the integers' way is not lost to the interval that comes before it.
+#[cfg(test)]
+fn untold<R>(ask: impl FnOnce() -> R) -> R {
+    struct Before(bool);
+    impl Drop for Before {
+        fn drop(&mut self) {
+            UNTOLD.set(self.0);
+        }
+    }
+    let _before = Before(UNTOLD.replace(true));
+    ask()
+}
+
+#[cfg(test)]
 fn answered(by: usize) {
+    if UNTOLD.get() {
+        return;
+    }
     ANSWERED.with(|n| {
         let mut to = n.get();
         to[by] += 1;

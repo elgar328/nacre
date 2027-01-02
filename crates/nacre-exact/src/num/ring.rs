@@ -17,7 +17,7 @@ use num_traits::{One, Zero};
 /// would break — a division — asks whether it has.
 pub(crate) trait Ring: Clone + PartialEq {
     /// May a number hold a turn? Products of such numbers are large, so a sign over them is asked
-    /// of intervals first.
+    /// of intervals first even where no polynomial's root is under it ([`super::tower::sign_of`]).
     const TURNS: bool;
     /// Does it take for zero what it has not proved to be? A zero at a root is then told by the
     /// root's conjugates ([`super::conjugates`]) and not by a remainder sequence, whose numbers grow
@@ -37,6 +37,10 @@ pub(crate) trait Ring: Clone + PartialEq {
     /// The sign that `ask` reads off intervals, if they tell it. A ring that answers one statement
     /// several times over has the intervals the first time only.
     fn told(ask: impl FnOnce() -> Option<bool>) -> Option<bool> {
+        #[cfg(test)]
+        if super::UNTOLD.get() {
+            return None;
+        }
         ask()
     }
     fn of(v: &BigInt) -> Self;

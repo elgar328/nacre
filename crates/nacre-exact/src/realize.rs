@@ -361,7 +361,7 @@ fn bits_of(x: &BigFloat) -> usize {
 /// whole words and reports that padded length, so the two agree everywhere. Deriving it from the
 /// same words the integer is assembled from keeps them agreeing by construction rather than by
 /// coincidence.
-fn big_to_ratio(x: &BigFloat) -> Option<(num_bigint::BigInt, num_bigint::BigInt)> {
+pub(crate) fn big_to_ratio(x: &BigFloat) -> Option<(num_bigint::BigInt, num_bigint::BigInt)> {
     use num_bigint::BigInt;
     if x.is_zero() {
         return Some((BigInt::from(0), BigInt::from(1)));

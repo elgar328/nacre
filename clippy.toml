@@ -5,6 +5,11 @@
 # paths below match its own list. A call blocked here wants the road the reason names, not an
 # exemption.
 
+# A number's node holds its own interval once it is read (`num/realize.rs::near`), and the interval is
+# no part of what the number is: equality and hash read the statement alone, so a map keyed by
+# numbers does not move under a reading.
+ignore-interior-mutability = ["bytes::Bytes", "nacre_exact::NumDef"]
+
 disallowed-methods = [
     # The f64 cache write doors. Product code reaches them only through nacre-ops' realization
     # funnel (`realize.rs`), which realizes the value from the truth or marks the cache `Ceiling`

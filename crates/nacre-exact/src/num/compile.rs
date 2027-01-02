@@ -306,13 +306,19 @@ pub(super) const WAYS: [fn(&NumDef) -> Option<Orient>; 4] = [
     exact_sign::<Int>,
 ];
 
-/// **The sign of a statement.** One with no turn in it is the tower's over the integers; one with a
-/// turn is large written out, and is asked in [`WAYS`].
+/// **The sign of a statement**: its interval's, where that leaves zero out. What it does not tell is
+/// the tower's over the integers where no turn is in it; one with a turn is large written out, and is
+/// asked in [`WAYS`].
 pub(super) fn sign(e: &NumDef) -> Orient {
     let sign = if e.0.turned {
         WAYS.iter().find_map(|way| way(e))
     } else {
-        exact_sign::<BigInt>(e)
+        let near = near_sign(e);
+        #[cfg(test)]
+        if near.is_some() {
+            assert_eq!(near, super::untold(|| exact_sign::<BigInt>(e)), "{e:?}");
+        }
+        near.or_else(|| exact_sign::<BigInt>(e))
     };
     sign.expect("integers held to no number of products do not stop")
 }
